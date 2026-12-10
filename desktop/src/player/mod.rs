@@ -1,0 +1,1550 @@
+//! What plays, from where, and what Tubcal remembers about it.
+//!
+//! A YouTube video plays from the server's own HLS master (one extraction,
+//! expired addresses healed by the server, mpv only ever talks to 127.0.0.1).
+//! History is posted when an item opens, then progress every 5 s and on pause,
+//! stop and end; a video under 95 % picks up 2 s before where you left it.
+//! An anime episode's progress (`anime:<id>:<ep>`) is what lets the server mark
+//! it on AniList once you're past 80 %.
+
+pub mod mpv;
+pub mod render;
+
+use crate::api::{Get, api, query, seg};
+use crate::images::{self, Size};
+use crate::{AppWindow, Chapter, Choice, Comment, Player, fmt, pool, rich, store, toast, ui};
+use mpv::{EndReason, Event, Mpv, Prop, PropFormat};
+use render::GlRender;
+use serde_json::{Value, json};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const PROGRESS_EVERY: Duration = Duration::from_secs(5);
+const FADE: f64 = 12.0;
+
+static MPV: OnceLock<Arc<Mpv>> = OnceLock::new();
+
+fn mpv() -> Option<&'static Arc<Mpv>> {
+    MPV.get()
+}
+
+pub fn request_redraw() {
+    let _ = slint::invoke_from_event_loop(|| ui().window().request_redraw());
+}
+
+/// What the event thread hears, read by the interface ten times a second.
+#[derive(Default, Clone)]
+struct Live {
+    pos: f64,
+    dur: f64,
+    paused: bool,
+    buffering: bool,
+    cache: f64,
+    volume: f64,
+    muted: bool,
+    speed: f64,
+    dw: i64,
+    dh: i64,
+    changed: bool,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Youtube,
+    Live,
+    Anime,
+}
+
+struct Playing {
+    item: Value,
+    kind: Kind,
+    vid: String,
+    streams: Vec<Value>,
+    itag: String,
+    anime: Value,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sleep {
+    Off,
+    End,
+    At(Instant),
+}
+
+struct State {
+    playing: Option<Playing>,
+    queue: Vec<Value>,
+    token: u64,
+    loaded: bool,
+    framed: bool,
+    last_post: Instant,
+    last_poke: Instant,
+    sleep: Sleep,
+    faded_from: Option<f64>,
+    want_volume: f64,
+    want_speed: f64,
+    volume_saved_at: Option<Instant>,
+    comments: Rc<VecModel<Comment>>,
+    comments_for: String,
+    comments_sort: String,
+    comments_next: Option<String>,
+    chapters: Vec<(f64, f64, String)>,
+    last_tab: String,
+    retried: Option<(String, Instant)>,
+}
+
+thread_local! {
+    static RENDER: RefCell<Option<GlRender>> = const { RefCell::new(None) };
+    static S: RefCell<State> = RefCell::new(State {
+        playing: None,
+        queue: Vec::new(),
+        token: 0,
+        loaded: false,
+        framed: false,
+        last_post: Instant::now(),
+        last_poke: Instant::now(),
+        sleep: Sleep::Off,
+        faded_from: None,
+        want_volume: 1.0,
+        want_speed: 1.0,
+        volume_saved_at: None,
+        comments: Rc::new(VecModel::default()),
+        comments_for: String::new(),
+        comments_sort: "top".into(),
+        comments_next: None,
+        chapters: Vec::new(),
+        last_tab: String::new(),
+        retried: None,
+    });
+    static TICK: slint::Timer = slint::Timer::default();
+    static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+}
+
+fn p() -> Player<'static> {
+    ui().global::<Player>()
+}
+
+// ── starting up ─────────────────────────────────────────────────────────────
+
+pub fn init(window: &AppWindow) {
+    match Mpv::new() {
+        Ok(m) => {
+            let m = Arc::new(m);
+            for (name, f) in [
+                ("time-pos", PropFormat::Double),
+                ("duration", PropFormat::Double),
+                ("pause", PropFormat::Flag),
+                ("paused-for-cache", PropFormat::Flag),
+                ("demuxer-cache-time", PropFormat::Double),
+                ("volume", PropFormat::Double),
+                ("mute", PropFormat::Flag),
+                ("speed", PropFormat::Double),
+                ("dwidth", PropFormat::Int),
+                ("dheight", PropFormat::Int),
+            ] {
+                m.observe(0, name, f);
+            }
+            let events = m.clone();
+            std::thread::Builder::new()
+                .name("tubcal-mpv".into())
+                .spawn(move || listen(events))
+                .expect("the mpv event thread");
+            let _ = MPV.set(m);
+        }
+        Err(e) => eprintln!("tubcal: mpv isn't available: {e}"),
+    }
+
+    let weak = window.as_weak();
+    let _ = window.window().set_rendering_notifier(move |state, api| match state {
+        slint::RenderingState::RenderingSetup => {
+            if let (slint::GraphicsAPI::NativeOpenGL { get_proc_address }, Some(m)) = (api, mpv()) {
+                match GlRender::new(m, get_proc_address) {
+                    Ok(r) => RENDER.with(|x| *x.borrow_mut() = Some(r)),
+                    Err(e) => eprintln!("tubcal: {e}"),
+                }
+            }
+        }
+        slint::RenderingState::BeforeRendering => {
+            let Some(w) = weak.upgrade() else { return };
+            let pl = w.global::<Player>();
+            if !pl.get_active() {
+                render::FRAME_WAITING.store(false, std::sync::atomic::Ordering::Release);
+                return;
+            }
+            let scale = w.window().scale_factor();
+            let (vw, vh) = (pl.get_view_width() * scale, pl.get_view_height() * scale);
+            if vw < 8.0 || vh < 8.0 {
+                return;
+            }
+            let made = RENDER.with(|r| r.borrow_mut().as_mut().map(|r| r.draw(vw.round() as u32, vh.round() as u32)));
+            if let Some(Some((tex, (tw, th)))) = made {
+                let img = unsafe {
+                    slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(tex, (tw, th).into())
+                }
+                .origin(slint::BorrowedOpenGLTextureOrigin::TopLeft)
+                .build();
+                pl.set_frame(img);
+            }
+        }
+        slint::RenderingState::AfterRendering => {
+            RENDER.with(|r| {
+                if let Some(r) = r.borrow().as_ref() {
+                    r.swapped();
+                }
+            });
+        }
+        slint::RenderingState::RenderingTeardown => {
+            RENDER.with(|r| r.borrow_mut().take());
+        }
+        _ => {}
+    });
+
+    let pl = window.global::<Player>();
+    pl.on_toggle_pause(toggle_pause);
+    pl.on_seek(|t| seek_to(t as f64));
+    pl.on_seek_by(|d| seek_by(d as f64));
+    pl.on_set_volume(|v| set_volume(v as f64));
+    pl.on_toggle_mute(toggle_mute);
+    pl.on_set_speed(|s| set_speed(s as f64));
+    pl.on_pick_quality(|k| pick_quality(&k));
+    pl.on_pick_subtitle(|k| pick_subtitle(&k));
+    pl.on_next(|| {
+        next();
+    });
+    pl.on_close(close);
+    pl.on_expand(|| p().set_expanded(true));
+    pl.on_minimize(minimize);
+    pl.on_toggle_fullscreen(toggle_fullscreen);
+    pl.on_set_sleep(|k| set_sleep(&k));
+    pl.on_step_chapter(step_chapter);
+    pl.on_retry(retry);
+    pl.on_sort_comments(|k| load_comments(&k, false));
+    pl.on_more_comments(|| {
+        let sort = S.with(|s| s.borrow().comments_sort.clone());
+        load_comments(&sort, true)
+    });
+    pl.on_toggle_replies(|id| toggle_replies(&id));
+    pl.on_link(|l| link(&l));
+    pl.on_copy_link(copy_link);
+    pl.on_open_on_web(open_on_web);
+    pl.on_toggle_subscribe(toggle_subscribe);
+    pl.on_toggle_save(|| {
+        if let Some(id) = current_id() {
+            crate::actions::toggle_save(&id);
+        }
+    });
+    pl.on_play_queued(|i| {
+        let item = S.with(|s| {
+            let mut s = s.borrow_mut();
+            let i = i as usize;
+            (i < s.queue.len()).then(|| s.queue.remove(i))
+        });
+        if let Some(item) = item {
+            play(item, None);
+        }
+    });
+    pl.on_unqueue(|i| {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            if (i as usize) < s.queue.len() {
+                s.queue.remove(i as usize);
+            }
+        });
+        show_queue();
+    });
+    pl.on_poke(|| {
+        S.with(|s| s.borrow_mut().last_poke = Instant::now());
+        p().set_controls_shown(true);
+    });
+    pl.set_comments(ModelRc::from(S.with(|s| s.borrow().comments.clone())));
+
+    TICK.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(100), tick));
+}
+
+/// The server's settings arrived: the speed and volume you play at.
+pub fn settings_changed() {
+    let vol = store::setting_f("player_volume", 1.0).clamp(0.0, 1.0);
+    let speed = store::setting_f("playback_rate", 1.0).clamp(0.25, 4.0);
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.want_volume = vol;
+        s.want_speed = speed;
+    });
+    if let Some(m) = mpv() {
+        let _ = m.set_f64("volume", vol * 100.0);
+        let _ = m.set_f64("speed", speed);
+    }
+    let pl = p();
+    pl.set_volume(vol as f32);
+    pl.set_speed(speed as f32);
+}
+
+fn listen(m: Arc<Mpv>) {
+    loop {
+        let Some(ev) = m.wait(-1.0) else { continue };
+        match ev {
+            Event::Shutdown => break,
+            Event::Property { name, value } => {
+                let mut live = LIVE.lock().unwrap();
+                let l = live.get_or_insert_with(|| Live { speed: 1.0, volume: 100.0, ..Default::default() });
+                let num = match value {
+                    Prop::Double(d) => Some(d),
+                    Prop::Int(i) => Some(i as f64),
+                    _ => None,
+                };
+                let flag = matches!(value, Prop::Flag(true));
+                match name.as_str() {
+                    "time-pos" => l.pos = num.unwrap_or(0.0),
+                    "duration" => l.dur = num.unwrap_or(0.0),
+                    "pause" => l.paused = flag,
+                    "paused-for-cache" => l.buffering = flag,
+                    "demuxer-cache-time" => l.cache = num.unwrap_or(0.0),
+                    "volume" => l.volume = num.unwrap_or(100.0),
+                    "mute" => l.muted = flag,
+                    "speed" => l.speed = num.unwrap_or(1.0),
+                    "dwidth" => l.dw = num.unwrap_or(0.0) as i64,
+                    "dheight" => l.dh = num.unwrap_or(0.0) as i64,
+                    _ => {}
+                }
+                l.changed = true;
+                if name == "pause" {
+                    drop(live);
+                    let _ = slint::invoke_from_event_loop(move || paused_changed(flag));
+                }
+            }
+            Event::Other | Event::Seek => {}
+            ev => {
+                let _ = slint::invoke_from_event_loop(move || on_event(ev));
+            }
+        }
+    }
+}
+
+// ── what mpv says ───────────────────────────────────────────────────────────
+
+fn on_event(ev: Event) {
+    let pl = p();
+    match ev {
+        Event::FileLoaded => {
+            S.with(|s| s.borrow_mut().loaded = true);
+            pl.set_stage("Buffering".into());
+            after_load();
+        }
+        Event::PlaybackRestart => {
+            // the first frame is drawn: the picture takes over from the poster
+            pl.set_loading(false);
+            pl.set_has_frame(true);
+        }
+        Event::EndFile { reason, error } => {
+            let current = S.with(|s| s.borrow().loaded);
+            match reason {
+                EndReason::Eof if current => {
+                    post_progress(true);
+                    S.with(|s| s.borrow_mut().loaded = false);
+                    let stop_here = S.with(|s| s.borrow().sleep == Sleep::End);
+                    if stop_here {
+                        S.with(|s| s.borrow_mut().sleep = Sleep::Off);
+                        pl.set_sleep("".into());
+                        pl.set_ended(true);
+                        pl.set_paused(true);
+                    } else if !next() {
+                        pl.set_ended(true);
+                        pl.set_paused(true);
+                    }
+                }
+                EndReason::Error => {
+                    // a stream that breaks is usually back a moment later: try once
+                    // more by ourselves, from where it was
+                    let id = current_id().unwrap_or_default();
+                    let again = S.with(|s| {
+                        let mut s = s.borrow_mut();
+                        s.loaded = false;
+                        let fresh = s.retried.as_ref().is_none_or(|(rid, at)| *rid != id || at.elapsed() > Duration::from_secs(60));
+                        if fresh {
+                            s.retried = Some((id.clone(), Instant::now()));
+                        }
+                        fresh
+                    });
+                    if again && !id.is_empty() {
+                        eprintln!("tubcal: playback failed ({error}); trying once more");
+                        pl.set_stage("Reconnecting".into());
+                        retry();
+                    } else {
+                        pl.set_loading(false);
+                        if !error.is_empty() {
+                            eprintln!("tubcal: playback failed: {error}");
+                        }
+                        pl.set_error("The stream stopped. Try again, or watch it on YouTube.".into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn paused_changed(paused: bool) {
+    if paused {
+        post_progress(false);
+    }
+    p().set_paused(paused);
+}
+
+/// Ten times a second: carry mpv's state to the screen, post progress, hide
+/// the controls when the pointer rests, run the sleep timer.
+fn tick() {
+    let pl = p();
+    if !pl.get_active() {
+        return;
+    }
+    let live = {
+        let mut g = LIVE.lock().unwrap();
+        match g.as_mut() {
+            Some(l) if l.changed => {
+                l.changed = false;
+                Some(l.clone())
+            }
+            _ => None,
+        }
+    };
+    if let Some(l) = live {
+        pl.set_position(l.pos as f32);
+        if l.dur > 0.0 {
+            pl.set_duration(l.dur as f32);
+        }
+        pl.set_buffered((l.cache.max(0.0) + l.pos) as f32);
+        pl.set_buffering(l.buffering);
+        pl.set_muted(l.muted);
+        if S.with(|s| s.borrow().faded_from.is_none()) {
+            pl.set_volume((l.volume / 100.0).clamp(0.0, 1.0) as f32);
+        }
+        pl.set_speed(l.speed as f32);
+        if l.dw > 0 && l.dh > 0 {
+            let a = l.dw as f32 / l.dh as f32;
+            if (pl.get_aspect() - a).abs() > 0.01 {
+                pl.set_aspect(a);
+            }
+        }
+        // the chapter you're in
+        let title = S.with(|s| {
+            s.borrow().chapters.iter().rev().find(|(start, _, _)| l.pos + 0.25 >= *start).map(|c| c.2.clone()).unwrap_or_default()
+        });
+        if pl.get_chapter() != title.as_str() {
+            pl.set_chapter(title.into());
+        }
+        // the local map follows along, so lists and resume points are current
+        let (id, kind) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.s("id").to_string(), p.kind)).unzip());
+        if let (Some(id), Some(kind)) = (id, kind) {
+            if kind != Kind::Live && l.dur > 0.0 && S.with(|s| s.borrow().loaded) {
+                store::set_progress(&id, l.pos, l.dur);
+                if S.with(|s| s.borrow().last_post.elapsed() >= PROGRESS_EVERY) && !l.paused {
+                    post_progress(false);
+                }
+            }
+        }
+    }
+
+    // controls rest after a while when the picture is playing
+    let rest = S.with(|s| s.borrow().last_poke.elapsed() > Duration::from_millis(2600));
+    if rest && pl.get_controls_shown() && !pl.get_paused() && pl.get_has_frame() {
+        pl.set_controls_shown(false);
+    }
+
+    // the comments load when you first look at them
+    let tab = pl.get_tab().to_string();
+    let changed_tab = S.with(|s| {
+        let mut s = s.borrow_mut();
+        let c = s.last_tab != tab;
+        s.last_tab = tab.clone();
+        c
+    });
+    if changed_tab && tab == "comments" {
+        let need = S.with(|s| {
+            let s = s.borrow();
+            s.playing.as_ref().is_some_and(|p| p.kind != Kind::Anime && s.comments_for != p.vid)
+        });
+        if need {
+            load_comments("top", false);
+        }
+    }
+
+    sleep_tick();
+
+    // keep the volume you set, between runs
+    let save = S.with(|s| s.borrow().volume_saved_at.is_some_and(|t| t.elapsed() > Duration::from_secs(2)));
+    if save {
+        let v = S.with(|s| {
+            let mut s = s.borrow_mut();
+            s.volume_saved_at = None;
+            s.want_volume
+        });
+        pool::spawn(move || {
+            let _ = api().put("/settings", &json!({ "player_volume": v }));
+        });
+    }
+}
+
+// ── playing ─────────────────────────────────────────────────────────────────
+
+fn kind_of(item: &Value) -> Kind {
+    if !item.at("extra").s("stream_key").is_empty() || item.s("platform") == "anime" {
+        Kind::Anime
+    } else if item.at("extra").s("live_status") == "is_live" {
+        Kind::Live
+    } else {
+        Kind::Youtube
+    }
+}
+
+fn current_id() -> Option<String> {
+    S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.s("id").to_string()))
+}
+
+/// Play `item` now. `start`: where, or None to pick up where you left off.
+pub fn play(item: Value, start: Option<f64>) {
+    let Some(m) = mpv() else {
+        toast::bad("Videos can't play: libmpv isn't available on this computer.");
+        return;
+    };
+    post_progress(false);
+    store::remember(&item);
+    let kind = kind_of(&item);
+    let vid = store::video_id(&item);
+    let token = S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.token += 1;
+        s.loaded = false;
+        s.framed = false;
+        s.chapters.clear();
+        s.comments.set_vec(Vec::new());
+        s.comments_for.clear();
+        s.comments_next = None;
+        s.playing = Some(Playing { item: item.clone(), kind, vid: vid.clone(), streams: Vec::new(), itag: String::new(), anime: Value::Null });
+        s.token
+    });
+    let _ = m.command(&["stop"]);
+    let pl = p();
+    let extra = item.at("extra");
+    let channel = if item.s("source").is_empty() { item.s("author") } else { item.s("source") };
+    pl.set_active(true);
+    pl.set_expanded(true);
+    pl.set_item_id(item.s("id").into());
+    pl.set_kind(match kind {
+        Kind::Youtube => "youtube",
+        Kind::Live => "live",
+        Kind::Anime => "anime",
+    }
+    .into());
+    pl.set_title(item.s("title").into());
+    pl.set_channel(channel.into());
+    pl.set_channel_id(extra.s("channel_id").into());
+    pl.set_has_frame(false);
+    pl.set_loading(true);
+    pl.set_ended(false);
+    pl.set_paused(false);
+    pl.set_error("".into());
+    pl.set_stage(if kind == Kind::Anime { "Finding the episode" } else { "Finding a stream" }.into());
+    pl.set_position(0.0);
+    pl.set_duration(store::progress(item.s("id")).map(|p| p.1 as f32).unwrap_or(0.0));
+    pl.set_buffered(0.0);
+    pl.set_chapters(ModelRc::default());
+    pl.set_chapter("".into());
+    pl.set_heat_path("".into());
+    pl.set_qualities(ModelRc::default());
+    pl.set_quality("".into());
+    pl.set_subtitles(ModelRc::default());
+    pl.set_subtitle("".into());
+    pl.set_description(rich::styled(&rich::text(extra.s("description"))));
+    pl.set_stats("".into());
+    pl.set_tags(ModelRc::default());
+    pl.set_comments_note("".into());
+    pl.set_comments_off(false);
+    pl.set_saved(store::is_saved(item.s("id")));
+    pl.set_subscribed(store::sub_for(extra.s("channel_id")).is_some());
+    pl.set_channel_note("".into());
+    pl.set_channel_avatar(Default::default());
+    pl.set_controls_shown(true);
+    if pl.get_tab() == "comments" && kind == Kind::Anime {
+        pl.set_tab("about".into());
+    }
+    let resume = if start.is_none() && kind != Kind::Live { store::resume_at(item.s("id")) } else { 0.0 };
+    pl.set_resume_at(resume as f32);
+    let start = start.unwrap_or(resume);
+    // the poster, until the first frame
+    pl.set_poster(Default::default());
+    let big = item.s("thumbnail").to_string();
+    images::when(&big, Size::Large, move |img| {
+        if current_token() == token {
+            p().set_poster(img);
+        }
+    });
+    if let Some(sub) = store::sub_for(extra.s("channel_id")) {
+        images::when(sub.s("thumbnail"), Size::Face, move |img| {
+            if current_token() == token {
+                p().set_channel_avatar(img);
+            }
+        });
+    }
+    show_queue();
+
+    if kind != Kind::Anime && extra.s("live_status") == "is_upcoming" {
+        pl.set_loading(false);
+        let when = extra.i("scheduled_at").map(fmt::until).unwrap_or_else(|| "soon".into());
+        pl.set_error(format!("This starts {when}. Come back then.").into());
+        load_meta(token, vid);
+        return;
+    }
+
+    match kind {
+        Kind::Anime => {
+            let key = extra.s("stream_key").to_string();
+            pool::bg(
+                move || api().get_slow(&format!("/anime/stream/{}", seg(&key)), 90).map(|d| (key, d)),
+                move |res| {
+                    if current_token() != token {
+                        return;
+                    }
+                    match res {
+                        Ok((key, data)) => {
+                            let streams = data.list("streams").to_vec();
+                            let Some(s) = streams.first().cloned() else {
+                                fail("No source had this episode.");
+                                return;
+                            };
+                            let itag = s.s("itag").to_string();
+                            let url = stream_url(Kind::Anime, &key, &s);
+                            S.with(|st| {
+                                if let Some(pl) = st.borrow_mut().playing.as_mut() {
+                                    pl.streams = streams;
+                                    pl.itag = itag;
+                                    pl.anime = data;
+                                }
+                            });
+                            load(&url, start);
+                        }
+                        Err(e) => fail(&e),
+                    }
+                },
+            );
+        }
+        _ => {
+            let v = vid.clone();
+            pool::bg(
+                move || api().get_slow(&format!("/youtube/stream/{}", seg(&v)), 60),
+                move |res| {
+                    if current_token() != token {
+                        return;
+                    }
+                    match res {
+                        Ok(data) => {
+                            let streams = data.list("streams").to_vec();
+                            if streams.is_empty() {
+                                fail("YouTube gave no stream for this video.");
+                                return;
+                            }
+                            let cap = crate::local::get("max_height").as_i64().unwrap_or(1080);
+                            let pick = streams
+                                .iter()
+                                .find(|s| s.i("height").unwrap_or(0) <= cap)
+                                .cloned()
+                                .unwrap_or_else(|| streams[streams.len() - 1].clone());
+                            let vid = store::video_id(&S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone()).unwrap_or_default()));
+                            let url = stream_url(Kind::Youtube, &vid, &pick);
+                            let itag = pick.s("itag").to_string();
+                            set_qualities(&streams, &pick);
+                            S.with(|st| {
+                                if let Some(pl) = st.borrow_mut().playing.as_mut() {
+                                    pl.streams = streams;
+                                    pl.itag = itag;
+                                }
+                            });
+                            if let Some(d) = data.f("duration") {
+                                if d > 0.0 {
+                                    p().set_duration(d as f32);
+                                }
+                            }
+                            load(&url, start);
+                        }
+                        Err(e) => fail(&e),
+                    }
+                },
+            );
+            load_meta(token, vid);
+        }
+    }
+    record_open(&item);
+}
+
+fn current_token() -> u64 {
+    S.with(|s| s.borrow().token)
+}
+
+fn fail(msg: &str) {
+    let pl = p();
+    pl.set_loading(false);
+    pl.set_error(msg.into());
+}
+
+fn stream_url(kind: Kind, key: &str, s: &Value) -> String {
+    let itag = s.s("itag");
+    let base = if kind == Kind::Anime { "anime" } else { "youtube" };
+    if s.s("kind") == "hls" {
+        api().url(&format!("/api/{base}/hls/{}/{}.m3u8", seg(key), seg(itag)))
+    } else {
+        api().url(&format!("/api/{base}/stream/{}/data{}", seg(key), query(&[("itag", itag)])))
+    }
+}
+
+fn set_qualities(streams: &[Value], pick: &Value) {
+    let mut seen = std::collections::HashSet::new();
+    let choices: Vec<Choice> = streams
+        .iter()
+        .filter(|s| seen.insert(s.s("quality").to_string()))
+        .map(|s| Choice { key: s.s("quality").into(), label: s.s("quality").into(), note: "".into() })
+        .collect();
+    let pl = p();
+    pl.set_qualities(ModelRc::new(VecModel::from(choices)));
+    pl.set_quality(pick.s("quality").into());
+}
+
+fn load(url: &str, start: f64) {
+    let Some(m) = mpv() else { return };
+    let title = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.s("title").to_string()).unwrap_or_default());
+    let (vol, speed) = S.with(|s| {
+        let s = s.borrow();
+        (s.want_volume, s.want_speed)
+    });
+    let _ = m.set_str("force-media-title", if title.is_empty() { "Tubcal" } else { &title });
+    let _ = m.set_str("start", &if start > 0.5 { format!("{start:.2}") } else { "none".into() });
+    let _ = m.set_f64("volume", vol * 100.0);
+    let _ = m.set_f64("speed", speed);
+    let _ = m.set_str("sid", "no");
+    let _ = m.set_flag("pause", false);
+    S.with(|s| s.borrow_mut().last_post = Instant::now());
+    if let Err(e) = m.command(&["loadfile", url, "replace"]) {
+        fail(&format!("mpv wouldn't open it ({e})."));
+    }
+    // the radio and other sounds give way (one sound at a time)
+}
+
+/// Once mpv has the file: subtitles and skip cues for an episode.
+fn after_load() {
+    let Some(m) = mpv() else { return };
+    let (kind, anime) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.kind, p.anime.clone())).unwrap_or((Kind::Youtube, Value::Null)));
+    if kind != Kind::Anime {
+        return;
+    }
+    let style = store::settings().at("subtitle_style").clone();
+    let lang = if style.s("lang").is_empty() { "en".to_string() } else { style.s("lang").to_string() };
+    let show = style.get("show").and_then(Value::as_bool).unwrap_or(true);
+    let subs = anime.list("subtitles").to_vec();
+    let chosen = subs
+        .iter()
+        .position(|s| s.s("lang") == lang)
+        .or_else(|| subs.iter().position(|s| s.b("default")))
+        .or(if subs.is_empty() { None } else { Some(0) });
+    let mut choices = vec![Choice { key: "".into(), label: "Off".into(), note: "".into() }];
+    for (i, s) in subs.iter().enumerate() {
+        let label = if s.s("label").is_empty() { s.s("lang") } else { s.s("label") };
+        let flag = if Some(i) == chosen && show { "select" } else { "auto" };
+        let _ = m.command(&["sub-add", &api().url(s.s("src")), flag, label, s.s("lang")]);
+        choices.push(Choice { key: format!("{}", i + 1).into(), label: label.into(), note: s.s("lang").into() });
+    }
+    apply_sub_style(&style);
+    let pl = p();
+    pl.set_subtitles(ModelRc::new(VecModel::from(choices)));
+    pl.set_subtitle(match chosen {
+        Some(i) if show => format!("{}", i + 1).into(),
+        _ => "".into(),
+    });
+}
+
+/// The subtitle look you chose in Settings, as mpv options.
+fn apply_sub_style(style: &Value) {
+    let Some(m) = mpv() else { return };
+    let size = style.f("size").unwrap_or(1.0);
+    let _ = m.set_f64("sub-font-size", 46.0 * size);
+    if !style.s("color").is_empty() {
+        let _ = m.set_str("sub-color", style.s("color"));
+    }
+    let bg = style.f("bg").unwrap_or(0.0);
+    let bgc = if style.s("bg_color").is_empty() { "#000000" } else { style.s("bg_color") };
+    let alpha = ((bg.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    let _ = m.set_str("sub-back-color", &format!("#{alpha:02X}{}", bgc.trim_start_matches('#')));
+    let _ = m.set_str("sub-border-style", if bg > 0.0 { "background-box" } else { "outline-and-shadow" });
+    match style.s("edge") {
+        "shadow" => {
+            let _ = m.set_f64("sub-shadow-offset", 2.0);
+            let _ = m.set_f64("sub-outline-size", 0.0);
+        }
+        "outline" => {
+            let _ = m.set_f64("sub-outline-size", 2.5);
+            let _ = m.set_f64("sub-shadow-offset", 0.0);
+        }
+        _ => {
+            let _ = m.set_f64("sub-outline-size", 1.5);
+        }
+    }
+    if let Some(w) = style.f("weight") {
+        let _ = m.set_flag("sub-bold", w >= 600.0);
+    }
+    if let Some(pos) = style.f("position") {
+        // the web keeps the cue `position` % up from the bottom
+        let _ = m.set_f64("sub-pos", (100.0 - pos).clamp(0.0, 100.0));
+    }
+}
+
+fn record_open(item: &Value) {
+    if crate::local::private() {
+        return;
+    }
+    let clean: serde_json::Map<String, Value> = item.as_object().map(|o| o.iter().filter(|(k, _)| !k.starts_with('_')).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    pool::spawn(move || {
+        let _ = api().post("/history", &json!({ "item": Value::Object(clean) }));
+    });
+}
+
+fn post_progress(fin: bool) {
+    let Some((id, kind)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.s("id").to_string(), p.kind))) else { return };
+    if kind == Kind::Live || crate::local::private() {
+        return;
+    }
+    let Some((mut pos, dur)) = store::progress(&id) else { return };
+    if dur <= 0.0 {
+        return;
+    }
+    if fin && pos >= dur - 1.5 {
+        pos = dur;
+        store::set_progress(&id, pos, dur);
+    }
+    S.with(|s| s.borrow_mut().last_post = Instant::now());
+    store::refresh();
+    pool::spawn(move || {
+        let _ = api().post(
+            "/progress",
+            &json!({ "item_id": id, "position": (pos * 10.0).round() / 10.0, "duration": (dur * 10.0).round() / 10.0 }),
+        );
+    });
+}
+
+// ── the queue ───────────────────────────────────────────────────────────────
+
+pub fn enqueue(item: Value) {
+    store::remember(&item);
+    let active = p().get_active();
+    if !active {
+        play(item, None);
+        return;
+    }
+    let n = S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.queue.push(item);
+        s.queue.len()
+    });
+    show_queue();
+    toast::say(&format!("Up next{}", if n > 1 { format!(" · {n} in line") } else { String::new() }));
+}
+
+/// Play these in order: the first now, the rest lined up behind it.
+pub fn play_all(items: Vec<Value>) {
+    let mut it = items.into_iter();
+    let Some(first) = it.next() else { return };
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.queue.clear();
+        s.queue.extend(it.take(80));
+    });
+    play(first, None);
+}
+
+fn show_queue() {
+    let (rows, next) = S.with(|s| {
+        let s = s.borrow();
+        let rows: Vec<crate::Video> = s.queue.iter().map(|i| store::video(i, None)).collect();
+        (rows, s.queue.first().map(|i| i.s("title").to_string()).unwrap_or_default())
+    });
+    let pl = p();
+    pl.set_queue(store::videos(rows));
+    pl.set_next_title(next.into());
+}
+
+pub fn next() -> bool {
+    let item = S.with(|s| {
+        let mut s = s.borrow_mut();
+        (!s.queue.is_empty()).then(|| s.queue.remove(0))
+    });
+    match item {
+        Some(i) => {
+            play(i, None);
+            true
+        }
+        None => false,
+    }
+}
+
+// ── controls ────────────────────────────────────────────────────────────────
+
+pub fn toggle_pause() {
+    let Some(m) = mpv() else { return };
+    let pl = p();
+    if pl.get_ended() {
+        pl.set_ended(false);
+        if let Some(item) = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone())) {
+            play(item, Some(0.0));
+        }
+        return;
+    }
+    let _ = m.command(&["cycle", "pause"]);
+    S.with(|s| s.borrow_mut().last_poke = Instant::now());
+    pl.set_controls_shown(true);
+}
+
+pub fn seek_to(t: f64) {
+    if let Some(m) = mpv() {
+        let _ = m.command(&["seek", &format!("{:.2}", t.max(0.0)), "absolute"]);
+        p().set_position(t as f32);
+    }
+}
+
+pub fn seek_by(d: f64) {
+    if let Some(m) = mpv() {
+        let _ = m.command(&["seek", &format!("{d:.2}"), "relative"]);
+    }
+}
+
+pub fn seek_percent(pc: f64) {
+    let dur = p().get_duration() as f64;
+    if dur > 0.0 {
+        seek_to(dur * pc);
+    }
+}
+
+fn set_volume(v: f64) {
+    let v = v.clamp(0.0, 1.0);
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.want_volume = v;
+        s.volume_saved_at = Some(Instant::now());
+    });
+    if let Some(m) = mpv() {
+        let _ = m.set_f64("volume", v * 100.0);
+        if v > 0.0 {
+            let _ = m.set_flag("mute", false);
+        }
+    }
+    p().set_volume(v as f32);
+}
+
+pub fn nudge_volume(d: f64) {
+    let v = S.with(|s| s.borrow().want_volume);
+    set_volume(v + d);
+}
+
+pub fn toggle_mute() {
+    if let Some(m) = mpv() {
+        let _ = m.command(&["cycle", "mute"]);
+    }
+}
+
+pub fn set_speed(speed: f64) {
+    let speed = speed.clamp(0.25, 4.0);
+    S.with(|s| s.borrow_mut().want_speed = speed);
+    if let Some(m) = mpv() {
+        let _ = m.set_f64("speed", speed);
+    }
+    p().set_speed(speed as f32);
+    pool::spawn(move || {
+        let _ = api().put("/settings", &json!({ "playback_rate": speed }));
+    });
+}
+
+pub fn step_speed(up: bool) {
+    const STEPS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    let cur = S.with(|s| s.borrow().want_speed);
+    let i = STEPS.iter().position(|s| (s - cur).abs() < 0.01).unwrap_or(2);
+    let j = if up { (i + 1).min(STEPS.len() - 1) } else { i.saturating_sub(1) };
+    set_speed(STEPS[j]);
+    toast::say(&format!("Speed {}×", STEPS[j]));
+}
+
+fn pick_quality(label: &str) {
+    let found = S.with(|s| {
+        let s = s.borrow();
+        let pl = s.playing.as_ref()?;
+        let st = pl.streams.iter().find(|x| x.s("quality") == label)?.clone();
+        Some((pl.kind, pl.vid.clone(), st))
+    });
+    let Some((kind, vid, st)) = found else { return };
+    if kind == Kind::Anime {
+        return;
+    }
+    let pos = p().get_position() as f64;
+    let paused = p().get_paused();
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.loaded = false;
+        if let Some(pl) = s.playing.as_mut() {
+            pl.itag = st.s("itag").to_string();
+        }
+    });
+    p().set_quality(label.into());
+    load(&stream_url(kind, &vid, &st), pos);
+    if paused {
+        if let Some(m) = mpv() {
+            let _ = m.set_flag("pause", true);
+        }
+    }
+    if let Some(h) = st.i("height") {
+        crate::local::set("max_height", json!(h));
+    }
+}
+
+fn pick_subtitle(key: &str) {
+    let Some(m) = mpv() else { return };
+    if key.is_empty() {
+        let _ = m.set_str("sid", "no");
+    } else {
+        let _ = m.set_str("sid", key);
+    }
+    p().set_subtitle(key.into());
+}
+
+pub fn cycle_subtitle() {
+    let pl = p();
+    let subs = pl.get_subtitles();
+    if subs.row_count() < 2 {
+        return;
+    }
+    let cur = pl.get_subtitle();
+    let i = (0..subs.row_count()).position(|i| subs.row_data(i).is_some_and(|c| c.key == cur)).unwrap_or(0);
+    let next = subs.row_data((i + 1) % subs.row_count()).unwrap();
+    pick_subtitle(&next.key);
+    toast::say(&format!("Subtitles: {}", next.label));
+}
+
+pub fn close() {
+    post_progress(false);
+    if let Some(m) = mpv() {
+        let _ = m.command(&["stop"]);
+    }
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.playing = None;
+        s.loaded = false;
+        s.token += 1;
+    });
+    let pl = p();
+    if pl.get_fullscreen() {
+        toggle_fullscreen();
+    }
+    pl.set_active(false);
+    pl.set_expanded(false);
+    pl.set_has_frame(false);
+}
+
+pub fn minimize() {
+    let pl = p();
+    if pl.get_fullscreen() {
+        toggle_fullscreen();
+    }
+    pl.set_expanded(false);
+}
+
+pub fn toggle_fullscreen() {
+    let pl = p();
+    let on = !pl.get_fullscreen();
+    if on {
+        pl.set_expanded(true);
+    }
+    pl.set_fullscreen(on);
+    ui().window().set_fullscreen(on);
+}
+
+fn step_chapter(dir: i32) {
+    let pos = p().get_position() as f64;
+    let target = S.with(|s| {
+        let s = s.borrow();
+        if dir > 0 {
+            s.chapters.iter().find(|c| c.0 > pos + 1.0).map(|c| c.0)
+        } else {
+            let cur = s.chapters.iter().rposition(|c| c.0 <= pos + 0.5)?;
+            // a few seconds in, "back" goes to this chapter's start
+            if pos - s.chapters[cur].0 > 3.0 { Some(s.chapters[cur].0) } else { s.chapters.get(cur.saturating_sub(1)).map(|c| c.0) }
+        }
+    });
+    if let Some(t) = target {
+        seek_to(t);
+    }
+}
+
+fn retry() {
+    let item = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone()));
+    if let Some(item) = item {
+        let pos = p().get_position() as f64;
+        play(item, Some(pos));
+    }
+}
+
+pub fn is_active() -> bool {
+    p().get_active()
+}
+
+// ── the sleep timer ─────────────────────────────────────────────────────────
+
+fn set_sleep(k: &str) {
+    let pl = p();
+    let sleep = match k {
+        "off" => Sleep::Off,
+        "end" => Sleep::End,
+        m => match m.parse::<u64>() {
+            Ok(min) => Sleep::At(Instant::now() + Duration::from_secs(min * 60)),
+            Err(_) => Sleep::Off,
+        },
+    };
+    restore_fade();
+    S.with(|s| s.borrow_mut().sleep = sleep);
+    pl.set_sleep(match sleep {
+        Sleep::Off => "".into(),
+        Sleep::End => "end".into(),
+        Sleep::At(_) => format!("{k} min").into(),
+    });
+    toast::say(match sleep {
+        Sleep::Off => "Sleep timer off",
+        Sleep::End => "Stops when this ends",
+        Sleep::At(_) => "Sleep timer set",
+    });
+}
+
+fn restore_fade() {
+    let from = S.with(|s| s.borrow_mut().faded_from.take());
+    if let (Some(v), Some(m)) = (from, mpv()) {
+        let _ = m.set_f64("volume", v * 100.0);
+    }
+}
+
+fn sleep_tick() {
+    let Sleep::At(deadline) = S.with(|s| s.borrow().sleep) else { return };
+    let pl = p();
+    let now = Instant::now();
+    if now >= deadline {
+        if let Some(m) = mpv() {
+            let _ = m.set_flag("pause", true);
+        }
+        restore_fade();
+        S.with(|s| s.borrow_mut().sleep = Sleep::Off);
+        pl.set_sleep("".into());
+        post_progress(false);
+        return;
+    }
+    let left = (deadline - now).as_secs_f64();
+    let mins = (left / 60.0).ceil() as i64;
+    let label = if left < 60.0 { format!("{}s", left.ceil() as i64) } else { format!("{mins} min") };
+    if pl.get_sleep() != label.as_str() {
+        pl.set_sleep(label.into());
+    }
+    // fade out over the last twelve seconds
+    if left < FADE {
+        let base = S.with(|s| {
+            let mut s = s.borrow_mut();
+            let v = s.want_volume;
+            *s.faded_from.get_or_insert(v)
+        });
+        if let Some(m) = mpv() {
+            let _ = m.set_f64("volume", base * 100.0 * (left / FADE));
+        }
+    }
+}
+
+// ── about the video: chapters, the ridge, the description ──────────────────
+
+fn load_meta(token: u64, vid: String) {
+    if vid.is_empty() {
+        return;
+    }
+    p().set_meta_loading(true);
+    pool::bg(
+        move || api().get_slow(&format!("/youtube/video/{}", seg(&vid)), 60),
+        move |res| {
+            if current_token() != token {
+                return;
+            }
+            let pl = p();
+            pl.set_meta_loading(false);
+            let Ok(meta) = res else { return };
+            // chapters
+            let chs: Vec<(f64, f64, String)> = meta
+                .list("chapters")
+                .iter()
+                .map(|c| (c.f("start").unwrap_or(0.0), c.f("end").unwrap_or(0.0), c.s("title").to_string()))
+                .collect();
+            let rows: Vec<Chapter> = chs
+                .iter()
+                .map(|(s, e, t)| Chapter { start: *s as f32, end: *e as f32, title: t.into(), time: fmt::length(*s).replace("", "").into() })
+                .map(|mut c| {
+                    if c.time.is_empty() {
+                        c.time = "0:00".into();
+                    }
+                    c
+                })
+                .collect();
+            S.with(|s| s.borrow_mut().chapters = chs);
+            pl.set_chapters(ModelRc::new(VecModel::from(rows)));
+            // the most-replayed ridge
+            let heat: Vec<f64> = meta.list("heatmap").iter().filter_map(Value::as_f64).collect();
+            pl.set_heat_path(ridge(&heat).into());
+            // words
+            if !meta.s("description").is_empty() {
+                pl.set_description(rich::styled(&rich::text(meta.s("description"))));
+            }
+            let mut stats = Vec::new();
+            if let Some(v) = meta.i("view_count") {
+                stats.push(format!("{} views", fmt::grouped(v)));
+            }
+            if let Some(l) = meta.i("like_count") {
+                stats.push(format!("{} likes", fmt::grouped(l)));
+            }
+            if let Some(t) = meta.i("published_at") {
+                stats.push(fmt::long_date(t));
+            }
+            pl.set_stats(stats.join("  ·  ").into());
+            let tags: Vec<SharedString> = meta.list("tags").iter().filter_map(Value::as_str).take(12).map(SharedString::from).collect();
+            pl.set_tags(ModelRc::new(VecModel::from(tags)));
+            if let Some(n) = meta.i("channel_followers") {
+                pl.set_channel_note(format!("{} subscribers", fmt::count(n)).into());
+            }
+            if let Some(n) = meta.i("comment_count") {
+                pl.set_comments_note(format!("{} comments", fmt::grouped(n)).into());
+            }
+            if pl.get_title().is_empty() {
+                pl.set_title(meta.s("title").into());
+            }
+            if pl.get_channel().is_empty() {
+                pl.set_channel(meta.s("author").into());
+            }
+            let cid = meta.s("channel_id").to_string();
+            if pl.get_channel_id().is_empty() && !cid.is_empty() {
+                pl.set_channel_id(cid.as_str().into());
+                pl.set_subscribed(store::sub_for(&cid).is_some());
+            }
+            if meta.s("live_status") == "is_live" {
+                pl.set_kind("live".into());
+            }
+            // the channel's face, when it isn't one you follow
+            if store::sub_for(&cid).is_none() && !cid.is_empty() {
+                pool::bg(
+                    move || api().get(&format!("/youtube/channel/{}/about", seg(&cid))),
+                    move |res| {
+                        if let Ok(about) = res {
+                            images::when(about.s("thumbnail"), Size::Face, move |img| {
+                                if current_token() == token {
+                                    p().set_channel_avatar(img);
+                                }
+                            });
+                        }
+                    },
+                );
+            }
+        },
+    );
+}
+
+/// The heatmap as a smooth ridge on a 1000×100 box.
+fn ridge(values: &[f64]) -> String {
+    if values.len() < 2 {
+        return String::new();
+    }
+    let n = values.len() as f64;
+    let mut d = String::from("M 0 100");
+    for (i, v) in values.iter().enumerate() {
+        let x = (i as f64 + 0.5) / n * 1000.0;
+        let y = 100.0 - v.clamp(0.0, 1.0) * 92.0;
+        d.push_str(&format!(" L {x:.1} {y:.1}"));
+    }
+    d.push_str(" L 1000 100 Z");
+    d
+}
+
+// ── comments ────────────────────────────────────────────────────────────────
+
+fn comment_row(c: &Value, depth: i32, vid: &str) -> Comment {
+    let likes = c.i("score").filter(|n| *n > 0).map(fmt::count).unwrap_or_default();
+    let avatar_url = c.s("author_thumb").to_string();
+    Comment {
+        id: c.s("id").into(),
+        author: c.s("author").into(),
+        author_id: c.s("author_id").into(),
+        avatar: images::get(&avatar_url, Size::Face),
+        avatar_url: avatar_url.into(),
+        body: rich::styled(&rich::html(c.s("body_html"), vid)),
+        when: fmt::ago(c.i("created_at").unwrap_or(0)).into(),
+        likes: likes.into(),
+        replies: c.i("reply_count").unwrap_or(0) as i32,
+        reply_token: c.s("reply_token").into(),
+        owner: c.b("is_owner"),
+        pinned: c.b("is_pinned"),
+        hearted: c.b("hearted"),
+        edited: c.b("edited"),
+        depth,
+        open: false,
+        loading: false,
+    }
+}
+
+fn set_comment_avatar(c: &mut Comment, url: &str, img: &slint::Image) -> bool {
+    if c.avatar_url == url {
+        c.avatar = img.clone();
+        true
+    } else {
+        false
+    }
+}
+
+fn load_comments(sort: &str, more: bool) {
+    let Some((vid, token)) = S.with(|s| s.borrow().playing.as_ref().map(|p| p.vid.clone())).map(|v| (v, current_token())) else {
+        return;
+    };
+    let cont = if more { S.with(|s| s.borrow().comments_next.clone()) } else { None };
+    if more && cont.is_none() {
+        return;
+    }
+    let pl = p();
+    pl.set_comments_loading(true);
+    pl.set_comments_sort(sort.into());
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.comments_sort = sort.to_string();
+        s.comments_for = vid.clone();
+        if !more {
+            s.comments.set_vec(Vec::new());
+            images::watch_model(&s.comments, set_comment_avatar);
+        }
+    });
+    let sort = sort.to_string();
+    pool::bg(
+        move || {
+            let mut q = vec![("sort", sort.as_str())];
+            if let Some(c) = cont.as_deref() {
+                q.push(("continuation", c));
+            }
+            api().get_slow(&format!("/youtube/comments/{}{}", seg(&vid), query(&q)), 40).map(|d| (vid, d))
+        },
+        move |res| {
+            if current_token() != token {
+                return;
+            }
+            let pl = p();
+            pl.set_comments_loading(false);
+            match res {
+                Ok((vid, d)) => {
+                    if d.b("disabled") {
+                        pl.set_comments_off(true);
+                        pl.set_tab("about".into());
+                        return;
+                    }
+                    let next = d.get("continuation").and_then(Value::as_str).map(str::to_string);
+                    pl.set_comments_more(next.is_some());
+                    if let Some(n) = d.i("count") {
+                        pl.set_comments_note(format!("{} comments", fmt::grouped(n)).into());
+                    }
+                    S.with(|s| {
+                        let mut s = s.borrow_mut();
+                        s.comments_next = next;
+                        for c in d.list("comments") {
+                            s.comments.push(comment_row(c, 0, &vid));
+                        }
+                    });
+                }
+                Err(e) => toast::bad(&e),
+            }
+        },
+    );
+}
+
+fn toggle_replies(id: &str) {
+    let model = S.with(|s| s.borrow().comments.clone());
+    let Some(i) = (0..model.row_count()).find(|i| model.row_data(*i).is_some_and(|c| c.id == id)) else { return };
+    let mut row = model.row_data(i).unwrap();
+    if row.open {
+        // fold: take its replies out
+        while i + 1 < model.row_count() && model.row_data(i + 1).is_some_and(|c| c.depth > 0) {
+            model.remove(i + 1);
+        }
+        row.open = false;
+        model.set_row_data(i, row);
+        return;
+    }
+    row.loading = true;
+    let token_str = row.reply_token.to_string();
+    model.set_row_data(i, row);
+    let vid = S.with(|s| s.borrow().playing.as_ref().map(|p| p.vid.clone())).unwrap_or_default();
+    let id = id.to_string();
+    let token = current_token();
+    pool::bg(
+        move || api().get_slow(&format!("/youtube/comments/{}/replies{}", seg(&vid), query(&[("token", &token_str)])), 40).map(|d| (vid, d)),
+        move |res| {
+            if current_token() != token {
+                return;
+            }
+            let model = S.with(|s| s.borrow().comments.clone());
+            let Some(i) = (0..model.row_count()).find(|i| model.row_data(*i).is_some_and(|c| c.id == id)) else { return };
+            let mut row = model.row_data(i).unwrap();
+            row.loading = false;
+            match res {
+                Ok((vid, d)) => {
+                    let list = if d.is_array() { d.as_array().cloned().unwrap_or_default() } else { d.list("comments").to_vec() };
+                    for (k, c) in list.iter().enumerate() {
+                        model.insert(i + 1 + k, comment_row(c, 1, &vid));
+                    }
+                    row.open = true;
+                }
+                Err(e) => toast::bad(&e),
+            }
+            model.set_row_data(i, row);
+        },
+    );
+}
+
+// ── links, sharing ──────────────────────────────────────────────────────────
+
+fn link(l: &str) {
+    if let Some(t) = l.strip_prefix("t:") {
+        if let Ok(t) = t.parse::<f64>() {
+            seek_to(t);
+        }
+        return;
+    }
+    // another YouTube video plays here
+    if let Ok(u) = url::Url::parse(l) {
+        let host = u.host_str().unwrap_or("").trim_start_matches("www.").trim_start_matches("m.");
+        let id = match host {
+            "youtube.com" if u.path() == "/watch" => u.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.to_string()),
+            "youtu.be" => u.path_segments().and_then(|mut s| s.next()).map(str::to_string),
+            "youtube.com" if u.path().starts_with("/shorts/") || u.path().starts_with("/live/") => {
+                u.path_segments().and_then(|mut s| s.nth(1)).map(str::to_string)
+            }
+            _ => None,
+        };
+        if let Some(id) = id.filter(|i| i.len() == 11) {
+            let t = u.query_pairs().find(|(k, _)| k == "t").and_then(|(_, v)| v.trim_end_matches('s').parse::<f64>().ok());
+            open_video(&id, t);
+            return;
+        }
+        if u.path().starts_with("/@") && host == "youtube.com" {
+            crate::actions::open_web(l);
+            return;
+        }
+    }
+    crate::actions::open_web(l);
+}
+
+/// A video known only by its id: its details first, then it plays.
+pub fn open_video(id: &str, t: Option<f64>) {
+    let id = id.to_string();
+    let thumb = format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg");
+    pool::bg(
+        {
+            let id = id.clone();
+            move || api().get_slow(&format!("/youtube/video/{}", seg(&id)), 60)
+        },
+        move |res| {
+            let meta = res.unwrap_or_default();
+            let mut extra = json!({ "video_id": id, "channel_id": meta.s("channel_id") });
+            if !meta.s("live_status").is_empty() && meta.s("live_status") != "not_live" {
+                extra["live_status"] = json!(meta.s("live_status"));
+            }
+            if let Some(d) = meta.f("duration") {
+                extra["length_seconds"] = json!(d);
+            }
+            let item = json!({
+                "id": format!("yt:{id}"),
+                "platform": "youtube",
+                "title": meta.s("title"),
+                "url": format!("https://www.youtube.com/watch?v={id}"),
+                "thumbnail": thumb,
+                "source": meta.s("author"),
+                "published_at": meta.i("published_at").unwrap_or(0),
+                "extra": extra,
+            });
+            play(item, t);
+        },
+    );
+}
+
+fn web_link(with_time: bool) -> Option<String> {
+    let (item, kind, vid) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.clone(), p.kind, p.vid.clone())))?;
+    let t = p().get_position() as i64;
+    if kind == Kind::Anime {
+        let u = item.s("url");
+        return (u.starts_with("https://") || u.starts_with("http://")).then(|| u.to_string());
+    }
+    Some(if with_time && t > 3 && kind != Kind::Live { format!("https://youtu.be/{vid}?t={t}") } else { format!("https://youtu.be/{vid}") })
+}
+
+fn copy_link() {
+    if let Some(l) = web_link(true) {
+        crate::actions::copy(&l);
+        toast::say("Link copied, at this moment");
+    }
+}
+
+fn open_on_web() {
+    if let Some(l) = web_link(true) {
+        if let Some(m) = mpv() {
+            let _ = m.set_flag("pause", true);
+        }
+        crate::actions::open_web(&l);
+    }
+}
+
+fn toggle_subscribe() {
+    let pl = p();
+    let cid = pl.get_channel_id().to_string();
+    if cid.is_empty() {
+        return;
+    }
+    pl.set_sub_busy(true);
+    let name = pl.get_channel().to_string();
+    crate::actions::toggle_follow(&cid.clone(), &name, move |now| {
+        let pl = p();
+        pl.set_sub_busy(false);
+        if pl.get_channel_id() == cid.as_str() {
+            pl.set_subscribed(now);
+        }
+    });
+}
+
+/// The saved flag on the playing item, after a save anywhere.
+pub fn saved_changed(id: &str) {
+    if current_id().as_deref() == Some(id) {
+        p().set_saved(store::is_saved(id));
+    }
+}
+
+pub fn clipboard_set(text: &str) -> bool {
+    CLIPBOARD.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        c.as_mut().is_some_and(|c| c.set_text(text.to_string()).is_ok())
+    })
+}
+
+/// Before the app quits: the last progress, synchronously.
+pub fn shutdown() {
+    let Some((id, kind)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.s("id").to_string(), p.kind))) else { return };
+    if kind == Kind::Live {
+        return;
+    }
+    if let Some((pos, dur)) = store::progress(&id) {
+        if dur > 0.0 && !crate::local::private() {
+            let _ = api().post("/progress", &json!({ "item_id": id, "position": pos, "duration": dur }));
+        }
+    }
+}

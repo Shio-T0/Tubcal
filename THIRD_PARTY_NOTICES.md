@@ -119,6 +119,27 @@ for the `Levenshtein` package; it contains none of that package's code.
 The phone UI's bundle gets its own `legal/third-party-licenses.txt`, built by the
 same `frontend/src/build/legal.mjs`.
 
+## The desktop app (`desktop/`)
+
+A Rust program that talks to Tubcal's local server, as the web pages do. It
+bundles two pieces of artwork:
+- The icons in `desktop/ui/icons/` are from [Lucide](https://lucide.dev): ISC
+  licence, © Lucide Contributors, with parts © Cole Bemis (Feather, MIT).
+- `desktop/ui/fonts/GildaDisplay-Regular.ttf` is
+  [Gilda Display](https://github.com/etunni/gilda-display) by Eduardo Tunni: SIL Open
+  Font License 1.1, whose text is in `desktop/ui/fonts/GildaDisplay-OFL.txt`. It is
+  unmodified, and is compiled into the program.
+
+Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
+`Cargo.lock` lists every version):
+- [Slint](https://slint.dev): the interface toolkit, used here under its GPL-3.0
+  licence.
+- libmpv2-sys: MIT or Apache-2.0; bindings to libmpv. Videos play in
+  [mpv](https://mpv.io)'s library (GPL-2.0-or-later or LGPL-2.1-or-later, by build),
+  which you install yourself; the program links to it and doesn't ship it.
+- ureq, url, serde, serde_json, image, glow, chrono, sha2, arboard, open, libc and
+  anyhow: MIT or Apache-2.0 (some also Unlicense or Zlib).
+
 ## Other services
 
 - The opening themes on a title page come from [AnimeThemes](https://animethemes.moe).

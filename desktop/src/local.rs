@@ -1,0 +1,123 @@
+//! What the app keeps for itself on this computer: which uploads you've seen,
+//! and how it looks. Nothing here names a video; the server keeps your history.
+
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+pub fn state_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("XDG_STATE_HOME") {
+        if !d.is_empty() {
+            return PathBuf::from(d).join("tubcal");
+        }
+    }
+    if cfg!(windows) {
+        if let Ok(d) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(d).join("Tubcal");
+        }
+    }
+    home().join(".local/state/tubcal")
+}
+
+pub fn cache_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("XDG_CACHE_HOME") {
+        if !d.is_empty() {
+            return PathBuf::from(d).join("tubcal");
+        }
+    }
+    if cfg!(windows) {
+        if let Ok(d) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(d).join("Tubcal").join("cache");
+        }
+    }
+    home().join(".cache/tubcal")
+}
+
+pub fn home() -> PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+thread_local! {
+    static STATE: RefCell<Value> = RefCell::new(load());
+}
+
+fn path() -> PathBuf {
+    state_dir().join("desktop.json")
+}
+
+fn load() -> Value {
+    std::fs::read_to_string(path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+fn save(v: &Value) {
+    let dir = state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let tmp = dir.join("desktop.json.tmp");
+    if std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, path());
+    }
+}
+
+/// A private session (`TUBCAL_PRIVATE=1`): nothing you play is recorded.
+pub fn private() -> bool {
+    std::env::var("TUBCAL_PRIVATE").is_ok_and(|v| v == "1") || get("private").as_bool() == Some(true)
+}
+
+pub fn get(key: &str) -> Value {
+    STATE.with(|s| s.borrow().get(key).cloned().unwrap_or(Value::Null))
+}
+
+pub fn set(key: &str, value: Value) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s[key] = value;
+        save(&s);
+    });
+}
+
+// ── what's new ──────────────────────────────────────────────────────────────
+//
+// An upload is new until you've played any of it or opened its channel since it
+// came out. The first run counts the last three days as new.
+
+const FIRST_WINDOW: i64 = 3 * 86400;
+
+fn seen() -> Value {
+    let v = get("seen");
+    if v.get("base").and_then(Value::as_i64).is_some() {
+        return v;
+    }
+    let fresh = json!({ "base": crate::fmt::now() - FIRST_WINDOW, "ch": {} });
+    set("seen", fresh.clone());
+    fresh
+}
+
+/// When a channel was last looked at (or everything was, if that's later).
+pub fn seen_since(channel_id: &str) -> i64 {
+    let v = seen();
+    let base = v["base"].as_i64().unwrap_or(0);
+    let ch = v["ch"].get(channel_id).and_then(Value::as_i64).unwrap_or(0);
+    base.max(ch)
+}
+
+pub fn mark_seen(channel_id: Option<&str>) {
+    let mut v = seen();
+    let now = crate::fmt::now();
+    match channel_id {
+        Some(id) => v["ch"][id] = json!(now),
+        None => v = json!({ "base": now, "ch": {} }),
+    }
+    set("seen", v);
+}

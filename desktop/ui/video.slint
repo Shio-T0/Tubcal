@@ -1,0 +1,443 @@
+// How a video looks wherever it's listed: a tile in a grid, a row in a list,
+// the large card at the top of Today, a channel's face.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Video, Channel, Playlist, Act } from "data.slint";
+import { Tap, Icon, IconButton, Avatar, Progress, FocusRing, Kicker, Pill, Dot, Card } from "widgets.slint";
+
+// Live, scheduled, or the running time, in the corner of a picture.
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> live;
+    in property <bool> soon;
+    height: 20px;
+    width: lay.preferred-width;
+    border-radius: 4px;
+    background: live ? Theme.shu : soon ? #3c4652e6 : #000000b3;
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 5px;
+        if root.live: VerticalLayout {
+            alignment: center;
+            Dot { tint: #fff; pulse: true; }
+        }
+        Text {
+            text: root.live || root.soon ? root.text.to-uppercase() : root.text;
+            color: #fff;
+            font-size: root.live || root.soon ? 9.5px : Theme.t-tiny;
+            font-weight: 600;
+            letter-spacing: root.live || root.soon ? 1px : 0px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The picture of a video, with its badges, progress and the two hover actions.
+export component Picture inherits Rectangle {
+    in property <Video> v;
+    in property <bool> hovered;
+    in property <bool> actions: true;
+    in property <length> radius: Theme.radius-l;
+    border-radius: radius;
+    clip: true;
+    background: Theme.sunken;
+    Image {
+        source: root.v.thumb;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        opacity: root.v.watched && !root.hovered ? 0.55 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.hovered ? 1.035 : 1;
+        animate opacity { duration: Theme.calm; }
+        animate transform-scale { duration: Theme.slow; easing: ease-out; }
+    }
+    // a soft shade at the foot, so the badges sit on something
+    Rectangle {
+        y: parent.height * 0.6;
+        height: parent.height * 0.4;
+        background: @linear-gradient(180deg, #00000000 0%, #00000040 100%);
+    }
+    if root.v.live == 1 || root.v.live == 2: Badge {
+        x: 8px;
+        y: 8px;
+        text: root.v.live-label;
+        live: root.v.live == 1;
+        soon: root.v.live == 2;
+    }
+    if root.v.live == 0 && !root.v.length.is-empty: Badge {
+        x: parent.width - self.width - 8px;
+        y: parent.height - self.height - 8px - (root.v.progress > 0 ? 3px : 0px);
+        text: root.v.length;
+    }
+    if root.v.watched && root.v.live == 0: Rectangle {
+        x: 8px;
+        y: parent.height - self.height - 8px - 3px;
+        width: wl.preferred-width + 14px;
+        height: 20px;
+        border-radius: 4px;
+        background: #000000b3;
+        wl := Text {
+            text: "Watched";
+            color: #fff;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.v.progress > 0: Progress {
+        y: parent.height - self.height;
+        width: parent.width;
+        value: root.v.progress;
+        tint: root.v.watched ? #a7b391 : #ece7dd;
+    }
+    if root.actions: HorizontalLayout {
+        x: parent.width - self.width - 6px;
+        y: 6px;
+        width: self.preferred-width;
+        height: 30px;
+        spacing: 4px;
+        opacity: root.hovered || root.v.saved ? 1 : 0;
+        animate opacity { duration: Theme.calm; }
+        if root.hovered && root.v.live != 2: IconButton {
+            size: 30px;
+            icon-size: 16px;
+            icon: Icons.list-plus;
+            label: "Play next";
+            tint: #fff;
+            hover-bg: #000000a0;
+            Rectangle {
+                z: -1;
+                border-radius: 15px;
+                background: #00000080;
+            }
+            clicked => { Act.queue(root.v.id); }
+        }
+        IconButton {
+            size: 30px;
+            icon-size: 16px;
+            icon: root.v.saved ? Icons.bookmark-fill : Icons.bookmark;
+            label: root.v.saved ? "Saved" : "Save";
+            tint: #fff;
+            hover-bg: #000000a0;
+            Rectangle {
+                z: -1;
+                border-radius: 15px;
+                background: #00000080;
+            }
+            clicked => { Act.toggle-save(root.v.id); }
+        }
+    }
+}
+
+// The channel's name, a link to its page.
+export component ChannelLink inherits Tap {
+    in property <string> name;
+    in property <string> channel-id;
+    in property <color> tint: Theme.ink-2;
+    in property <length> font-size: Theme.t-small;
+    width: min(t.preferred-width, self.max-width);
+    height: t.preferred-height;
+    active: !root.channel-id.is-empty;
+    clicked => { Act.open-channel(root.channel-id); }
+    t := Text {
+        width: parent.width;
+        text: root.name;
+        color: root.hovered ? Theme.ink : root.tint;
+        font-size: root.font-size;
+        overflow: elide;
+    }
+}
+
+// The channel's face and name, and when: the line under a title.
+component Byline inherits HorizontalLayout {
+    in property <Video> v;
+    in property <bool> channel: true;
+    in property <length> max-name: 200px;
+    in property <bool> faces: true;
+    spacing: 7px;
+    if root.v.fresh: VerticalLayout {
+        alignment: center;
+        Dot { }
+    }
+    if root.channel && root.faces && !root.v.channel.is-empty: VerticalLayout {
+        alignment: center;
+        Avatar { source: root.v.face; name: root.v.channel; size: 18px; }
+    }
+    if root.channel && !root.v.channel.is-empty: ChannelLink {
+        name: root.v.channel;
+        channel-id: root.v.channel-id;
+        max-width: root.max-name;
+    }
+    Text {
+        text: (root.channel && !root.v.channel.is-empty && !root.v.meta.is-empty ? "·  " : "") + root.v.meta;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+// A video in a grid.
+export component VideoTile inherits Tap {
+    in property <Video> v;
+    in property <bool> channel: true;
+    // the picture, then two lines of title and one of channel, always: every tile
+    // in a row is the same height
+    out property <length> text-height: 70px;
+    height: self.width * 9 / 16 + 12px + self.text-height;
+    accessible-role: button;
+    accessible-label: root.v.title;
+    clicked => { Act.play(root.v.id); }
+    lay := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        spacing: 12px;
+        Picture {
+            v: root.v;
+            hovered: root.hovered;
+            height: root.width * 9 / 16;
+            FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+        }
+        VerticalLayout {
+            spacing: 7px;
+            height: root.text-height;
+            alignment: start;
+            Text {
+                text: root.v.title;
+                color: root.v.watched && !root.hovered ? Theme.ink-2 : Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+                vertical-alignment: top;
+            }
+            Byline { v: root.v; channel: root.channel; max-name: root.width * 0.6; }
+        }
+    }
+}
+
+// Videos in an even grid that fills the width. `rows` keeps it to that many
+// rows (a shelf); the rest are cut off rather than wrapped.
+export component VideoGrid inherits Rectangle {
+    in property <[Video]> items;
+    in property <length> min-tile: 250px;
+    in property <length> gap: 24px;
+    in property <length> row-gap: 28px;
+    in property <bool> channel: true;
+    in property <int> rows: 0;
+    out property <int> columns: max(1, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile: (self.width - (columns - 1) * gap) / columns;
+    property <length> tile-h: tile * 9 / 16 + 12px + 70px;
+    property <int> count: root.items.length;
+    property <int> all-rows: ceil(root.count / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * root.row-gap);
+    clip: root.rows > 0;
+    for v[i] in root.items: VideoTile {
+        v: v;
+        channel: root.channel;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + root.row-gap);
+        width: root.tile;
+    }
+}
+
+// A video as a row: picture on the left, words on the right.
+export component VideoRow inherits Tap {
+    in property <Video> v;
+    in property <length> thumb-width: 168px;
+    in property <bool> removable;
+    in property <bool> compact;
+    callback remove();
+    height: lay.preferred-height;
+    accessible-role: button;
+    accessible-label: root.v.title;
+    clicked => { Act.play(root.v.id); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    lay := HorizontalLayout {
+        padding-top: root.compact ? 6px : 8px;
+        padding-bottom: root.compact ? 6px : 8px;
+        spacing: Theme.s4;
+        if root.v.number > 0: Text {
+            text: root.v.number;
+            width: 28px;
+            color: Theme.ink-4;
+            font-family: Theme.display;
+            font-size: Theme.t-lead;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Picture {
+            v: root.v;
+            hovered: root.hovered;
+            actions: false;
+            width: root.thumb-width;
+            height: root.thumb-width * 9 / 16;
+        }
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.v.title;
+                color: Theme.ink;
+                font-size: root.compact ? Theme.t-small : Theme.t-body;
+                font-weight: 500;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Byline { v: root.v; max-name: 220px; faces: !root.compact; }
+        }
+        if !root.compact: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                opacity: root.hovered || root.v.saved ? 1 : 0;
+                animate opacity { duration: Theme.calm; }
+                if root.v.live != 2: IconButton {
+                    icon: Icons.list-plus;
+                    label: "Play next";
+                    clicked => { Act.queue(root.v.id); }
+                }
+                IconButton {
+                    icon: root.v.saved ? Icons.bookmark-fill : Icons.bookmark;
+                    label: root.v.saved ? "Saved" : "Save";
+                    tint: root.v.saved ? Theme.ink : Theme.ink-2;
+                    clicked => { Act.toggle-save(root.v.id); }
+                }
+                if root.removable: IconButton {
+                    icon: Icons.trash-2;
+                    label: "Remove";
+                    clicked => { root.remove(); }
+                }
+            }
+        }
+    }
+}
+
+// A channel as a card: its face, its name, a line about it.
+export component ChannelCard inherits Tap {
+    in property <Channel> c;
+    width: 152px;
+    height: lay.preferred-height;
+    clicked => { Act.open-channel(root.c.id); }
+    Card {
+        lifted: root.hovered;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    }
+    lay := VerticalLayout {
+        padding: Theme.s4;
+        padding-top: Theme.s5;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Avatar {
+                source: root.c.avatar;
+                name: root.c.name;
+                size: 56px;
+                opacity: root.hovered ? 1 : 0.8;
+                animate opacity { duration: Theme.calm; }
+            }
+        }
+        Text {
+            text: root.c.name;
+            color: Theme.ink;
+            font-size: Theme.t-small;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if !root.c.note.is-empty: Text {
+            text: root.c.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// A playlist as a stacked card.
+export component PlaylistCard inherits Tap {
+    in property <Playlist> p;
+    height: lay.preferred-height;
+    clicked => { Act.open-playlist(root.p.id); }
+    lay := VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: self.width * 9 / 16 + 8px;
+            // the stack behind
+            Rectangle {
+                x: 12px;
+                y: 0;
+                width: parent.width - 24px;
+                height: 10px;
+                border-radius: 4px;
+                background: Theme.rule-strong;
+            }
+            Rectangle {
+                x: 6px;
+                y: 4px;
+                width: parent.width - 12px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.ink-4;
+            }
+            Rectangle {
+                y: 8px;
+                height: parent.height - 8px;
+                border-radius: Theme.radius;
+                clip: true;
+                background: Theme.sunken;
+                Image {
+                    source: root.p.thumb;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    x: parent.width - self.width;
+                    width: 34%;
+                    background: #000000a6;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Icon { source: Icons.list-video; tint: #fff; size: 20px; }
+                        }
+                        Text {
+                            text: root.p.count;
+                            color: #fff;
+                            font-size: Theme.t-small;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+                FocusRing { shown: root.has-focus; radius: Theme.radius; }
+            }
+        }
+        Text {
+            text: root.p.title;
+            color: Theme.ink;
+            font-weight: 500;
+            wrap: word-wrap;
+            overflow: elide;
+            max-lines: 2;
+        }
+    }
+}

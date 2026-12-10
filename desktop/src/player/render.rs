@@ -1,0 +1,203 @@
+//! Drawing mpv's picture inside the window. The window renders with OpenGL;
+//! mpv draws each new frame into a texture of ours, at the size the picture is
+//! shown, just before the window paints, and the interface shows that texture
+//! as an ordinary image.
+
+use super::mpv::Mpv;
+use glow::HasContext;
+use libmpv2_sys as sys;
+use std::ffi::{CStr, c_void};
+use std::os::raw::c_char;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub struct GlRender {
+    gl: glow::Context,
+    ctx: *mut sys::mpv_render_context,
+    fbo: Option<glow::Framebuffer>,
+    tex: Option<glow::Texture>,
+    size: (u32, u32),
+}
+
+/// A frame is waiting; the interface thread asks for a repaint once.
+pub static FRAME_WAITING: AtomicBool = AtomicBool::new(false);
+
+type ProcLoader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
+
+unsafe extern "C" fn get_proc(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
+    unsafe {
+        let loader = &*(ctx as *const ProcLoader);
+        loader(CStr::from_ptr(name)) as *mut c_void
+    }
+}
+
+unsafe extern "C" fn on_update(_: *mut c_void) {
+    // from mpv's thread: ask for one repaint, however many frames pile up
+    if !FRAME_WAITING.swap(true, Ordering::AcqRel) {
+        super::request_redraw();
+    }
+}
+
+impl GlRender {
+    /// Made while the window sets up OpenGL; `loader` only lives that long, and
+    /// mpv looks every function up now.
+    pub fn new(mpv: &Mpv, loader: ProcLoader) -> Result<GlRender, String> {
+        let gl = unsafe { glow::Context::from_loader_function_cstr(|s| loader(s)) };
+        let mut init = sys::mpv_opengl_init_params {
+            get_proc_address: Some(get_proc),
+            get_proc_address_ctx: &loader as *const ProcLoader as *mut c_void,
+        };
+        let api_type = c"opengl";
+        let mut params = [
+            sys::mpv_render_param { type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE, data: api_type.as_ptr() as *mut c_void },
+            sys::mpv_render_param {
+                type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                data: &mut init as *mut _ as *mut c_void,
+            },
+            sys::mpv_render_param { type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+        ];
+        let mut ctx: *mut sys::mpv_render_context = std::ptr::null_mut();
+        let r = unsafe { sys::mpv_render_context_create(&mut ctx, mpv.h, params.as_mut_ptr()) };
+        if r < 0 || ctx.is_null() {
+            let e = unsafe { CStr::from_ptr(sys::mpv_error_string(r)).to_string_lossy().into_owned() };
+            return Err(format!("mpv couldn't draw in this window ({e})"));
+        }
+        unsafe { sys::mpv_render_context_set_update_callback(ctx, Some(on_update), std::ptr::null_mut()) };
+        Ok(GlRender { gl, ctx, fbo: None, tex: None, size: (0, 0) })
+    }
+
+    fn resize(&mut self, w: u32, h: u32) -> Option<std::num::NonZeroU32> {
+        let gl = &self.gl;
+        unsafe {
+            if let Some(t) = self.tex.take() {
+                gl.delete_texture(t);
+            }
+            if let Some(f) = self.fbo.take() {
+                gl.delete_framebuffer(f);
+            }
+            let prev_fbo = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
+            let prev_tex = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+            let tex = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                w as i32,
+                h as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            let fbo = gl.create_framebuffer().ok()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+            gl.clear_color(0.0, 0.0, 0.0, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, std::num::NonZeroU32::new(prev_fbo as u32).map(glow::NativeFramebuffer));
+            gl.bind_texture(glow::TEXTURE_2D, std::num::NonZeroU32::new(prev_tex as u32).map(glow::NativeTexture));
+            self.tex = Some(tex);
+            self.fbo = Some(fbo);
+            self.size = (w, h);
+            Some(tex.0)
+        }
+    }
+
+    /// Before the window paints: draw mpv's newest frame at `w`×`h` pixels.
+    /// Returns the texture when it's new (made, or made at a new size).
+    pub fn draw(&mut self, w: u32, h: u32) -> Option<(std::num::NonZeroU32, (u32, u32))> {
+        FRAME_WAITING.store(false, Ordering::Release);
+        let (w, h) = (w.clamp(16, 4096), h.clamp(16, 4096));
+        let mut fresh = None;
+        if self.size != (w, h) || self.fbo.is_none() {
+            fresh = self.resize(w, h).map(|t| (t, (w, h)));
+        }
+        let flags = unsafe { sys::mpv_render_context_update(self.ctx) };
+        let frame = flags & (sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME as u64) != 0;
+        if !(frame || fresh.is_some()) {
+            return fresh;
+        }
+        let Some(fbo) = self.fbo else { return fresh };
+        let gl = &self.gl;
+        unsafe {
+            // The window's renderer leaves its own state behind (a scissor box, the
+            // stencil test, a bound pixel buffer…); mpv expects a clean context, and
+            // with them its hardware-decoded frames came out partly drawn. Clear them
+            // for mpv, then put back what the window's renderer relies on.
+            let prev_fbo = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
+            let mut vp = [0i32; 4];
+            gl.get_parameter_i32_slice(glow::VIEWPORT, &mut vp);
+            let scissor = gl.is_enabled(glow::SCISSOR_TEST);
+            let blend = gl.is_enabled(glow::BLEND);
+            let stencil = gl.is_enabled(glow::STENCIL_TEST);
+            let depth = gl.is_enabled(glow::DEPTH_TEST);
+            let cull = gl.is_enabled(glow::CULL_FACE);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.disable(glow::STENCIL_TEST);
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::CULL_FACE);
+            gl.disable(glow::BLEND);
+            gl.color_mask(true, true, true, true);
+            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+            gl.use_program(None);
+            gl.bind_vertex_array(None);
+            gl.active_texture(glow::TEXTURE0);
+            let mut target = sys::mpv_opengl_fbo { fbo: fbo.0.get() as i32, w: w as i32, h: h as i32, internal_format: 0 };
+            let mut flip: i32 = 0;
+            let mut params = [
+                sys::mpv_render_param {
+                    type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
+                    data: &mut target as *mut _ as *mut c_void,
+                },
+                sys::mpv_render_param { type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y, data: &mut flip as *mut _ as *mut c_void },
+                sys::mpv_render_param { type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
+            ];
+            sys::mpv_render_context_render(self.ctx, params.as_mut_ptr());
+            gl.bind_framebuffer(glow::FRAMEBUFFER, std::num::NonZeroU32::new(prev_fbo as u32).map(glow::NativeFramebuffer));
+            gl.viewport(vp[0], vp[1], vp[2], vp[3]);
+            for (cap, on) in [
+                (glow::SCISSOR_TEST, scissor),
+                (glow::BLEND, blend),
+                (glow::STENCIL_TEST, stencil),
+                (glow::DEPTH_TEST, depth),
+                (glow::CULL_FACE, cull),
+            ] {
+                if on { gl.enable(cap) } else { gl.disable(cap) }
+            }
+            gl.use_program(None);
+            gl.bind_vertex_array(None);
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        }
+        fresh
+    }
+
+    pub fn swapped(&self) {
+        unsafe { sys::mpv_render_context_report_swap(self.ctx) };
+    }
+}
+
+impl Drop for GlRender {
+    fn drop(&mut self) {
+        unsafe {
+            sys::mpv_render_context_free(self.ctx);
+            if let Some(t) = self.tex.take() {
+                self.gl.delete_texture(t);
+            }
+            if let Some(f) = self.fbo.take() {
+                self.gl.delete_framebuffer(f);
+            }
+        }
+    }
+}

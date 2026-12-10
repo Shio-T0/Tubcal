@@ -1,0 +1,109 @@
+// The look: monochrome, warm. Charcoal and bone in the evening, washi paper and
+// charcoal by day. Greys in small steps make the depth (the sidebar sits a step
+// below the page, cards a step above it), and one inverted tone, "paper", is the
+// contrast: it's what you press first. Colour is kept for meaning only: a muted
+// vermilion for live and new, a sage for watched, a cool mist for what's
+// scheduled. A faint grain over everything, like paper.
+
+import "fonts/GildaDisplay-Regular.ttf";
+
+export enum ThemeChoice { auto, light, dark }
+
+export global Theme {
+    // `auto` follows the time of day: the host sets `evening` from the clock.
+    in-out property <ThemeChoice> choice: ThemeChoice.auto;
+    in property <bool> evening;
+    out property <bool> dark: choice == ThemeChoice.dark ? true : choice == ThemeChoice.light ? false : evening;
+
+    // surfaces, darkest to lightest in the evening (and the other way by day)
+    out property <color> bg-side: dark ? #18191b : #e6e1d8;     // the sidebar
+    out property <color> bg: dark ? #1d1e21 : #eeeae2;          // the page
+    out property <color> surface: dark ? #222326 : #f3f0ea;     // a quiet band
+    out property <color> panel: dark ? #26282b : #f7f5f0;       // a card
+    out property <color> panel-2: dark ? #2d2f33 : #fbfaf7;     // a card you're on
+    out property <color> raised: dark ? #303237 : #fdfcfa;      // menus, sheets
+    out property <color> sunken: dark ? #161719 : #e2dcd1;      // wells, fields
+    out property <color> hover: dark ? #ffffff0b : #2a2b2e0a;
+    out property <color> press: dark ? #ffffff16 : #2a2b2e14;
+    out property <color> rule: dark ? #2f3134 : #dcd5c9;
+    out property <color> rule-strong: dark ? #3f4246 : #c8c0b2;
+
+    // ink, strongest to faintest
+    out property <color> ink: dark ? #ebe7df : #222326;
+    out property <color> ink-2: dark ? #aaa69e : #5c5953;
+    out property <color> ink-3: dark ? #7a7770 : #8b867d;
+    out property <color> ink-4: dark ? #57554f : #b2ada3;
+
+    // paper: the inverted tone, for the one thing to press and the odd card
+    out property <color> paper: dark ? #e6e1d7 : #26282b;
+    out property <color> paper-2: dark ? #d8d2c6 : #303236;
+    out property <color> paper-ink: dark ? #1d1e21 : #eeeae2;
+    out property <color> paper-ink-2: dark ? #5f5b54 : #a9a59d;
+    out property <color> paper-rule: dark ? #c9c2b4 : #3c3e43;
+
+    // what you act on is ink, not a colour
+    out property <color> accent: dark ? #ebe7df : #26282b;
+    out property <color> accent-soft: dark ? #ebe7df17 : #26282b12;
+    out property <color> on-accent: dark ? #1d1e21 : #eeeae2;
+
+    // colour, for meaning only
+    out property <color> shu: dark ? #d28a72 : #ad563d;            // live, new
+    out property <color> shu-soft: dark ? #d28a7224 : #ad563d17;
+    out property <color> moss: dark ? #9fa98c : #66704f;           // done, watched
+    out property <color> moss-soft: dark ? #9fa98c22 : #66704f17;
+    out property <color> mist: dark ? #93a0ae : #566577;           // scheduled, later
+    out property <color> mist-soft: dark ? #93a0ae22 : #56657717;
+    out property <color> gold: dark ? #c6a873 : #8c6d37;           // scores
+    out property <color> shadow: dark ? #00000070 : #3a30201c;
+
+    // the grain laid over the page
+    out property <color> grain: dark ? #ffffff : #3a3226;
+    out property <float> grain-amount: dark ? 0.2 : 0.26;
+
+    // the theatre is always dark, whatever the room is
+    out property <color> stage: #0e0f10;
+    out property <color> stage-panel: #17181b;
+    out property <color> stage-raised: #202125;
+    out property <color> stage-rule: #2a2b2f;
+    out property <color> stage-ink: #ebe6db;
+    out property <color> stage-ink-2: #a29d92;
+    out property <color> stage-ink-3: #6e6a63;
+
+    // type: a display serif for the room's own words, a Mincho for titles that
+    // may be Japanese, a gothic for everything else
+    in-out property <string> display: "Gilda Display";
+    in-out property <string> serif: "Noto Serif CJK JP";
+    in-out property <string> sans: "Noto Sans CJK JP";
+
+    out property <length> t-kicker: 10.5px;
+    out property <length> t-tiny: 11px;
+    out property <length> t-small: 12.5px;
+    out property <length> t-body: 14px;
+    out property <length> t-lead: 15.5px;
+    out property <length> t-h3: 19px;
+    out property <length> t-h2: 26px;
+    out property <length> t-h1: 36px;
+    out property <length> t-display: 46px;
+    out property <length> kicker-spacing: 1.6px;
+
+    // one spacing scale
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 24px;
+    out property <length> s6: 32px;
+    out property <length> s7: 48px;
+    out property <length> s8: 64px;
+
+    out property <length> radius: 6px;
+    out property <length> radius-l: 10px;
+    out property <length> radius-xl: 16px;
+
+    // motion: unhurried
+    // Fast mode (the server's `fast_mode`): no motion at all.
+    in property <bool> still;
+    out property <duration> quick: still ? 0ms : 140ms;
+    out property <duration> calm: still ? 0ms : 260ms;
+    out property <duration> slow: still ? 0ms : 420ms;
+}

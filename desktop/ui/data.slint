@@ -1,0 +1,392 @@
+// What the host hands the interface, and what the interface asks the host to do.
+// The host (Rust) keeps the truth; these are the shapes it shows.
+
+export struct Video {
+    id: string,             // the item id, `yt:<video id>`
+    title: string,
+    channel: string,
+    channel-id: string,
+    thumb: image,
+    thumb-url: string,
+    when: string,           // "3 hours ago"
+    length: string,         // "12:34", empty when unknown
+    views: string,
+    meta: string,           // a line a page adds ("12 min left", "watched at 14:02")
+    progress: float,        // share watched, 0..1
+    watched: bool,
+    fresh: bool,            // new since you last looked at its channel
+    live: int,              // 0 not live, 1 on air, 2 scheduled
+    live-label: string,
+    saved: bool,
+    number: int,            // place in a playlist, 0 when none
+    face: image,            // the channel's face, when it's one you follow
+    face-url: string,
+}
+
+export struct Channel {
+    id: string,
+    name: string,
+    avatar: image,
+    avatar-url: string,
+    fresh: int,
+    note: string,
+    when: string,           // its last upload, short: "3h", "2d"
+}
+
+export struct ChannelShelf {
+    channel: Channel,
+    videos: [Video],
+}
+
+export struct Day {
+    label: string,
+    note: string,
+    videos: [Video],
+}
+
+export struct Playlist {
+    id: string,
+    title: string,
+    thumb: image,
+    thumb-url: string,
+    count: string,
+    saved: bool,
+}
+
+export struct Chapter {
+    start: float,
+    end: float,
+    title: string,
+    time: string,
+}
+
+export struct Comment {
+    id: string,
+    author: string,
+    author-id: string,
+    avatar: image,
+    avatar-url: string,
+    body: styled-text,
+    when: string,
+    likes: string,
+    replies: int,
+    reply-token: string,
+    owner: bool,
+    pinned: bool,
+    hearted: bool,
+    edited: bool,
+    depth: int,
+    open: bool,             // its replies are shown under it
+    loading: bool,
+}
+
+// A card that suggests one thing to do next (pick up a video, see what's live).
+export struct Invite {
+    key: string,            // what pressing it does: resume | live | latest | channels
+    kicker: string,
+    title: string,
+    body: string,
+    paper: bool,            // the one to notice: drawn in the inverted tone
+}
+
+// A figure and what it counts: "9" / "videos this week".
+export struct Stat {
+    value: string,
+    label: string,
+}
+
+// One day of the last seven, for the little bar chart.
+export struct WeekDay {
+    label: string,          // "M"
+    count: int,
+    share: float,           // of the busiest day, 0..1
+    today: bool,
+}
+
+export struct Choice {
+    key: string,
+    label: string,
+    note: string,
+}
+
+// Small things the language can't do by itself, done by the host.
+export global Util {
+    // a name's first letter, for a face without a picture
+    pure callback initial(string) -> string;
+}
+
+// ── where you are ────────────────────────────────────────────────────────────
+
+export global Nav {
+    // the page on screen: today | latest | live | search | channel | playlist |
+    // history | saved | settings
+    in property <string> page: "today";
+    in property <string> section: "videos";     // videos | anime | saved | settings
+    in property <bool> can-back;
+    // the page's scroll, kept per history entry so Back lands where you were
+    in-out property <length> scroll-y;
+    // the keys scroll the page: by `nudge` each time `nudge-tick` changes
+    in property <length> nudge;
+    in property <int> nudge-tick;
+    callback go(string);    // a route: "today", "channel:<id>", "playlist:<id>", …
+    callback back();
+}
+
+// ── things you can do to an item, anywhere ──────────────────────────────────
+
+export global Act {
+    callback play(string);              // item id
+    callback queue(string);
+    callback toggle-save(string);
+    callback open-channel(string);      // channel id
+    callback open-playlist(string);
+    callback copy(string);              // text to the clipboard
+    callback open-web(string);          // a web address, in the browser
+}
+
+// ── the app as a whole ───────────────────────────────────────────────────────
+
+export global AppState {
+    in property <bool> ready;           // the server answers
+    in property <string> weekday;       // "Wednesday"
+    in property <string> date-line;     // "10 December 2026"
+    in property <string> part-of-day;   // "Evening"
+    in property <string> starting-note: "Starting Tubcal…";
+    in property <string> start-error;
+    in property <string> toast;
+    in property <bool> toast-shown;
+    in property <string> toast-action;  // a button on the toast ("Undo"), or empty
+    in property <bool> toast-bad;
+    callback toast-act();
+    callback retry-start();
+    callback theme-cycle();
+}
+
+// ── the videos room ──────────────────────────────────────────────────────────
+
+export global Videos {
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> has-subs;
+    in property <int> fresh-count;
+    in property <int> live-count;
+    in property <bool> on-air;
+    in property <bool> refreshing;
+    callback refresh();
+    callback add-channel();
+
+    in property <string> summary;        // one line under the room's name
+
+    // today
+    in property <bool> has-feature;
+    in property <Video> feature;
+    in property <string> feature-desc;
+    in property <string> feature-kicker;
+    in property <int> feature-count;     // how many the big screen pages through
+    in property <int> feature-at;
+    callback show-feature(int);
+    in property <[Invite]> invites;
+    callback invite(string);
+    in property <[Video]> just-in;
+    in property <[Video]> on-air-now;
+    in property <string> soon-note;      // "Lofi Girl goes live in 2 h · +3"
+    in property <[Video]> resume;
+    in property <[Video]> picked;
+    in property <bool> picked-more;
+    in property <[ChannelShelf]> shelves;
+    in property <[Channel]> quiet;
+    in property <[Video]> reel;
+    in property <bool> reel-loading;
+    callback more-picked();
+    callback shuffle-reel();
+
+    // latest
+    in property <[Channel]> roster;
+    in property <string> filter-channel;
+    in property <bool> hide-watched;
+    in property <[Day]> days;
+    in property <int> latest-total;
+    in property <string> latest-empty;
+    callback set-filter(string);
+    callback toggle-hide-watched();
+    callback play-unwatched();
+    callback mark-all-seen();
+
+    // live
+    in property <[Video]> live-items;
+
+    // search across all of YouTube
+    in-out property <string> query;
+    in property <string> searched;
+    in property <[Video]> results;
+    in property <bool> results-more;
+    in property <bool> searching;
+    in property <bool> searching-more;
+    in property <string> search-error;
+    callback search(string);
+    callback more-results();
+    in-out property <int> focus-search;   // bump it to put the cursor in the search box
+}
+
+export global ChannelView {
+    in property <string> id;
+    in property <string> name;
+    in property <image> avatar;
+    in property <string> kicker;
+    in property <string> note;
+    in property <bool> subscribed;
+    in property <bool> saved;
+    in property <[Stat]> stats;         // what you know of it from here
+    in property <bool> busy;            // subscribing / unsubscribing
+    in property <string> tab: "videos"; // videos | playlists
+    in property <string> sort: "newest";
+    in property <[Video]> videos;
+    in property <[Playlist]> playlists;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> more;
+    in property <bool> loading-more;
+    in-out property <string> query;
+    in property <[Video]> found;
+    in property <bool> finding;
+    in property <string> found-note;
+    callback set-tab(string);
+    callback set-sort(string);
+    callback load-more();
+    callback search(string);
+    callback play-all();
+    callback toggle-subscribe();
+    callback toggle-save();
+}
+
+export global PlaylistView {
+    in property <string> id;
+    in property <string> title;
+    in property <string> kicker;
+    in property <string> note;
+    in property <image> cover;
+    in property <[Video]> items;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> saved;
+    callback set-filter(string);
+    callback play-all();
+    callback shuffle();
+    callback toggle-save();
+}
+
+export global HistoryView {
+    in property <[Day]> days;
+    in property <[Stat]> stats;
+    in property <string> note;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> empty;
+    callback set-filter(string);
+    callback remove(string);
+    callback clear-all();
+}
+
+export global AddChannel {
+    in property <bool> open;
+    in-out property <string> text;
+    in property <bool> busy;
+    in property <string> error;
+    in property <[Channel]> suggestions;
+    callback submit(string);
+    callback close();
+}
+
+// ── the player ───────────────────────────────────────────────────────────────
+
+export global Player {
+    in property <bool> active;           // something is loaded
+    in-out property <bool> expanded;     // the theatre, rather than the strip
+    in property <bool> fullscreen;
+    in property <image> frame;           // the picture, as mpv drew it
+    in property <bool> has-frame;
+    in property <float> aspect: 1.7778;
+    in property <string> kind;           // youtube | live | anime
+    in property <string> item-id;
+    in property <string> title;
+    in property <string> channel;
+    in property <string> channel-id;
+    in property <image> poster;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> buffered;        // seconds loaded, from the start
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <bool> loading;
+    in property <string> stage;          // what it's doing before the first frame
+    in property <string> error;
+    in property <bool> ended;
+    in property <float> volume: 1;
+    in property <bool> muted;
+    in property <float> speed: 1;
+    in property <[Chapter]> chapters;
+    in property <string> chapter;
+    in property <string> heat-path;     // the "most replayed" ridge, as path commands on a 1000×100 box
+    in property <[Choice]> qualities;
+    in property <string> quality;
+    in property <[Choice]> subtitles;
+    in property <string> subtitle;       // the chosen track's key, "" = off
+    in property <string> sleep;          // "", "end", "23 min"
+    in property <[Video]> queue;
+    in property <string> next-title;
+    in property <float> resume-at;
+    in property <bool> controls-shown: true;
+
+    // the notes beside the picture
+    in-out property <string> tab: "about";  // about | chapters | comments | queue
+    in property <styled-text> description;
+    in property <string> stats;
+    in property <string> published;
+    in property <[string]> tags;
+    in property <image> channel-avatar;
+    in property <string> channel-note;
+    in property <bool> subscribed;
+    in property <bool> sub-busy;
+    in property <bool> saved;
+    in property <bool> meta-loading;
+    in property <[Comment]> comments;
+    in property <string> comments-note;
+    in property <string> comments-sort: "top";
+    in property <bool> comments-loading;
+    in property <bool> comments-more;
+    in property <bool> comments-off;
+
+    // where the picture is shown, so the host draws it at that size
+    in-out property <length> view-width;
+    in-out property <length> view-height;
+
+    callback toggle-pause();
+    callback seek(float);
+    callback seek-by(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback set-speed(float);
+    callback pick-quality(string);
+    callback pick-subtitle(string);
+    callback next();
+    callback close();
+    callback expand();
+    callback minimize();
+    callback toggle-fullscreen();
+    callback set-sleep(string);          // "15", "30", "60", "end", "off"
+    callback step-chapter(int);
+    callback retry();
+    callback sort-comments(string);
+    callback more-comments();
+    callback toggle-replies(string);
+    callback link(string);               // a link in the notes (a time, a video, the web)
+    callback copy-link();
+    callback open-on-web();
+    callback toggle-subscribe();
+    callback toggle-save();
+    callback play-queued(int);
+    callback unqueue(int);
+    callback poke();                     // the mouse moved over the picture
+}

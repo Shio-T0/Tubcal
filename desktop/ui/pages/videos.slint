@@ -1,0 +1,1120 @@
+// The videos room: your channels, what's new, what's live, what you watched,
+// and all of YouTube behind the search box. Channels and playlists open as
+// pages of their own.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Video, Channel, ChannelShelf, Day, Playlist, Choice, Invite, Nav, Act, AppState, Videos, ChannelView, PlaylistView, HistoryView, AddChannel } from "../data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Avatar, Rule, Loading, Trouble, Empty, SectionHead, Chip, Tabs, Segmented, SearchBox, Scroller, BackLink, FocusRing, Kicker, Pill, Dot, Card, CircleButton, MoreLink, Figures, Dots, Ghost, GhostTiles, Breathing } from "../widgets.slint";
+import { Picture, VideoTile, VideoGrid, VideoRow, ChannelCard, PlaylistCard, ChannelLink } from "../video.slint";
+
+// The measure every page is laid out on: wide enough for four tiles, never so
+// wide that a line of text gets hard to follow.
+export global Measure {
+    out property <length> max: 1320px;
+    out property <length> side: 48px;
+}
+
+// A page that scrolls, its content on the measure.
+export component Page inherits Scroller {
+    in property <length> top: Theme.s5;
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-right: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-top: root.top;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s6;
+            @children
+        }
+    }
+}
+
+// ── today ────────────────────────────────────────────────────────────────────
+
+// The big screen: the newest upload you haven't seen, a card laid over its
+// picture with what it is and what to do, and the next few a press away.
+component Hero inherits Rectangle {
+    in property <Video> v;
+    in property <string> desc;
+    in property <string> kicker;
+    property <bool> wide: self.width >= 860px;
+    property <length> pic-w: root.wide ? self.width * 0.64 : self.width;
+    property <length> pic-h: root.pic-w * 9 / 16;
+    property <length> card-w: root.wide ? self.width * 0.42 : self.width;
+    property <length> card-h: card-lay.preferred-height;
+    height: root.wide ? max(root.pic-h, root.card-h + 48px) : root.pic-h + Theme.s4 + root.card-h;
+    pic := Tap {
+        x: 0;
+        y: root.wide ? (parent.height - root.pic-h) / 2 : 0;
+        width: root.pic-w;
+        height: root.pic-h;
+        clicked => { Act.play(root.v.id); }
+        Picture {
+            v: root.v;
+            hovered: pic.hovered;
+            actions: false;
+            radius: Theme.radius-xl;
+        }
+        // a play mark that appears on hover
+        Rectangle {
+            width: 72px;
+            height: 72px;
+            border-radius: 36px;
+            background: #ece7dde6;
+            opacity: pic.hovered ? 1 : 0;
+            animate opacity { duration: Theme.calm; }
+            Icon { source: Icons.play-fill; tint: #1d1e21; size: 26px; x: 25px; }
+        }
+        FocusRing { shown: pic.has-focus; radius: Theme.radius-xl; }
+    }
+    Card {
+        x: root.width - root.card-w;
+        y: root.wide ? (parent.height - self.height) / 2 : root.pic-h + Theme.s4;
+        width: root.card-w;
+        height: root.card-h;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 10px;
+        card-lay := VerticalLayout {
+            padding: Theme.s6;
+            spacing: Theme.s3;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.v.fresh: VerticalLayout {
+                    alignment: center;
+                    Dot { }
+                }
+                Kicker { text: root.kicker.to-uppercase(); horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.v.title;
+                font-family: Theme.serif;
+                font-size: 23px;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 3;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Avatar { source: root.v.face; name: root.v.channel; size: 22px; }
+                ChannelLink {
+                    name: root.v.channel;
+                    channel-id: root.v.channel-id;
+                    max-width: 220px;
+                    tint: Theme.ink-2;
+                }
+                Text {
+                    text: root.v.meta.is-empty ? "" : "·  " + root.v.meta;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if !root.desc.is-empty: Text {
+                text: root.desc;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 3;
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                padding-top: Theme.s3;
+                alignment: start;
+                Button {
+                    text: root.v.progress > 0.02 && root.v.progress < 0.95 ? "Resume" : "Play";
+                    icon: Icons.play-fill;
+                    kind: ButtonKind.primary;
+                    caps: true;
+                    big: true;
+                    clicked => { Act.play(root.v.id); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    CircleButton {
+                        icon: Icons.list-plus;
+                        label: "Play next";
+                        filled: false;
+                        size: 44px;
+                        clicked => { Act.queue(root.v.id); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    CircleButton {
+                        icon: root.v.saved ? Icons.bookmark-fill : Icons.bookmark;
+                        label: root.v.saved ? "Saved" : "Save";
+                        filled: false;
+                        size: 44px;
+                        clicked => { Act.toggle-save(root.v.id); }
+                    }
+                }
+            }
+            if Videos.feature-count > 1: VerticalLayout {
+                padding-top: Theme.s2;
+                spacing: Theme.s3;
+                Rule { }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    VerticalLayout {
+                        alignment: center;
+                        Dots {
+                            count: Videos.feature-count;
+                            current: Videos.feature-at;
+                            picked(i) => { Videos.show-feature(i); }
+                        }
+                    }
+                    Text {
+                        text: (Videos.feature-at + 1) + " of " + Videos.feature-count + " new";
+                        color: Theme.ink-3;
+                        font-size: Theme.t-tiny;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    CircleButton {
+                        icon: Icons.arrow-left;
+                        label: "The one before";
+                        filled: false;
+                        size: 34px;
+                        clicked => { Videos.show-feature(Videos.feature-at == 0 ? Videos.feature-count - 1 : Videos.feature-at - 1); }
+                    }
+                    CircleButton {
+                        label: "The next one";
+                        size: 34px;
+                        clicked => { Videos.show-feature(Videos.feature-at + 1 >= Videos.feature-count ? 0 : Videos.feature-at + 1); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A suggestion: what it's about, a sentence, and an arrow to go there.
+component InviteCard inherits Tap {
+    in property <Invite> it;
+    clicked => { Videos.invite(root.it.key); }
+    property <color> ink: root.it.paper ? Theme.paper-ink : Theme.ink;
+    property <color> ink-soft: root.it.paper ? Theme.paper-ink-2 : Theme.ink-3;
+    Card {
+        paper: root.it.paper;
+        lifted: root.hovered;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    }
+    HorizontalLayout {
+        padding: Theme.s5;
+        spacing: Theme.s4;
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        size: 14px;
+                        tint: root.it.key == "live" && root.it.title != "Nothing live" ? Theme.shu : root.ink-soft;
+                        source: root.it.key == "resume" ? Icons.history
+                            : root.it.key == "live" ? Icons.radio
+                            : root.it.key == "latest" ? Icons.sparkles
+                            : Icons.users;
+                    }
+                }
+                Kicker { text: root.it.kicker.to-uppercase(); color: root.ink-soft; horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.it.title;
+                font-family: Theme.display;
+                font-size: 20px;
+                color: root.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Text {
+                text: root.it.body;
+                color: root.ink-soft;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        VerticalLayout {
+            alignment: end;
+            CircleButton {
+                on-paper: root.it.paper;
+                filled: root.it.paper || root.hovered;
+                label: root.it.title;
+                size: 38px;
+                clicked => { Videos.invite(root.it.key); }
+            }
+        }
+    }
+}
+
+component Today inherits VerticalLayout {
+    // sections are numbered in the order they appear
+    property <int> n-just: Videos.just-in.length > 0 ? 1 : 0;
+    property <int> n-air: root.n-just + (Videos.on-air-now.length > 0 ? 1 : 0);
+    property <int> n-resume: root.n-air + (Videos.resume.length > 0 ? 1 : 0);
+    property <int> n-picked: root.n-resume + (Videos.picked.length > 0 ? 1 : 0);
+    property <int> n-shelves: root.n-picked + (Videos.shelves.length > 0 ? 1 : 0);
+    property <int> n-quiet: root.n-shelves + (Videos.quiet.length > 0 ? 1 : 0);
+    property <int> n-reel: root.n-quiet + 1;
+    spacing: Theme.s7;
+    if Videos.error != "" && !Videos.has-feature: Trouble {
+        message: Videos.error;
+        action: "Try again";
+        act => { Videos.refresh(); }
+    }
+    if Videos.loading && !Videos.has-feature: VerticalLayout {
+        spacing: Theme.s6;
+        Ghost { height: 320px; radius: Theme.radius-xl; }
+        GhostTiles { label: "Gathering what's new"; }
+    }
+    if !Videos.has-subs && !Videos.loading: Empty {
+        icon: Icons.clapperboard;
+        title: "No channels yet";
+        body: "Add a channel by its handle or link, and its uploads arrive here. Until then, there's a random reel at the bottom.";
+        action: "Add a channel";
+        act => { Videos.add-channel(); }
+    }
+
+    if Videos.has-feature: Hero {
+        v: Videos.feature;
+        desc: Videos.feature-desc;
+        kicker: Videos.feature-kicker;
+    }
+
+    // the cards share the width evenly, whatever their words
+    if Videos.invites.length > 0: Rectangle {
+        property <length> gap: Theme.s4;
+        property <length> each: (self.width - (Videos.invites.length - 1) * self.gap) / Videos.invites.length;
+        height: 172px;
+        for it[i] in Videos.invites: InviteCard {
+            it: it;
+            x: i * (parent.each + parent.gap);
+            y: 0;
+            width: parent.each;
+            height: parent.height;
+        }
+    }
+
+    if Videos.just-in.length > 0: VerticalLayout {
+        SectionHead {
+            number: "0" + root.n-just;
+            title: "Just in";
+            note: Videos.fresh-count > 0 ? Videos.fresh-count + " new" : "";
+            blurb: "The newest uploads from the channels you follow.";
+            link: "Every upload";
+            link-clicked => { Nav.go("latest"); }
+        }
+        VideoGrid { items: Videos.just-in; rows: 1; min-tile: 220px; }
+    }
+
+    if Videos.on-air-now.length > 0: VerticalLayout {
+        SectionHead {
+            number: "0" + root.n-air;
+            title: "On air now";
+            note: Videos.on-air-now.length;
+            blurb: Videos.soon-note.is-empty ? "Streaming on your channels right now." : Videos.soon-note;
+            link: "Live";
+            link-clicked => { Nav.go("live"); }
+        }
+        VideoGrid { items: Videos.on-air-now; rows: 1; min-tile: 220px; }
+    }
+
+    if Videos.resume.length > 0: VerticalLayout {
+        SectionHead {
+            number: "0" + root.n-resume;
+            title: "Continue watching";
+            note: Videos.resume.length;
+            blurb: "Videos you started and didn't finish, the latest first.";
+            link: "History";
+            link-clicked => { Nav.go("history"); }
+        }
+        VideoGrid { items: Videos.resume; rows: 1; }
+    }
+
+    if Videos.picked.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        SectionHead {
+            number: "0" + root.n-picked;
+            title: "Picked for you";
+            blurb: "Chosen from what you've watched lately.";
+        }
+        VideoGrid { items: Videos.picked; }
+        if Videos.picked-more: HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Show more";
+                kind: ButtonKind.outline;
+                caps: true;
+                clicked => { Videos.more-picked(); }
+            }
+        }
+    }
+
+    if Videos.shelves.length > 0: VerticalLayout {
+        spacing: Theme.s5;
+        SectionHead {
+            number: "0" + root.n-shelves;
+            title: "Your channels";
+            note: Videos.shelves.length;
+            blurb: "Every channel with an upload in the last six weeks, the most recent first.";
+        }
+        for shelf in Videos.shelves: Card {
+            height: shelf-lay.preferred-height;
+            shelf-lay := VerticalLayout {
+                padding: Theme.s5;
+                spacing: Theme.s4;
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    ct := Tap {
+                        width: ch-lay.preferred-width;
+                        clicked => { Act.open-channel(shelf.channel.id); }
+                        ch-lay := HorizontalLayout {
+                            spacing: 12px;
+                            Avatar { source: shelf.channel.avatar; name: shelf.channel.name; size: 36px; }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: shelf.channel.name;
+                                    color: Theme.ink;
+                                    font-family: Theme.display;
+                                    font-size: Theme.t-h3;
+                                }
+                                Kicker { text: shelf.channel.note.to-uppercase(); }
+                            }
+                        }
+                    }
+                    if shelf.channel.fresh > 0: VerticalLayout {
+                        alignment: center;
+                        Pill { text: shelf.channel.fresh + " new"; tint: Theme.shu; fill: Theme.shu-soft; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        MoreLink {
+                            text: "Channel";
+                            clicked => { Act.open-channel(shelf.channel.id); }
+                        }
+                    }
+                }
+                VideoGrid { items: shelf.videos; rows: 1; channel: false; min-tile: 200px; gap: 20px; }
+            }
+        }
+    }
+
+    if Videos.quiet.length > 0: VerticalLayout {
+        spacing: Theme.s2;
+        SectionHead {
+            number: "0" + root.n-quiet;
+            title: "Quiet lately";
+            note: Videos.quiet.length;
+            blurb: "Channels you follow with nothing new in six weeks.";
+        }
+        FlexboxLayout {
+            spacing-horizontal: Theme.s3;
+            spacing-vertical: Theme.s3;
+            for c in Videos.quiet: ChannelCard { c: c; }
+        }
+    }
+
+    if Videos.reel.length > 0 || Videos.reel-loading: VerticalLayout {
+        spacing: Theme.s2;
+        HorizontalLayout {
+            SectionHead {
+                number: root.n-reel < 10 ? "0" + root.n-reel : "" + root.n-reel;
+                title: "Something different";
+                blurb: "A random reel from what's trending on YouTube.";
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Button {
+                    text: "Shuffle";
+                    icon: Icons.shuffle;
+                    kind: ButtonKind.outline;
+                    caps: true;
+                    small: true;
+                    busy: Videos.reel-loading;
+                    clicked => { Videos.shuffle-reel(); }
+                }
+            }
+        }
+        if Videos.reel.length > 0: VideoGrid { items: Videos.reel; rows: 2; }
+        if Videos.reel.length == 0: GhostTiles { label: "Tuning in"; }
+    }
+}
+
+// ── latest ───────────────────────────────────────────────────────────────────
+
+// A day's heading: the day in the display serif, its count, a rule to the edge.
+component DayHead inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> note;
+    spacing: Theme.s3;
+    padding-bottom: Theme.s2;
+    Text {
+        text: root.label;
+        font-family: Theme.display;
+        font-size: 22px;
+        color: Theme.ink;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        padding-top: 3px;
+        Kicker { text: root.note.to-uppercase(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        padding-left: Theme.s2;
+        Rule { }
+    }
+}
+
+component Latest inherits VerticalLayout {
+    spacing: Theme.s6;
+    if !Videos.has-subs: Empty {
+        icon: Icons.rows-3;
+        title: "Nothing to line up yet";
+        body: "Every upload from your channels lands here, newest first.";
+        action: "Add a channel";
+        act => { Videos.add-channel(); }
+    }
+    if Videos.has-subs: Card {
+        height: filter-lay.preferred-height;
+        filter-lay := VerticalLayout {
+            padding: Theme.s5;
+            spacing: Theme.s4;
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Kicker { text: "SHOW UPLOADS FROM"; horizontal-stretch: 1; }
+                Button {
+                    text: Videos.hide-watched ? "Watched hidden" : "Hide watched";
+                    icon: Videos.hide-watched ? Icons.eye-off : Icons.eye;
+                    on: Videos.hide-watched;
+                    small: true;
+                    clicked => { Videos.toggle-hide-watched(); }
+                }
+                if Videos.fresh-count > 0: Button {
+                    text: "Mark " + Videos.fresh-count + " seen";
+                    icon: Icons.check-check;
+                    small: true;
+                    clicked => { Videos.mark-all-seen(); }
+                }
+                Button {
+                    text: "Play all unwatched";
+                    icon: Icons.play-fill;
+                    kind: ButtonKind.primary;
+                    caps: true;
+                    small: true;
+                    clicked => { Videos.play-unwatched(); }
+                }
+            }
+            FlexboxLayout {
+                spacing: Theme.s2;
+                Chip {
+                    text: "Everyone";
+                    count-text: Videos.latest-total;
+                    on: Videos.filter-channel.is-empty;
+                    clicked => { Videos.set-filter(""); }
+                }
+                for c in Videos.roster: Chip {
+                    text: c.name;
+                    face: c.avatar;
+                    has-face: true;
+                    count: c.fresh;
+                    on: Videos.filter-channel == c.id;
+                    clicked => { Videos.set-filter(Videos.filter-channel == c.id ? "" : c.id); }
+                }
+            }
+        }
+    }
+    if Videos.error != "" && Videos.days.length == 0: Trouble { message: Videos.error; action: "Try again"; act => { Videos.refresh(); } }
+    if Videos.loading && Videos.days.length == 0: GhostTiles { label: "Gathering the uploads"; }
+    if Videos.has-subs && !Videos.loading && Videos.days.length == 0 && Videos.error == "": Empty {
+        title: Videos.latest-empty;
+    }
+    for d in Videos.days: VerticalLayout {
+        spacing: Theme.s4;
+        DayHead { label: d.label; note: d.note; }
+        VideoGrid { items: d.videos; }
+    }
+}
+
+// ── live ─────────────────────────────────────────────────────────────────────
+
+component Live inherits VerticalLayout {
+    spacing: Theme.s5;
+    if Videos.live-items.length == 0: Empty {
+        icon: Icons.radio;
+        title: "Nothing on air";
+        body: "Nothing is live or scheduled on your channels right now.";
+    }
+    VideoGrid { items: Videos.live-items; }
+}
+
+// ── history ──────────────────────────────────────────────────────────────────
+
+component History inherits VerticalLayout {
+    spacing: Theme.s6;
+    if !HistoryView.empty: Card {
+        height: hist-lay.preferred-height;
+        hist-lay := HorizontalLayout {
+            padding: Theme.s5;
+            padding-left: Theme.s6;
+            spacing: Theme.s5;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Figures { stats: HistoryView.stats; size: 28px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                SearchBox {
+                    width: 280px;
+                    placeholder: "Find in your history";
+                    text <=> HistoryView.filter;
+                    edited(t) => { HistoryView.set-filter(t); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Clear all";
+                    icon: Icons.trash-2;
+                    kind: ButtonKind.danger;
+                    clicked => { HistoryView.clear-all(); }
+                }
+            }
+        }
+    }
+    if HistoryView.error != "": Trouble { message: HistoryView.error; }
+    if HistoryView.loading && HistoryView.days.length == 0: Loading { label: "Rewinding"; }
+    if HistoryView.empty && !HistoryView.loading: Empty {
+        icon: Icons.history;
+        title: "Nothing watched yet";
+        body: "Play a video anywhere and it shows up here. Your history is kept only on this computer.";
+    }
+    for d in HistoryView.days: VerticalLayout {
+        spacing: Theme.s1;
+        DayHead { label: d.label; note: d.note; }
+        for v in d.videos: VideoRow {
+            v: v;
+            removable: true;
+            remove => { HistoryView.remove(v.id); }
+        }
+    }
+}
+
+// ── search ───────────────────────────────────────────────────────────────────
+
+component Results inherits VerticalLayout {
+    spacing: Theme.s5;
+    if Videos.search-error != "": Trouble { message: Videos.search-error; action: "Try again"; act => { Videos.search(Videos.searched); } }
+    if Videos.searching: GhostTiles { label: "Searching YouTube"; }
+    if !Videos.searching && Videos.results.length == 0 && Videos.search-error == "": Empty {
+        icon: Icons.search;
+        title: "No results";
+        body: "YouTube had nothing for “" + Videos.searched + "”.";
+    }
+    VideoGrid { items: Videos.results; }
+    if Videos.results-more && !Videos.searching: HorizontalLayout {
+        alignment: center;
+        Button {
+            text: Videos.searching-more ? "Loading" : "More results";
+            busy: Videos.searching-more;
+            kind: ButtonKind.outline;
+            caps: true;
+            clicked => { Videos.more-results(); }
+        }
+    }
+}
+
+// ── the room: a header that stays, and the view below it ────────────────────
+
+export component VideosRoom inherits Rectangle {
+    property <[Choice]> views: [
+        { key: "today", label: "Today" },
+        { key: "latest", label: "Latest", note: Videos.fresh-count > 0 ? "\{Videos.fresh-count}" : "" },
+        { key: "live", label: Videos.on-air ? "On air" : "Live", note: Videos.live-count > 0 ? "\{Videos.live-count}" : "" },
+        { key: "history", label: "History" },
+    ];
+    property <string> title: Nav.page == "today" ? "Today"
+        : Nav.page == "latest" ? "Latest"
+        : Nav.page == "live" ? (Videos.on-air ? "On air" : "Live")
+        : Nav.page == "history" ? "History"
+        : "Search";
+    property <string> line: Nav.page == "today" ? Videos.summary
+        : Nav.page == "latest" ? "Every upload from the channels you follow, newest first."
+        : Nav.page == "live" ? "Streams and premieres on your channels, on air and coming up."
+        : Nav.page == "history" ? "What you've watched here, by day. It's kept only on this computer."
+        : Videos.searched.is-empty ? "Type and press Enter to search all of YouTube."
+        : Videos.results.length > 0 ? "Results for “" + Videos.searched + "”, " + Videos.results.length + (Videos.results-more ? " and more." : ".")
+        : "Results for “" + Videos.searched + "”.";
+    property <int> focus-tick: Videos.focus-search;
+    changed focus-tick => {
+        search.focus-it();
+    }
+    VerticalLayout {
+        Rectangle {
+            height: head.preferred-height;
+            head := HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                padding-left: max(Measure.side, (root.width - Measure.max) / 2);
+                padding-right: max(Measure.side, (root.width - Measure.max) / 2);
+                padding-top: Theme.s6;
+                VerticalLayout {
+                    spacing: Theme.s3;
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        VerticalLayout {
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Kicker { text: ("Videos  ·  " + AppState.weekday + ", " + AppState.date-line).to-uppercase(); }
+                            Text {
+                                text: root.title;
+                                font-family: Theme.display;
+                                font-size: Theme.t-display;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.line;
+                                color: Theme.ink-3;
+                                font-size: Theme.t-small;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            search := SearchBox {
+                                width: min(420px, root.width * 0.34);
+                                big: true;
+                                placeholder: "Search all of YouTube";
+                                hint-key: "/";
+                                text <=> Videos.query;
+                                accepted(t) => { Videos.search(t); }
+                                edited(t) => {
+                                    if (t.is-empty) {
+                                        Videos.search("");
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: "Channel";
+                                icon: Icons.plus;
+                                kind: ButtonKind.outline;
+                                big: true;
+                                clicked => { Videos.add-channel(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            CircleButton {
+                                icon: Icons.refresh-cw;
+                                label: "Refresh";
+                                filled: false;
+                                size: 44px;
+                                clicked => { Videos.refresh(); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: Theme.s2;
+                        Tabs {
+                            options: root.views;
+                            current: Nav.page == "search" ? "" : Nav.page;
+                            picked(k) => {
+                                Videos.query = "";
+                                Nav.go(k);
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if Videos.refreshing: Breathing { label: "Refreshing"; }
+                    }
+                }
+            }
+            Rule { y: parent.height - 1px; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Nav.page == "today": Page { Today { } }
+            if Nav.page == "latest": Page { Latest { } }
+            if Nav.page == "live": Page { Live { } }
+            if Nav.page == "history": Page { History { } }
+            if Nav.page == "search": Page { Results { } near-end => { if (Videos.results-more && !Videos.searching-more) { Videos.more-results(); } } }
+        }
+    }
+}
+
+// ── a channel ────────────────────────────────────────────────────────────────
+
+export component ChannelPage inherits Page {
+    top: Theme.s6;
+    near-end => {
+        if (ChannelView.tab == "videos" && ChannelView.query.is-empty && ChannelView.more && !ChannelView.loading-more) {
+            ChannelView.load-more();
+        }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        BackLink { }
+        Card {
+            height: ch-lay.preferred-height;
+            ch-lay := VerticalLayout {
+                padding: Theme.s6;
+                spacing: Theme.s5;
+                HorizontalLayout {
+                    spacing: Theme.s5;
+                    Avatar { source: ChannelView.avatar; name: ChannelView.name; size: 104px; ring: true; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if ChannelView.subscribed: VerticalLayout {
+                                alignment: center;
+                                Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+                            }
+                            Kicker { text: ChannelView.kicker.to-uppercase(); color: ChannelView.subscribed ? Theme.moss : Theme.ink-3; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        Text {
+                            text: ChannelView.name;
+                            font-family: Theme.display;
+                            font-size: 40px;
+                            color: Theme.ink;
+                            overflow: elide;
+                        }
+                        if !ChannelView.note.is-empty: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Dot { }
+                            }
+                            Text { text: ChannelView.note; color: Theme.ink-2; font-size: Theme.t-small; horizontal-stretch: 1; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            alignment: end;
+                            if ChannelView.videos.length > 0: Button {
+                                text: "Play all";
+                                icon: Icons.play-fill;
+                                kind: ButtonKind.primary;
+                                caps: true;
+                                big: true;
+                                clicked => { ChannelView.play-all(); }
+                            }
+                            Button {
+                                text: ChannelView.subscribed ? "Following" : "Follow";
+                                icon: ChannelView.subscribed ? Icons.check : Icons.plus;
+                                kind: ChannelView.subscribed ? ButtonKind.soft : ButtonKind.outline;
+                                big: true;
+                                busy: ChannelView.busy;
+                                clicked => { ChannelView.toggle-subscribe(); }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                CircleButton {
+                                    icon: ChannelView.saved ? Icons.bookmark-fill : Icons.bookmark;
+                                    label: ChannelView.saved ? "Saved" : "Save";
+                                    filled: false;
+                                    size: 44px;
+                                    clicked => { ChannelView.toggle-save(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                CircleButton {
+                                    icon: Icons.external-link;
+                                    label: "Open on YouTube";
+                                    filled: false;
+                                    size: 44px;
+                                    clicked => { Act.open-web("https://www.youtube.com/channel/" + ChannelView.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+                if ChannelView.stats.length > 0: VerticalLayout {
+                    spacing: Theme.s4;
+                    Rule { }
+                    Figures { stats: ChannelView.stats; size: 24px; }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 0;
+        HorizontalLayout {
+            spacing: Theme.s4;
+            Tabs {
+                options: [{ key: "videos", label: "Videos" }, { key: "playlists", label: "Playlists" }];
+                current: ChannelView.tab;
+                picked(k) => { ChannelView.set-tab(k); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if ChannelView.tab == "videos" && ChannelView.query.is-empty: VerticalLayout {
+                alignment: center;
+                Segmented {
+                    options: [{ key: "newest", label: "Latest" }, { key: "popular", label: "Popular" }, { key: "oldest", label: "Oldest" }];
+                    current: ChannelView.sort;
+                    picked(k) => { ChannelView.set-sort(k); }
+                }
+            }
+            if ChannelView.tab == "videos": VerticalLayout {
+                alignment: center;
+                SearchBox {
+                    width: 280px;
+                    placeholder: "Search " + ChannelView.name;
+                    text <=> ChannelView.query;
+                    accepted(t) => { ChannelView.search(t); }
+                    edited(t) => {
+                        if (t.is-empty) {
+                            ChannelView.search("");
+                        }
+                    }
+                }
+            }
+        }
+        Rule { }
+    }
+    if ChannelView.error != "": Trouble { message: ChannelView.error; }
+    if ChannelView.tab == "videos" && !ChannelView.query.is-empty: VerticalLayout {
+        spacing: Theme.s4;
+        if ChannelView.finding: GhostTiles { label: "Searching the channel"; }
+        if !ChannelView.finding && ChannelView.found.length == 0: Empty { title: ChannelView.found-note; }
+        VideoGrid { items: ChannelView.found; channel: false; }
+    }
+    if ChannelView.tab == "videos" && ChannelView.query.is-empty: VerticalLayout {
+        spacing: Theme.s5;
+        if ChannelView.loading: GhostTiles { label: "Loading the channel"; }
+        VideoGrid { items: ChannelView.videos; channel: false; }
+        if ChannelView.more && !ChannelView.loading: HorizontalLayout {
+            alignment: center;
+            Button {
+                text: ChannelView.loading-more ? "Loading" : "More videos";
+                busy: ChannelView.loading-more;
+                kind: ButtonKind.outline;
+                caps: true;
+                clicked => { ChannelView.load-more(); }
+            }
+        }
+    }
+    if ChannelView.tab == "playlists": VerticalLayout {
+        if ChannelView.loading: Loading { label: "Loading the playlists"; }
+        if !ChannelView.loading && ChannelView.playlists.length == 0: Empty { icon: Icons.list-video; title: "No public playlists"; }
+        FlexboxLayout {
+            spacing-horizontal: 24px;
+            spacing-vertical: 28px;
+            for p in ChannelView.playlists: PlaylistCard { p: p; width: 260px; }
+        }
+    }
+}
+
+// ── a playlist ───────────────────────────────────────────────────────────────
+
+export component PlaylistPage inherits Page {
+    top: Theme.s6;
+    VerticalLayout {
+        spacing: Theme.s4;
+        BackLink { }
+        Card {
+            height: pl-lay.preferred-height;
+            pl-lay := HorizontalLayout {
+                padding: Theme.s6;
+                spacing: Theme.s6;
+                Rectangle {
+                    width: 280px;
+                    height: 158px;
+                    border-radius: Theme.radius-l;
+                    clip: true;
+                    background: Theme.sunken;
+                    Image { source: PlaylistView.cover; width: parent.width; height: parent.height; image-fit: cover; }
+                    Rectangle {
+                        x: parent.width - self.width;
+                        width: 30%;
+                        background: #000000a6;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Icon { source: Icons.list-video; tint: #fff; size: 22px; }
+                            }
+                            Text {
+                                text: PlaylistView.items.length;
+                                color: #fff;
+                                font-family: Theme.display;
+                                font-size: 20px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    Kicker { text: PlaylistView.kicker.to-uppercase(); }
+                    Text {
+                        text: PlaylistView.title;
+                        font-family: Theme.display;
+                        font-size: 34px;
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                        max-lines: 2;
+                        overflow: elide;
+                    }
+                    Text { text: PlaylistView.note; color: Theme.ink-3; font-size: Theme.t-small; }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        padding-top: Theme.s3;
+                        alignment: start;
+                        if PlaylistView.items.length > 0: Button {
+                            text: "Play all";
+                            icon: Icons.play-fill;
+                            kind: ButtonKind.primary;
+                            caps: true;
+                            big: true;
+                            clicked => { PlaylistView.play-all(); }
+                        }
+                        if PlaylistView.items.length > 0: Button {
+                            text: "Shuffle";
+                            icon: Icons.shuffle;
+                            kind: ButtonKind.outline;
+                            big: true;
+                            clicked => { PlaylistView.shuffle(); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            CircleButton {
+                                icon: PlaylistView.saved ? Icons.bookmark-fill : Icons.bookmark;
+                                label: PlaylistView.saved ? "Saved" : "Save";
+                                filled: false;
+                                size: 44px;
+                                clicked => { PlaylistView.toggle-save(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if PlaylistView.error != "": Trouble { message: PlaylistView.error; }
+    if PlaylistView.loading: Loading { label: "Loading the playlist"; }
+    VerticalLayout {
+        spacing: Theme.s2;
+        HorizontalLayout {
+            padding-bottom: Theme.s2;
+            Kicker { text: (PlaylistView.items.length + " videos").to-uppercase(); horizontal-stretch: 1; }
+            SearchBox {
+                width: 300px;
+                placeholder: "Find in this playlist";
+                text <=> PlaylistView.filter;
+                edited(t) => { PlaylistView.set-filter(t); }
+            }
+        }
+        for v in PlaylistView.items: VideoRow { v: v; }
+    }
+}
+
+// ── adding a channel ─────────────────────────────────────────────────────────
+
+export component AddChannelSheet inherits Rectangle {
+    background: #00000066;
+    TouchArea {
+        clicked => { AddChannel.close(); }
+    }
+    Rectangle {
+        width: 540px;
+        height: lay.preferred-height;
+        y: 140px;
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000050;
+        drop-shadow-offset-y: 14px;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: Theme.s6;
+            spacing: Theme.s4;
+            Kicker { text: "YOUR CHANNELS"; }
+            Text {
+                text: "Follow a channel";
+                font-family: Theme.display;
+                font-size: Theme.t-h1;
+                color: Theme.ink;
+            }
+            Text {
+                text: "Its handle (@name) or any link to it. New uploads show up in Today and Latest.";
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            box := SearchBox {
+                big: true;
+                placeholder: "@handle or a youtube.com link";
+                text <=> AddChannel.text;
+                accepted(t) => { AddChannel.submit(t); }
+                escaped => { AddChannel.close(); }
+                init => { self.focus-it(); }
+            }
+            if AddChannel.error != "": Text {
+                text: AddChannel.error;
+                color: Theme.shu;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                alignment: end;
+                padding-top: Theme.s2;
+                Button {
+                    text: "Cancel";
+                    big: true;
+                    clicked => { AddChannel.close(); }
+                }
+                Button {
+                    text: AddChannel.busy ? "Looking it up" : "Follow";
+                    busy: AddChannel.busy;
+                    kind: ButtonKind.primary;
+                    caps: true;
+                    big: true;
+                    active: !AddChannel.text.is-empty && !AddChannel.busy;
+                    clicked => { AddChannel.submit(AddChannel.text); }
+                }
+            }
+        }
+    }
+}

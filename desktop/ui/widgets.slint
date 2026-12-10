@@ -1,0 +1,1058 @@
+// The small pieces every page is made of. All colours come from Theme, all
+// spacing from its scale, so the two moods restyle everything.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Choice, Nav, Util, Stat, WeekDay } from "data.slint";
+
+// Anything you can press: a mouse target that also takes Tab focus and Enter /
+// Space, with a soft ring only when the keyboard put it there.
+export component Tap inherits FocusScope {
+    callback clicked();
+    in property <MouseCursor> cursor: MouseCursor.pointer;
+    in property <bool> active: true;
+    out property <bool> hovered: ta.has-hover;
+    out property <bool> down: ta.pressed;
+    out property <length> mouse-x: ta.mouse-x;
+    focus-on-click: false;
+    key-pressed(e) => {
+        if (root.active && (e.text == Key.Return || e.text == " ")) {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+    ta := TouchArea {
+        mouse-cursor: root.active ? root.cursor : MouseCursor.default;
+        clicked => {
+            if (root.active) {
+                root.clicked();
+            }
+        }
+    }
+    @children
+}
+
+export component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: Theme.radius;
+    border-radius: self.radius;
+    border-width: shown ? 2px : 0px;
+    border-color: Theme.accent;
+}
+
+export component Icon inherits Image {
+    in property <brush> tint: Theme.ink-2;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    colorize: tint;
+    image-fit: contain;
+}
+
+// The faint grain laid over a surface, like paper.
+export component Grain inherits Image {
+    source: @image-url("textures/grain.png");
+    horizontal-tiling: repeat;
+    vertical-tiling: repeat;
+    colorize: Theme.grain;
+    opacity: Theme.grain-amount;
+    accessible-role: none;
+}
+
+// A small line in capitals, spaced out: what a thing is, above its name.
+export component Kicker inherits Text {
+    in property <bool> strong;
+    color: strong ? Theme.ink-2 : Theme.ink-3;
+    font-size: Theme.t-kicker;
+    font-weight: 600;
+    letter-spacing: Theme.kicker-spacing;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A count in a small rounded box.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.ink-2;
+    in property <color> fill: Theme.accent-soft;
+    height: 18px;
+    width: max(18px, pt.preferred-width + 12px);
+    border-radius: 9px;
+    background: root.fill;
+    pt := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: Theme.t-tiny;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A small dot, for "new" and "live".
+export component Dot inherits Rectangle {
+    in property <color> tint: Theme.shu;
+    in property <bool> pulse;
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: root.tint;
+    opacity: root.pulse && !Theme.still ? 0.55 + 0.45 * sin(animation-tick() * 360deg / 2s) : 1;
+}
+
+export enum ButtonKind { primary, soft, quiet, outline, danger }
+
+export component Button inherits Tap {
+    in property <string> text;
+    in property <image> icon;
+    in property <ButtonKind> kind: ButtonKind.quiet;
+    in property <bool> on;               // a toggle that's switched on
+    in property <bool> small;
+    in property <bool> big;
+    in property <bool> caps;             // the label in spaced capitals
+    in property <bool> busy;
+    in property <bool> on-stage;         // on the player's dark stage, whatever the colours
+    property <color> fg: !root.active ? (root.on-stage ? Theme.stage-ink-3 : Theme.ink-4)
+        : root.on-stage ? (root.kind == ButtonKind.soft || root.hovered ? Theme.stage-ink : Theme.stage-ink-2)
+        : root.kind == ButtonKind.primary ? Theme.paper-ink
+        : root.kind == ButtonKind.danger ? Theme.shu
+        : root.kind == ButtonKind.soft || root.on || root.hovered ? Theme.ink
+        : Theme.ink-2;
+    property <color> bg: root.on-stage ? (root.kind == ButtonKind.soft
+            ? (root.down ? #ffffff38 : root.hovered ? #ffffff2e : #ffffff1f)
+            : (root.down ? #ffffff24 : root.hovered && root.active ? #ffffff14 : transparent))
+        : root.kind == ButtonKind.primary ? (!root.active ? Theme.rule : root.down ? Theme.paper-2 : root.hovered ? Theme.paper.mix(Theme.paper-2, 50%) : Theme.paper)
+        : root.kind == ButtonKind.soft || root.on ? (root.down ? Theme.press : root.hovered ? Theme.panel-2 : Theme.panel)
+        : root.down ? Theme.press : root.hovered && root.active ? Theme.hover : transparent;
+    height: root.small ? 28px : root.big ? 44px : 34px;
+    min-width: root.height;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.bg;
+        border-width: root.kind == ButtonKind.outline || root.kind == ButtonKind.danger || (root.kind == ButtonKind.soft && !root.on-stage) ? 1px : 0px;
+        border-color: root.kind == ButtonKind.danger ? Theme.shu.transparentize(55%)
+            : root.kind == ButtonKind.soft ? Theme.rule
+            : root.hovered ? Theme.ink-3 : Theme.rule-strong;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    HorizontalLayout {
+        padding-left: root.text.is-empty ? 0px : (root.small ? 11px : root.big ? 22px : 15px);
+        padding-right: root.text.is-empty ? 0px : (root.small ? 12px : root.big ? 24px : 16px);
+        spacing: root.small ? 6px : 8px;
+        alignment: center;
+        if root.icon.width > 0 || root.busy: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.busy ? Icons.loader-circle : root.icon;
+                tint: root.fg;
+                size: root.small ? 15px : 17px;
+                transform-rotation: root.busy ? animation-tick() * 360deg / 1.2s : 0deg;
+            }
+        }
+        if !root.text.is-empty: Text {
+            text: root.caps ? root.text.to-uppercase() : root.text;
+            color: root.fg;
+            font-size: root.caps ? (root.small ? Theme.t-kicker : 11.5px) : root.small ? Theme.t-small : 13.5px;
+            font-weight: root.caps ? 700 : 500;
+            letter-spacing: root.caps ? Theme.kicker-spacing : 0px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component IconButton inherits Tap {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 34px;
+    in property <length> icon-size: 18px;
+    in property <brush> tint: Theme.ink-2;
+    in property <brush> hover-bg: Theme.hover;
+    in property <bool> on;
+    width: size;
+    height: size;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.on ? Theme.accent-soft : root.down ? Theme.press : root.hovered ? root.hover-bg : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        tint: root.on ? Theme.accent : root.hovered ? Theme.ink : root.tint;
+    }
+}
+
+// A round button with one icon, an arrow usually: filled in paper when it's the
+// way on, outlined when it's an aside.
+export component CircleButton inherits Tap {
+    in property <image> icon: Icons.arrow-right;
+    in property <string> label;
+    in property <length> size: 40px;
+    in property <bool> filled: true;
+    in property <bool> on-paper;         // sits on a paper card: the colours swap
+    property <color> fill: root.on-paper ? Theme.paper-ink : Theme.paper;
+    property <color> mark: root.on-paper ? Theme.paper : Theme.paper-ink;
+    width: size;
+    height: size;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.filled ? (root.down ? root.fill.mix(root.mark, 85%) : root.fill) : root.hovered ? Theme.hover : transparent;
+        border-width: root.filled ? 0px : 1px;
+        border-color: root.hovered ? Theme.ink-3 : Theme.rule-strong;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    Icon {
+        source: root.icon;
+        size: root.size * 0.42;
+        tint: root.filled ? root.mark : root.hovered ? Theme.ink : Theme.ink-2;
+        x: (parent.width - self.width) / 2 + (root.hovered && root.icon == Icons.arrow-right ? 2px : 0px);
+        animate x { duration: Theme.calm; easing: ease-out; }
+    }
+}
+
+// A card: a step above the page, rounded, with a hairline edge by day.
+export component Card inherits Rectangle {
+    in property <bool> paper;            // the inverted tone
+    in property <bool> lifted;           // hovered, or chosen
+    border-radius: Theme.radius-xl;
+    background: root.paper ? Theme.paper : root.lifted ? Theme.panel-2 : Theme.panel;
+    border-width: root.paper ? 0px : 1px;
+    border-color: root.lifted ? Theme.rule-strong : Theme.rule;
+    animate background, border-color { duration: Theme.calm; }
+}
+
+// A thin rule.
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.rule;
+}
+
+export component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <length> size: 32px;
+    in property <bool> ring;             // a hairline around it, to lift it off a picture
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: Theme.sunken;
+    clip: true;
+    if root.source.width == 0: Text {
+        text: root.name.is-empty ? "·" : Util.initial(root.name);
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: clip;
+        font-size: root.size * 0.44;
+        color: Theme.ink-3;
+        font-family: Theme.display;
+    }
+    Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    if root.ring: Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+    }
+}
+
+// The thin line under a picture that says how much you've watched. Pictures are
+// photographs whatever the colours, so it's bone on a dark track in both.
+export component Progress inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: #ece7dd;
+    height: 3px;
+    background: #00000059;
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0.03, min(1, root.value));
+        height: parent.height;
+        background: root.tint;
+    }
+}
+
+// A quiet "working on it": three dots breathing in turn.
+export component Breathing inherits HorizontalLayout {
+    in property <string> label;
+    in property <color> tint: Theme.ink-3;
+    spacing: 14px;
+    alignment: center;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: center;
+        for i in 3: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.tint;
+                opacity: 0.25 + 0.75 * (0.5 + 0.5 * sin((animation-tick() / 1.6s) * 360deg - i * 50deg));
+            }
+        }
+    }
+    if !root.label.is-empty: Text {
+        text: root.label;
+        color: root.tint;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+    }
+}
+
+export component Loading inherits Rectangle {
+    in property <string> label;
+    height: Theme.s7 * 2 + 24px;
+    Breathing { label: root.label; }
+}
+
+// Where something will be: soft blocks that breathe while it loads.
+export component Ghost inherits Rectangle {
+    in property <length> radius: Theme.radius-l;
+    border-radius: root.radius;
+    background: Theme.sunken;
+    opacity: Theme.still ? 0.7 : 0.45 + 0.35 * (0.5 + 0.5 * sin(animation-tick() * 360deg / 2.4s));
+}
+
+// A row of tiles still on their way: the picture and two lines of words each.
+export component GhostTiles inherits Rectangle {
+    in property <int> count: 4;
+    in property <length> gap: 24px;
+    in property <string> label;
+    property <length> tile: (self.width - (root.count - 1) * root.gap) / root.count;
+    height: root.tile * 9 / 16 + 70px + (root.label.is-empty ? 0px : 34px);
+    for i in root.count: Rectangle {
+        x: i * (root.tile + root.gap);
+        width: root.tile;
+        Ghost { y: 0; height: root.tile * 9 / 16; }
+        Ghost { y: root.tile * 9 / 16 + 14px; height: 12px; width: parent.width * 0.86; radius: 6px; }
+        Ghost { y: root.tile * 9 / 16 + 34px; height: 12px; width: parent.width * 0.58; radius: 6px; }
+        Ghost { y: root.tile * 9 / 16 + 56px; height: 10px; width: parent.width * 0.34; radius: 5px; }
+    }
+    if !root.label.is-empty: Breathing {
+        y: parent.height - 18px;
+        height: 18px;
+        label: root.label;
+    }
+}
+
+// When something didn't come: what happened, and a way to try again.
+export component Trouble inherits Rectangle {
+    in property <string> message;
+    in property <string> action;
+    callback act();
+    border-radius: Theme.radius-l;
+    background: Theme.shu-soft;
+    border-width: 1px;
+    border-color: Theme.shu.transparentize(70%);
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding: Theme.s3;
+        padding-left: Theme.s4;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.triangle-alert; tint: Theme.shu; size: 17px; }
+        }
+        Text {
+            text: root.message;
+            color: Theme.ink;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            font-size: Theme.t-small;
+            horizontal-stretch: 1;
+        }
+        if !root.action.is-empty: Button {
+            text: root.action;
+            small: true;
+            kind: ButtonKind.outline;
+            clicked => { root.act(); }
+        }
+    }
+}
+
+// Nothing here yet: a mark, a heading, a sentence, perhaps one thing to do.
+export component Empty inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> action;
+    in property <image> icon;
+    callback act();
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        width: parent.width;
+        padding-top: Theme.s7;
+        padding-bottom: Theme.s7;
+        spacing: Theme.s3;
+        alignment: center;
+        if root.icon.width > 0: HorizontalLayout {
+            alignment: center;
+            padding-bottom: Theme.s2;
+            Rectangle {
+                width: 64px;
+                height: 64px;
+                border-radius: 32px;
+                border-width: 1px;
+                border-color: Theme.rule-strong;
+                Icon { source: root.icon; size: 24px; tint: Theme.ink-3; }
+            }
+        }
+        Text {
+            text: root.title;
+            horizontal-alignment: center;
+            font-family: Theme.display;
+            font-size: Theme.t-h2;
+            color: Theme.ink;
+        }
+        if !root.body.is-empty: HorizontalLayout {
+            alignment: center;
+            Text {
+                text: root.body;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-width: 440px;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+            }
+        }
+        if !root.action.is-empty: HorizontalLayout {
+            alignment: center;
+            padding-top: Theme.s3;
+            Button {
+                text: root.action;
+                kind: ButtonKind.primary;
+                caps: true;
+                icon: Icons.plus;
+                clicked => { root.act(); }
+            }
+        }
+    }
+}
+
+// The link at the end of a section's heading: words in capitals and an arrow
+// that leans on when you point at it.
+export component MoreLink inherits Tap {
+    in property <string> text;
+    width: lay.preferred-width;
+    height: 28px;
+    lay := HorizontalLayout {
+        spacing: 8px;
+        Kicker {
+            text: root.text.to-uppercase();
+            color: root.hovered ? Theme.ink : Theme.ink-3;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                border-width: 1px;
+                border-color: root.hovered ? Theme.ink-3 : Theme.rule-strong;
+                background: root.hovered ? Theme.hover : transparent;
+                Icon {
+                    source: Icons.arrow-right;
+                    size: 13px;
+                    tint: root.hovered ? Theme.ink : Theme.ink-3;
+                    x: (parent.width - self.width) / 2 + (root.hovered ? 1px : 0px);
+                    animate x { duration: Theme.calm; }
+                }
+            }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+// A section's heading: its number, a display-serif title with a count beside it,
+// a line saying what's in it, and perhaps a link on the right.
+export component SectionHead inherits Rectangle {
+    in property <string> title;
+    in property <string> note;           // a count, in a pill
+    in property <string> blurb;          // a sentence under the title
+    in property <string> number;         // "01"
+    in property <string> link;
+    in property <string> link-icon: "";
+    callback link-clicked();
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        spacing: Theme.s3;
+        padding-bottom: Theme.s4;
+        if !root.number.is-empty: VerticalLayout {
+            padding-top: 7px;
+            alignment: start;
+            Text {
+                text: root.number;
+                color: Theme.ink-4;
+                font-family: Theme.display;
+                font-size: Theme.t-lead;
+                width: 26px;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Theme.s3;
+                Text {
+                    text: root.title;
+                    font-family: Theme.display;
+                    font-size: Theme.t-h2;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                }
+                if !root.note.is-empty: VerticalLayout {
+                    alignment: center;
+                    padding-top: 4px;
+                    Pill { text: root.note; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if !root.blurb.is-empty: Text {
+                text: root.blurb;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+        }
+        if !root.link.is-empty: VerticalLayout {
+            alignment: center;
+            MoreLink {
+                text: root.link;
+                clicked => { root.link-clicked(); }
+            }
+        }
+    }
+}
+
+// A figure in the display serif with a small label under it.
+export component Figure inherits VerticalLayout {
+    in property <string> value;
+    in property <string> label;
+    in property <length> size: 30px;
+    in property <color> tint: Theme.ink;
+    spacing: 2px;
+    Text {
+        text: root.value;
+        font-family: Theme.display;
+        font-size: root.size;
+        color: root.tint;
+    }
+    Kicker { text: root.label.to-uppercase(); }
+}
+
+// Figures side by side, ruled apart.
+export component Figures inherits HorizontalLayout {
+    in property <[Stat]> stats;
+    in property <length> size: 30px;
+    spacing: Theme.s5;
+    alignment: start;
+    for s[i] in root.stats: HorizontalLayout {
+        spacing: Theme.s5;
+        if i > 0: Rectangle { width: 1px; background: Theme.rule; }
+        Figure { value: s.value; label: s.label; size: root.size; }
+    }
+}
+
+// Seven bars for the last seven days, today's in full ink.
+export component WeekChart inherits Rectangle {
+    in property <[WeekDay]> days;
+    in property <length> bars: 44px;
+    height: root.bars + 20px;
+    HorizontalLayout {
+        spacing: 6px;
+        for d in root.days: VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Rectangle {
+                height: root.bars;
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: d.count > 0 ? max(4px, parent.height * d.share) : 2px;
+                    border-radius: 2px;
+                    background: d.today ? Theme.ink : d.count > 0 ? Theme.ink-3 : Theme.rule-strong;
+                    opacity: d.today ? 1 : 0.75;
+                    animate height { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+            Text {
+                text: d.label;
+                color: d.today ? Theme.ink : Theme.ink-4;
+                font-size: Theme.t-tiny;
+                font-weight: d.today ? 700 : 400;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+// Little dots for "which of a few", the current one drawn long.
+export component Dots inherits HorizontalLayout {
+    in property <int> count;
+    in property <int> current;
+    callback picked(int);
+    spacing: 6px;
+    alignment: start;
+    for i in root.count: Tap {
+        width: i == root.current ? 22px : 8px;
+        height: 16px;
+        animate width { duration: Theme.calm; easing: ease-out; }
+        clicked => { root.picked(i); }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: i == root.current ? Theme.ink : parent.hovered ? Theme.ink-3 : Theme.ink-4;
+            animate background { duration: Theme.quick; }
+        }
+    }
+}
+
+// A key to press, in a small keycap.
+export component Keycap inherits Rectangle {
+    in property <string> text;
+    height: 18px;
+    width: max(18px, kt.preferred-width + 10px);
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    background: Theme.surface;
+    kt := Text {
+        text: root.text;
+        color: Theme.ink-2;
+        font-size: Theme.t-tiny;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A filter you can switch on and off, with a face and a count.
+export component Chip inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    in property <image> face;
+    in property <bool> has-face;
+    in property <int> count;
+    in property <string> count-text;
+    height: 34px;
+    width: lay.preferred-width;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.on ? Theme.paper : root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.on ? Theme.paper : root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    lay := HorizontalLayout {
+        padding-left: root.has-face ? 4px : 14px;
+        padding-right: 13px;
+        spacing: 8px;
+        if root.has-face: VerticalLayout {
+            alignment: center;
+            Avatar { source: root.face; size: 26px; }
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.paper-ink : Theme.ink;
+            font-size: Theme.t-small;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+        }
+        if root.count > 0 || !root.count-text.is-empty: VerticalLayout {
+            alignment: center;
+            Pill {
+                text: root.count-text.is-empty ? root.count : root.count-text;
+                tint: root.on ? Theme.paper-ink : root.count > 0 && root.count-text.is-empty ? Theme.shu : Theme.ink-2;
+                fill: root.on ? Theme.paper-ink.transparentize(85%) : root.count > 0 && root.count-text.is-empty ? Theme.shu-soft : Theme.accent-soft;
+            }
+        }
+    }
+}
+
+// One of a few: a row of words, the chosen one underlined like a tab, its count
+// in a pill.
+export component Tabs inherits HorizontalLayout {
+    in property <[Choice]> options;
+    in property <string> current;
+    in property <color> ink: Theme.ink;
+    in property <color> ink-off: Theme.ink-3;
+    in property <color> mark: Theme.accent;
+    callback picked(string);
+    spacing: Theme.s5;
+    for o in root.options: tab := Tap {
+        width: tl.preferred-width;
+        height: 40px;
+        clicked => { root.picked(o.key); }
+        tl := HorizontalLayout {
+            spacing: 7px;
+            Text {
+                text: o.label;
+                color: o.key == root.current ? root.ink : tab.hovered ? root.ink : root.ink-off;
+                font-size: Theme.t-body;
+                font-weight: o.key == root.current ? 600 : 400;
+                vertical-alignment: center;
+                animate color { duration: Theme.quick; }
+            }
+            if !o.note.is-empty: VerticalLayout {
+                alignment: center;
+                Pill { text: o.note; tint: Theme.shu; fill: Theme.shu-soft; }
+            }
+        }
+        Rectangle {
+            y: parent.height - 2px;
+            height: 2px;
+            border-radius: 1px;
+            width: o.key == root.current ? parent.width : 0px;
+            background: root.mark;
+            animate width { duration: Theme.calm; easing: ease-out; }
+        }
+        FocusRing { shown: parent.has-focus; radius: 4px; }
+    }
+}
+
+// The same, as a small segmented switch.
+export component Segmented inherits Rectangle {
+    in property <[Choice]> options;
+    in property <string> current;
+    callback picked(string);
+    height: 32px;
+    width: lay.preferred-width;
+    border-radius: 16px;
+    background: Theme.sunken;
+    lay := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for o in root.options: Tap {
+            width: st.preferred-width + 24px;
+            clicked => { root.picked(o.key); }
+            Rectangle {
+                border-radius: self.height / 2;
+                background: o.key == root.current ? Theme.panel-2 : parent.hovered ? Theme.hover : transparent;
+                border-width: o.key == root.current ? 1px : 0px;
+                border-color: Theme.rule;
+                drop-shadow-blur: o.key == root.current ? 4px : 0px;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-offset-y: 1px;
+                animate background { duration: Theme.quick; }
+            }
+            st := Text {
+                text: o.label;
+                color: o.key == root.current ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: o.key == root.current ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            FocusRing { shown: parent.has-focus; radius: parent.height / 2; }
+        }
+    }
+}
+
+// A field to type into: a soft well with a magnifier, a clear button, and the
+// key that puts the cursor there.
+export component SearchBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> big;
+    in property <string> hint-key;       // shown at the right while it's empty
+    callback edited(string);
+    callback accepted(string);
+    callback escaped();
+    out property <bool> focused: input.has-focus;
+    height: big ? 44px : 34px;
+    border-radius: self.height / 2;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : transparent;
+    animate background, border-color { duration: Theme.quick; }
+    public function focus-it() {
+        input.focus();
+    }
+    HorizontalLayout {
+        padding-left: root.big ? 18px : 12px;
+        padding-right: root.big ? 10px : 6px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.search; size: root.big ? 18px : 16px; tint: input.has-focus ? Theme.ink-2 : Theme.ink-3; }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.ink-3;
+                font-size: root.big ? Theme.t-lead : Theme.t-body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                text <=> root.text;
+                color: Theme.ink;
+                font-size: root.big ? Theme.t-lead : Theme.t-body;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        if (!root.text.is-empty) {
+                            root.text = "";
+                            root.edited("");
+                        } else {
+                            root.escaped();
+                        }
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        if root.text.is-empty && !root.hint-key.is-empty && !input.has-focus: VerticalLayout {
+            alignment: center;
+            Keycap { text: root.hint-key; }
+        }
+        if !root.text.is-empty: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.close;
+                label: "Clear";
+                size: root.big ? 30px : 24px;
+                icon-size: 14px;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                    input.focus();
+                }
+            }
+        }
+    }
+}
+
+// A page that scrolls, with a slim scrollbar that shows while you use it.
+export component Scroller inherits Rectangle {
+    in-out property <length> viewport-y <=> fl.content-y;
+    out property <length> viewport-height: fl.content-height;
+    out property <length> visible-height: fl.height;
+    callback near-end();
+    property <bool> dragging;
+    property <bool> show-bar: ta.has-hover || root.dragging;
+    ta := TouchArea {
+        fl := Flickable {
+            interactive: false;
+            content-height: max(self.height, inner.preferred-height);
+            inner := VerticalLayout {
+                width: fl.width;
+                alignment: start;
+                @children
+            }
+            changed content-y => {
+                if (-self.content-y + self.height > self.content-height - 600px) {
+                    root.near-end();
+                }
+            }
+        }
+    }
+    if fl.content-height > fl.height: Rectangle {
+        x: parent.width - 8px;
+        width: 4px;
+        property <float> share: fl.height / fl.content-height;
+        height: max(32px, fl.height * self.share);
+        y: (-fl.content-y / (fl.content-height - fl.height)) * (fl.height - self.height);
+        border-radius: 2px;
+        background: Theme.ink-3;
+        opacity: root.show-bar ? 0.6 : 0.18;
+        animate opacity { duration: Theme.calm; }
+        TouchArea {
+            property <length> start-y;
+            property <length> start-view;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    self.start-y = self.mouse-y;
+                    self.start-view = fl.content-y;
+                    root.dragging = true;
+                } else if (e.kind == PointerEventKind.up) {
+                    root.dragging = false;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    fl.content-y = max(fl.height - fl.content-height, min(0px,
+                        self.start-view - (self.mouse-y - self.start-y) * fl.content-height / fl.height));
+                }
+            }
+        }
+    }
+}
+
+// A small menu of choices that drops from whatever opens it.
+export component ChoiceList inherits Rectangle {
+    in property <[Choice]> options;
+    in property <string> current;
+    in property <string> heading;
+    in property <bool> on-stage;     // in the theatre: always dark
+    callback picked(string);
+    width: 220px;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    background: root.on-stage ? Theme.stage-raised : Theme.raised;
+    border-width: 1px;
+    border-color: root.on-stage ? Theme.stage-rule : Theme.rule;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #0000004d;
+    drop-shadow-offset-y: 6px;
+    lay := VerticalLayout {
+        padding: 6px;
+        spacing: 1px;
+        if !root.heading.is-empty: HorizontalLayout {
+            padding-left: 10px;
+            height: 26px;
+            Text {
+                text: root.heading;
+                color: root.on-stage ? Theme.stage-ink-3 : Theme.ink-3;
+                font-size: Theme.t-kicker;
+                font-weight: 600;
+                letter-spacing: Theme.kicker-spacing;
+                vertical-alignment: center;
+            }
+        }
+        for o in root.options: Tap {
+            height: 32px;
+            clicked => { root.picked(o.key); }
+            Rectangle {
+                border-radius: Theme.radius;
+                background: parent.hovered ? (root.on-stage ? #ffffff12 : Theme.hover) : transparent;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Text {
+                    text: o.label;
+                    color: o.key == root.current ? (root.on-stage ? Theme.stage-ink : Theme.ink) : (root.on-stage ? Theme.stage-ink-2 : Theme.ink-2);
+                    font-weight: o.key == root.current ? 600 : 400;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if !o.note.is-empty: Text {
+                    text: o.note;
+                    color: root.on-stage ? Theme.stage-ink-3 : Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                if o.key == root.current: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 15px; tint: root.on-stage ? Theme.stage-ink : Theme.ink; }
+                }
+            }
+        }
+    }
+}
+
+// The toast: one line at the bottom, perhaps with an Undo, in the paper tone.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    in property <bool> bad;
+    callback act();
+    height: 46px;
+    width: lay.preferred-width;
+    border-radius: 23px;
+    background: Theme.paper;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #00000045;
+    drop-shadow-offset-y: 5px;
+    lay := HorizontalLayout {
+        padding-left: 20px;
+        padding-right: root.action.is-empty ? 20px : 6px;
+        spacing: 12px;
+        if root.bad: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.triangle-alert; size: 16px; tint: Theme.shu; }
+        }
+        if !root.bad: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 15px; tint: Theme.paper-ink-2; }
+        }
+        Text {
+            text: root.text;
+            color: Theme.paper-ink;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            max-width: 520px;
+            overflow: elide;
+        }
+        if !root.action.is-empty: VerticalLayout {
+            alignment: center;
+            Tap {
+                width: at.preferred-width + 26px;
+                height: 34px;
+                clicked => { root.act(); }
+                Rectangle {
+                    border-radius: 17px;
+                    background: Theme.paper-ink.transparentize(parent.hovered ? 80% : 90%);
+                }
+                at := Text {
+                    text: root.action.to-uppercase();
+                    color: Theme.paper-ink;
+                    font-weight: 700;
+                    font-size: Theme.t-kicker;
+                    letter-spacing: Theme.kicker-spacing;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// The way back, at the top of a page you came to from somewhere.
+export component BackLink inherits Rectangle {
+    in property <string> text: "Back";
+    // a full-width row: a fixed width here would cap the page's column
+    height: Nav.can-back ? 34px : 0px;
+    visible: Nav.can-back;
+    t := Tap {
+        x: 0;
+        width: lay.preferred-width;
+        height: 34px;
+        clicked => { Nav.back(); }
+        lay := HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: t.hovered ? Theme.ink-3 : Theme.rule-strong;
+                    Icon { source: Icons.arrow-left; size: 14px; tint: t.hovered ? Theme.ink : Theme.ink-3; }
+                }
+            }
+            Kicker {
+                text: root.text.to-uppercase();
+                color: t.hovered ? Theme.ink : Theme.ink-3;
+            }
+        }
+    }
+}

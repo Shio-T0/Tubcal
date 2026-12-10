@@ -1,0 +1,175 @@
+//! The keyboard. Keys a focused control didn't take land here. With the
+//! picture expanded they drive the player (as the web player's keys do);
+//! otherwise they move around: j/k scroll, gg/G top and bottom, g + a letter
+//! jumps to a page, / searches, Esc goes back.
+
+use crate::{AddChannel, Player, Theme, ThemeChoice, Videos, local, nav, player, toast, ui};
+use slint::ComponentHandle;
+use slint::platform::Key;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+thread_local! {
+    static PENDING_G: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+fn is(text: &str, k: Key) -> bool {
+    let c: char = k.into();
+    text.chars().eq(std::iter::once(c))
+}
+
+pub fn handle(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
+    if ui().global::<AddChannel>().get_open() {
+        if is(text, Key::Escape) {
+            ui().global::<AddChannel>().invoke_close();
+            return true;
+        }
+        return false;
+    }
+    let pl = ui().global::<Player>();
+    if pl.get_active() && pl.get_expanded() {
+        return theatre(text, ctrl, shift);
+    }
+    browse(text, ctrl, shift, alt)
+}
+
+fn theatre(text: &str, ctrl: bool, _shift: bool) -> bool {
+    let pl = ui().global::<Player>();
+    pl.invoke_poke();
+    if ctrl {
+        if is(text, Key::LeftArrow) {
+            pl.invoke_step_chapter(-1);
+            return true;
+        }
+        if is(text, Key::RightArrow) {
+            pl.invoke_step_chapter(1);
+            return true;
+        }
+        return false;
+    }
+    match text {
+        " " | "k" => player::toggle_pause(),
+        "j" => player::seek_by(-10.0),
+        "l" => player::seek_by(10.0),
+        "m" => player::toggle_mute(),
+        "f" => player::toggle_fullscreen(),
+        "c" => player::cycle_subtitle(),
+        "<" => player::step_speed(false),
+        ">" => player::step_speed(true),
+        "N" => {
+            if !player::next() {
+                toast::say("Nothing lined up next.");
+            }
+        }
+        "z" => cycle_sleep(),
+        "q" => player::close(),
+        t if t.len() == 1 && t.as_bytes()[0].is_ascii_digit() => {
+            player::seek_percent((t.as_bytes()[0] - b'0') as f64 / 10.0);
+        }
+        t if is(t, Key::LeftArrow) => player::seek_by(-5.0),
+        t if is(t, Key::RightArrow) => player::seek_by(5.0),
+        t if is(t, Key::UpArrow) => player::nudge_volume(0.05),
+        t if is(t, Key::DownArrow) => player::nudge_volume(-0.05),
+        t if is(t, Key::F11) => player::toggle_fullscreen(),
+        t if is(t, Key::Escape) => {
+            if pl.get_fullscreen() {
+                player::toggle_fullscreen();
+            } else {
+                player::minimize();
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn cycle_sleep() {
+    let pl = ui().global::<Player>();
+    let cur = pl.get_sleep().to_string();
+    let next = if cur.is_empty() {
+        "15"
+    } else if cur == "end" {
+        "off"
+    } else if cur.starts_with("15") || cur.ends_with('s') {
+        "30"
+    } else if cur.starts_with("30") || cur.parse::<u32>().is_ok() {
+        "60"
+    } else {
+        "end"
+    };
+    pl.invoke_set_sleep(next.into());
+}
+
+fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
+    let g = PENDING_G.with(|p| p.take()).is_some_and(|t| t.elapsed() < Duration::from_millis(1200));
+    if g {
+        let route = match text {
+            "g" => {
+                nav::scroll_by(-1e7);
+                return true;
+            }
+            "t" => "today",
+            "l" => "latest",
+            "o" => "live",
+            "h" => "history",
+            "s" => "saved",
+            "," => "settings",
+            _ => return false,
+        };
+        nav::go(route);
+        return true;
+    }
+    if alt && is(text, Key::LeftArrow) {
+        return nav::back();
+    }
+    if ctrl || alt {
+        return false;
+    }
+    let pl = ui().global::<Player>();
+    match text {
+        "g" => PENDING_G.with(|p| p.set(Some(Instant::now()))),
+        "G" => nav::scroll_by(1e7),
+        "j" => nav::scroll_by(90.0),
+        "k" => nav::scroll_by(-90.0),
+        "d" => nav::scroll_by(420.0),
+        "u" => nav::scroll_by(-420.0),
+        "/" => {
+            let page = ui().global::<crate::Nav>().get_page();
+            if !["today", "latest", "live", "history", "search"].contains(&page.as_str()) {
+                nav::go("today");
+            }
+            let v = ui().global::<Videos>();
+            v.set_focus_search(v.get_focus_search() + 1);
+        }
+        "1" => nav::go("today"),
+        "2" => nav::go("latest"),
+        "3" => nav::go("live"),
+        "4" => nav::go("history"),
+        "r" => ui().global::<Videos>().invoke_refresh(),
+        "t" => cycle_theme(),
+        "p" if pl.get_active() => pl.set_expanded(true),
+        " " if pl.get_active() => player::toggle_pause(),
+        t if is(t, Key::DownArrow) => nav::scroll_by(90.0),
+        t if is(t, Key::UpArrow) => nav::scroll_by(-90.0),
+        t if is(t, Key::PageDown) => nav::scroll_by(560.0),
+        t if is(t, Key::PageUp) => nav::scroll_by(-560.0),
+        t if is(t, Key::Home) => nav::scroll_by(-1e7),
+        t if is(t, Key::End) => nav::scroll_by(1e7),
+        t if is(t, Key::Escape) || is(t, Key::Backspace) => return nav::back(),
+        _ => return false,
+    }
+    let _ = shift;
+    true
+}
+
+pub fn cycle_theme() {
+    let th = ui().global::<Theme>();
+    let (next, name, say) = match th.get_choice() {
+        ThemeChoice::Auto => (ThemeChoice::Light, "light", "Daylight colours"),
+        ThemeChoice::Light => (ThemeChoice::Dark, "dark", "Evening colours"),
+        ThemeChoice::Dark => (ThemeChoice::Auto, "auto", "Colours follow the time of day"),
+    };
+    th.set_choice(next);
+    local::set("theme", serde_json::json!(name));
+    toast::say(say);
+}

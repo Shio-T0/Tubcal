@@ -1,0 +1,442 @@
+// Tubcal: the window. A quiet column of places on the left, the page on the
+// right, the player along the bottom (or over everything, when it's expanded).
+
+import { Theme, ThemeChoice } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act } from "data.slint";
+import { Tap, Icon, IconButton, Avatar, Toast, Breathing, Button, ButtonKind, FocusRing, Scroller, Kicker, Pill, Dot, Grain, WeekChart, Keycap } from "widgets.slint";
+import { VideosRoom, ChannelPage, PlaylistPage, AddChannelSheet } from "pages/videos.slint";
+import { Theatre, Strip } from "player.slint";
+
+export { Theme, ThemeChoice }
+export * from "data.slint";
+
+export global Side {
+    in property <[Channel]> channels;
+    in property <[WeekDay]> week;        // the last seven days of watching
+    in property <string> week-note;      // "9 videos · about 3 h"
+}
+
+// The mark: an ensō, one brushed circle left a little open.
+component Mark inherits Path {
+    width: 26px;
+    height: 26px;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
+    stroke: Theme.shu;
+    stroke-width: 3.2px;
+    fill: transparent;
+}
+
+// A room in the sidebar.
+component Place inherits Tap {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> on;
+    in property <string> note;
+    height: 40px;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 1px : 0px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 18px; tint: root.on ? Theme.ink : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.ink : Theme.ink-2;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.note != "": VerticalLayout {
+            alignment: center;
+            Pill { text: root.note; tint: Theme.shu; fill: Theme.shu-soft; }
+        }
+    }
+}
+
+// A place inside a room, hung off a thin guide line.
+component SubPlace inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    in property <string> note;
+    in property <bool> live;
+    height: 30px;
+    // the guide, and a tick for the place you're at
+    Rectangle { x: 20px; width: 1px; background: Theme.rule-strong; }
+    Rectangle {
+        x: 19px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: root.on ? 16px : 0px;
+        border-radius: 1.5px;
+        background: Theme.ink;
+        animate height { duration: Theme.calm; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding-left: 42px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            color: root.on ? Theme.ink : root.hovered ? Theme.ink-2 : Theme.ink-3;
+            font-size: Theme.t-small;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.live: VerticalLayout {
+            alignment: center;
+            Dot { pulse: true; }
+        }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.shu;
+            font-size: Theme.t-tiny;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius; }
+}
+
+component SideHead inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> count;
+    padding-left: 12px;
+    padding-right: 6px;
+    height: 28px;
+    spacing: 8px;
+    Kicker { text: root.text; }
+    if !root.count.is-empty: Text {
+        text: root.count;
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}
+
+component Sidebar inherits Rectangle {
+    background: Theme.bg-side;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.rule;
+    }
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 20px;
+        spacing: 2px;
+        // the name, and when it is
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-bottom: 22px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Mark { }
+            }
+            VerticalLayout {
+                spacing: 1px;
+                Text {
+                    text: "Tubcal";
+                    font-family: Theme.display;
+                    font-size: 22px;
+                    color: Theme.ink;
+                    letter-spacing: 0.4px;
+                }
+                Kicker {
+                    text: (AppState.part-of-day + " · " + AppState.weekday).to-uppercase();
+                    font-size: 9.5px;
+                    color: Theme.ink-4;
+                }
+            }
+        }
+        SideHead { text: "LIBRARY"; }
+        Place {
+            text: "Videos";
+            icon: Icons.monitor-play;
+            on: Nav.section == "videos";
+            note: Videos.fresh-count > 0 ? "\{Videos.fresh-count}" : "";
+            clicked => { Nav.go("today"); }
+        }
+        if Nav.section == "videos": VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 4px;
+            SubPlace { text: "Today"; on: Nav.page == "today"; clicked => { Nav.go("today"); } }
+            SubPlace {
+                text: "Latest";
+                on: Nav.page == "latest";
+                note: Videos.fresh-count > 0 ? "\{Videos.fresh-count} new" : "";
+                clicked => { Nav.go("latest"); }
+            }
+            SubPlace {
+                text: Videos.on-air ? "On air" : "Live";
+                on: Nav.page == "live";
+                live: Videos.on-air;
+                clicked => { Nav.go("live"); }
+            }
+            SubPlace { text: "History"; on: Nav.page == "history"; clicked => { Nav.go("history"); } }
+        }
+        Place {
+            text: "Saved";
+            icon: Icons.bookmark;
+            on: Nav.section == "saved";
+            clicked => { Nav.go("saved"); }
+        }
+        // your channels, for a quick jump
+        if Side.channels.length > 0: VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead {
+                text: "CHANNELS";
+                count: Side.channels.length;
+                IconButton {
+                    icon: Icons.plus;
+                    label: "Follow a channel";
+                    size: 24px;
+                    icon-size: 14px;
+                    tint: Theme.ink-3;
+                    clicked => { Videos.add-channel(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for c in Side.channels: ct := Tap {
+                        height: 36px;
+                        clicked => { Act.open-channel(c.id); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: ct.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Avatar { source: c.avatar; name: c.name; size: 24px; }
+                            }
+                            Text {
+                                text: c.name;
+                                color: ct.hovered || c.fresh > 0 ? Theme.ink : Theme.ink-2;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if c.fresh > 0: VerticalLayout {
+                                alignment: center;
+                                Pill { text: c.fresh; tint: Theme.shu; fill: Theme.shu-soft; }
+                            }
+                            if c.fresh == 0 && !c.when.is-empty: Text {
+                                text: c.when;
+                                color: Theme.ink-4;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            // the list fades out where it's cut off
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+            }
+        }
+        if Side.channels.length == 0: Rectangle { vertical-stretch: 1; }
+        // a week of watching
+        if Side.week.length > 0: VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Rectangle { height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                padding-top: 4px;
+                Kicker { text: "THIS WEEK"; horizontal-stretch: 1; }
+                Text {
+                    text: Side.week-note;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+            }
+            WeekChart { days: Side.week; bars: 34px; }
+        }
+        Rectangle { height: 1px; background: Theme.rule; }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 4px;
+            Place {
+                text: "Settings";
+                icon: Icons.settings;
+                on: Nav.section == "settings";
+                clicked => { Nav.go("settings"); }
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Theme.choice == ThemeChoice.auto ? Icons.clock : Theme.dark ? Icons.moon : Icons.sun;
+                    label: Theme.choice == ThemeChoice.auto ? "Light by day, dark in the evening" : Theme.dark ? "Evening" : "Daylight";
+                    clicked => { AppState.theme-cycle(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-top: 6px;
+            spacing: 6px;
+            Keycap { text: "/"; }
+            Text { text: "search"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 6px; }
+            Keycap { text: "t"; }
+            Text { text: "light and dark"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+// Before the server answers.
+component Waiting inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        alignment: center;
+        spacing: 22px;
+        HorizontalLayout {
+            alignment: center;
+            Mark { width: 56px; height: 56px; opacity: 0.4 + 0.6 * abs(sin(animation-tick() * 180deg / 3s)); }
+        }
+        Text {
+            text: "Tubcal";
+            font-family: Theme.display;
+            font-size: Theme.t-h1;
+            color: Theme.ink;
+            horizontal-alignment: center;
+        }
+        if AppState.start-error == "": Breathing { label: AppState.starting-note; }
+        if AppState.start-error != "": VerticalLayout {
+            spacing: 16px;
+            Text {
+                text: AppState.start-error;
+                color: Theme.ink-2;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "Try again";
+                    kind: ButtonKind.soft;
+                    clicked => { AppState.retry-start(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Tubcal";
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    icon: @image-url("icons/circle-play.svg");
+
+    // keys nothing else took, for the host: the text, then Ctrl, Shift, Alt
+    callback key(string, bool, bool, bool) -> bool;
+    public function take-keys() { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt)) {
+                return accept;
+            }
+            reject
+        }
+        if !AppState.ready: Waiting { }
+        if AppState.ready: Rectangle {
+            Sidebar {
+                x: 0;
+                y: 0;
+                width: 252px;
+                height: parent.height - (Player.active && !Player.expanded ? 76px : 0px);
+            }
+            Rectangle {
+                x: 252px;
+                y: 0;
+                width: parent.width - 252px;
+                height: parent.height - (Player.active && !Player.expanded ? 76px : 0px);
+                // the paper's grain, on the bare page only: cards and pictures sit on it
+                Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+                if Nav.page == "today" || Nav.page == "latest" || Nav.page == "live" || Nav.page == "history" || Nav.page == "search": VideosRoom { }
+                if Nav.page == "channel": ChannelPage { }
+                if Nav.page == "playlist": PlaylistPage { }
+                if Nav.section == "saved" || Nav.section == "settings": Rectangle {
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.s3;
+                        Kicker { text: "NOT BUILT YET"; horizontal-alignment: center; }
+                        Text {
+                            text: Nav.section == "saved" ? "Saved" : "Settings";
+                            font-family: Theme.display;
+                            font-size: Theme.t-h1;
+                            color: Theme.ink;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "This page comes in a later part. The web interface has it in the meantime.";
+                            color: Theme.ink-3;
+                            font-size: Theme.t-small;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+            if Player.active && !Player.expanded: Strip {
+                y: parent.height - self.height;
+                width: parent.width;
+            }
+            if AddChannel.open: AddChannelSheet { }
+            if Player.active && Player.expanded: Theatre {
+                opacity: 1;
+            }
+        }
+        if AppState.toast-shown: Toast {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - (Player.active && !Player.expanded ? 96px : 28px);
+            text: AppState.toast;
+            action: AppState.toast-action;
+            bad: AppState.toast-bad;
+            act => { AppState.toast-act(); }
+        }
+    }
+}
