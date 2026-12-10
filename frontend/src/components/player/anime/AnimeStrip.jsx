@@ -4,12 +4,13 @@
 // the source has both, whether AniList has it as watched, the episodes either side,
 // and the window controls.
 
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Check, ChevronLeft, ChevronRight, ListVideo, Minimize2, RefreshCw, X,
 } from 'lucide-react';
 
 import { usePlayer } from '../../../state.jsx';
+import { fromPlayer } from '../useBackMinimizes.js';
 import { animeItem } from '../../../lib/saveable.js';
 import { SaveButton } from '../../ui/ItemActions.jsx';
 import a from './anime.module.css';
@@ -18,7 +19,17 @@ const AUDIO_LABEL = { sub: 'Sub', dub: 'Dub' };
 
 export default function AnimeStrip({ item, show, audio, audioOptions, onAudio, synced, onEpisode, rail, onMinimize, onClose }) {
   const { minimize } = usePlayer();
+  const navigate = useNavigate();
   const ex = item.extra || {};
+  // To the show's page, in the player's history entry's place (a plain click;
+  // a new tab is the browser's). Already there, it only minimizes.
+  const toShow = (e) => {
+    minimize();
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const to = `/anime/${ex.anilist_id}`;
+    if (window.location.pathname !== to) navigate(to, fromPlayer());
+  };
   const m = show.media;
   const ep = ex.episode;
   const title = m?.title || ex.show || item.source;
@@ -29,12 +40,12 @@ export default function AnimeStrip({ item, show, audio, audioOptions, onAudio, s
 
   return (
     <div className={a.strip}>
-      <Link to={`/anime/${ex.anilist_id}`} className={a.cover} onClick={minimize} title={`Open ${title}`} tabIndex={-1}>
+      <Link to={`/anime/${ex.anilist_id}`} className={a.cover} onClick={toShow} title={`Open ${title}`} tabIndex={-1}>
         {cover && <img src={cover} alt="" />}
       </Link>
 
       <div className={a.what}>
-        <Link to={`/anime/${ex.anilist_id}`} className={a.show} onClick={minimize}>{title}</Link>
+        <Link to={`/anime/${ex.anilist_id}`} className={a.show} onClick={toShow}>{title}</Link>
         <h2 className={a.ep}>
           <span className={a.epNo}>Episode {ep}</span>
           {total ? <span className={a.of}>of {total}</span> : null}

@@ -12,6 +12,7 @@ import { hasModule } from '../../lib/modules.js';
 import { fetchShared } from '../../lib/useShared.js';
 import { usePlayer, useToast } from '../../state.jsx';
 import { youtubeTarget } from './richText.jsx';
+import { fromPlayer } from './useBackMinimizes.js';
 
 export const metaPath = (videoId) => `/youtube/video/${videoId}`;
 
@@ -91,7 +92,7 @@ export function useWatchLinks(item, duration) {
       toast('Rolling the next reel…', 'info');
       open(await itemForVideo(id), start != null ? { start } : {});
     },
-    onSearch: (q) => { minimize(); navigate(`/youtube?q=${encodeURIComponent(q)}`); },
-    onChannel: (cid) => { minimize(); navigate(`/youtube/c/${cid}`); },
+    onSearch: (q) => { minimize(); navigate(`/youtube?q=${encodeURIComponent(q)}`, fromPlayer()); },
+    onChannel: (cid) => { minimize(); navigate(`/youtube/c/${cid}`, fromPlayer()); },
   }), [videoId, itemId, duration, seek, open, minimize, navigate, toast]);
 }

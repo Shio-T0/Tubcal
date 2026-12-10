@@ -27,6 +27,7 @@ import NotesPanel from './NotesPanel.jsx';
 import { SubtitleOverlay, SubtitleStyleEditor, useSubtitleStyle } from './Subtitles.jsx';
 import { pickTrack } from '../../lib/subtitleStyle.js';
 import PlayerControls from './PlayerControls.jsx';
+import useBackMinimizes from './useBackMinimizes.js';
 import WatchInfo from './WatchInfo.jsx';
 import AnimeStrip from './anime/AnimeStrip.jsx';
 import EpisodeRail from './anime/EpisodeRail.jsx';
@@ -749,6 +750,9 @@ export default function PlayerLayer() {
       delete document.body.dataset.playerExpanded;
     };
   }, [expandedId, minimize]);
+
+  // The browser's Back minimizes too.
+  useBackMinimizes(!!expandedId, minimize);
 
   if (players.length === 0) return null;
 

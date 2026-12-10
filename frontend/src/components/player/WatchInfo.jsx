@@ -16,6 +16,7 @@ import { usePlayer, useSaved, useToast } from '../../state.jsx';
 import { SubscribeButton, useSubscription } from '../screening/SubscribeButton.jsx';
 import { useChannelFaces } from '../screening/tiles.jsx';
 import { Avatar } from '../ui/Avatar.jsx';
+import { fromPlayer } from './useBackMinimizes.js';
 import w from './watch.module.css';
 
 export default function WatchInfo({ item, info, isLive, getTime, notes, onMinimize, onClose }) {
@@ -49,7 +50,7 @@ export default function WatchInfo({ item, info, isLive, getTime, notes, onMinimi
   const goChannel = () => {
     if (!cid) return;
     minimize();
-    navigate(`/youtube/c/${cid}`);
+    navigate(`/youtube/c/${cid}`, fromPlayer());
   };
 
   return (

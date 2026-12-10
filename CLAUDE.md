@@ -970,7 +970,9 @@ count, comment count, tags. The card and the notes share that one request throug
 (`{comments, continuation, count}`); each carries the author's face and channel id
 and the creator/verified/member/hearted/edited marks. Keys while expanded: Space/K,
 J/L, arrows, 0–9, M/F/C, `<`/`>` speed, Ctrl+←/→ chapters, Shift+N next, `Z` sleep
-timer, `?` help, Esc to the corner. The sleep timer (`lib/sleepTimer.js`, a moon in the
+timer, `?` help, Esc to the corner. The browser's Back minimizes too
+(`useBackMinimizes.js`: one marked history entry while expanded; links in the
+player navigate with `fromPlayer()`, which replaces it). The sleep timer (`lib/sleepTimer.js`, a moon in the
 controls) is one store for the whole station, so it outlives the video it was set on:
 "end of this video/episode" stops there (no Up next, no next-episode countdown, via
 `ended(id, {advance:false})`), or after N minutes the player you can hear fades out
