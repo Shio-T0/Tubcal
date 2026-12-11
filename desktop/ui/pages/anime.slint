@@ -171,9 +171,14 @@ component TopNav inherits Rectangle {
 
 // ── home ────────────────────────────────────────────────────────────────────
 
-// One title in the big picture at the top, a few in turn.
+// One title in the big picture at the top, a few in turn. Its words keep to
+// the measure (`gutter`); the picture and the arrows go with the rows, which
+// run from the page's edge (`edge`).
 component Hero inherits Rectangle {
     in property <length> gutter;
+    in property <length> edge: Measure.side;
+    // how much further left the rows start than the words
+    property <length> shift: max(0px, root.gutter - root.edge);
     property <int> count: Anime.featured.length;
     property <int> at: root.count > 0 ? mod(Anime.feature-at, root.count) : 0;
     property <Show> s: Anime.featured[root.at];
@@ -186,9 +191,12 @@ component Hero inherits Rectangle {
         for f[i] in Anime.featured: Rectangle {
             opacity: i == root.at ? 1 : 0;
             animate opacity { duration: 700ms; easing: ease-in-out; }
+            // moved left as far as the rows are: a wide picture is cut to the
+            // height, so widening it to the left only moves it
             if f.banner.width > 0: Image {
+                x: -2 * root.shift;
                 source: f.banner;
-                width: parent.width;
+                width: parent.width + 2 * root.shift;
                 height: parent.height;
                 image-fit: cover;
             }
@@ -196,7 +204,7 @@ component Hero inherits Rectangle {
             if f.banner.width == 0: Rectangle {
                 height: parent.height * 0.72;
                 width: self.height / 1.5;
-                x: parent.width - root.gutter - self.width;
+                x: parent.width - root.gutter - self.width - root.shift;
                 y: (parent.height - self.height) / 2 + 24px;
                 border-radius: Theme.radius-l;
                 background: Theme.sunken;
@@ -301,7 +309,7 @@ component Hero inherits Rectangle {
         }
         // which one of how many, and the way to the others
         if root.count > 1: HorizontalLayout {
-            x: root.width - root.gutter - self.width;
+            x: root.width - root.edge - self.width;
             y: root.height - 64px - self.height;
             width: self.preferred-width;
             height: 36px;
@@ -344,6 +352,8 @@ component Hero inherits Rectangle {
 }
 
 component Home inherits WidePage {
+    // the rows start at the page's edge; the big picture's words keep to the measure
+    property <length> edge: Measure.side;
     if Anime.featured.length > 0: Hero { gutter: root.gutter; }
     if Anime.featured.length == 0: Rectangle {
         height: clamp(root.width * 0.42, 460px, 620px);
@@ -362,13 +372,13 @@ component Home inherits WidePage {
         }
     }
     if Anime.error != "": HorizontalLayout {
-        padding-left: root.gutter;
-        padding-right: root.gutter;
+        padding-left: root.edge;
+        padding-right: root.edge;
         Trouble { message: Anime.error; }
     }
     if !Anime.connected: HorizontalLayout {
-        padding-left: root.gutter;
-        padding-right: root.gutter;
+        padding-left: root.edge;
+        padding-right: root.edge;
         Card {
             height: link.preferred-height;
             link := HorizontalLayout {
@@ -401,14 +411,14 @@ component Home inherits WidePage {
         title: "Continue watching";
         note: Anime.going.length == 1 ? "1 title with an episode out" : Anime.going.length + " titles with an episode out";
         items: Anime.going;
-        gutter: root.gutter;
+        gutter: root.edge;
     }
     if Anime.airing-soon.length > 0: PosterRail {
         title: "Airing this week";
         note: "Yours, as they come out";
         link: "The week";
         items: Anime.airing-soon;
-        gutter: root.gutter;
+        gutter: root.edge;
         badge: false;
         link-clicked => { Nav.go("anime-week"); }
     }
@@ -416,14 +426,14 @@ component Home inherits WidePage {
         title: "Top 10 this season";
         note: Anime.season-label + ", by how many have it on their list";
         items: Anime.top-season;
-        gutter: root.gutter;
+        gutter: root.edge;
     }
     if Anime.planned.length > 0: PosterRail {
         title: "Your plan";
         note: "Out now, the newest added first";
         link: "All of it";
         items: Anime.planned;
-        gutter: root.gutter;
+        gutter: root.edge;
         badge: false;
         link-clicked => {
             Anime.set-shelf("PLANNING");
@@ -434,27 +444,27 @@ component Home inherits WidePage {
         title: "What comes next";
         note: "Sequels and side stories to titles you finished";
         items: Anime.sequels;
-        gutter: root.gutter;
+        gutter: root.edge;
     }
     for r in Anime.genre-rows: PosterRail {
         title: r.title;
         note: r.note;
         link: "More";
         items: r.items;
-        gutter: root.gutter;
+        gutter: root.edge;
         link-clicked => { Anime.pick-genre(r.key); }
     }
     if Anime.trending.length > 0: PosterRail {
         title: "Trending on AniList";
         note: "What people are watching this week";
         items: Anime.trending;
-        gutter: root.gutter;
+        gutter: root.edge;
     }
     if Anime.stalled.length > 0: WideRail {
         title: "Left a while ago";
         note: "On Watching, untouched for a month or more";
         items: Anime.stalled;
-        gutter: root.gutter;
+        gutter: root.edge;
         tile: 260px;
     }
 }
