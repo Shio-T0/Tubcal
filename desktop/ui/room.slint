@@ -1,0 +1,112 @@
+// What every room is built on: the measure its pages are laid out on, a page
+// that scrolls, and the band across the top of a room (what this page is, a
+// few things to do, the way to the room's other pages).
+
+import { Theme } from "theme.slint";
+import { Choice, Nav } from "data.slint";
+import { Scroller, Kicker, Tabs, Breathing, Grain, Rule } from "widgets.slint";
+
+// The measure every page is laid out on: wide enough for four tiles, never so
+// wide that a line of text gets hard to follow.
+export global Measure {
+    out property <length> max: 1320px;
+    out property <length> side: 48px;
+}
+
+// A page that scrolls, its content on the measure.
+export component Page inherits Scroller {
+    in property <length> top: Theme.s5;
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-right: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-top: root.top;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s6;
+            @children
+        }
+    }
+}
+
+// The band across the top of a room, a step lighter than the page, in two rows:
+// what this page is (and the room's own buttons, the children), then the way
+// to the room's other pages.
+export component Band inherits Rectangle {
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> line;
+    in property <[Choice]> views;
+    in property <string> current;
+    in property <string> busy;           // a word at the right of the tabs while it works
+    callback picked(string);
+    height: head.preferred-height;
+    background: Theme.panel;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    head := HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        padding-left: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-right: max(Measure.side, (root.width - Measure.max) / 2);
+        padding-top: Theme.s6;
+        VerticalLayout {
+            spacing: 0;
+            HorizontalLayout {
+                spacing: Theme.s3;
+                padding-bottom: Theme.s5;
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Kicker { text: root.kicker.to-uppercase(); }
+                    Text {
+                        text: root.title;
+                        font-family: Theme.display;
+                        font-size: Theme.t-display;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.line;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                    }
+                }
+                @children
+            }
+            HorizontalLayout {
+                // pulled left by the tab's own padding, so the first icon lines up with the title
+                Rectangle {
+                    width: tabs.preferred-width - 14px;
+                    height: tabs.preferred-height;
+                    tabs := Tabs {
+                        x: -14px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        big: true;
+                        options: root.views;
+                        current: root.current;
+                        picked(k) => { root.picked(k); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.busy.is-empty: Breathing { label: root.busy; }
+            }
+        }
+    }
+    Rule { y: parent.height - 54px; }
+    Rule { y: parent.height - 1px; background: Theme.rule-strong; }
+}
+
+// The band's soft shadow on the page under it.
+export component BandShadow inherits Rectangle {
+    y: 0;
+    height: 12px;
+    background: @linear-gradient(180deg, Theme.shadow.transparentize(45%) 0%, Theme.shadow.transparentize(100%) 100%);
+}

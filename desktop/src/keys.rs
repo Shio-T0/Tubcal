@@ -112,6 +112,9 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
             "l" => "latest",
             "o" => "live",
             "h" => "history",
+            "a" => "anime",
+            "w" => "anime-week",
+            "y" => "anime-list",
             "s" => "saved",
             "," => "settings",
             _ => return false,
@@ -126,7 +129,17 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         return false;
     }
     let pl = ui().global::<Player>();
+    let in_anime = ui().global::<crate::Nav>().get_section() == "anime";
     match text {
+        "/" if in_anime => {
+            let an = ui().global::<crate::Anime>();
+            an.set_focus_search(an.get_focus_search() + 1);
+        }
+        "1" if in_anime => nav::go("anime"),
+        "2" if in_anime => nav::go("anime-week"),
+        "3" if in_anime => nav::go("anime-season"),
+        "4" if in_anime => nav::go("anime-list"),
+        "r" if in_anime => ui().global::<crate::Anime>().invoke_refresh(),
         "g" => PENDING_G.with(|p| p.set(Some(Instant::now()))),
         "G" => nav::scroll_by(1e7),
         "j" => nav::scroll_by(90.0),

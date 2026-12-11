@@ -3,10 +3,12 @@
 
 import { Theme, ThemeChoice } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act } from "data.slint";
+import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act, Anime, Show } from "data.slint";
 import { Tap, Icon, IconButton, Avatar, Toast, Breathing, Button, ButtonKind, FocusRing, Scroller, Kicker, Pill, Dot, Grain, WeekChart, Keycap } from "widgets.slint";
 import { VideosRoom, ChannelPage, PlaylistPage, AddChannelSheet } from "pages/videos.slint";
 import { Theatre, Strip } from "player.slint";
+import { AnimeRoom, TitlePage } from "pages/anime.slint";
+import { Cover } from "anime.slint";
 
 export { Theme, ThemeChoice }
 export * from "data.slint";
@@ -193,13 +195,38 @@ component Sidebar inherits Rectangle {
             SubPlace { text: "History"; on: Nav.page == "history"; clicked => { Nav.go("history"); } }
         }
         Place {
+            text: "Anime";
+            icon: Icons.tv;
+            on: Nav.section == "anime";
+            note: Anime.ready-count > 0 ? "\{Anime.ready-count}" : "";
+            clicked => { Nav.go("anime"); }
+        }
+        if Nav.section == "anime": VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 4px;
+            SubPlace {
+                text: "Up next";
+                on: Nav.page == "anime";
+                note: Anime.ready-count > 0 ? "\{Anime.ready-count} ready" : "";
+                clicked => { Nav.go("anime"); }
+            }
+            SubPlace {
+                text: "This week";
+                on: Nav.page == "anime-week";
+                note: Anime.today-count > 0 ? "\{Anime.today-count} today" : "";
+                clicked => { Nav.go("anime-week"); }
+            }
+            SubPlace { text: "Season"; on: Nav.page == "anime-season"; clicked => { Nav.go("anime-season"); } }
+            SubPlace { text: "Your list"; on: Nav.page == "anime-list"; clicked => { Nav.go("anime-list"); } }
+        }
+        Place {
             text: "Saved";
             icon: Icons.bookmark;
             on: Nav.section == "saved";
             clicked => { Nav.go("saved"); }
         }
         // your channels, for a quick jump
-        if Side.channels.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Side.channels.length > 0: VerticalLayout {
             padding-top: 22px;
             spacing: 2px;
             vertical-stretch: 1;
@@ -267,9 +294,65 @@ component Sidebar inherits Rectangle {
             }
             }
         }
-        if Side.channels.length == 0: Rectangle { vertical-stretch: 1; }
+        if Nav.section == "anime" && Anime.side.length > 0: VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead { text: "WATCHING"; count: Anime.side.length; }
+            Rectangle {
+                vertical-stretch: 1;
+                Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    VerticalLayout {
+                        alignment: start;
+                        for s in Anime.side: st := Tap {
+                            height: 40px;
+                            clicked => { Anime.open(s.id); }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                background: st.hovered ? Theme.hover : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 11px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Cover { source: s.cover; width: 21px; height: 30px; radius: 3px; }
+                                }
+                                Text {
+                                    text: s.title;
+                                    color: st.hovered || s.left > 0 ? Theme.ink : Theme.ink-2;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if s.left > 0: VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: s.left; tint: Theme.shu; fill: Theme.shu-soft; }
+                                }
+                                if s.left == 0 && !s.note.is-empty: Text {
+                                    text: s.note;
+                                    color: s.soon ? Theme.mist : Theme.ink-4;
+                                    font-size: Theme.t-tiny;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: 28px;
+                    background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+                }
+            }
+        }
+        if (Nav.section != "anime" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0): Rectangle { vertical-stretch: 1; }
         // a week of watching
-        if Side.week.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Side.week.length > 0: VerticalLayout {
             padding-top: 12px;
             padding-bottom: 12px;
             padding-left: 12px;
@@ -400,6 +483,8 @@ export component AppWindow inherits Window {
                 if Nav.page == "today" || Nav.page == "latest" || Nav.page == "live" || Nav.page == "history" || Nav.page == "search": VideosRoom { }
                 if Nav.page == "channel": ChannelPage { }
                 if Nav.page == "playlist": PlaylistPage { }
+                if Nav.page == "anime" || Nav.page == "anime-week" || Nav.page == "anime-season" || Nav.page == "anime-list" || Nav.page == "anime-search": AnimeRoom { }
+                if Nav.page == "title": TitlePage { }
                 if Nav.section == "saved" || Nav.section == "settings": Rectangle {
                     VerticalLayout {
                         alignment: center;

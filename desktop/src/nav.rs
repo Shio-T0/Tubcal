@@ -1,14 +1,15 @@
 //! Where you are, and how you got there. A route is a short string: `today`,
 //! `latest`, `live`, `history`, `search`, `channel:<id>`, `playlist:<id>`,
-//! `saved`, `settings`. Moving between the Videos room's own tabs replaces the
-//! place you're at (a tab isn't a destination); anything else is a step Back
-//! can undo, and Back puts you where you'd scrolled to.
+//! `anime`, `anime-week`, `anime-season`, `anime-list`, `anime-search`,
+//! `title:<anilist id>`, `saved`, `settings`. Moving between one room's own tabs
+//! replaces the place you're at (a tab isn't a destination); anything else is a
+//! step Back can undo, and Back puts you where you'd scrolled to.
 
 use crate::{Nav, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TABS: [&str; 5] = ["today", "latest", "live", "history", "search"];
+const TABS: [&str; 10] = ["today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-search"];
 
 struct Entry {
     route: String,
@@ -27,6 +28,8 @@ fn section_of(page: &str) -> &'static str {
     match page {
         "saved" => "saved",
         "settings" => "settings",
+        "title" => "anime",
+        p if p.starts_with("anime") => "anime",
         _ => "videos",
     }
 }
@@ -41,11 +44,12 @@ pub fn go(route: &str) {
     if here == route {
         // the same place again: to the top
         nav.set_scroll_y(0.0);
-        crate::videos::show(route, true);
+        dispatch(route, true);
         return;
     }
     let scroll = nav.get_scroll_y();
-    let replace = TABS.contains(&page_of(&here)) && TABS.contains(&page_of(route));
+    let (from, to) = (page_of(&here), page_of(route));
+    let replace = TABS.contains(&from) && TABS.contains(&to) && section_of(from) == section_of(to);
     STACK.with(|s| {
         let mut s = s.borrow_mut();
         if replace {
@@ -86,12 +90,20 @@ fn show(route: &str, scroll: f32) {
     nav.set_section(section_of(page).into());
     nav.set_can_back(STACK.with(|s| s.borrow().len() > 1));
     nav.set_scroll_y(scroll);
-    crate::videos::show(route, false);
+    dispatch(route, false);
     // pages come back after their content: scroll there once it's laid out
     if scroll != 0.0 {
         slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
             ui().global::<Nav>().set_scroll_y(scroll);
         });
+    }
+}
+
+fn dispatch(route: &str, again: bool) {
+    if section_of(page_of(route)) == "anime" {
+        crate::anime::show(route, again);
+    } else {
+        crate::videos::show(route, again);
     }
 }
 

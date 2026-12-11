@@ -1,0 +1,1588 @@
+//! The anime room: your AniList list and what to watch next from it, the
+//! week's programme, the season, your list by shelf, search, and each title's
+//! page (`title.rs`). Everything comes from the server's `/api/anime/*`, as the
+//! web pages and the terminal read it; the rules for "where you are" live in
+//! `shape.rs`.
+//!
+//! What the server says is kept here as it came. The pages are rebuilt from it
+//! whenever a part arrives or something you did changes what they show (a
+//! change to your list is shown at once and put back if AniList refuses it).
+
+pub mod shape;
+mod title;
+
+use crate::api::{Get, api, query};
+use crate::images::{self, Size};
+use crate::{AirDay, Airing, Anime, Cast, Choice, Show, Stat, WeekDay, fmt, local, nav, pool, store, toast, ui};
+use chrono::{Datelike, Local, TimeZone};
+use serde_json::{Value, json};
+use shape::{Ep, Watch};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+/// On Watching but untouched this long: "left a while ago".
+const STALLED_AFTER: i64 = 30 * 86400;
+/// The list is read again when you come back to the room after this long.
+const STALE_AFTER: i64 = 120;
+
+#[derive(Default)]
+struct Data {
+    entries: Vec<Value>,
+    viewer: Value,
+    list_loaded: bool,
+    list_at: i64,
+    connected: bool,
+    error: String,
+    // every title seen anywhere, by id, as it was listed (for a quick title page)
+    known: HashMap<i64, Value>,
+    // a title's full details, and its episodes once a source has been asked
+    details: HashMap<i64, Value>,
+    episodes: HashMap<i64, Vec<Ep>>,
+    eps_waiting: HashSet<i64>,
+    audio: HashMap<i64, String>,
+    // this week
+    week: Vec<Value>,
+    week_loaded: bool,
+    week_mine: bool,
+    // the season
+    season: (String, i32),
+    season_now: (String, i32),
+    season_items: Vec<Value>,
+    season_left: Vec<Value>,
+    season_token: u64,
+    season_format: String,
+    season_sort: String,
+    // your list
+    shelf: String,
+    list_sort: String,
+    list_view: String,
+    list_filter: String,
+    // search and genres
+    search_token: u64,
+    searched: String,
+    genre: String,
+    results: Vec<Value>,
+    results_page: i64,
+    results_more: bool,
+    genres: Vec<String>,
+    trending: Vec<Value>,
+    // what comes next after what you finished
+    sequels: Vec<Value>,
+    sequels_asked: bool,
+}
+
+thread_local! {
+    static D: RefCell<Data> = RefCell::new(Data::default());
+}
+
+fn a() -> Anime<'static> {
+    ui().global::<Anime>()
+}
+
+fn with<R>(f: impl FnOnce(&mut Data) -> R) -> R {
+    D.with(|d| f(&mut d.borrow_mut()))
+}
+
+// ── starting ────────────────────────────────────────────────────────────────
+
+pub fn init() {
+    let now = Local::now();
+    let (season, year) = shape::season_of(now.month(), now.year());
+    let saved = local::get("anime");
+    with(|d| {
+        d.connected = true;
+        d.season = (season.into(), year);
+        d.season_now = (season.into(), year);
+        d.season_format = "all".into();
+        d.season_sort = "popular".into();
+        d.shelf = saved.s("shelf").to_string();
+        if d.shelf.is_empty() {
+            d.shelf = "CURRENT".into();
+        }
+        d.list_sort = saved.s("sort").to_string();
+        if d.list_sort.is_empty() {
+            d.list_sort = "recent".into();
+        }
+        d.list_view = saved.s("view").to_string();
+        if d.list_view.is_empty() {
+            d.list_view = "posters".into();
+        }
+        d.week_mine = saved.get("week_mine").and_then(Value::as_bool).unwrap_or(false);
+    });
+    let an = a();
+    an.set_now_season(season.into());
+    an.set_season_label(format!("{} {year}", shape::season_word(season)).into());
+    an.set_season_now(true);
+    with(|d| {
+        an.set_shelf(d.shelf.clone().into());
+        an.set_list_sort(d.list_sort.clone().into());
+        an.set_list_view(d.list_view.clone().into());
+        an.set_week_mine(d.week_mine);
+    });
+
+    an.on_refresh(refresh);
+    an.on_open(|id| nav::go(&format!("title:{id}")));
+    an.on_play_next(|id| play_next(id as i64));
+    an.on_bump(|id, by| bump(id as i64, by as i64));
+    an.on_plan(|id| set_status(id as i64, "PLANNING"));
+    an.on_start(|id| {
+        set_status(id as i64, "CURRENT");
+        play_episode(id as i64, 1);
+    });
+    an.on_connect(|| crate::actions::open_web(&api().url("/settings?s=accounts")));
+    an.on_set_week_mine(|on| {
+        with(|d| d.week_mine = on);
+        remember_view();
+        build_week();
+    });
+    an.on_step_season(|by| {
+        let (s, y) = with(|d| d.season.clone());
+        let (s, y) = shape::step_season(&s, y, by);
+        with(|d| d.season = (s.into(), y));
+        load_season();
+    });
+    an.on_set_season_format(|f| {
+        with(|d| d.season_format = f.to_string());
+        build_season();
+    });
+    an.on_set_season_sort(|s| {
+        with(|d| d.season_sort = s.to_string());
+        build_season();
+    });
+    an.on_set_shelf(|s| {
+        with(|d| {
+            d.shelf = s.to_string();
+            d.list_filter.clear();
+        });
+        a().set_list_filter("".into());
+        remember_view();
+        build_list();
+        nav::scroll_by(-1e7);
+    });
+    an.on_set_list_sort(|s| {
+        with(|d| d.list_sort = s.to_string());
+        remember_view();
+        build_list();
+    });
+    an.on_set_list_view(|v| {
+        with(|d| d.list_view = v.to_string());
+        remember_view();
+        build_list();
+    });
+    an.on_set_list_filter(|f| {
+        with(|d| d.list_filter = f.to_string());
+        build_list();
+    });
+    an.on_search(|q| search(q.trim()));
+    an.on_pick_genre(|g| pick_genre(&g));
+    an.on_more_results(more_results);
+
+    title::init();
+}
+
+fn remember_view() {
+    let v = with(|d| json!({ "shelf": d.shelf, "sort": d.list_sort, "view": d.list_view, "week_mine": d.week_mine }));
+    local::set("anime", v);
+}
+
+/// The server answers: read the list and the week.
+pub fn start() {
+    load_list(false);
+    load_week();
+}
+
+fn refresh() {
+    let an = a();
+    if an.get_refreshing() {
+        return;
+    }
+    an.set_refreshing(true);
+    pool::bg(|| api().post("/refresh?scope=anime&keep=1", &json!({})), |_| {
+        with(|d| {
+            d.sequels_asked = false;
+            d.details.clear();
+        });
+        load_list(true);
+        load_week();
+        if nav::current() == "anime-season" {
+            load_season();
+        }
+    });
+}
+
+/// The route on screen changed (`again`: you picked the place you're at).
+pub fn show(route: &str, again: bool) {
+    let (page, arg) = route.split_once(':').unwrap_or((route, ""));
+    match page {
+        "anime" | "anime-list" => {
+            let stale = with(|d| d.list_loaded && fmt::now() - d.list_at > STALE_AFTER);
+            if again || stale {
+                load_list(true);
+            }
+        }
+        "anime-week" => {
+            if again || !with(|d| d.week_loaded) {
+                load_week();
+            }
+        }
+        "anime-season" => {
+            let empty = with(|d| d.season_items.is_empty() && d.season_left.is_empty());
+            if again || empty {
+                load_season();
+            }
+        }
+        "anime-search" => {
+            load_genres();
+            load_trending();
+            let an = a();
+            if an.get_searched().is_empty() && with(|d| d.genre.is_empty()) {
+                an.set_focus_search(an.get_focus_search() + 1);
+            }
+        }
+        "title" => {
+            if let Ok(id) = arg.parse::<i64>() {
+                title::open(id, again);
+            }
+        }
+        _ => {}
+    }
+}
+
+// ── your list ───────────────────────────────────────────────────────────────
+
+fn load_list(quiet: bool) {
+    let an = a();
+    if !quiet || !with(|d| d.list_loaded) {
+        an.set_loading(true);
+    }
+    pool::bg(|| api().get_slow("/anime/lists", 60), |res| {
+        let an = a();
+        an.set_loading(false);
+        an.set_refreshing(false);
+        match res {
+            Ok(v) => {
+                let entries = entries_of(v.list("lists"));
+                with(|d| {
+                    for e in &entries {
+                        let m = e.at("media");
+                        if let Some(id) = m.i("id") {
+                            d.known.insert(id, m.clone());
+                        }
+                    }
+                    d.entries = entries;
+                    d.viewer = v.at("viewer").clone();
+                    d.list_loaded = true;
+                    d.list_at = fmt::now();
+                    d.connected = true;
+                    d.error.clear();
+                });
+                let viewer = with(|d| d.viewer.clone());
+                an.set_viewer(viewer.s("name").into());
+                let face = viewer.s("avatar_url").to_string();
+                images::when(&face, Size::Face, |img| a().set_viewer_face(img));
+                load_sequels();
+            }
+            Err(e) => with(|d| {
+                // the server says 401 in words: no token for AniList
+                if e.to_lowercase().contains("anilist") && (e.contains("token") || e.contains("connect") || e.contains("not linked")) {
+                    d.connected = false;
+                } else {
+                    d.error = e;
+                }
+                d.list_loaded = true;
+            }),
+        }
+        build_all();
+        title::list_changed();
+    });
+}
+
+/// Every title on the list once: custom lists repeat titles from the shelves.
+fn entries_of(lists: &[Value]) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for g in lists {
+        if g.b("custom") {
+            continue;
+        }
+        for e in g.list("entries") {
+            let Some(id) = e.at("media").i("id") else { continue };
+            if seen.insert(id) {
+                out.push(e.clone());
+            }
+        }
+    }
+    out
+}
+
+fn entry_of(id: i64) -> Option<Value> {
+    with(|d| d.entries.iter().find(|e| e.at("media").i("id") == Some(id)).cloned())
+}
+
+/// The media of a title, as fully as it's known here.
+fn media_of(id: i64) -> Option<Value> {
+    with(|d| d.details.get(&id).cloned().or_else(|| d.known.get(&id).cloned()))
+}
+
+fn score_format() -> String {
+    with(|d| d.viewer.s("score_format").to_string())
+}
+
+fn local_progress(key: &str) -> Option<(f64, f64)> {
+    store::progress(key)
+}
+
+/// Where you are with a title, from your list (or the media's own list entry).
+fn watch_of(m: &Value) -> (String, Watch, Value) {
+    let id = m.i("id").unwrap_or(0);
+    let entry = entry_of(id).unwrap_or_else(|| m.at("list_entry").clone());
+    let status = entry.s("status").to_string();
+    let watched = entry.i("progress").unwrap_or(0);
+    let w = shape::watch(m, &status, watched, &local_progress, fmt::now());
+    (status, w, entry)
+}
+
+// ── a title as the interface shows it ───────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ctx {
+    Lead,
+    Ready,
+    Stalled,
+    Side,
+    Poster,
+    Season,
+    Plan,
+    Row,
+}
+
+fn minutes(m: i64) -> String {
+    if m < 60 {
+        format!("{m} min")
+    } else if m < 600 {
+        let (h, r) = (m / 60, m % 60);
+        if r == 0 { format!("{h} h") } else { format!("{h} h {r:02} min") }
+    } else {
+        format!("{} h", (m as f64 / 60.0).round())
+    }
+}
+
+fn year_of(m: &Value) -> String {
+    m.i("year").or(m.i("start_year")).map(|y| y.to_string()).unwrap_or_default()
+}
+
+fn studio_of(m: &Value) -> String {
+    m.list("studios").first().and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+fn short_day(t: i64) -> String {
+    let Some(dt) = Local.timestamp_opt(t, 0).single() else { return String::new() };
+    let today = Local::now().date_naive();
+    if dt.date_naive() == today {
+        format!("Today {}", dt.format("%H:%M"))
+    } else if (dt.date_naive() - today).num_days() < 7 {
+        dt.format("%a %H:%M").to_string()
+    } else {
+        dt.format("%-d %b").to_string()
+    }
+}
+
+/// When the next one airs, after "the next": "today at 16:28", "on Thursday at 16:28".
+fn next_words(t: i64) -> String {
+    let Some(dt) = Local.timestamp_opt(t, 0).single() else { return String::new() };
+    let today = Local::now().date_naive();
+    match (dt.date_naive() - today).num_days() {
+        0 => format!("today at {}", dt.format("%H:%M")),
+        1 => format!("tomorrow at {}", dt.format("%H:%M")),
+        2..=6 => format!("on {} at {}", dt.format("%A"), dt.format("%H:%M")),
+        _ => format!("on {}", dt.format("%-d %B")),
+    }
+}
+
+fn airing_line(w: &Watch) -> String {
+    if w.airing_at > 0 && w.airing_ep > 0 { format!("Ep {} · {}", w.airing_ep, short_day(w.airing_at)) } else { String::new() }
+}
+
+fn show_of(m: &Value, ctx: Ctx) -> Show {
+    let id = m.i("id").unwrap_or(0);
+    let (status, w, entry) = watch_of(m);
+    let total_s = |n: i64| if w.total > 0 { format!("Episode {n} of {}", w.total) } else { format!("Episode {n}") };
+    let format = shape::format_word(m.s("format"));
+    let year = year_of(m);
+    let mean = m.i("score").filter(|s| *s > 0).map(|s| format!("{s}%")).unwrap_or_default();
+    let what = [format.clone(), year.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let updated = entry.i("updated_at").unwrap_or(0);
+    let (kicker, line, note) = match ctx {
+        Ctx::Lead => {
+            let left = if w.left > 1 { format!("{} out you haven't seen · about {}", w.left, minutes(w.catch_up)) } else { "The newest episode out".into() };
+            let studio = studio_of(m);
+            let line = if studio.is_empty() { left } else { format!("{left} · {studio}") };
+            let kicker = if w.resume > 0.0 { format!("Pick up · {}", total_s(w.next_n)) } else { format!("Up next · {}", total_s(w.next_n)) };
+            (kicker, line, String::new())
+        }
+        Ctx::Ready => {
+            let line = if w.resume > 0.0 {
+                let dur = local_progress(&format!("anime:{id}:{}", w.next_n)).map(|p| p.1).unwrap_or(0.0);
+                format!("{} left of it", fmt::left(dur * (1.0 - w.resume)).trim_end_matches(" left"))
+            } else if w.left > 1 {
+                format!("{} to watch · about {}", w.left, minutes(w.catch_up))
+            } else if w.airing_at > 0 {
+                format!("Out now · the next {}", next_words(w.airing_at))
+            } else {
+                "The last one out".into()
+            };
+            (total_s(w.next_n), line, String::new())
+        }
+        Ctx::Stalled => {
+            let line = format!("Last touched {} · {} to go", fmt::ago(updated), w.left.max(1));
+            (total_s(w.next_n), line, String::new())
+        }
+        Ctx::Side => {
+            let note = if w.airing_at > 0 { short_day(w.airing_at).split(' ').next().unwrap_or("").to_string() } else { String::new() };
+            (String::new(), String::new(), note)
+        }
+        Ctx::Poster => {
+            let line = [what.clone(), mean.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            (what.clone(), line, studio_of(m))
+        }
+        Ctx::Season => {
+            let studio = studio_of(m);
+            let when = match m.s("status") {
+                "NOT_YET_RELEASED" => match m.s("start_date") {
+                    "" => "Date to come".to_string(),
+                    d => format!("Starts {}", date_words(d)),
+                },
+                _ if w.aired > 0 => {
+                    if w.total > 0 { format!("{} of {} out", w.aired, w.total) } else { format!("{} out", w.aired) }
+                }
+                _ => shape::status_word(m.s("status")).to_string(),
+            };
+            let line = [studio, when].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            (what.clone(), line, mean.clone())
+        }
+        Ctx::Plan => {
+            let eps = if w.total > 1 { format!("{} episodes", w.total) } else { String::new() };
+            let line = [format.clone(), eps, year.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            (what.clone(), line, String::new())
+        }
+        Ctx::Row => {
+            let line = if updated > 0 { fmt::ago(updated) } else { String::new() };
+            (what.clone(), line, studio_of(m))
+        }
+    };
+    let score = entry.f("score").unwrap_or(0.0);
+    let cover_url = if ctx == Ctx::Side || ctx == Ctx::Row {
+        if m.s("cover").is_empty() { m.s("cover_xl") } else { m.s("cover") }
+    } else if m.s("cover_xl").is_empty() {
+        m.s("cover")
+    } else {
+        m.s("cover_xl")
+    }
+    .to_string();
+    Show {
+        id: id as i32,
+        title: m.s("title").into(),
+        native: m.s("title_native").into(),
+        cover: images::get(&cover_url, Size::Thumb),
+        cover_url: cover_url.into(),
+        kicker: kicker.into(),
+        line: line.into(),
+        note: note.into(),
+        shelf: shape::shelf_name(&status).into(),
+        status: status.into(),
+        watched: w.watched as i32,
+        aired: w.aired as i32,
+        total: w.total as i32,
+        next_n: w.next_n as i32,
+        resume: w.resume as f32,
+        left: w.left as i32,
+        airing: airing_line(&w).into(),
+        soon: w.airing_at > 0 && w.airing_at - fmt::now() < 86400,
+        score: shape::score_text(&score_format(), score).into(),
+        mean: mean.into(),
+        saved: store::is_saved(&format!("anime:{id}")),
+    }
+}
+
+/// "2027-01-10" → "10 January".
+fn date_words(d: &str) -> String {
+    match chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d") {
+        Ok(day) => {
+            if day.year() == Local::now().year() || day.year() == Local::now().year() + 1 {
+                day.format("%-d %B").to_string()
+            } else {
+                day.format("%-d %B %Y").to_string()
+            }
+        }
+        Err(_) => d.to_string(),
+    }
+}
+
+fn set_cover(s: &mut Show, url: &str, img: &Image) -> bool {
+    if s.cover_url == url {
+        s.cover = img.clone();
+        true
+    } else {
+        false
+    }
+}
+
+pub fn shows(rows: Vec<Show>) -> ModelRc<Show> {
+    let m = Rc::new(VecModel::from(rows));
+    images::watch_model(&m, set_cover);
+    ModelRc::from(m)
+}
+
+fn set_airing_cover(s: &mut Airing, url: &str, img: &Image) -> bool {
+    if s.cover_url == url {
+        s.cover = img.clone();
+        true
+    } else {
+        false
+    }
+}
+
+fn airings(rows: Vec<Airing>) -> ModelRc<Airing> {
+    let m = Rc::new(VecModel::from(rows));
+    images::watch_model(&m, set_airing_cover);
+    ModelRc::from(m)
+}
+
+fn ss(s: impl AsRef<str>) -> SharedString {
+    SharedString::from(s.as_ref())
+}
+
+// ── building the pages ──────────────────────────────────────────────────────
+
+fn build_all() {
+    build_up_next();
+    build_side();
+    build_list();
+    build_week();
+    build_season();
+}
+
+fn mine(status: &str) -> bool {
+    matches!(status, "CURRENT" | "REPEATING")
+}
+
+/// Titles you're watching that have an episode to play, the one you touched
+/// last first (one you'd started an episode of before the rest).
+fn ready_entries() -> (Vec<Value>, Vec<Value>) {
+    let entries = with(|d| d.entries.clone());
+    let now = fmt::now();
+    let mut ready: Vec<(bool, i64, Value)> = Vec::new();
+    let mut stalled: Vec<(i64, Value)> = Vec::new();
+    for e in entries {
+        let status = e.s("status");
+        if !mine(status) {
+            continue;
+        }
+        let w = shape::watch(e.at("media"), status, e.i("progress").unwrap_or(0), &local_progress, now);
+        if !w.can_play {
+            continue;
+        }
+        let touched = e.i("updated_at").unwrap_or(0);
+        if now - touched > STALLED_AFTER && w.resume == 0.0 {
+            stalled.push((touched, e));
+        } else {
+            ready.push((w.resume > 0.0, touched, e));
+        }
+    }
+    ready.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    stalled.sort_by(|a, b| b.0.cmp(&a.0));
+    (ready.into_iter().map(|x| x.2).collect(), stalled.into_iter().map(|x| x.1).collect())
+}
+
+fn build_up_next() {
+    let an = a();
+    let (connected, error, loaded) = with(|d| (d.connected, d.error.clone(), d.list_loaded));
+    an.set_connected(connected);
+    an.set_error(error.into());
+    let (ready, stalled) = ready_entries();
+    let lead = ready.first().cloned();
+    an.set_has_lead(lead.is_some());
+    if let Some(e) = &lead {
+        let m = media_of(e.at("media").i("id").unwrap_or(0)).unwrap_or_else(|| e.at("media").clone());
+        let lead = show_of(&m, Ctx::Lead);
+        let cover = lead.cover_url.to_string();
+        an.set_lead(lead);
+        let want = cover.clone();
+        images::when(&cover, Size::Thumb, move |img| {
+            let mut l = a().get_lead();
+            if l.cover_url == want.as_str() {
+                l.cover = img;
+                a().set_lead(l);
+            }
+        });
+        let desc = shape::plain(m.s("description"));
+        an.set_lead_desc(first_sentences(&desc, 220).into());
+        an.set_lead_banner(Image::default());
+        let banner = m.s("banner").to_string();
+        let id = m.i("id").unwrap_or(0);
+        images::when(&banner, Size::Large, move |img| {
+            if a().get_lead().id as i64 == id {
+                a().set_lead_banner(img);
+            }
+        });
+    }
+    let rest: Vec<Show> = ready.iter().skip(1).map(|e| show_of(e.at("media"), Ctx::Ready)).collect();
+    an.set_ready(shows(rest));
+    an.set_stalled(shows(stalled.iter().map(|e| show_of(e.at("media"), Ctx::Stalled)).collect()));
+    an.set_ready_count(ready.len() as i32);
+
+    // from your plan: what's out, the most recently added first
+    let mut plan: Vec<Value> = with(|d| d.entries.iter().filter(|e| e.s("status") == "PLANNING").cloned().collect());
+    plan.retain(|e| matches!(e.at("media").s("status"), "FINISHED" | "RELEASING"));
+    plan.sort_by_key(|e| -e.i("created_at").unwrap_or(0));
+    an.set_planned(shows(plan.iter().take(12).map(|e| show_of(e.at("media"), Ctx::Plan)).collect()));
+
+    // the summary under the title
+    let today = with(|d| d.week.clone()).iter().filter(|it| is_mine_airing(it) && is_today(it.i("airing_at").unwrap_or(0))).count();
+    an.set_today_count(today as i32);
+    let summary = if !connected {
+        "Your AniList isn't linked yet.".to_string()
+    } else if !loaded {
+        "Reading your list.".to_string()
+    } else {
+        let mut parts = Vec::new();
+        match ready.len() {
+            0 if !stalled.is_empty() => parts.push("Nothing new since you last watched".to_string()),
+            0 => parts.push("You're caught up on everything you're watching".to_string()),
+            1 => parts.push("One title has an episode for you".to_string()),
+            n => parts.push(format!("{n} titles have an episode for you")),
+        }
+        match today {
+            0 => {
+                if let Some(next) = next_airing_of_mine() {
+                    parts.push(format!("the next of yours airs {}", fmt::until(next)));
+                }
+            }
+            1 => parts.push("one of yours airs today".into()),
+            n => parts.push(format!("{n} of yours air today")),
+        }
+        format!("{}.", parts.join(", and "))
+    };
+    an.set_summary(summary.into());
+    build_my_week();
+    build_sequels();
+}
+
+fn first_sentences(text: &str, max: usize) -> String {
+    let p = text.split("\n\n").next().unwrap_or("").trim();
+    if p.chars().count() <= max {
+        return p.to_string();
+    }
+    let cut: String = p.chars().take(max).collect();
+    match cut.rfind(". ") {
+        Some(i) if i > max / 3 => cut[..=i].to_string(),
+        _ => format!("{}…", cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut)),
+    }
+}
+
+fn next_airing_of_mine() -> Option<i64> {
+    let now = fmt::now();
+    with(|d| {
+        d.entries
+            .iter()
+            .filter(|e| mine(e.s("status")))
+            .filter_map(|e| e.at("media").i("next_airing_at"))
+            .filter(|t| *t > now)
+            .min()
+    })
+}
+
+fn build_side() {
+    let entries = with(|d| d.entries.clone());
+    let now = fmt::now();
+    let mut rows: Vec<(i64, i64, Value)> = entries
+        .into_iter()
+        .filter(|e| mine(e.s("status")))
+        .map(|e| {
+            let w = shape::watch(e.at("media"), e.s("status"), e.i("progress").unwrap_or(0), &local_progress, now);
+            // ready ones first, then by the next airing
+            let key = if w.left > 0 { 0 } else if w.airing_at > 0 { w.airing_at } else { i64::MAX };
+            (key, -e.i("updated_at").unwrap_or(0), e)
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    a().set_side(shows(rows.iter().map(|r| show_of(r.2.at("media"), Ctx::Side)).collect()));
+}
+
+// ── the week ────────────────────────────────────────────────────────────────
+
+fn load_week() {
+    a().set_week_loading(true);
+    let start = fmt::day_start(0);
+    let end = start + 7 * 86400;
+    pool::bg(
+        move || api().get_slow(&format!("/anime/schedule{}", query(&[("start", &start.to_string()), ("end", &end.to_string())])), 90),
+        |res| {
+            let an = a();
+            an.set_week_loading(false);
+            match res {
+                Ok(v) => {
+                    with(|d| {
+                        d.week = v.list("items").to_vec();
+                        d.week_loaded = true;
+                        for it in &d.week {
+                            let m = it.at("media");
+                            if let Some(id) = m.i("id") {
+                                d.known.entry(id).or_insert_with(|| m.clone());
+                            }
+                        }
+                    });
+                    an.set_week_error("".into());
+                }
+                Err(e) => an.set_week_error(e.into()),
+            }
+            build_week();
+            build_up_next();
+        },
+    );
+}
+
+fn is_today(t: i64) -> bool {
+    let start = fmt::day_start(0);
+    t >= start && t < start + 86400
+}
+
+fn is_mine_airing(it: &Value) -> bool {
+    let id = it.at("media").i("id").unwrap_or(0);
+    entry_of(id).is_some_and(|e| matches!(e.s("status"), "CURRENT" | "REPEATING" | "PLANNING"))
+}
+
+/// The next seven days, each with its airings in order.
+fn days(only_mine: bool) -> Vec<AirDay> {
+    let items = with(|d| d.week.clone());
+    let now = fmt::now();
+    let start = fmt::day_start(0);
+    let mut out = Vec::new();
+    for i in 0..7 {
+        let from = start + i * 86400;
+        // a day is from one local midnight to the next (DST moves it an hour)
+        let to = fmt::day_start(-(i + 1)).max(from + 3600);
+        let mut rows: Vec<(i64, Airing)> = Vec::new();
+        let mut mine_n = 0;
+        for it in &items {
+            let t = it.i("airing_at").unwrap_or(0);
+            if t < from || t >= to {
+                continue;
+            }
+            let m = it.at("media");
+            let id = m.i("id").unwrap_or(0);
+            let entry = entry_of(id);
+            let status = entry.as_ref().map(|e| e.s("status").to_string()).unwrap_or_default();
+            let is_mine = matches!(status.as_str(), "CURRENT" | "REPEATING" | "PLANNING");
+            if is_mine {
+                mine_n += 1;
+            }
+            if only_mine && !is_mine {
+                continue;
+            }
+            let cover = if m.s("cover").is_empty() { m.s("cover_xl") } else { m.s("cover") }.to_string();
+            rows.push((
+                t,
+                Airing {
+                    show: id as i32,
+                    title: m.s("title").into(),
+                    cover: images::get(&cover, Size::Thumb),
+                    cover_url: cover.into(),
+                    time: fmt::clock_at(t).into(),
+                    episode: it.i("episode").unwrap_or(0) as i32,
+                    total: m.i("episodes").unwrap_or(0) as i32,
+                    mine: is_mine,
+                    out: t <= now,
+                    shelf: shape::shelf_name(&status).into(),
+                },
+            ));
+        }
+        rows.sort_by_key(|r| r.0);
+        let dt = Local.timestamp_opt(from + 3600, 0).single();
+        let label = match i {
+            0 => "Today".to_string(),
+            1 => "Tomorrow".to_string(),
+            _ => dt.map(|d| d.format("%A").to_string()).unwrap_or_default(),
+        };
+        out.push(AirDay {
+            label: label.into(),
+            date: dt.map(|d| d.format("%-d %B").to_string()).unwrap_or_default().into(),
+            today: i == 0,
+            mine: mine_n,
+            items: airings(rows.into_iter().map(|r| r.1).collect()),
+        });
+    }
+    out
+}
+
+fn build_week() {
+    let an = a();
+    let only = with(|d| d.week_mine);
+    let all = with(|d| d.week.len());
+    let yours = with(|d| d.week.clone()).iter().filter(|it| is_mine_airing(it)).count();
+    an.set_week_all(all as i32);
+    an.set_week_yours(yours as i32);
+    an.set_week_mine(only);
+    let loaded = with(|d| d.week_loaded);
+    an.set_week(ModelRc::new(VecModel::from(if loaded { days(only) } else { Vec::new() })));
+}
+
+fn build_my_week() {
+    let loaded = with(|d| d.week_loaded && d.list_loaded);
+    let rows = if loaded { days(true) } else { Vec::new() };
+    let any = rows.iter().any(|d| d.items.row_count() > 0);
+    a().set_my_week(ModelRc::new(VecModel::from(if any { rows } else { Vec::new() })));
+}
+
+// ── the season ──────────────────────────────────────────────────────────────
+
+fn load_season() {
+    let (s, y) = with(|d| {
+        d.season_token += 1;
+        d.season.clone()
+    });
+    let token = with(|d| d.season_token);
+    let an = a();
+    an.set_season_loading(true);
+    an.set_season_error("".into());
+    an.set_season_label(format!("{} {y}", shape::season_word(&s)).into());
+    an.set_season_now(with(|d| d.season == d.season_now));
+    with(|d| {
+        d.season_items.clear();
+        d.season_left.clear();
+    });
+    build_season();
+    let q = query(&[("season", &s), ("year", &y.to_string())]);
+    pool::bg(
+        move || api().get_slow(&format!("/anime/season{q}"), 90),
+        move |res| {
+            if with(|d| d.season_token) != token {
+                return;
+            }
+            let an = a();
+            an.set_season_loading(false);
+            match res {
+                Ok(v) => with(|d| {
+                    d.season_items = v.list("items").to_vec();
+                    d.season_left = v.list("leftovers").to_vec();
+                    for m in d.season_items.iter().chain(d.season_left.iter()) {
+                        if let Some(id) = m.i("id") {
+                            d.known.entry(id).or_insert_with(|| m.clone());
+                        }
+                    }
+                }),
+                Err(e) => an.set_season_error(e.into()),
+            }
+            build_season();
+        },
+    );
+}
+
+fn season_rows(items: &[Value], format: &str, sort: &str) -> Vec<Show> {
+    let mut rows: Vec<&Value> = items
+        .iter()
+        .filter(|m| match format {
+            "TV" => m.s("format") == "TV",
+            "MOVIE" => m.s("format") == "MOVIE",
+            "ONA" => matches!(m.s("format"), "ONA" | "OVA" | "SPECIAL"),
+            "SHORT" => matches!(m.s("format"), "TV_SHORT" | "MUSIC"),
+            _ => true,
+        })
+        .collect();
+    match sort {
+        "score" => rows.sort_by_key(|m| -m.i("score").unwrap_or(0)),
+        "start" => rows.sort_by(|a, b| {
+            let k = |m: &Value| if m.s("start_date").is_empty() { "9999".to_string() } else { m.s("start_date").to_string() };
+            k(a).cmp(&k(b))
+        }),
+        _ => rows.sort_by_key(|m| -m.i("popularity").unwrap_or(0)),
+    }
+    rows.into_iter().map(|m| show_of(m, Ctx::Season)).collect()
+}
+
+fn build_season() {
+    let (items, left, format, sort) = with(|d| (d.season_items.clone(), d.season_left.clone(), d.season_format.clone(), d.season_sort.clone()));
+    let an = a();
+    an.set_season_format(format.clone().into());
+    an.set_season_sort(sort.clone().into());
+    an.set_season(shows(season_rows(&items, &format, &sort)));
+    an.set_leftovers(shows(season_rows(&left, &format, &sort)));
+}
+
+// ── your list ───────────────────────────────────────────────────────────────
+
+fn build_list() {
+    let (entries, shelf, sort, view, filter) = with(|d| (d.entries.clone(), d.shelf.clone(), d.list_sort.clone(), d.list_view.clone(), d.list_filter.to_lowercase()));
+    let an = a();
+    an.set_shelf(shelf.clone().into());
+    an.set_list_sort(sort.clone().into());
+    an.set_list_view(view.clone().into());
+    let counts = |s: &str| entries.iter().filter(|e| e.s("status") == s).count();
+    let shelves: Vec<Choice> = shape::SHELVES
+        .iter()
+        .filter(|(k, _)| counts(k) > 0 || *k == "CURRENT" || *k == "PLANNING" || *k == "COMPLETED")
+        .map(|(k, label)| Choice { key: ss(k), label: ss(label), note: ss(counts(k).to_string()), ..Default::default() })
+        .collect();
+    an.set_shelves(ModelRc::new(VecModel::from(if entries.is_empty() { Vec::new() } else { shelves })));
+    let mut rows: Vec<&Value> = entries.iter().filter(|e| e.s("status") == shelf).collect();
+    if !filter.is_empty() {
+        rows.retain(|e| {
+            let m = e.at("media");
+            m.s("title").to_lowercase().contains(&filter) || m.s("title_native").to_lowercase().contains(&filter) || m.s("title_romaji").to_lowercase().contains(&filter)
+        });
+    }
+    match sort.as_str() {
+        "title" => rows.sort_by_key(|e| e.at("media").s("title").to_lowercase()),
+        "score" => rows.sort_by(|a, b| b.f("score_100").unwrap_or(0.0).total_cmp(&a.f("score_100").unwrap_or(0.0))),
+        "year" => rows.sort_by(|a, b| b.at("media").s("start_date").cmp(a.at("media").s("start_date"))),
+        _ => rows.sort_by_key(|e| -e.i("updated_at").unwrap_or(0)),
+    }
+    let ctx = if view == "rows" { Ctx::Row } else { Ctx::Plan };
+    let items: Vec<Show> = rows
+        .iter()
+        .map(|e| {
+            let mut s = show_of(e.at("media"), ctx);
+            if ctx == Ctx::Plan {
+                // under a cover on your shelf: how far, or your score
+                s.line = match shelf.as_str() {
+                    "COMPLETED" => {
+                        if s.score.is_empty() { s.kicker.clone() } else { ss(format!("{} · scored {}", s.kicker, s.score)) }
+                    }
+                    "PLANNING" => s.line.clone(),
+                    _ => ss(format!("{} of {}", s.watched, if s.total > 0 { s.total.to_string() } else { format!("{}+", s.aired) })),
+                };
+            }
+            s
+        })
+        .collect();
+    an.set_shelf_items(shows(items));
+    build_ledger(&entries);
+}
+
+/// All told: how much you've watched, and how you score.
+fn build_ledger(entries: &[Value]) {
+    let an = a();
+    if entries.is_empty() {
+        an.set_ledger(ModelRc::default());
+        an.set_scores(ModelRc::default());
+        return;
+    }
+    let completed = entries.iter().filter(|e| e.s("status") == "COMPLETED").count();
+    let episodes: i64 = entries.iter().map(|e| e.i("progress").unwrap_or(0) * (1 + e.i("repeat").unwrap_or(0))).sum();
+    let minutes: i64 = entries
+        .iter()
+        .map(|e| e.i("progress").unwrap_or(0) * (1 + e.i("repeat").unwrap_or(0)) * e.at("media").i("duration").filter(|d| *d > 0).unwrap_or(24))
+        .sum();
+    let scored: Vec<f64> = entries.iter().filter_map(|e| e.f("score_100")).filter(|s| *s > 0.0).collect();
+    let mean = if scored.is_empty() { 0.0 } else { scored.iter().sum::<f64>() / scored.len() as f64 };
+    let mut stats = vec![
+        Stat { value: ss(fmt::grouped(completed as i64)), label: ss("titles finished") },
+        Stat { value: ss(fmt::grouped(episodes)), label: ss("episodes seen") },
+        Stat { value: ss(format!("{:.0}", minutes as f64 / 1440.0)), label: ss("days of it") },
+    ];
+    if mean > 0.0 {
+        stats.push(Stat { value: ss(format!("{mean:.0}")), label: ss("your average score") });
+    }
+    an.set_ledger(ModelRc::new(VecModel::from(stats)));
+    let mut buckets = [0i32; 10];
+    for s in &scored {
+        let b = ((s / 10.0).round() as usize).clamp(1, 10) - 1;
+        buckets[b] += 1;
+    }
+    let most = *buckets.iter().max().unwrap_or(&0);
+    let rows: Vec<WeekDay> = buckets
+        .iter()
+        .enumerate()
+        .map(|(i, n)| WeekDay {
+            label: ss((i + 1).to_string()),
+            count: *n,
+            share: if most > 0 { *n as f32 / most as f32 } else { 0.0 },
+            today: *n == most && most > 0,
+        })
+        .collect();
+    an.set_scores(ModelRc::new(VecModel::from(if scored.is_empty() { Vec::new() } else { rows })));
+    an.set_scores_note(ss(if scored.is_empty() { String::new() } else { format!("{} scored, out of 10", scored.len()) }));
+}
+
+// ── what comes next after what you finished ─────────────────────────────────
+
+fn load_sequels() {
+    if with(|d| std::mem::replace(&mut d.sequels_asked, true)) {
+        return;
+    }
+    a().set_sequels_loading(true);
+    pool::bg(|| api().get_slow("/anime/sequels", 120), |res| {
+        a().set_sequels_loading(false);
+        if let Ok(v) = res {
+            with(|d| {
+                d.sequels = v.list("out_now").to_vec();
+                for r in &d.sequels {
+                    let m = r.at("media");
+                    if let Some(id) = m.i("id") {
+                        d.known.entry(id).or_insert_with(|| m.clone());
+                    }
+                }
+            });
+        }
+        build_sequels();
+    });
+}
+
+fn build_sequels() {
+    let rows = with(|d| d.sequels.clone());
+    let items: Vec<Show> = rows
+        .iter()
+        .filter(|r| entry_of(r.at("media").i("id").unwrap_or(0)).is_none())
+        .take(12)
+        .map(|r| {
+            let mut s = show_of(r.at("media"), Ctx::Poster);
+            let after = r.list("after").first().map(|x| x.s("title").to_string()).unwrap_or_default();
+            let kind = if r.s("kind") == "sequel" { "Sequel" } else { "Side story" };
+            s.line = ss(if after.is_empty() { kind.to_string() } else { format!("{kind} to {after}") });
+            s
+        })
+        .collect();
+    a().set_sequels(shows(items));
+}
+
+// ── search and genres ───────────────────────────────────────────────────────
+
+fn search(q: &str) {
+    let an = a();
+    if q.is_empty() {
+        with(|d| {
+            d.searched.clear();
+            d.results.clear();
+        });
+        an.set_searched("".into());
+        build_results();
+        return;
+    }
+    if nav::current() != "anime-search" {
+        nav::go("anime-search");
+    }
+    with(|d| {
+        d.searched = q.to_string();
+        d.genre.clear();
+        d.results.clear();
+        d.results_page = 1;
+        d.search_token += 1;
+    });
+    an.set_searched(q.into());
+    an.set_genre("".into());
+    an.set_searching(true);
+    build_results();
+    fetch_results();
+}
+
+fn pick_genre(g: &str) {
+    let again = with(|d| d.genre == g);
+    with(|d| {
+        d.genre = if again { String::new() } else { g.to_string() };
+        d.searched.clear();
+        d.results.clear();
+        d.results_page = 1;
+        d.search_token += 1;
+    });
+    let an = a();
+    an.set_query("".into());
+    an.set_searched("".into());
+    an.set_genre(with(|d| d.genre.clone()).into());
+    if nav::current() != "anime-search" {
+        nav::go("anime-search");
+    } else {
+        nav::scroll_by(-1e7);
+    }
+    build_results();
+    if !again {
+        an.set_searching(true);
+        fetch_results();
+    }
+}
+
+fn fetch_results() {
+    let (q, genre, page, token) = with(|d| (d.searched.clone(), d.genre.clone(), d.results_page, d.search_token));
+    let path = if !q.is_empty() {
+        format!("/anime/search{}", query(&[("q", &q), ("page", &page.to_string())]))
+    } else {
+        format!("/anime/discover{}", query(&[("genres", &genre), ("sort", "popular"), ("page", &page.to_string())]))
+    };
+    pool::bg(
+        move || api().get_slow(&path, 60),
+        move |res| {
+            if with(|d| d.search_token) != token {
+                return;
+            }
+            let an = a();
+            an.set_searching(false);
+            an.set_searching_more(false);
+            match res {
+                Ok(v) => {
+                    an.set_search_error("".into());
+                    with(|d| {
+                        let items = v.list("items").to_vec();
+                        for m in &items {
+                            if let Some(id) = m.i("id") {
+                                d.known.entry(id).or_insert_with(|| m.clone());
+                            }
+                        }
+                        let seen: HashSet<i64> = d.results.iter().filter_map(|m| m.i("id")).collect();
+                        d.results.extend(items.into_iter().filter(|m| !seen.contains(&m.i("id").unwrap_or(-1))));
+                        d.results_more = v.b("has_next");
+                    });
+                }
+                Err(e) => an.set_search_error(e.into()),
+            }
+            build_results();
+        },
+    );
+}
+
+fn more_results() {
+    if with(|d| !d.results_more || d.results.is_empty()) {
+        return;
+    }
+    with(|d| d.results_page += 1);
+    a().set_searching_more(true);
+    fetch_results();
+}
+
+fn build_results() {
+    let (items, more) = with(|d| (d.results.clone(), d.results_more));
+    let an = a();
+    an.set_results(shows(items.iter().map(|m| show_of(m, Ctx::Poster)).collect()));
+    an.set_results_more(more && !items.is_empty());
+}
+
+fn load_genres() {
+    if with(|d| !d.genres.is_empty()) {
+        return;
+    }
+    pool::bg(|| api().get_slow("/anime/genres", 60), |res| {
+        if let Ok(v) = res {
+            let genres: Vec<String> = v.list("genres").iter().filter_map(|g| g.as_str().map(str::to_string)).filter(|g| g != "Hentai").collect();
+            with(|d| d.genres = genres.clone());
+            a().set_genres(ModelRc::new(VecModel::from(
+                genres.iter().map(|g| Choice { key: ss(g), label: ss(g), ..Default::default() }).collect::<Vec<_>>(),
+            )));
+        }
+    });
+}
+
+fn load_trending() {
+    if with(|d| !d.trending.is_empty()) {
+        return;
+    }
+    pool::bg(|| api().get_slow("/anime/browse?kind=trending", 60), |res| {
+        if let Ok(v) = res {
+            let items = v.list("items").to_vec();
+            with(|d| {
+                for m in &items {
+                    if let Some(id) = m.i("id") {
+                        d.known.entry(id).or_insert_with(|| m.clone());
+                    }
+                }
+                d.trending = items.clone();
+            });
+            a().set_trending(shows(items.iter().map(|m| show_of(m, Ctx::Poster)).collect()));
+        }
+    });
+}
+
+// ── changing your list ──────────────────────────────────────────────────────
+
+/// Put a change on your list now, and on AniList; undo it here if AniList says no.
+fn save(id: i64, change: Value, done_words: Option<String>) {
+    if !with(|d| d.connected && d.list_loaded) {
+        toast::bad("Link AniList in the settings first.");
+        return;
+    }
+    let before = entry_of(id);
+    apply_local(id, &change);
+    title::busy(id, true);
+    let mut body = change.clone();
+    body["media_id"] = json!(id);
+    pool::bg(
+        move || api().post("/anime/list", &body),
+        move |res| {
+            title::busy(id, false);
+            match res {
+                Ok(stored) => {
+                    // AniList's word is the last one (it completes a title by itself)
+                    let mut echo = json!({});
+                    for k in ["status", "progress", "score", "updated_at", "started_at", "completed_at", "repeat"] {
+                        if let Some(v) = stored.get(k).filter(|v| !v.is_null()) {
+                            echo[k] = v.clone();
+                        }
+                    }
+                    if let Some(eid) = stored.i("id") {
+                        echo["entry_id"] = json!(eid);
+                    }
+                    apply_local(id, &echo);
+                    if let Some(w) = done_words {
+                        toast::say(&w);
+                    }
+                }
+                Err(e) => {
+                    restore(id, before);
+                    toast::bad(&e);
+                }
+            }
+        },
+    );
+}
+
+fn apply_local(id: i64, change: &Value) {
+    let known = media_of(id);
+    with(|d| {
+        let pos = d.entries.iter().position(|e| e.at("media").i("id") == Some(id));
+        let entry = match pos {
+            Some(i) => &mut d.entries[i],
+            None => {
+                let Some(m) = known else { return };
+                d.entries.push(json!({ "status": "PLANNING", "progress": 0, "score": 0, "created_at": fmt::now(), "media": m }));
+                d.entries.last_mut().unwrap()
+            }
+        };
+        if let Some(o) = change.as_object() {
+            for (k, v) in o {
+                entry[k] = v.clone();
+            }
+        }
+        if change.get("score").is_some() {
+            let fmt_ = d.viewer.s("score_format").to_string();
+            let s = change.f("score").unwrap_or(0.0);
+            entry["score_100"] = json!(if fmt_ == "POINT_100" { s } else if fmt_ == "POINT_5" { s * 20.0 } else if fmt_ == "POINT_3" { s * 33.3 } else { s * 10.0 });
+        }
+        entry["updated_at"] = json!(fmt::now());
+    });
+    changed();
+}
+
+fn restore(id: i64, before: Option<Value>) {
+    with(|d| {
+        d.entries.retain(|e| e.at("media").i("id") != Some(id));
+        if let Some(b) = before {
+            d.entries.push(b);
+        }
+    });
+    changed();
+}
+
+/// Your list changed here: every page that shows it.
+fn changed() {
+    build_up_next();
+    build_side();
+    build_list();
+    build_week();
+    build_season();
+    build_results();
+    let trending = with(|d| d.trending.clone());
+    if !trending.is_empty() {
+        a().set_trending(shows(trending.iter().map(|m| show_of(m, Ctx::Poster)).collect()));
+    }
+    title::list_changed();
+}
+
+pub fn set_status(id: i64, status: &str) {
+    let mut change = json!({ "status": status });
+    let entry = entry_of(id);
+    let words = match status {
+        "PLANNING" => "On your plan",
+        "CURRENT" => "On Watching",
+        "COMPLETED" => "Finished",
+        "PAUSED" => "Paused",
+        "DROPPED" => "Dropped",
+        "REPEATING" => "Watching again",
+        _ => "",
+    };
+    // finishing marks every episode seen; watching again starts from nothing
+    if status == "COMPLETED" {
+        if let Some(total) = media_of(id).and_then(|m| m.i("episodes")).filter(|n| *n > 0) {
+            change["progress"] = json!(total);
+        }
+    }
+    if status == "REPEATING" && entry.as_ref().is_some_and(|e| e.s("status") == "COMPLETED") {
+        change["progress"] = json!(0);
+    }
+    save(id, change, Some(words.into()));
+}
+
+fn bump(id: i64, by: i64) {
+    let Some(e) = entry_of(id) else {
+        if by > 0 {
+            save(id, json!({ "status": "CURRENT", "progress": 1 }), Some("Episode 1 seen".into()));
+        }
+        return;
+    };
+    let now = e.i("progress").unwrap_or(0);
+    let total = e.at("media").i("episodes").unwrap_or(0);
+    let next = (now + by).max(0);
+    if total > 0 && next > total {
+        return;
+    }
+    let mut change = json!({ "progress": next });
+    if e.s("status") == "PLANNING" && next > 0 {
+        change["status"] = json!("CURRENT");
+    }
+    let words = if by > 0 { format!("Episode {next} seen") } else { format!("Back to episode {}", next + 1) };
+    save(id, change, Some(words));
+}
+
+pub fn set_score(id: i64, marks: i32) {
+    let format = score_format();
+    let now = entry_of(id).map(|e| shape::score_lit(&format, e.f("score").unwrap_or(0.0))).unwrap_or(0);
+    // the mark you'd lit already takes the score off
+    let score = if marks == now { 0.0 } else { shape::score_of(&format, marks) };
+    save(id, json!({ "score": score }), None);
+}
+
+pub fn remove(id: i64) {
+    let Some(e) = entry_of(id) else { return };
+    let title = e.at("media").s("title").to_string();
+    let eid = e.i("entry_id").unwrap_or(0);
+    toast::offer(&format!("Take {title} off your list?"), "Take it off", move || {
+        let before = entry_of(id);
+        with(|d| d.entries.retain(|e| e.at("media").i("id") != Some(id)));
+        changed();
+        pool::bg(
+            move || api().delete(&format!("/anime/list/{eid}")),
+            move |res| match res {
+                Ok(_) => toast::say("Off your list"),
+                Err(err) => {
+                    restore(id, before);
+                    toast::bad(&err);
+                }
+            },
+        );
+    });
+}
+
+// ── playing ─────────────────────────────────────────────────────────────────
+
+fn audio_for(id: i64) -> String {
+    with(|d| d.audio.get(&id).cloned()).unwrap_or_else(|| {
+        let pref = store::settings().s("anime_sub_pref").to_string();
+        if pref == "dub" { pref } else { "sub".into() }
+    })
+}
+
+pub fn set_audio(id: i64, audio: &str) {
+    with(|d| d.audio.insert(id, audio.to_string()));
+}
+
+/// A title's episodes, from the source (asked once; the first time is slow).
+fn with_episodes(id: i64, then: impl FnOnce(&[Ep]) + 'static) {
+    if let Some(eps) = with(|d| d.episodes.get(&id).cloned()) {
+        then(&eps);
+        return;
+    }
+    with(|d| d.eps_waiting.insert(id));
+    title::episodes_loading(id, true);
+    pool::bg(
+        move || api().get_slow(&format!("/anime/episodes/{id}"), 120),
+        move |res| {
+            with(|d| d.eps_waiting.remove(&id));
+            title::episodes_loading(id, false);
+            let src = match res {
+                Ok(v) => v.list("episodes").to_vec(),
+                Err(e) => {
+                    title::episodes_failed(id, &e);
+                    Vec::new()
+                }
+            };
+            let media = media_of(id).unwrap_or_else(|| json!({ "id": id }));
+            let eps = shape::episode_list(&media, &src);
+            with(|d| d.episodes.insert(id, eps.clone()));
+            title::episodes_arrived(id);
+            then(&eps);
+        },
+    );
+}
+
+pub fn episodes_of(id: i64) -> Option<Vec<Ep>> {
+    with(|d| d.episodes.get(&id).cloned())
+}
+
+pub fn ask_episodes(id: i64) {
+    if with(|d| d.episodes.contains_key(&id) || d.eps_waiting.contains(&id)) {
+        return;
+    }
+    with_episodes(id, |_| {});
+}
+
+/// The player item for episode `n` of a title, if a source has it.
+fn item_for(id: i64, n: i64) -> Option<Value> {
+    let media = media_of(id)?;
+    let eps = with(|d| d.episodes.get(&id).cloned())?;
+    let e = eps.iter().find(|e| e.number == n && !e.key.is_empty())?;
+    Some(shape::episode_item(&media, e, &audio_for(id)))
+}
+
+pub fn play_episode(id: i64, n: i64) {
+    let known = with(|d| d.episodes.contains_key(&id));
+    if !known {
+        let name = media_of(id).map(|m| m.s("title").to_string()).unwrap_or_default();
+        toast::say(&format!("Finding episode {n} of {name}. The first time takes a while."));
+    }
+    with_episodes(id, move |_| match item_for(id, n) {
+        Some(item) => {
+            crate::player::play(item, None);
+        }
+        None => {
+            let name = media_of(id).map(|m| m.s("title").to_string()).unwrap_or_default();
+            toast::bad(&format!("No source has episode {n} of {name} yet."));
+        }
+    });
+}
+
+fn play_next(id: i64) {
+    let Some(m) = media_of(id) else { return };
+    let (_, w, _) = watch_of(&m);
+    if w.next_n > 0 {
+        play_episode(id, w.next_n);
+    } else {
+        nav::go(&format!("title:{id}"));
+    }
+}
+
+/// The episode after `item`, if it has aired and a source has it (for the
+/// player's queue; no network).
+pub fn following(item: &Value) -> Option<Value> {
+    let x = item.at("extra");
+    let id = x.i("anilist_id")?;
+    let n = x.i("episode")?;
+    let eps = episodes_of(id)?;
+    let media = media_of(id)?;
+    let (_, w, _) = watch_of(&media);
+    let next = eps.iter().find(|e| e.number == n + 1 && !e.key.is_empty())?;
+    if next.number > w.aired.max(n + 1) && w.aired > 0 {
+        return None;
+    }
+    Some(shape::episode_item(&media, next, &audio_for(id)))
+}
+
+/// You've seen enough of an episode for AniList to count it (the server marks
+/// it there at 80 %): move your place on here at once.
+pub fn seen_enough(item: &Value) {
+    let x = item.at("extra");
+    let (Some(id), Some(n)) = (x.i("anilist_id"), x.i("episode")) else { return };
+    let Some(e) = entry_of(id) else { return };
+    if n <= e.i("progress").unwrap_or(0) {
+        return;
+    }
+    let mut change = json!({ "progress": n });
+    if e.s("status") == "PLANNING" {
+        change["status"] = json!("CURRENT");
+    }
+    let total = e.at("media").i("episodes").unwrap_or(0);
+    if total > 0 && n >= total && store::setting_b("anime_autosync") {
+        change["status"] = json!("COMPLETED");
+    }
+    apply_local(id, &change);
+}
+
+/// A title's media, for the player's strip (its cover and name).
+pub fn media(id: i64) -> Option<Value> {
+    media_of(id)
+}
+
+pub fn audio_of(id: i64) -> String {
+    audio_for(id)
+}
+
+pub fn saved_changed(id: &str) {
+    if let Some(n) = id.strip_prefix("anime:").and_then(|x| x.parse::<i64>().ok()) {
+        title::saved_changed(n);
+    }
+}
+
+pub fn entry(id: i64) -> Option<Value> {
+    entry_of(id)
+}
+
+pub fn viewer() -> Value {
+    with(|d| d.viewer.clone())
+}
+
+pub fn connected() -> bool {
+    with(|d| d.connected)
+}
+
+pub fn remember_media(m: &Value) {
+    if let Some(id) = m.i("id") {
+        with(|d| {
+            d.details.insert(id, m.clone());
+            d.known.insert(id, m.clone());
+        });
+    }
+}
+
+pub fn known(id: i64) -> Option<Value> {
+    media_of(id)
+}
+
+pub fn detail_of(id: i64) -> Option<Value> {
+    with(|d| d.details.get(&id).cloned())
+}
+
+pub fn show_for(m: &Value, poster: bool) -> Show {
+    show_of(m, if poster { Ctx::Poster } else { Ctx::Lead })
+}
+
+pub fn watch_for(m: &Value) -> (String, Watch, Value) {
+    watch_of(m)
+}
+
+pub fn score_fmt() -> String {
+    score_format()
+}
+
+pub fn date(d: &str) -> String {
+    date_words(d)
+}
+
+pub fn ago_words(t: i64) -> String {
+    fmt::ago(t)
+}
+
+pub fn short_when(t: i64) -> String {
+    short_day(t)
+}
+
+pub(crate) fn bump_from_title(id: i64, by: i64) {
+    bump(id, by);
+}
+
+/// A title seen in passing (a relation, a recommendation), for a quick page.
+pub(crate) fn remember_known(m: &Value) {
+    if let Some(id) = m.i("id") {
+        with(|d| {
+            d.known.entry(id).or_insert_with(|| m.clone());
+        });
+    }
+}
+
+pub(crate) fn with_cast(rows: Vec<Cast>) -> ModelRc<Cast> {
+    let m = Rc::new(VecModel::from(rows));
+    images::watch_model(&m, |c: &mut Cast, url, img| {
+        let mut hit = false;
+        if c.face_url == url {
+            c.face = img.clone();
+            hit = true;
+        }
+        if c.voice_face_url == url {
+            c.voice_face = img.clone();
+            hit = true;
+        }
+        hit
+    });
+    ModelRc::from(m)
+}
+
+/// The player started something else.
+pub fn playing_changed() {
+    title::playing_changed();
+}

@@ -5,6 +5,7 @@
 slint::include_modules!();
 
 mod actions;
+mod anime;
 mod api;
 #[cfg(debug_assertions)]
 mod devtools;
@@ -50,6 +51,7 @@ fn start_server() {
                 Ok(()) => {
                     st.set_ready(true);
                     videos::start();
+                    anime::start();
                     ui().invoke_take_keys();
                 }
                 Err(e) => st.set_start_error(e.into()),
@@ -88,6 +90,7 @@ fn main() -> anyhow::Result<()> {
     toast::init();
     nav::init();
     videos::init();
+    anime::init();
     player::init(window);
 
     let act = window.global::<Act>();

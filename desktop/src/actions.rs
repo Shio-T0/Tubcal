@@ -55,6 +55,7 @@ fn changed(id: &str) {
     store::refresh();
     crate::player::saved_changed(id);
     crate::videos::saved_changed(id);
+    crate::anime::saved_changed(id);
 }
 
 /// Follow a channel, or stop. `done` hears whether you follow it now.
@@ -122,6 +123,7 @@ pub fn web_of(item: &Value) -> Option<String> {
     match extra.s("kind") {
         "playlist" => Some(format!("https://www.youtube.com/playlist?list={}", extra.s("playlist_id"))),
         "ytchannel" => Some(format!("https://www.youtube.com/channel/{}", extra.s("channel_id"))),
+        "anime" => Some(format!("https://anilist.co/anime/{}", extra.i("anilist_id").unwrap_or(0))),
         _ => None,
     }
 }

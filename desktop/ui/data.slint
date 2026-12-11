@@ -391,3 +391,220 @@ export global Player {
     callback unqueue(int);
     callback poke();                     // the mouse moved over the picture
 }
+
+// ── the anime ────────────────────────────────────────────────────────────────
+
+// A title, wherever it's listed. The numbers say where you are with it, for the
+// tape of its episodes.
+export struct Show {
+    id: int,                // AniList id
+    title: string,
+    native: string,
+    cover: image,
+    cover-url: string,
+    kicker: string,         // what it is, short: "TV · Fall 2026", "Sequel", "Episode 11 of 25"
+    line: string,           // the line a page adds: "3 to watch · 1 h 12 min", "Starts 10 January"
+    note: string,           // a third, quieter line: the studio, the genres
+    status: string,         // your list's status (CURRENT, PLANNING, …), "" when it isn't on it
+    shelf: string,          // the same in words: "Watching"
+    watched: int,           // episodes you've seen
+    aired: int,             // episodes out
+    total: int,             // episodes in all, 0 when nobody knows yet
+    next-n: int,            // the episode you'd play next, 0 when there's none to play
+    resume: float,          // how far into that one you got, 0..1
+    left: int,              // episodes out that you haven't seen
+    airing: string,         // the next airing: "Ep 12 · Fri 21:30", "" when none
+    soon: bool,             // it airs within a day
+    score: string,          // your score as you write it ("86", "8.5"), "" when none
+    mean: string,           // AniList's average: "74%"
+    saved: bool,
+}
+
+// One episode of a title.
+export struct Episode {
+    n: int,
+    title: string,          // "" when there's none, or it's past where you are and veiled
+    still: image,           // a still of its own, when there is one
+    still-url: string,
+    when: string,           // "Airs Fri 21:30", "Aired 3 Oct"
+    watched: bool,
+    next: bool,             // the one you'd play next
+    progress: float,        // how far in, 0..1
+    aired: bool,
+    playable: bool,         // a source has it
+    veiled: bool,           // it has a title you haven't been shown
+    playing: bool,          // on screen now
+}
+
+// An episode airing, in the week's programme.
+export struct Airing {
+    show: int,
+    title: string,
+    cover: image,
+    cover-url: string,
+    time: string,           // "21:30"
+    episode: int,
+    total: int,
+    mine: bool,             // on your list
+    out: bool,              // it has aired
+    shelf: string,          // "Watching", "Planning", "" when it isn't yours
+}
+
+export struct AirDay {
+    label: string,          // "Today", "Saturday"
+    date: string,           // "12 December"
+    today: bool,
+    items: [Airing],
+    mine: int,              // how many of them are yours
+}
+
+// Someone in a title's cast: the character and the Japanese voice.
+export struct Cast {
+    name: string,
+    role: string,           // "Main", "Supporting"
+    face: image,
+    face-url: string,
+    voice: string,
+    voice-face: image,
+    voice-face-url: string,
+}
+
+export global Anime {
+    // the account
+    in property <bool> connected: true;  // AniList is linked
+    in property <string> viewer;
+    in property <image> viewer-face;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> refreshing;
+    in property <string> summary;        // the line under "Up next"
+    in property <int> ready-count;       // titles with an episode to play
+    in property <int> today-count;       // your titles airing today
+    callback refresh();
+    callback open(int);                  // a title's page
+    callback play-next(int);             // a title's next episode
+    callback bump(int, int);             // a title, and one more or one less watched
+    callback plan(int);                  // put a title on your plan
+    callback start(int);                 // from your plan to watching: play episode 1
+    callback connect();                  // link AniList (on the web)
+
+    // up next
+    in property <bool> has-lead;
+    in property <Show> lead;
+    in property <image> lead-banner;
+    in property <string> lead-desc;
+    in property <[Show]> ready;          // the rest you can play now
+    in property <[AirDay]> my-week;      // your titles airing in the next seven days
+    in property <[Show]> stalled;        // on Watching, untouched for a month or more
+    in property <[Show]> planned;
+    in property <[Show]> sequels;        // the next part of something you finished
+    in property <bool> sequels-loading;
+
+    // the sidebar: what you're watching
+    in property <[Show]> side;
+
+    // this week
+    in property <[AirDay]> week;
+    in property <bool> week-mine;        // only your titles
+    in property <int> week-all;
+    in property <int> week-yours;
+    in property <bool> week-loading;
+    in property <string> week-error;
+    callback set-week-mine(bool);
+
+    // the season
+    in property <string> now-season: "WINTER";   // the one we're in, for its icon
+    in property <string> season-label;   // "Winter 2027"
+    in property <bool> season-now;
+    in property <[Show]> season;
+    in property <[Show]> leftovers;
+    in property <string> season-format: "all";
+    in property <string> season-sort: "popular";
+    in property <bool> season-loading;
+    in property <string> season-error;
+    callback step-season(int);
+    callback set-season-format(string);
+    callback set-season-sort(string);
+
+    // your list
+    in property <string> shelf: "CURRENT";
+    in property <[Choice]> shelves;
+    in property <[Show]> shelf-items;
+    in property <string> list-sort: "recent";
+    in property <string> list-view: "posters";
+    in-out property <string> list-filter;
+    in property <[Stat]> ledger;
+    in property <[WeekDay]> scores;      // how your scores spread, 1 to 10
+    in property <string> scores-note;
+    callback set-shelf(string);
+    callback set-list-sort(string);
+    callback set-list-view(string);
+    callback set-list-filter(string);
+
+    // search, and browsing by genre
+    in-out property <string> query;
+    in property <string> searched;
+    in property <string> genre;
+    in property <[Choice]> genres;
+    in property <[Show]> results;
+    in property <bool> results-more;
+    in property <bool> searching;
+    in property <bool> searching-more;
+    in property <string> search-error;
+    in property <[Show]> trending;
+    callback search(string);
+    callback pick-genre(string);
+    callback more-results();
+    in-out property <int> focus-search;
+}
+
+// A title's own page.
+export global TitleView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <Show> show;
+    in property <image> banner;
+    in property <image> cover;
+    in property <string> kicker;         // "TV · Fall 2026 · KONAMI animation"
+    in property <styled-text> description;
+    in property <[Stat]> facts;
+    in property <[string]> genres;
+    in property <[string]> tags;
+    in property <bool> saved;
+    in property <string> web;            // its AniList page
+    callback toggle-save();
+
+    // your record of it
+    in property <bool> signed-in: true;
+    in property <bool> on-list;
+    in property <string> status;
+    in property <[Choice]> statuses;
+    in property <int> score-cells: 10;   // how many marks the score has
+    in property <int> score-at;          // how many are lit
+    in property <string> score-text;     // "86", "8.5", "—"
+    in property <string> dates;          // "Started 4 Mar · finished 5 Mar 2026"
+    in property <bool> busy;
+    callback set-status(string);
+    callback step(int);
+    callback set-score(int);
+    callback remove();
+
+    // the episodes
+    in property <[Episode]> episodes;
+    in property <bool> episodes-loading;
+    in property <string> episodes-note;
+    in property <[Choice]> pages;        // fifty at a time, for long ones
+    in property <string> page;
+    in property <bool> spoilers;         // titles past where you are are shown
+    in property <string> audio: "sub";
+    callback play(int);
+    callback set-page(string);
+    callback toggle-spoilers();
+    callback set-audio(string);
+
+    // more about it
+    in property <[Cast]> cast;
+    in property <[Show]> related;
+    in property <[Show]> recommended;
+}

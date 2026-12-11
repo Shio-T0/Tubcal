@@ -502,7 +502,7 @@ fn kind_of(item: &Value) -> Kind {
     }
 }
 
-fn current_id() -> Option<String> {
+pub fn current_id() -> Option<String> {
     S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.s("id").to_string()))
 }
 

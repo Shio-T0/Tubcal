@@ -1,0 +1,733 @@
+// How a title looks wherever it's listed. Covers stand upright (2:3), so the
+// anime reads as a shelf of boxes beside the videos' screens. Where you are
+// with a title is drawn as a tape: one cell an episode, the seen ones filled,
+// the next one in full ink, the ones still to air faint, the next airing in
+// mist (scheduled). Long runs become one continuous strip.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Show, Episode, Airing, AirDay, Cast, Anime } from "data.slint";
+import { Tap, Icon, IconButton, CircleButton, Card, FocusRing, Kicker, Pill, Dot, Rule, Avatar } from "widgets.slint";
+
+// A cover, upright, with a shade at its foot for whatever sits on it.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> hovered;
+    in property <length> radius: Theme.radius;
+    in property <bool> shade;
+    border-radius: root.radius;
+    clip: true;
+    background: Theme.sunken;
+    Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.hovered ? 1.03 : 1;
+        animate transform-scale { duration: Theme.slow; easing: ease-out; }
+    }
+    if root.shade: Rectangle {
+        y: parent.height * 0.62;
+        height: parent.height * 0.38;
+        background: @linear-gradient(180deg, #00000000 0%, #00000088 100%);
+    }
+    @children
+}
+
+// A small label on a picture: white on a dark wash, in spaced capitals.
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> fill: #000000b3;
+    height: 20px;
+    width: lay.preferred-width;
+    border-radius: 4px;
+    background: root.fill;
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 7px;
+        spacing: 4px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 11px; tint: #fff; }
+        }
+        Text {
+            text: root.text.to-uppercase();
+            color: #fff;
+            font-size: 9.5px;
+            font-weight: 600;
+            letter-spacing: 0.8px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Where you are with a title, one cell an episode.
+export component Tape inherits Rectangle {
+    in property <int> watched;
+    in property <int> aired;
+    in property <int> total;             // 0: nobody knows yet
+    in property <float> resume;          // how far into the next one
+    in property <bool> on-paper;
+    in property <bool> airing;           // a next episode is scheduled
+    in property <length> cell-h: 8px;
+    // with no total, the tape runs to the next one to air (or one past what's out)
+    property <int> known: max(root.total, max(root.aired, root.watched));
+    property <int> cells: root.total > 0 ? root.total : max(1, root.known + 1);
+    // too many to tell apart at this width: one strip instead
+    property <bool> strip: root.cells > 52 || (self.width - (root.cells - 1) * 2px) / root.cells < 5px;
+    property <length> gap: root.cells > 30 ? 2px : 3px;
+    property <length> cw: (self.width - (root.cells - 1) * root.gap) / root.cells;
+    property <color> seen: root.on-paper ? Theme.paper-ink-2 : Theme.ink-3;
+    property <color> next: root.on-paper ? Theme.paper-ink : Theme.ink;
+    property <color> faint: root.on-paper ? Theme.paper-rule : Theme.rule;
+    height: root.cell-h;
+    if !root.strip: Rectangle {
+        for i in root.cells: Rectangle {
+            x: i * (root.cw + root.gap);
+            width: root.cw;
+            height: root.cell-h;
+            border-radius: min(2px, root.cw / 2);
+            // seen · the next one out · out and not seen · the next to air · to come
+            background: i < root.watched ? root.seen
+                : i < root.aired ? (i == root.watched ? root.next.transparentize(0.75) : transparent)
+                : root.faint;
+            border-width: i >= root.watched && i < root.aired ? 1px : (i == root.aired && root.airing && i >= root.watched ? 1px : 0px);
+            border-color: i < root.aired ? (i == root.watched ? root.next : root.seen) : Theme.mist;
+            if i == root.watched && i < root.aired && root.resume > 0: Rectangle {
+                x: 0;
+                width: parent.width * root.resume;
+                border-radius: parent.border-radius;
+                background: root.next;
+            }
+        }
+    }
+    if root.strip: Rectangle {
+        border-radius: root.cell-h / 2;
+        background: root.faint;
+        clip: true;
+        // out, then seen over it
+        Rectangle {
+            x: 0;
+            width: parent.width * min(1, root.aired / root.cells);
+            background: root.next.transparentize(0.7);
+        }
+        Rectangle {
+            x: 0;
+            width: parent.width * min(1, root.watched / root.cells);
+            background: root.seen;
+        }
+    }
+}
+
+// A title as a box on a shelf: the cover, its name, a line under it.
+export component Poster inherits Tap {
+    in property <Show> s;
+    in property <bool> badge: true;      // its shelf on the cover
+    in property <bool> plan: true;       // a + to put it on your plan
+    out property <length> text-height: 62px;
+    height: self.width * 1.5 + 10px + self.text-height;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { Anime.open(root.s.id); }
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        spacing: 10px;
+        Cover {
+            source: root.s.cover;
+            hovered: root.hovered;
+            radius: Theme.radius-l;
+            shade: root.badge && root.s.status != "";
+            height: root.width * 1.5;
+            if root.badge && root.s.status != "": Tag {
+                x: 8px;
+                y: parent.height - self.height - 8px;
+                icon: root.s.status == "COMPLETED" ? Icons.check : Icons.bookmark-fill;
+                text: root.s.status == "CURRENT" || root.s.status == "REPEATING"
+                    ? root.s.shelf + " · " + root.s.watched + (root.s.total > 0 ? "/" + root.s.total : "")
+                    : root.s.shelf;
+            }
+            if root.s.soon: Tag {
+                x: 8px;
+                y: 8px;
+                fill: #3c4652e6;
+                text: "Airs soon";
+            }
+            if root.plan && root.s.status == "" && root.hovered: IconButton {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                size: 30px;
+                icon-size: 16px;
+                icon: Icons.bookmark-plus;
+                label: "Plan to watch";
+                tint: #fff;
+                hover-bg: #000000a0;
+                Rectangle {
+                    z: -1;
+                    border-radius: 15px;
+                    background: #00000080;
+                }
+                clicked => { Anime.plan(root.s.id); }
+            }
+            FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            height: root.text-height;
+            alignment: start;
+            Text {
+                text: root.s.title;
+                color: Theme.ink;
+                font-size: 13.5px;
+                font-weight: 500;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Text {
+                text: root.s.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Posters in an even grid across the width. `rows` keeps it to that many.
+export component PosterGrid inherits Rectangle {
+    in property <[Show]> items;
+    in property <length> min-tile: 150px;
+    in property <length> gap: 20px;
+    in property <length> row-gap: 26px;
+    in property <int> rows: 0;
+    in property <bool> badge: true;
+    out property <int> columns: max(2, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile: (self.width - (columns - 1) * gap) / columns;
+    property <length> tile-h: tile * 1.5 + 10px + 62px;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * root.row-gap);
+    clip: root.rows > 0;
+    for s[i] in root.items: Poster {
+        s: s;
+        badge: root.badge;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + root.row-gap);
+        width: root.tile;
+    }
+}
+
+// A title you're in the middle of: the cover beside where you are, and the
+// next episode a press away.
+export component ShowCard inherits Tap {
+    in property <Show> s;
+    height: 158px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { Anime.open(root.s.id); }
+    Card {
+        lifted: root.hovered;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    }
+    HorizontalLayout {
+        padding: 14px;
+        padding-right: 18px;
+        spacing: 16px;
+        Cover {
+            source: root.s.cover;
+            hovered: root.hovered;
+            width: 86px;
+            radius: Theme.radius;
+        }
+        VerticalLayout {
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Kicker { text: root.s.kicker.to-uppercase(); }
+            Text {
+                text: root.s.title;
+                font-family: Theme.serif;
+                font-size: 16.5px;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Text {
+                text: root.s.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Tape {
+                        watched: root.s.watched;
+                        aired: root.s.aired;
+                        total: root.s.total;
+                        resume: root.s.resume;
+                        airing: root.s.airing != "";
+                    }
+                }
+                if root.s.next-n > 0: IconButton {
+                    icon: Icons.check;
+                    label: "Mark episode " + root.s.next-n + " watched";
+                    size: 32px;
+                    icon-size: 16px;
+                    clicked => { Anime.bump(root.s.id, 1); }
+                }
+                if root.s.next-n > 0: CircleButton {
+                    icon: Icons.play-fill;
+                    label: "Play episode " + root.s.next-n;
+                    size: 38px;
+                    filled: root.hovered;
+                    clicked => { Anime.play-next(root.s.id); }
+                }
+            }
+        }
+    }
+}
+
+// An episode on a title's page.
+export component EpisodeRow inherits Tap {
+    in property <Episode> e;
+    callback play();
+    property <bool> can: root.e.aired && root.e.playable;
+    property <bool> has-still: root.e.still.width > 0;
+    height: root.has-still ? 82px : 58px;
+    active: root.can;
+    accessible-role: button;
+    accessible-label: "Episode " + root.e.n;
+    clicked => { root.play(); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.e.playing ? Theme.accent-soft : root.hovered && root.can ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        Text {
+            text: root.e.n;
+            width: 44px;
+            font-family: Theme.display;
+            font-size: 22px;
+            color: root.e.next ? Theme.ink : root.e.aired ? Theme.ink-3 : Theme.ink-4;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if root.has-still: Rectangle {
+            width: 117px;
+            border-radius: Theme.radius;
+            clip: true;
+            background: Theme.sunken;
+            Image {
+                source: root.e.still;
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+                opacity: root.e.watched && !root.hovered ? 0.55 : 1;
+            }
+            if root.hovered && root.can: Rectangle {
+                background: #00000066;
+                Icon { source: Icons.play-fill; tint: #fff; size: 18px; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.e.title.is-empty ? "Episode " + root.e.n : root.e.title;
+                    color: !root.e.aired ? Theme.ink-3 : root.e.watched && !root.hovered ? Theme.ink-2 : Theme.ink;
+                    font-size: Theme.t-body;
+                    font-weight: 500;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.e.veiled: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "title hidden"; tint: Theme.ink-3; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.e.when;
+                color: !root.e.aired ? Theme.mist : Theme.ink-3;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+        }
+        // what it is to you
+        if root.e.playing: VerticalLayout {
+            alignment: center;
+            Pill { text: "PLAYING"; tint: Theme.paper-ink; fill: Theme.paper; }
+        }
+        if !root.e.playing && root.e.next && root.can: VerticalLayout {
+            alignment: center;
+            Pill { text: root.e.progress > 0 ? "RESUME" : "UP NEXT"; tint: Theme.paper-ink; fill: Theme.paper; }
+        }
+        if !root.e.playing && !root.e.next && root.e.progress > 0 && !root.e.watched: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 54px;
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.rule;
+                Rectangle { x: 0; width: parent.width * root.e.progress; border-radius: 2px; background: Theme.ink-3; }
+            }
+        }
+        if root.e.watched: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 17px; tint: Theme.moss; }
+        }
+        if root.can && !root.has-still: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.play;
+                size: 17px;
+                tint: root.hovered ? Theme.ink : Theme.ink-4;
+                opacity: root.hovered ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+            }
+        }
+    }
+}
+
+// Your week in seven narrow columns: what airs, and when.
+export component WeekStrip inherits Rectangle {
+    in property <[AirDay]> days;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-xl;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule;
+    clip: true;
+    lay := HorizontalLayout {
+        for d[i] in root.days: HorizontalLayout {
+            // every day as wide as the next, whatever its words
+            preferred-width: 0px;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            if i > 0: Rectangle { width: 1px; background: Theme.rule; }
+            Rectangle {
+                background: d.today ? Theme.panel-2 : transparent;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-top: 16px;
+                    padding-bottom: 18px;
+                    spacing: 12px;
+                    alignment: start;
+                    VerticalLayout {
+                        spacing: 1px;
+                        Text {
+                            text: d.label;
+                            font-family: Theme.display;
+                            font-size: 18px;
+                            color: d.today ? Theme.ink : Theme.ink-2;
+                            overflow: elide;
+                        }
+                        Kicker { text: d.date.to-uppercase(); font-size: 9.5px; color: d.today ? Theme.ink-2 : Theme.ink-4; }
+                    }
+                    if d.items.length == 0: Text {
+                        text: "·";
+                        color: Theme.ink-4;
+                        font-size: Theme.t-small;
+                    }
+                    for a in d.items: at := Tap {
+                        height: al.preferred-height;
+                        clicked => { Anime.open(a.show); }
+                        Rectangle {
+                            x: -6px;
+                            width: parent.width + 12px;
+                            y: -4px;
+                            height: parent.height + 8px;
+                            border-radius: Theme.radius;
+                            background: at.hovered ? Theme.hover : transparent;
+                        }
+                        al := VerticalLayout {
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: a.time;
+                                    color: a.out ? Theme.ink-4 : d.today ? Theme.shu : Theme.ink-3;
+                                    font-size: Theme.t-tiny;
+                                    font-weight: 600;
+                                }
+                                if a.out: Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Text {
+                                text: a.title;
+                                color: a.out ? Theme.ink-3 : Theme.ink;
+                                font-size: Theme.t-small;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-lines: 2;
+                            }
+                            Text {
+                                text: "Episode " + a.episode;
+                                color: Theme.ink-3;
+                                font-size: Theme.t-tiny;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One airing in the week's programme.
+export component Slip inherits Tap {
+    in property <Airing> a;
+    in property <bool> today;
+    height: 74px;
+    accessible-role: button;
+    accessible-label: root.a.title;
+    clicked => { Anime.open(root.a.show); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.a.mine ? (root.hovered ? Theme.panel-2 : Theme.panel) : root.hovered ? Theme.hover : transparent;
+        border-width: root.a.mine ? 1px : 0px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 9px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            width: 40px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.a.time;
+                color: root.a.out ? Theme.ink-4 : root.today ? Theme.shu : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+            if root.a.out: HorizontalLayout {
+                alignment: end;
+                Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
+            }
+        }
+        Cover {
+            source: root.a.cover;
+            hovered: root.hovered;
+            width: 38px;
+            radius: 4px;
+            opacity: root.a.out && !root.hovered ? 0.6 : 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.a.title;
+                color: root.a.mine ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: root.a.mine ? 500 : 400;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: "Episode " + root.a.episode + (root.a.total > 0 ? " of " + root.a.total : "");
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                if root.a.mine: Text {
+                    text: "·  " + root.a.shelf;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-tiny;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+component SlipGrid inherits Rectangle {
+    in property <[Airing]> items;
+    in property <bool> today;
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((self.width + self.gap) / (250px + self.gap)));
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.rows * 74px + (root.rows - 1) * 6px);
+    for a[i] in root.items: Slip {
+        a: a;
+        today: root.today;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * (74px + 6px);
+        width: root.each;
+    }
+}
+
+// The week as a programme: a day a row, its airings in order.
+export component Programme inherits VerticalLayout {
+    in property <[AirDay]> days;
+    spacing: 0;
+    for d[i] in root.days: VerticalLayout {
+        if i > 0: Rule { }
+        HorizontalLayout {
+            padding-top: Theme.s5;
+            padding-bottom: Theme.s5;
+            spacing: Theme.s5;
+            VerticalLayout {
+                width: 150px;
+                spacing: 2px;
+                alignment: start;
+                Text {
+                    text: d.label;
+                    font-family: Theme.display;
+                    font-size: Theme.t-h2;
+                    color: d.today ? Theme.ink : Theme.ink-2;
+                }
+                Kicker { text: d.date.to-uppercase(); color: d.today ? Theme.ink-2 : Theme.ink-4; }
+                Text {
+                    text: d.items.length == 0 ? "Nothing airs" : d.items.length + (d.items.length == 1 ? " episode" : " episodes") + (d.mine > 0 ? ", " + d.mine + " yours" : "");
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    wrap: word-wrap;
+                }
+            }
+            SlipGrid { items: d.items; today: d.today; horizontal-stretch: 1; }
+        }
+    }
+}
+
+// A title as a line in your list's register.
+export component ShowLine inherits Tap {
+    in property <Show> s;
+    height: 70px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { Anime.open(root.s.id); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: Theme.s4;
+        Cover { source: root.s.cover; hovered: root.hovered; width: 37px; radius: 4px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.s.title;
+                color: Theme.ink;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.s.native.is-empty ? root.s.note : root.s.native;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        Text {
+            width: 150px;
+            text: root.s.kicker;
+            color: Theme.ink-2;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            width: 150px;
+            alignment: center;
+            spacing: 6px;
+            Text {
+                text: root.s.watched + (root.s.total > 0 ? " / " + root.s.total : root.s.aired > 0 ? " / " + root.s.aired + "+" : "");
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+            }
+            Tape {
+                watched: root.s.watched;
+                aired: root.s.aired;
+                total: root.s.total;
+                cell-h: 5px;
+                airing: root.s.airing != "";
+            }
+        }
+        Text {
+            width: 60px;
+            text: root.s.score.is-empty ? "—" : root.s.score;
+            color: root.s.score.is-empty ? Theme.ink-4 : Theme.gold;
+            font-family: Theme.display;
+            font-size: Theme.t-h3;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 120px;
+            text: root.s.line;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// A character and the voice behind it.
+export component CastCard inherits Rectangle {
+    in property <Cast> c;
+    height: 68px;
+    border-radius: Theme.radius-l;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        Avatar { source: root.c.face; name: root.c.name; size: 48px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.c.name; color: Theme.ink; font-size: Theme.t-small; font-weight: 500; overflow: elide; }
+            Kicker { text: root.c.role.to-uppercase(); font-size: 9.5px; }
+        }
+        if !root.c.voice.is-empty: VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.c.voice; color: Theme.ink-2; font-size: Theme.t-small; horizontal-alignment: right; overflow: elide; }
+            Kicker { text: "VOICE"; font-size: 9.5px; horizontal-alignment: right; }
+        }
+        if !root.c.voice.is-empty: Avatar { source: root.c.voice-face; name: root.c.voice; size: 48px; }
+    }
+}
