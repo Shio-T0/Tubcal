@@ -352,6 +352,10 @@ fn on_event(ev: Event) {
                         pl.set_sleep("".into());
                         pl.set_ended(true);
                         pl.set_paused(true);
+                    } else if S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Anime)) && crate::anime::watching::ended() {
+                        // the next episode counts down first
+                        pl.set_ended(true);
+                        pl.set_paused(true);
                     } else if !next() {
                         pl.set_ended(true);
                         pl.set_paused(true);
@@ -443,6 +447,9 @@ fn tick() {
         if let (Some(id), Some(kind)) = (id, kind) {
             if kind != Kind::Live && l.dur > 0.0 && S.with(|s| s.borrow().loaded) {
                 store::set_progress(&id, l.pos, l.dur);
+                if kind == Kind::Anime {
+                    crate::anime::watching::tick(l.pos, l.dur);
+                }
                 if S.with(|s| s.borrow().last_post.elapsed() >= PROGRESS_EVERY) && !l.paused {
                     post_progress(false);
                 }
@@ -592,6 +599,12 @@ pub fn play(item: Value, start: Option<f64>) {
         });
     }
     show_queue();
+    if kind == Kind::Anime {
+        crate::anime::watching::started(&item);
+    } else {
+        crate::anime::watching::stopped();
+    }
+    crate::anime::playing_changed();
 
     if kind != Kind::Anime && extra.s("live_status") == "is_upcoming" {
         pl.set_loading(false);
@@ -619,6 +632,7 @@ pub fn play(item: Value, start: Option<f64>) {
                             };
                             let itag = s.s("itag").to_string();
                             let url = stream_url(Kind::Anime, &key, &s);
+                            crate::anime::watching::stream(&data);
                             S.with(|st| {
                                 if let Some(pl) = st.borrow_mut().playing.as_mut() {
                                     pl.streams = streams;
@@ -874,6 +888,45 @@ fn show_queue() {
     pl.set_next_title(next.into());
 }
 
+/// Line `item` up next, quietly (the anime's next episode).
+pub fn line_up(item: Value) {
+    store::remember(&item);
+    S.with(|s| s.borrow_mut().queue.insert(0, item));
+    show_queue();
+}
+
+pub fn has_next() -> bool {
+    S.with(|s| !s.borrow().queue.is_empty())
+}
+
+pub fn queued_first() -> Option<Value> {
+    S.with(|s| s.borrow().queue.first().cloned())
+}
+
+/// The show's episodes in line follow a change of language.
+pub fn requeue_anime(show: i64, audio: &str) {
+    S.with(|s| {
+        for it in s.borrow_mut().queue.iter_mut() {
+            if it.at("extra").i("anilist_id") == Some(show) {
+                let key = crate::anime::shape::key_with_audio(it.at("extra").s("stream_key"), audio);
+                it["extra"]["stream_key"] = json!(key);
+            }
+        }
+    });
+}
+
+/// Chapters the player works out itself (an episode's opening and ending).
+pub fn set_chapters(chs: Vec<(f64, String)>) {
+    let rows: Vec<(f64, f64, String)> =
+        chs.iter().enumerate().map(|(i, (start, t))| (*start, chs.get(i + 1).map(|c| c.0).unwrap_or(0.0), t.clone())).collect();
+    let model: Vec<Chapter> = rows
+        .iter()
+        .map(|(a, b, t)| Chapter { start: *a as f32, end: *b as f32, title: t.into(), time: if *a < 1.0 { "0:00".into() } else { fmt::length(*a).into() } })
+        .collect();
+    S.with(|s| s.borrow_mut().chapters = rows);
+    p().set_chapters(ModelRc::new(VecModel::from(model)));
+}
+
 pub fn next() -> bool {
     let item = S.with(|s| {
         let mut s = s.borrow_mut();
@@ -1030,6 +1083,7 @@ pub fn cycle_subtitle() {
 
 pub fn close() {
     post_progress(false);
+    crate::anime::watching::stopped();
     if let Some(m) = mpv() {
         let _ = m.command(&["stop"]);
     }

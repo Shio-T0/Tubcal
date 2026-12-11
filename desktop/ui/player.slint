@@ -4,8 +4,8 @@
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Player, Chapter, Comment, Choice, Video, Act } from "data.slint";
-import { Tap, Icon, IconButton, Button, ButtonKind, Avatar, Breathing, ChoiceList, FocusRing, Kicker, Dot, CircleButton } from "widgets.slint";
+import { Player, Chapter, Comment, Choice, Video, Act, Watching, Episode } from "data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Avatar, Breathing, ChoiceList, FocusRing, Kicker, Dot, CircleButton, Segmented } from "widgets.slint";
 
 export global Clock {
     // "1:02:03" or "2:03"
@@ -450,6 +450,83 @@ export component Screen inherits Rectangle {
             compact: root.width < 720px;
         }
     }
+    // an episode's opening or ending, which you can step over
+    if Player.kind == "anime" && Watching.skip != "" && !Player.ended && Player.has-frame: Button {
+        width: self.preferred-width;
+        height: self.preferred-height;
+        x: parent.width - self.width - 24px;
+        y: parent.height - self.height - (root.controls ? 96px : 24px);
+        text: Watching.skip;
+        icon: Icons.skip-forward;
+        kind: ButtonKind.soft;
+        on-stage: true;
+        clicked => { Watching.skip-now(); }
+    }
+    // the next episode, after a breath
+    if Player.kind == "anime" && Player.ended && Watching.next-in > 0: Rectangle {
+        background: #000000b8;
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            spacing: 18px;
+            padding: 32px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(320px, root.width * 0.42);
+                    height: self.width * 9 / 16;
+                    border-radius: Theme.radius-l;
+                    clip: true;
+                    background: Theme.stage-raised;
+                    Image { source: Watching.next-still; width: parent.width; height: parent.height; image-fit: cover; }
+                    // the seconds left, as a bar along the bottom
+                    Rectangle {
+                        y: parent.height - 4px;
+                        height: 4px;
+                        x: 0;
+                        width: parent.width * Watching.next-in / 8;
+                        background: Theme.stage-ink;
+                        animate width { duration: 1s; }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Watching.next-label + " in " + Watching.next-in;
+                    color: Theme.stage-ink-2;
+                    font-size: Theme.t-small;
+                    horizontal-alignment: center;
+                    letter-spacing: 1px;
+                }
+                if Watching.next-title != "": Text {
+                    text: Watching.next-title;
+                    color: Theme.stage-ink;
+                    font-family: Theme.serif;
+                    font-size: 22px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                Button {
+                    text: "Play it now";
+                    icon: Icons.play-fill;
+                    kind: ButtonKind.soft;
+                    on-stage: true;
+                    clicked => { Watching.next-now(); }
+                }
+                Button {
+                    text: "Stay here";
+                    kind: ButtonKind.quiet;
+                    on-stage: true;
+                    clicked => { Watching.stay(); }
+                }
+            }
+        }
+    }
     // last, so its buttons sit above the picture's click area and the controls
     if Player.error != "": VerticalLayout {
         alignment: center;
@@ -581,6 +658,61 @@ component CommentView inherits Rectangle {
     }
 }
 
+component EpisodeLine inherits Tap {
+    in property <Episode> e;
+    height: 52px;
+    active: root.e.playable && !root.e.playing;
+    clicked => { Watching.play(root.e.n); }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.e.playing ? #ffffff14 : root.hovered && root.active ? #ffffff0c : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: root.e.n;
+            width: 30px;
+            font-family: Theme.display;
+            font-size: 20px;
+            color: root.e.playing ? Theme.stage-ink : root.e.watched ? Theme.stage-ink-3 : Theme.stage-ink-2;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.e.veiled ? "Episode " + root.e.n : root.e.title != "" ? root.e.title : "Episode " + root.e.n;
+                color: root.e.playing ? Theme.stage-ink : root.e.aired ? Theme.stage-ink-2 : Theme.stage-ink-3;
+                font-size: Theme.t-small;
+                font-weight: root.e.playing ? 600 : 400;
+                overflow: elide;
+            }
+            if root.e.playing || root.e.when != "": Text {
+                text: root.e.playing ? "Playing now" : root.e.when;
+                color: root.e.playing ? Theme.stage-ink-2 : Theme.stage-ink-3;
+                font-size: Theme.t-tiny;
+            }
+            if root.e.progress > 0 && !root.e.playing: Rectangle {
+                height: 2px;
+                background: #ffffff1f;
+                Rectangle { x: 0; width: parent.width * root.e.progress; background: Theme.stage-ink-2; }
+            }
+        }
+        if root.e.watched && !root.e.playing: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 15px; tint: #9fa98c; }
+        }
+        if root.e.playing: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.volume-2; size: 15px; tint: Theme.stage-ink; }
+        }
+    }
+}
+
 component Notes inherits Rectangle {
     background: Theme.stage-panel;
     border-radius: Theme.radius-l;
@@ -591,6 +723,7 @@ component Notes inherits Rectangle {
             padding-right: 20px;
             spacing: 20px;
             height: 44px;
+            if Player.kind == "anime": NoteTab { key: "episodes"; text: "Episodes"; }
             NoteTab { key: "about"; text: "About"; }
             if Player.chapters.length > 0: NoteTab { key: "chapters"; text: "Chapters"; }
             if Player.kind != "anime" && !Player.comments-off: NoteTab { key: "comments"; text: "Comments"; }
@@ -600,6 +733,14 @@ component Notes inherits Rectangle {
         Rectangle { height: 1px; background: Theme.stage-rule; }
         Rectangle {
             vertical-stretch: 1;
+            if Player.tab == "episodes" && Player.kind == "anime": StageScroll {
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 2px;
+                    if Watching.episodes-loading && Watching.episodes.length == 0: Breathing { tint: Theme.stage-ink-3; label: "Looking for the episodes"; }
+                    for e in Watching.episodes: EpisodeLine { e: e; }
+                }
+            }
             if Player.tab == "about": StageScroll {
                 VerticalLayout {
                     padding: 20px;
@@ -849,19 +990,40 @@ export component Theatre inherits Rectangle {
                 spacing: 12px;
                 ch := Tap {
                     width: chl.preferred-width;
-                    active: Player.channel-id != "";
+                    active: Player.channel-id != "" || Player.kind == "anime";
                     clicked => {
-                        Player.minimize();
-                        Act.open-channel(Player.channel-id);
+                        if (Player.kind == "anime") {
+                            Watching.open-show();
+                        } else {
+                            Player.minimize();
+                            Act.open-channel(Player.channel-id);
+                        }
                     }
                     chl := HorizontalLayout {
                         spacing: 10px;
-                        Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
+                        if Player.kind == "anime": Rectangle {
+                            width: 27px;
+                            height: 38px;
+                            border-radius: 4px;
+                            clip: true;
+                            background: Theme.stage-raised;
+                            Image { source: Watching.cover; width: parent.width; height: parent.height; image-fit: cover; }
+                        }
+                        if Player.kind != "anime": Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
                         VerticalLayout {
                             alignment: center;
                             Text { text: Player.channel; color: ch.hovered ? Theme.stage-ink : Theme.stage-ink-2; font-size: Theme.t-body; font-weight: 500; }
                             if Player.channel-note != "": Text { text: Player.channel-note; color: Theme.stage-ink-3; font-size: Theme.t-tiny; }
                         }
+                    }
+                }
+                if Player.kind == "anime" && Watching.audios.length > 1: VerticalLayout {
+                    alignment: center;
+                    Segmented {
+                        on-stage: true;
+                        options: Watching.audios;
+                        current: Watching.audio;
+                        picked(k) => { Watching.set-audio(k); }
                     }
                 }
                 if Player.kind != "anime" && Player.channel-id != "": VerticalLayout {

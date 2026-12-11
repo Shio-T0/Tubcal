@@ -10,6 +10,7 @@
 
 pub mod shape;
 mod title;
+pub mod watching;
 
 use crate::api::{Get, api, query};
 use crate::images::{self, Size};
@@ -180,6 +181,7 @@ pub fn init() {
     an.on_more_results(more_results);
 
     title::init();
+    watching::init();
 }
 
 fn remember_view() {
@@ -1284,6 +1286,7 @@ fn changed() {
         a().set_trending(shows(trending.iter().map(|m| show_of(m, Ctx::Poster)).collect()));
     }
     title::list_changed();
+    watching::episodes_changed();
 }
 
 pub fn set_status(id: i64, status: &str) {
@@ -1397,6 +1400,7 @@ fn with_episodes(id: i64, then: impl FnOnce(&[Ep]) + 'static) {
             let eps = shape::episode_list(&media, &src);
             with(|d| d.episodes.insert(id, eps.clone()));
             title::episodes_arrived(id);
+            watching::episodes_changed();
             then(&eps);
         },
     );
@@ -1473,15 +1477,10 @@ pub fn seen_enough(item: &Value) {
     if n <= e.i("progress").unwrap_or(0) {
         return;
     }
-    let mut change = json!({ "progress": n });
-    if e.s("status") == "PLANNING" {
-        change["status"] = json!("CURRENT");
-    }
+    // as the server marks it on AniList (anilist.mark_episode_watched)
     let total = e.at("media").i("episodes").unwrap_or(0);
-    if total > 0 && n >= total && store::setting_b("anime_autosync") {
-        change["status"] = json!("COMPLETED");
-    }
-    apply_local(id, &change);
+    let status = if total > 0 && n >= total { "COMPLETED" } else { "CURRENT" };
+    apply_local(id, &json!({ "progress": n, "status": status }));
 }
 
 /// A title's media, for the player's strip (its cover and name).
@@ -1503,9 +1502,6 @@ pub fn entry(id: i64) -> Option<Value> {
     entry_of(id)
 }
 
-pub fn viewer() -> Value {
-    with(|d| d.viewer.clone())
-}
 
 pub fn connected() -> bool {
     with(|d| d.connected)
@@ -1520,9 +1516,6 @@ pub fn remember_media(m: &Value) {
     }
 }
 
-pub fn known(id: i64) -> Option<Value> {
-    media_of(id)
-}
 
 pub fn detail_of(id: i64) -> Option<Value> {
     with(|d| d.details.get(&id).cloned())

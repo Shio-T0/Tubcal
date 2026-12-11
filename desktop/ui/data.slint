@@ -608,3 +608,26 @@ export global TitleView {
     in property <[Show]> related;
     in property <[Show]> recommended;
 }
+
+// The anime side of the player: the show around the episode on screen.
+export global Watching {
+    in property <int> show;
+    in property <string> show-title;
+    in property <image> cover;
+    in property <string> line;            // "Episode 8 of 13 · ufotable"
+    in property <[Episode]> episodes;
+    in property <bool> episodes-loading;
+    in property <[Choice]> audios;        // the languages a source has it in
+    in property <string> audio;
+    in property <string> skip;            // "Skip the opening", "Skip the ending", ""
+    in property <int> next-in;            // seconds until the next episode starts, 0 = none
+    in property <string> next-label;      // "Episode 9"
+    in property <string> next-title;
+    in property <image> next-still;
+    callback set-audio(string);
+    callback skip-now();
+    callback play(int);
+    callback open-show();
+    callback next-now();
+    callback stay();                      // not the next one yet
+}

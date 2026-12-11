@@ -753,11 +753,12 @@ export component Tabs inherits HorizontalLayout {
 export component Segmented inherits Rectangle {
     in property <[Choice]> options;
     in property <string> current;
+    in property <bool> on-stage;     // in the theatre: always dark
     callback picked(string);
     height: 32px;
     width: lay.preferred-width;
     border-radius: 16px;
-    background: Theme.sunken;
+    background: root.on-stage ? #ffffff10 : Theme.sunken;
     lay := HorizontalLayout {
         padding: 3px;
         spacing: 2px;
@@ -766,8 +767,8 @@ export component Segmented inherits Rectangle {
             clicked => { root.picked(o.key); }
             Rectangle {
                 border-radius: self.height / 2;
-                background: o.key == root.current ? Theme.panel-2 : parent.hovered ? Theme.hover : transparent;
-                border-width: o.key == root.current ? 1px : 0px;
+                background: o.key == root.current ? (root.on-stage ? #ffffff26 : Theme.panel-2) : parent.hovered ? (root.on-stage ? #ffffff12 : Theme.hover) : transparent;
+                border-width: o.key == root.current && !root.on-stage ? 1px : 0px;
                 border-color: Theme.rule;
                 drop-shadow-blur: o.key == root.current ? 4px : 0px;
                 drop-shadow-color: Theme.shadow;
@@ -776,7 +777,7 @@ export component Segmented inherits Rectangle {
             }
             st := Text {
                 text: o.label;
-                color: o.key == root.current ? Theme.ink : Theme.ink-2;
+                color: root.on-stage ? (o.key == root.current ? Theme.stage-ink : Theme.stage-ink-2) : o.key == root.current ? Theme.ink : Theme.ink-2;
                 font-size: Theme.t-small;
                 font-weight: o.key == root.current ? 600 : 400;
                 horizontal-alignment: center;
