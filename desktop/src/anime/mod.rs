@@ -287,8 +287,9 @@ fn load_list(quiet: bool) {
                 load_sequels();
             }
             Err(e) => with(|d| {
-                // the server says 401 in words: no token for AniList
-                if e.to_lowercase().contains("anilist") && (e.contains("token") || e.contains("connect") || e.contains("not linked")) {
+                // the server says 401 in words: "anilist is not connected", "anilist token expired — reconnect"
+                let low = e.to_lowercase();
+                if low.starts_with("anilist") && (low.contains("not connected") || low.contains("reconnect")) {
                     d.connected = false;
                 } else {
                     d.error = e;
@@ -391,15 +392,15 @@ fn short_day(t: i64) -> String {
     }
 }
 
-/// When the next one airs, after "the next": "today at 16:28", "on Thursday at 16:28".
+/// When the next one airs, after "next": "today 16:28", "Thu 16:28", "3 Jan".
 fn next_words(t: i64) -> String {
     let Some(dt) = Local.timestamp_opt(t, 0).single() else { return String::new() };
     let today = Local::now().date_naive();
     match (dt.date_naive() - today).num_days() {
-        0 => format!("today at {}", dt.format("%H:%M")),
-        1 => format!("tomorrow at {}", dt.format("%H:%M")),
-        2..=6 => format!("on {} at {}", dt.format("%A"), dt.format("%H:%M")),
-        _ => format!("on {}", dt.format("%-d %B")),
+        0 => format!("today {}", dt.format("%H:%M")),
+        1 => format!("tomorrow {}", dt.format("%H:%M")),
+        2..=6 => dt.format("%a %H:%M").to_string(),
+        _ => dt.format("%-d %b").to_string(),
     }
 }
 
@@ -431,7 +432,7 @@ fn show_of(m: &Value, ctx: Ctx) -> Show {
             } else if w.left > 1 {
                 format!("{} to watch · about {}", w.left, minutes(w.catch_up))
             } else if w.airing_at > 0 {
-                format!("Out now · the next {}", next_words(w.airing_at))
+                format!("Out now · next {}", next_words(w.airing_at))
             } else {
                 "The last one out".into()
             };
