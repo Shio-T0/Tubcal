@@ -1,0 +1,136 @@
+# Tubcal for Windows: the desktop app (desktop/) with a server of its own, as a
+# one-click installer that keeps itself up to date (Velopack).
+#
+# A tag desktop-v<version> builds it and publishes it as a GitHub release, which
+# the installed copies update from. desktop/windows/release.sh makes that tag.
+# Releases are never marked "latest": that one is the phone's (install.sh --phone
+# reads releases/latest). Run by hand (Actions → Run workflow), it only builds,
+# and keeps the installer as the run's artifact.
+
+name: Tubcal for Windows
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # the release, on a tag
+    env:
+      VPK_VERSION: "1.2.161" # the same as velopack in desktop/Cargo.toml
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' desktop/Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "desktop-v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but desktop/Cargo.toml says $version."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-windows-${{ hashFiles('desktop/Cargo.lock', 'desktop/windows/bundle.py') }}
+          restore-keys: desktop-windows-
+
+      - name: mpv
+        run: python desktop/windows/bundle.py mpv build/mpv
+
+      - name: The app
+        working-directory: desktop
+        run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
+
+      - name: The web pages (Settings, for linking accounts)
+        working-directory: frontend
+        run: |
+          npm ci
+          TUBCAL_MODULES=youtube,anime npm run build
+
+      - name: The folder it installs
+        run: >
+          python desktop/windows/bundle.py stage --exe desktop/target/release/tubcal-desktop.exe
+          --mpv build/mpv --web frontend/dist --out build/stage
+
+      - name: Its server answers on Windows
+        run: python desktop/windows/bundle.py check build/stage
+
+      - name: Only this account is answered, on Windows
+        run: uv run --frozen --no-default-groups --group dev pytest tests/test_peers_windows.py -q
+
+      - name: The installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          mkdir -p build/releases
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # the last release, so this one also carries a small update from it
+            vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --outputDir build/releases || echo "No earlier release to make an update from."
+          fi
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal.exe \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/windows/tubcal.ico \
+            --splashImage desktop/windows/splash.png --noPortable --outputDir build/releases
+          ls -la build/releases
+          # the installer, under the name people download
+          shopt -s nullglob
+          setup=(build/releases/*-Setup.exe)
+          [ ${#setup[@]} = 1 ] || { echo "::error::vpk made ${#setup[@]} installers"; exit 1; }
+          mkdir -p build/publish
+          cp "${setup[0]}" build/publish/Tubcal-Setup.exe
+          # what installed copies update from: the feed, and this version's packages
+          cp build/releases/releases.win.json build/releases/*-"$VERSION"-full.nupkg build/publish/
+          for delta in build/releases/*-"$VERSION"-delta.nupkg; do cp "$delta" build/publish/; done
+          ls -la build/publish
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tubcal-windows-${{ steps.version.outputs.version }}
+          path: build/publish/Tubcal-Setup.exe
+          retention-days: 14
+
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd build/publish
+          cat > ../notes.md <<EOF
+          Tubcal for Windows $VERSION: the desktop app, with the Screening Room and the Anime.
+
+          To install, download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. Installed copies update themselves.
+
+          The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
+          EOF
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" \
+            --title "Tubcal for Windows $VERSION" --notes-file ../notes.md --latest=false --verify-tag
