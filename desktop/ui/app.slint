@@ -427,6 +427,7 @@ component Waiting inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Tubcal";
+    icon: @image-url("app-icon.png");
     preferred-width: 1440px;
     preferred-height: 900px;
     min-width: 900px;
@@ -434,7 +435,6 @@ export component AppWindow inherits Window {
     background: Theme.bg;
     default-font-family: Theme.sans;
     default-font-size: Theme.t-body;
-    icon: @image-url("icons/circle-play.svg");
 
     // keys nothing else took, for the host: the text, then Ctrl, Shift, Alt
     callback key(string, bool, bool, bool) -> bool;

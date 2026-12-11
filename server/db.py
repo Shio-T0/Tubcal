@@ -200,7 +200,7 @@ def connect():
         # The folder is this user's alone: it holds account tokens, what you watched
         # and the Archive's audio, and SQLite's -wal/-shm files are made with the
         # umask's permissions before init_db narrows the database's own.
-        config.DATA_DIR.mkdir(mode=0o700, exist_ok=True)
+        config.DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             if config.DATA_DIR.stat().st_mode & 0o077:
                 os.chmod(config.DATA_DIR, 0o700)

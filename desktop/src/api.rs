@@ -2,7 +2,8 @@
 //!
 //! Every request goes to this machine and nowhere else (pictures come through the
 //! server's `/api/img`, videos through its HLS endpoints), so the app never talks
-//! to the internet by itself. Proxy variables are ignored for the same reason.
+//! to the internet by itself; the one exception is the Windows install's updater
+//! (update.rs). Proxy variables are ignored for the same reason.
 //! Answers come wrapped `{ok, data}` / `{ok, error}`; `data` or the error's words
 //! come back here.
 

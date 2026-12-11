@@ -1,0 +1,4 @@
+# Windows: the C runtime goes inside the program, so it runs on a Windows that
+# hasn't installed the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

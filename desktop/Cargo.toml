@@ -1,6 +1,6 @@
 [package]
 name = "tubcal-desktop"
-version = "0.1.0"
+version = "1.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Tubcal's desktop app: YouTube and anime from the local Tubcal server"
@@ -13,9 +13,17 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"
 arboard = { version = "3.7.0", default-features = false }
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4.46", default-features = false, features = [
+  "clock",
+  "std",
+] }
 glow = "0.18.0"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+image = { version = "0.25.10", default-features = false, features = [
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+] }
 libc = "0.2.191"
 libmpv2-sys = "4.0.1"
 open = "5.4.5"
@@ -26,7 +34,20 @@ slint = "1.19"
 ureq = { version = "3.6.0", default-features = false, features = ["json"] }
 url = "2.5.9"
 
+# Windows: the installer and its updates (Velopack; vpk in the release workflow is
+# the same version), and a job object that takes the server down with the app.
+[target.'cfg(windows)'.dependencies]
+velopack = "=1.2.161"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
 [build-dependencies]
+embed-resource = "3.0"
 slint-build = "1.19"
 
 [profile.dev.package."*"]

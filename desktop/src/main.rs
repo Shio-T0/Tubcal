@@ -2,6 +2,10 @@
 //! their own. It's a client of the local Tubcal server, like the web pages and
 //! the terminal interface; it plays with an mpv drawn inside the window.
 
+// a window program on Windows: no console window behind it (debug builds keep
+// theirs, for the log)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 slint::include_modules!();
 
 mod actions;
@@ -20,7 +24,11 @@ mod rich;
 mod server;
 mod store;
 mod toast;
+#[cfg(windows)]
+mod update;
 mod videos;
+#[cfg(windows)]
+mod win;
 
 use slint::ComponentHandle;
 use std::cell::Cell;
@@ -53,6 +61,8 @@ fn start_server() {
                     videos::start();
                     anime::start();
                     ui().invoke_take_keys();
+                    #[cfg(windows)]
+                    update::start();
                 }
                 Err(e) => st.set_start_error(e.into()),
             }
@@ -69,9 +79,20 @@ fn tell_the_time() {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        // the installer's hooks (install, update, uninstall) run here and end the
+        // process; a downloaded update goes in here if closing didn't put it in
+        velopack::VelopackApp::build().run();
+        if win::another_instance() {
+            return Ok(());
+        }
+    }
     api::init(server::port());
     let window: &'static AppWindow = Box::leak(Box::new(AppWindow::new()?));
     UI.with(|u| u.set(Some(window)));
+    #[cfg(windows)]
+    win::fonts(window);
 
     let theme = window.global::<Theme>();
     theme.set_choice(match local::get("theme").as_str() {
@@ -141,5 +162,7 @@ fn main() -> anyhow::Result<()> {
     window.run()?;
     player::shutdown();
     server::stop();
+    #[cfg(windows)]
+    update::on_exit();
     Ok(())
 }

@@ -135,10 +135,38 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
 - [Slint](https://slint.dev): the interface toolkit, used here under its GPL-3.0
   licence.
 - libmpv2-sys: MIT or Apache-2.0; bindings to libmpv. Videos play in
-  [mpv](https://mpv.io)'s library (GPL-2.0-or-later or LGPL-2.1-or-later, by build),
-  which you install yourself; the program links to it and doesn't ship it.
+  [mpv](https://mpv.io)'s library (GPL-2.0-or-later or LGPL-2.1-or-later, by build).
+  On Linux you install it yourself and the program links to it; the Windows
+  installer ships it (below).
 - ureq, url, serde, serde_json, image, glow, chrono, sha2, arboard, open, libc and
   anyhow: MIT or Apache-2.0 (some also Unlicense or Zlib).
+- On Windows also: [Velopack](https://velopack.io) (MIT), the installer and its
+  updater; windows-sys (MIT or Apache-2.0); and, to build it, embed-resource (MIT).
+
+### Tubcal for Windows
+
+The installer (built by `desktop/windows/bundle.py`, which pins each of these by
+version and SHA-256) ships the app together with a server of its own. Tubcal as a
+whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
+- mpv's library, `libmpv-2.dll`, as built by
+  [mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) (release
+  20261210, mpv commit afd386480c). It has FFmpeg and the other libraries it uses
+  built in, GPL parts included, so it is under the GPL. The source: mpv at
+  https://github.com/mpv-player/mpv, and the build scripts with every library's
+  version at that repository.
+- Python 3.13.18 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+  (release 20261211): the PSF License. `python\LICENSE.txt` in the install has it,
+  with the licences of the libraries Python bundles (OpenSSL, SQLite, libffi, zlib,
+  bzip2, xz and others).
+- The server's Python packages, from PyPI as `uv.lock` pins them: Flask and its
+  family, requests, feedparser, python-dotenv, rapidfuzz, and the Anime's anipy-api
+  and weeb-cli (GPL-3.0, above) with what they need. Each package's licence is in
+  its `.dist-info` folder under `python\Lib\site-packages`.
+- [Node.js](https://nodejs.org) 26.15.0, for yt-dlp's YouTube challenges: MIT. Its
+  licence, with those of what it bundles, is `bin\node-LICENSE.txt`.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp): the Unlicense. Its Windows program
+  bundles Python and libraries whose licences are in THIRD_PARTY_LICENSES.txt in
+  each yt-dlp release. It updates itself once a day.
 
 ## Other services
 

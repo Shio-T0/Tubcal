@@ -6,7 +6,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-DATA_DIR = BASE_DIR / "data"
+# Where the database lives: the checkout's data/, unless TUBCAL_DATA_DIR names
+# another folder. The Windows app sets it, because its program folder is
+# replaced on every update.
+DATA_DIR = Path(os.environ.get("TUBCAL_DATA_DIR") or BASE_DIR / "data")
 DB_PATH = DATA_DIR / "tubcal.db"
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 

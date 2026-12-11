@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+/// On Windows this is %APPDATA%\Tubcal, which an uninstall leaves alone (the
+/// program itself lives in %LOCALAPPDATA%\Tubcal, which the installer owns).
 pub fn state_dir() -> PathBuf {
     if let Ok(d) = std::env::var("XDG_STATE_HOME") {
         if !d.is_empty() {
@@ -12,7 +14,7 @@ pub fn state_dir() -> PathBuf {
         }
     }
     if cfg!(windows) {
-        if let Ok(d) = std::env::var("LOCALAPPDATA") {
+        if let Ok(d) = std::env::var("APPDATA") {
             return PathBuf::from(d).join("Tubcal");
         }
     }

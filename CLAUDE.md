@@ -552,6 +552,59 @@ on a phone over adb:
 `install.sh --update`, which never asks for root. Test the installer in containers
 (e.g. `docker run … sh install.sh --yes`), never against your real `$HOME`.
 
+## Tubcal for Windows (`desktop/windows/`)
+
+Windows gets only the desktop app (`desktop/`: Rust + Slint, a client of the server
+like the TUI), with a server of its own, as a one-click per-user Velopack installer
+that updates itself. `.github/workflows/desktop-windows.yml` builds it on GitHub's
+`windows-latest` and publishes it.
+- **The install folder** (`bundle.py stage`; Velopack puts it in
+  `%LOCALAPPDATA%\Tubcal\current\`): `Tubcal.exe`, `libmpv-2.dll` (shinchiro's build;
+  `bundle.py mpv` makes `mpv.lib` from the DLL's export table, `TUBCAL_MPV_LIB_DIR`
+  for build.rs), `backend\` (main.py, the core's, the Screening Room's and the Anime's
+  server files per modules.ini, the web pages built with those two modules only so
+  Settings → Accounts can link AniList, and a `.env` with
+  `TUBCAL_MODULES=youtube,anime`), `python\` (python-build-standalone, the server's
+  packages installed by uv for win_amd64 from uv.lock's hashes), `bin\` (yt-dlp.exe,
+  a `yt-dlp.conf` that enables Node, node.exe). Every download is pinned by URL and
+  SHA-256 in `PINS`.
+- **The app runs that server** (`desktop/src/server.rs`, `win.rs`):
+  `python -X utf8 -E -s main.py` in `backend\` with `CREATE_NO_WINDOW` (its console
+  programs inherit the hidden console, so yt-dlp and Node flash nothing; never
+  pythonw), `TUBCAL_DATA_DIR=%APPDATA%\Tubcal\data` (server/config.py; the program
+  folder is replaced on every update), `bin\` first on PATH, in a job object with
+  KILL_ON_JOB_CLOSE so it ends with the app however the app ends. One Tubcal per user
+  (a named mutex; a second launch brings the first window forward), since the first to
+  close would take the server from the other. `yt-dlp -U` at most daily. The app's own
+  state is `%APPDATA%\Tubcal` (`desktop.json`, `desktop-server.log`), its picture cache
+  `%LOCALAPPDATA%\Tubcal\cache`. Segoe UI and Georgia stand in for Noto CJK. The C
+  runtime is static (`desktop/.cargo/config.toml`), so no VC++ redistributable.
+- **Updates** (`desktop/src/update.rs`; the `velopack` crate is pinned to the
+  workflow's `VPK_VERSION`): `VelopackApp::run()` comes first in `main` (install hooks,
+  and a downloaded update not yet applied). 30 s after the server answers and every
+  6 h, `GithubSource` reads the ten newest releases for a `releases.win.json`,
+  downloads a newer package and offers "Restart now"; otherwise it goes in silently
+  when the app closes (`wait_exit_then_apply_updates`). `TUBCAL_UPDATES=0` turns it
+  off. It is the app's only direct internet traffic.
+- **Releasing:** raise `version` in `desktop/Cargo.toml`, commit and push, then
+  `desktop/windows/release.sh` (checks, tags `desktop-v<version>`, pushes the tag).
+  The workflow checks the tag against Cargo.toml, builds, runs `bundle.py check`
+  (starts the staged server, wants exactly youtube+anime, tries one real yt-dlp
+  resolve, which only warns) and `tests/test_peers_windows.py`, then `vpk pack` (after
+  `vpk download github`, for a delta) and `gh release create --latest=false`: "latest"
+  is the phone's (install.sh --phone reads releases/latest). Assets:
+  `Tubcal-Setup.exe`, `releases.win.json`, the full and delta nupkgs. Run by hand, it
+  only builds (the installer is the run's artifact). The installer isn't signed, so
+  SmartScreen asks once.
+- `server/peers.py` checks the account on Windows too: GetExtendedTcpTable gives the
+  client's PID, its token the SID; a process this account may not open is another
+  account's; a table without our own end is UNKNOWN (not checked).
+- A test build from Linux: `bundle.py mpv desktop/target/windows-mpv`, then
+  `TUBCAL_MPV_LIB_DIR=… cargo xwin build --release --target x86_64-pc-windows-msvc`
+  in `desktop/`, then `bundle.py stage` with a web build made by
+  `TUBCAL_MODULES=youtube,anime npx vite build --outDir <tmp>` (never over
+  frontend/dist, which the running server serves). `check` and `vpk` need Windows.
+
 ## Commands
 
 ```bash
