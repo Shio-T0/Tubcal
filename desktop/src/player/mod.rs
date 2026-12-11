@@ -706,7 +706,7 @@ fn set_qualities(streams: &[Value], pick: &Value) {
     let choices: Vec<Choice> = streams
         .iter()
         .filter(|s| seen.insert(s.s("quality").to_string()))
-        .map(|s| Choice { key: s.s("quality").into(), label: s.s("quality").into(), note: "".into() })
+        .map(|s| Choice { key: s.s("quality").into(), label: s.s("quality").into(), ..Default::default() })
         .collect();
     let pl = p();
     pl.set_qualities(ModelRc::new(VecModel::from(choices)));
@@ -749,12 +749,12 @@ fn after_load() {
         .position(|s| s.s("lang") == lang)
         .or_else(|| subs.iter().position(|s| s.b("default")))
         .or(if subs.is_empty() { None } else { Some(0) });
-    let mut choices = vec![Choice { key: "".into(), label: "Off".into(), note: "".into() }];
+    let mut choices = vec![Choice { key: "".into(), label: "Off".into(), ..Default::default() }];
     for (i, s) in subs.iter().enumerate() {
         let label = if s.s("label").is_empty() { s.s("lang") } else { s.s("label") };
         let flag = if Some(i) == chosen && show { "select" } else { "auto" };
         let _ = m.command(&["sub-add", &api().url(s.s("src")), flag, label, s.s("lang")]);
-        choices.push(Choice { key: format!("{}", i + 1).into(), label: label.into(), note: s.s("lang").into() });
+        choices.push(Choice { key: format!("{}", i + 1).into(), label: label.into(), note: s.s("lang").into(), ..Default::default() });
     }
     apply_sub_style(&style);
     let pl = p();

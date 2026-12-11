@@ -685,25 +685,49 @@ export component Chip inherits Tap {
 
 // One of a few: a row of words, the chosen one underlined like a tab, its count
 // in a pill.
+// `big` is a page's own navigation: larger, each with its icon, a soft wash on
+// hover, and the mark sitting on the header's bottom edge.
 export component Tabs inherits HorizontalLayout {
     in property <[Choice]> options;
     in property <string> current;
+    in property <bool> big;
     in property <color> ink: Theme.ink;
     in property <color> ink-off: Theme.ink-3;
     in property <color> mark: Theme.accent;
     callback picked(string);
-    spacing: Theme.s5;
+    spacing: big ? Theme.s3 : Theme.s5;
     for o in root.options: tab := Tap {
-        width: tl.preferred-width;
-        height: 40px;
+        property <bool> on: o.key == root.current;
+        property <length> pad: root.big ? 14px : 0px;
+        property <color> tone: self.on ? root.ink : self.hovered ? (root.big ? Theme.ink-2 : root.ink) : root.ink-off;
+        width: tl.preferred-width + 2 * self.pad;
+        height: root.big ? 54px : 40px;
         clicked => { root.picked(o.key); }
+        if root.big: Rectangle {
+            y: 9px;
+            height: parent.height - 18px;
+            border-radius: 8px;
+            background: tab.hovered && !tab.on ? Theme.hover : transparent;
+            animate background { duration: Theme.quick; }
+        }
         tl := HorizontalLayout {
-            spacing: 7px;
+            x: tab.pad;
+            width: self.preferred-width;
+            spacing: root.big ? 10px : 7px;
+            if root.big: VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: o.icon;
+                    size: 18px;
+                    tint: tab.tone;
+                    animate tint { duration: Theme.quick; }
+                }
+            }
             Text {
                 text: o.label;
-                color: o.key == root.current ? root.ink : tab.hovered ? root.ink : root.ink-off;
-                font-size: Theme.t-body;
-                font-weight: o.key == root.current ? 600 : 400;
+                color: tab.tone;
+                font-size: root.big ? Theme.t-lead : Theme.t-body;
+                font-weight: tab.on ? 600 : root.big ? 500 : 400;
                 vertical-alignment: center;
                 animate color { duration: Theme.quick; }
             }
@@ -713,14 +737,15 @@ export component Tabs inherits HorizontalLayout {
             }
         }
         Rectangle {
+            x: tab.pad + (tab.on ? 0px : tl.width / 2);
             y: parent.height - 2px;
             height: 2px;
             border-radius: 1px;
-            width: o.key == root.current ? parent.width : 0px;
+            width: tab.on ? tl.width : 0px;
             background: root.mark;
-            animate width { duration: Theme.calm; easing: ease-out; }
+            animate width, x { duration: Theme.calm; easing: ease-out; }
         }
-        FocusRing { shown: parent.has-focus; radius: 4px; }
+        FocusRing { shown: parent.has-focus; radius: 6px; }
     }
 }
 
@@ -775,9 +800,10 @@ export component SearchBox inherits Rectangle {
     out property <bool> focused: input.has-focus;
     height: big ? 44px : 34px;
     border-radius: self.height / 2;
-    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    // the big one sits on the header's band, so it carries an edge of its own
+    background: input.has-focus ? Theme.panel-2 : root.big ? Theme.bg : Theme.sunken;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.ink-3 : transparent;
+    border-color: input.has-focus ? Theme.ink-3 : root.big ? Theme.rule : transparent;
     animate background, border-color { duration: Theme.quick; }
     public function focus-it() {
         input.focus();
