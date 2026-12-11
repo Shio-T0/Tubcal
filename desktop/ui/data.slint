@@ -418,6 +418,17 @@ export struct Show {
     score: string,          // your score as you write it ("86", "8.5"), "" when none
     mean: string,           // AniList's average: "74%"
     saved: bool,
+    banner: image,          // the wide picture, where a page shows it
+    banner-url: string,
+    desc: string,           // the first lines of its story, where a page shows them
+}
+
+// A row of titles under a heading (a genre, say).
+export struct ShowRow {
+    key: string,
+    title: string,
+    note: string,
+    items: [Show],
 }
 
 // One episode of a title.
@@ -477,7 +488,6 @@ export global Anime {
     in property <bool> loading;
     in property <string> error;
     in property <bool> refreshing;
-    in property <string> summary;        // the line under "Up next"
     in property <int> ready-count;       // titles with an episode to play
     in property <int> today-count;       // your titles airing today
     callback refresh();
@@ -488,17 +498,18 @@ export global Anime {
     callback start(int);                 // from your plan to watching: play episode 1
     callback connect();                  // link AniList (on the web)
 
-    // up next
-    in property <bool> has-lead;
-    in property <Show> lead;
-    in property <image> lead-banner;
-    in property <string> lead-desc;
-    in property <[Show]> ready;          // the rest you can play now
-    in property <[AirDay]> my-week;      // your titles airing in the next seven days
+    // home: a few titles in the big picture, then rows
+    in property <[Show]> featured;
+    in-out property <int> feature-at;
+    in property <[Show]> going;          // continue watching: an episode out for you
     in property <[Show]> stalled;        // on Watching, untouched for a month or more
+    in property <[Show]> airing-soon;    // yours, airing in the next days
     in property <[Show]> planned;
+    in property <[Show]> top-season;     // the season's ten most popular
     in property <[Show]> sequels;        // the next part of something you finished
     in property <bool> sequels-loading;
+    in property <[ShowRow]> genre-rows;  // the kinds you watch most, minus what's on your list
+    callback play-episode(int, int);     // a title, and an episode of it
 
     // the sidebar: what you're watching
     in property <[Show]> side;
@@ -510,6 +521,7 @@ export global Anime {
     in property <int> week-yours;
     in property <bool> week-loading;
     in property <string> week-error;
+    in-out property <int> week-day;      // which of the seven is open
     callback set-week-mine(bool);
 
     // the season
@@ -607,6 +619,12 @@ export global TitleView {
     in property <[Cast]> cast;
     in property <[Show]> related;
     in property <[Show]> recommended;
+
+    // the page's parts, as the big picture shows them
+    in-out property <string> section: "episodes";   // episodes | more | about
+    in property <string> meta;           // "2011 · TV · 13 episodes · 24 min"
+    in property <string> desc;           // the story's first paragraph, plain
+    in property <string> status-label;   // "Watching", for the list button
 }
 
 // The anime side of the player: the show around the episode on screen.

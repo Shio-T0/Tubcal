@@ -7,7 +7,7 @@ import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act, Anime
 import { Tap, Icon, IconButton, Avatar, Toast, Breathing, Button, ButtonKind, FocusRing, Scroller, Kicker, Pill, Dot, Grain, WeekChart, Keycap } from "widgets.slint";
 import { VideosRoom, ChannelPage, PlaylistPage, AddChannelSheet } from "pages/videos.slint";
 import { Theatre, Strip } from "player.slint";
-import { AnimeRoom, TitlePage } from "pages/anime.slint";
+import { AnimeRoom } from "pages/anime.slint";
 import { Cover } from "anime.slint";
 
 export { Theme, ThemeChoice }
@@ -200,24 +200,6 @@ component Sidebar inherits Rectangle {
             on: Nav.section == "anime";
             note: Anime.ready-count > 0 ? "\{Anime.ready-count}" : "";
             clicked => { Nav.go("anime"); }
-        }
-        if Nav.section == "anime": VerticalLayout {
-            padding-top: 2px;
-            padding-bottom: 4px;
-            SubPlace {
-                text: "Up next";
-                on: Nav.page == "anime";
-                note: Anime.ready-count > 0 ? "\{Anime.ready-count} ready" : "";
-                clicked => { Nav.go("anime"); }
-            }
-            SubPlace {
-                text: "This week";
-                on: Nav.page == "anime-week";
-                note: Anime.today-count > 0 ? "\{Anime.today-count} today" : "";
-                clicked => { Nav.go("anime-week"); }
-            }
-            SubPlace { text: "Season"; on: Nav.page == "anime-season"; clicked => { Nav.go("anime-season"); } }
-            SubPlace { text: "Your list"; on: Nav.page == "anime-list"; clicked => { Nav.go("anime-list"); } }
         }
         Place {
             text: "Saved";
@@ -483,8 +465,7 @@ export component AppWindow inherits Window {
                 if Nav.page == "today" || Nav.page == "latest" || Nav.page == "live" || Nav.page == "history" || Nav.page == "search": VideosRoom { }
                 if Nav.page == "channel": ChannelPage { }
                 if Nav.page == "playlist": PlaylistPage { }
-                if Nav.page == "anime" || Nav.page == "anime-week" || Nav.page == "anime-season" || Nav.page == "anime-list" || Nav.page == "anime-search": AnimeRoom { }
-                if Nav.page == "title": TitlePage { }
+                if Nav.section == "anime": AnimeRoom { }
                 if Nav.section == "saved" || Nav.section == "settings": Rectangle {
                     VerticalLayout {
                         alignment: center;

@@ -92,6 +92,9 @@ pub fn open(id: i64, again: bool) {
         t.set_tags(ModelRc::default());
         t.set_show(Default::default());
         t.set_episodes_note("".into());
+        t.set_meta("".into());
+        t.set_desc("".into());
+        t.set_section("episodes".into());
     }
     tv().set_audio(super::audio_of(id).into());
     // what's known already, at once
@@ -160,19 +163,21 @@ fn fill(m: &Value) {
         }
     });
 
-    // TV · Autumn 2026 · KONAMI animation
+    // Autumn 2026 · Finished, over the title; what it is under it
     let when = match (m.s("season"), m.i("year").or(m.i("start_year"))) {
         (s, Some(y)) if !s.is_empty() => format!("{} {y}", shape::season_word(s)),
         (_, Some(y)) => y.to_string(),
         _ => String::new(),
     };
-    let kicker = [shape::format_word(m.s("format")), when, m.list("studios").first().and_then(Value::as_str).unwrap_or("").to_string()]
+    let kicker = [when, shape::status_word(m.s("status")).to_string()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("  ·  ");
     t.set_kicker(kicker.into());
+    t.set_meta(meta(m).into());
     let desc = shape::plain(m.s("description"));
+    t.set_desc(super::first_sentences(&desc, 330).into());
     t.set_description(crate::rich::styled(&escape_md(&desc)));
     t.set_saved(store::is_saved(&format!("anime:{id}")));
     t.set_web(format!("https://anilist.co/anime/{id}").into());
@@ -184,6 +189,22 @@ fn fill(m: &Value) {
     fill_cast(m);
     fill_around(m);
     build_episodes();
+}
+
+/// What it is, in a line: "TV · 25 episodes · 24 min · ufotable · Action, Drama".
+fn meta(m: &Value) -> String {
+    let eps = match m.i("episodes").unwrap_or(0) {
+        0 | 1 => String::new(),
+        n => format!("{n} episodes"),
+    };
+    let dur = match m.i("duration").unwrap_or(0) {
+        0 => String::new(),
+        d if d < 60 => format!("{d} min"),
+        d => format!("{} h {:02} min", d / 60, d % 60),
+    };
+    let studio = m.list("studios").first().and_then(Value::as_str).unwrap_or("").to_string();
+    let genres = m.list("genres").iter().filter_map(Value::as_str).take(3).collect::<Vec<_>>().join(", ");
+    [shape::format_word(m.s("format")), eps, dur, studio, genres].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
 /// Markdown would read a description's "*" or "#" as markup.
@@ -253,12 +274,16 @@ fn fill_record(m: &Value) {
     let (status, _, entry) = super::watch_for(m);
     t.set_on_list(!status.is_empty());
     t.set_status(status.clone().into());
-    let statuses: Vec<Choice> = shape::SHELVES
+    let mut statuses: Vec<Choice> = shape::SHELVES
         .iter()
         .filter(|(k, _)| *k != "REPEATING" || matches!(status.as_str(), "COMPLETED" | "REPEATING"))
         .map(|(k, v)| Choice { key: ss(k), label: ss(if *k == "REPEATING" { "Again" } else { v }), ..Default::default() })
         .collect();
+    if !status.is_empty() {
+        statuses.push(Choice { key: ss("REMOVE"), label: ss("Take it off your list"), ..Default::default() });
+    }
     t.set_statuses(ModelRc::new(VecModel::from(statuses)));
+    t.set_status_label(shape::shelf_name(&status).into());
     let format = super::score_fmt();
     let score = entry.f("score").unwrap_or(0.0);
     t.set_score_cells(shape::score_marks(&format));

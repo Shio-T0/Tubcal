@@ -221,87 +221,13 @@ export component PosterGrid inherits Rectangle {
     }
 }
 
-// A title you're in the middle of: the cover beside where you are, and the
-// next episode a press away.
-export component ShowCard inherits Tap {
-    in property <Show> s;
-    height: 158px;
-    accessible-role: button;
-    accessible-label: root.s.title;
-    clicked => { Anime.open(root.s.id); }
-    Card {
-        lifted: root.hovered;
-        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
-    }
-    HorizontalLayout {
-        padding: 14px;
-        padding-right: 18px;
-        spacing: 16px;
-        Cover {
-            source: root.s.cover;
-            hovered: root.hovered;
-            width: 86px;
-            radius: Theme.radius;
-        }
-        VerticalLayout {
-            spacing: 5px;
-            horizontal-stretch: 1;
-            Kicker { text: root.s.kicker.to-uppercase(); }
-            Text {
-                text: root.s.title;
-                font-family: Theme.serif;
-                font-size: 16.5px;
-                color: Theme.ink;
-                wrap: word-wrap;
-                overflow: elide;
-                max-lines: 2;
-            }
-            Text {
-                text: root.s.line;
-                color: Theme.ink-3;
-                font-size: Theme.t-small;
-                overflow: elide;
-            }
-            Rectangle { vertical-stretch: 1; }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Tape {
-                        watched: root.s.watched;
-                        aired: root.s.aired;
-                        total: root.s.total;
-                        resume: root.s.resume;
-                        airing: root.s.airing != "";
-                    }
-                }
-                if root.s.next-n > 0: IconButton {
-                    icon: Icons.check;
-                    label: "Mark episode " + root.s.next-n + " watched";
-                    size: 32px;
-                    icon-size: 16px;
-                    clicked => { Anime.bump(root.s.id, 1); }
-                }
-                if root.s.next-n > 0: CircleButton {
-                    icon: Icons.play-fill;
-                    label: "Play episode " + root.s.next-n;
-                    size: 38px;
-                    filled: root.hovered;
-                    clicked => { Anime.play-next(root.s.id); }
-                }
-            }
-        }
-    }
-}
-
 // An episode on a title's page.
 export component EpisodeRow inherits Tap {
     in property <Episode> e;
     callback play();
     property <bool> can: root.e.aired && root.e.playable;
     property <bool> has-still: root.e.still.width > 0;
-    height: root.has-still ? 82px : 58px;
+    height: root.has-still ? 106px : 58px;
     active: root.can;
     accessible-role: button;
     accessible-label: "Episode " + root.e.n;
@@ -328,7 +254,7 @@ export component EpisodeRow inherits Tap {
             vertical-alignment: center;
         }
         if root.has-still: Rectangle {
-            width: 117px;
+            width: 160px;
             border-radius: Theme.radius;
             clip: true;
             background: Theme.sunken;
@@ -402,91 +328,6 @@ export component EpisodeRow inherits Tap {
                 tint: root.hovered ? Theme.ink : Theme.ink-4;
                 opacity: root.hovered ? 1 : 0;
                 animate opacity { duration: Theme.quick; }
-            }
-        }
-    }
-}
-
-// Your week in seven narrow columns: what airs, and when.
-export component WeekStrip inherits Rectangle {
-    in property <[AirDay]> days;
-    height: lay.preferred-height;
-    border-radius: Theme.radius-xl;
-    background: Theme.panel;
-    border-width: 1px;
-    border-color: Theme.rule;
-    clip: true;
-    lay := HorizontalLayout {
-        for d[i] in root.days: HorizontalLayout {
-            // every day as wide as the next, whatever its words
-            preferred-width: 0px;
-            min-width: 0px;
-            horizontal-stretch: 1;
-            if i > 0: Rectangle { width: 1px; background: Theme.rule; }
-            Rectangle {
-                background: d.today ? Theme.panel-2 : transparent;
-                VerticalLayout {
-                    padding: 14px;
-                    padding-top: 16px;
-                    padding-bottom: 18px;
-                    spacing: 12px;
-                    alignment: start;
-                    VerticalLayout {
-                        spacing: 1px;
-                        Text {
-                            text: d.label;
-                            font-family: Theme.display;
-                            font-size: 18px;
-                            color: d.today ? Theme.ink : Theme.ink-2;
-                            overflow: elide;
-                        }
-                        Kicker { text: d.date.to-uppercase(); font-size: 9.5px; color: d.today ? Theme.ink-2 : Theme.ink-4; }
-                    }
-                    if d.items.length == 0: Text {
-                        text: "·";
-                        color: Theme.ink-4;
-                        font-size: Theme.t-small;
-                    }
-                    for a in d.items: at := Tap {
-                        height: al.preferred-height;
-                        clicked => { Anime.open(a.show); }
-                        Rectangle {
-                            x: -6px;
-                            width: parent.width + 12px;
-                            y: -4px;
-                            height: parent.height + 8px;
-                            border-radius: Theme.radius;
-                            background: at.hovered ? Theme.hover : transparent;
-                        }
-                        al := VerticalLayout {
-                            spacing: 2px;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Text {
-                                    text: a.time;
-                                    color: a.out ? Theme.ink-4 : d.today ? Theme.shu : Theme.ink-3;
-                                    font-size: Theme.t-tiny;
-                                    font-weight: 600;
-                                }
-                                if a.out: Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
-                                Rectangle { horizontal-stretch: 1; }
-                            }
-                            Text {
-                                text: a.title;
-                                color: a.out ? Theme.ink-3 : Theme.ink;
-                                font-size: Theme.t-small;
-                                wrap: word-wrap;
-                                overflow: elide;
-                                max-lines: 2;
-                            }
-                            Text {
-                                text: "Episode " + a.episode;
-                                color: Theme.ink-3;
-                                font-size: Theme.t-tiny;
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -569,7 +410,8 @@ export component Slip inherits Tap {
     }
 }
 
-component SlipGrid inherits Rectangle {
+// A day's airings, in an even grid.
+export component SlipGrid inherits Rectangle {
     in property <[Airing]> items;
     in property <bool> today;
     property <length> gap: 10px;
@@ -583,39 +425,6 @@ component SlipGrid inherits Rectangle {
         x: mod(i, root.columns) * (root.each + root.gap);
         y: floor(i / root.columns) * (74px + 6px);
         width: root.each;
-    }
-}
-
-// The week as a programme: a day a row, its airings in order.
-export component Programme inherits VerticalLayout {
-    in property <[AirDay]> days;
-    spacing: 0;
-    for d[i] in root.days: VerticalLayout {
-        if i > 0: Rule { }
-        HorizontalLayout {
-            padding-top: Theme.s5;
-            padding-bottom: Theme.s5;
-            spacing: Theme.s5;
-            VerticalLayout {
-                width: 150px;
-                spacing: 2px;
-                alignment: start;
-                Text {
-                    text: d.label;
-                    font-family: Theme.display;
-                    font-size: Theme.t-h2;
-                    color: d.today ? Theme.ink : Theme.ink-2;
-                }
-                Kicker { text: d.date.to-uppercase(); color: d.today ? Theme.ink-2 : Theme.ink-4; }
-                Text {
-                    text: d.items.length == 0 ? "Nothing airs" : d.items.length + (d.items.length == 1 ? " episode" : " episodes") + (d.mine > 0 ? ", " + d.mine + " yours" : "");
-                    color: Theme.ink-3;
-                    font-size: Theme.t-tiny;
-                    wrap: word-wrap;
-                }
-            }
-            SlipGrid { items: d.items; today: d.today; horizontal-stretch: 1; }
-        }
     }
 }
 
@@ -729,5 +538,357 @@ export component CastCard inherits Rectangle {
             Kicker { text: "VOICE"; font-size: 9.5px; horizontal-alignment: right; }
         }
         if !root.c.voice.is-empty: Avatar { source: root.c.voice-face; name: root.c.voice; size: 48px; }
+    }
+}
+
+// ── rows that run sideways, as a film app keeps them ─────────────────────────
+
+// A paddle at a row's end: the way to the next few.
+component Paddle inherits Tap {
+    in property <bool> back;
+    in property <bool> shown;
+    accessible-role: button;
+    accessible-label: root.back ? "The ones before" : "The next ones";
+    opacity: root.shown || root.hovered ? 1 : 0;
+    animate opacity { duration: Theme.calm; }
+    Rectangle {
+        background: root.back
+            ? @linear-gradient(90deg, Theme.bg 0%, Theme.bg.transparentize(100%) 100%)
+            : @linear-gradient(90deg, Theme.bg.transparentize(100%) 0%, Theme.bg 100%);
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 20px;
+        width: 38px;
+        height: 38px;
+        border-radius: 19px;
+        background: root.hovered ? Theme.paper : Theme.raised;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.paper : Theme.rule-strong;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.shadow;
+        animate background { duration: Theme.quick; }
+        Icon {
+            source: root.back ? Icons.chevron-left : Icons.chevron-right;
+            size: 20px;
+            tint: root.hovered ? Theme.paper-ink : Theme.ink;
+        }
+    }
+}
+
+// A row's track: its items side by side, moved a screenful at a time by the
+// paddles at its ends or a sideways swipe. The children place themselves at
+// i × (item-w + gap).
+export component Track inherits Rectangle {
+    in property <length> gutter;
+    in property <int> count;
+    in property <length> item-w;
+    in property <length> gap: 16px;
+    property <length> step: root.item-w + root.gap;
+    property <length> content-w: max(0px, root.count * root.step - root.gap);
+    property <length> view-w: root.width - 2 * root.gutter;
+    property <length> min-offset: min(0px, root.view-w - root.content-w);
+    property <length> page: max(root.step, floor(root.view-w / root.step) * root.step);
+    property <length> offset: 0px;
+    clip: true;
+    ta := TouchArea {
+        scroll-event(e) => {
+            if (abs(e.delta-x) > abs(e.delta-y)) {
+                root.offset = max(root.min-offset, min(0px, root.offset + e.delta-x));
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            x: root.gutter + root.offset;
+            width: root.content-w;
+            height: parent.height;
+            animate x { duration: Theme.slow; easing: ease-in-out; }
+            @children
+        }
+        if root.offset < 0px: Paddle {
+            x: 0;
+            width: root.gutter + 8px;
+            height: parent.height;
+            back: true;
+            shown: ta.has-hover;
+            clicked => { root.offset = min(0px, root.offset + root.page); }
+        }
+        if root.offset > root.min-offset: Paddle {
+            x: parent.width - self.width;
+            width: root.gutter + 8px;
+            height: parent.height;
+            shown: ta.has-hover;
+            clicked => { root.offset = max(root.min-offset, root.offset - root.page); }
+        }
+    }
+}
+
+// A row's heading: its name, a count, and the way to all of it.
+export component RailHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> link;
+    in property <length> gutter;
+    callback link-clicked();
+    padding-left: root.gutter;
+    padding-right: root.gutter;
+    spacing: 12px;
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: 24px;
+        color: Theme.ink;
+        vertical-alignment: bottom;
+        overflow: elide;
+    }
+    if !root.note.is-empty: Text {
+        text: root.note;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: bottom;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+    if root.note.is-empty: Rectangle { horizontal-stretch: 1; }
+    if !root.link.is-empty: more := Tap {
+        width: ml.preferred-width;
+        clicked => { root.link-clicked(); }
+        ml := HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: root.link;
+                color: more.hovered ? Theme.ink : Theme.ink-3;
+                font-size: Theme.t-small;
+                font-weight: 500;
+                vertical-alignment: bottom;
+            }
+            VerticalLayout {
+                alignment: end;
+                Icon { source: Icons.chevron-right; size: 15px; tint: more.hovered ? Theme.ink : Theme.ink-3; }
+            }
+        }
+    }
+}
+
+// Covers in a row.
+export component PosterRail inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> link;
+    in property <[Show]> items;
+    in property <length> gutter;
+    in property <length> tile: 164px;
+    in property <bool> badge: true;
+    callback link-clicked();
+    spacing: 14px;
+    RailHead {
+        title: root.title;
+        note: root.note;
+        link: root.link;
+        gutter: root.gutter;
+        link-clicked => { root.link-clicked(); }
+    }
+    Track {
+        gutter: root.gutter;
+        count: root.items.length;
+        item-w: root.tile;
+        height: root.tile * 1.5 + 10px + 62px;
+        for s[i] in root.items: Poster {
+            s: s;
+            badge: root.badge;
+            x: i * (root.tile + 16px);
+            width: root.tile;
+        }
+    }
+}
+
+// A title you're in the middle of, as a wide card: its picture with how far
+// you are along the foot, the next episode a press away.
+export component WideCard inherits Tap {
+    in property <Show> s;
+    property <bool> has-banner: root.s.banner.width > 0;
+    property <length> pic-h: root.width * 9 / 16;
+    height: root.pic-h + 64px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => {
+        if (root.s.next-n > 0) {
+            Anime.play-next(root.s.id);
+        } else {
+            Anime.open(root.s.id);
+        }
+    }
+    pic := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.pic-h;
+        border-radius: Theme.radius-l;
+        clip: true;
+        background: Theme.sunken;
+        Image {
+            source: root.has-banner ? root.s.banner : root.s.cover;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.hovered ? 1.04 : 1;
+            animate transform-scale { duration: Theme.slow; easing: ease-out; }
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, #00000000 45%, #000000a6 100%);
+        }
+        // the cover, standing in the corner when the picture is a banner
+        if root.has-banner: Rectangle {
+            x: 12px;
+            y: parent.height - self.height - 18px;
+            width: 46px;
+            height: 66px;
+            border-radius: 4px;
+            clip: true;
+            background: Theme.sunken;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000080;
+            Image { source: root.s.cover; width: parent.width; height: parent.height; image-fit: cover; }
+        }
+        Text {
+            x: root.has-banner ? 70px : 14px;
+            y: parent.height - self.height - 18px;
+            width: parent.width - self.x - 14px;
+            text: root.s.kicker.to-uppercase();
+            color: #ffffffd9;
+            font-size: Theme.t-kicker;
+            font-weight: 700;
+            letter-spacing: Theme.kicker-spacing;
+            overflow: elide;
+        }
+        // how far: through the episode you'd started, else through the show
+        Rectangle {
+            y: parent.height - 4px;
+            height: 4px;
+            background: #ffffff30;
+            Rectangle {
+                x: 0;
+                width: parent.width * (root.s.resume > 0 ? root.s.resume
+                    : root.s.total > 0 ? root.s.watched / root.s.total
+                    : root.s.aired > 0 ? root.s.watched / root.s.aired : 0);
+                background: root.s.resume > 0 ? Theme.shu : #ffffffd9;
+            }
+        }
+        if root.hovered && root.s.next-n > 0: Rectangle {
+            width: 54px;
+            height: 54px;
+            border-radius: 27px;
+            background: #000000a0;
+            border-width: 1.5px;
+            border-color: #ffffffcc;
+            Icon { source: Icons.play-fill; size: 22px; tint: #fff; x: 18px; }
+        }
+        if root.hovered: info := Tap {
+            x: parent.width - 40px;
+            y: 8px;
+            width: 32px;
+            height: 32px;
+            accessible-role: button;
+            accessible-label: "About " + root.s.title;
+            clicked => { Anime.open(root.s.id); }
+            Rectangle {
+                border-radius: 16px;
+                background: info.hovered ? #000000d0 : #00000090;
+            }
+            Icon { source: Icons.info; size: 16px; tint: #fff; }
+        }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    VerticalLayout {
+        x: 0;
+        y: root.pic-h + 10px;
+        width: root.width;
+        height: 54px;
+        spacing: 3px;
+        alignment: start;
+        Text {
+            text: root.s.title;
+            color: Theme.ink;
+            font-size: 13.5px;
+            font-weight: 500;
+            overflow: elide;
+        }
+        Text {
+            text: root.s.line;
+            color: root.s.resume > 0 ? Theme.ink-2 : Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+        }
+    }
+}
+
+// Wide cards in a row.
+export component WideRail inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> link;
+    in property <[Show]> items;
+    in property <length> gutter;
+    in property <length> tile: 300px;
+    callback link-clicked();
+    spacing: 14px;
+    RailHead {
+        title: root.title;
+        note: root.note;
+        link: root.link;
+        gutter: root.gutter;
+        link-clicked => { root.link-clicked(); }
+    }
+    Track {
+        gutter: root.gutter;
+        count: root.items.length;
+        item-w: root.tile;
+        height: root.tile * 9 / 16 + 64px;
+        for s[i] in root.items: WideCard {
+            s: s;
+            x: i * (root.tile + 16px);
+            width: root.tile;
+        }
+    }
+}
+
+// The ten most popular, each cover standing on its number.
+export component TopTenRail inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <[Show]> items;
+    in property <length> gutter;
+    in property <length> tile: 150px;
+    property <length> num-w: 86px;
+    spacing: 14px;
+    RailHead { title: root.title; note: root.note; gutter: root.gutter; }
+    Track {
+        gutter: root.gutter;
+        count: root.items.length;
+        item-w: root.num-w + root.tile;
+        height: root.tile * 1.5 + 10px + 62px;
+        for s[i] in root.items: Rectangle {
+            x: i * (root.num-w + root.tile + 16px);
+            width: root.num-w + root.tile;
+            Text {
+                x: 0;
+                y: root.tile * 1.5 - self.height + 38px;
+                width: root.num-w + 26px;
+                text: i + 1;
+                font-family: Theme.display;
+                font-size: 172px;
+                color: Theme.bg;
+                stroke: Theme.ink-3;
+                stroke-width: 2px;
+                horizontal-alignment: right;
+            }
+            Poster {
+                x: root.num-w;
+                width: root.tile;
+                s: s;
+            }
+        }
     }
 }

@@ -34,6 +34,22 @@ export component Page inherits Scroller {
     }
 }
 
+// A page that scrolls with nothing at its sides: its parts run edge to edge
+// and keep to the measure themselves, `gutter` in from each side.
+export component WidePage inherits Scroller {
+    out property <length> gutter: max(Measure.side, (root.width - Measure.max) / 2);
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    VerticalLayout {
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        spacing: Theme.s7;
+        @children
+    }
+}
+
 // The band across the top of a room, a step lighter than the page, in two rows:
 // what this page is (and the room's own buttons, the children), then the way
 // to the room's other pages.

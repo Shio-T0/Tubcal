@@ -809,6 +809,9 @@ export component SearchBox inherits Rectangle {
     public function focus-it() {
         input.focus();
     }
+    public function blur-it() {
+        input.clear-focus();
+    }
     HorizontalLayout {
         padding-left: root.big ? 18px : 12px;
         padding-right: root.big ? 10px : 6px;
