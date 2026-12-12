@@ -56,6 +56,7 @@ fn changed(id: &str) {
     crate::player::saved_changed(id);
     crate::videos::saved_changed(id);
     crate::anime::saved_changed(id);
+    crate::saved::changed(id);
 }
 
 /// Follow a channel, or stop. `done` hears whether you follow it now.

@@ -1364,6 +1364,10 @@ component KeysPage inherits Column {
         }
         Keys {
             a: ["g", "y"]; a-text: "Your anime list";
+            b: ["g", "b"]; b-text: "Browse the anime";
+        }
+        Keys {
+            a: ["g", "s"]; a-text: "Saved";
             b: ["g", ","]; b-text: "Settings";
         }
         Keys {
@@ -1417,6 +1421,34 @@ component KeysPage inherits Column {
         Keys {
             a: ["Esc"]; a-text: "To the corner";
             b: ["q"]; b-text: "Stop and close";
+        }
+    }
+    Group {
+        title: "IN SAVED";
+        pad: 8px;
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "The next one, the one before";
+            b: ["Enter", "o"]; b-join: "/"; b-text: "Play it, or open it";
+        }
+        Keys {
+            a: ["x"]; a-text: "Done, or not done after all";
+            b: ["n"]; b-text: "Write a note";
+        }
+        Keys {
+            a: ["d", "d"]; a-text: "Take it off Saved";
+            b: ["y"]; b-text: "Copy its link";
+        }
+        Keys {
+            a: ["1", "3"]; a-join: "–"; a-text: "To do, done, all";
+            b: ["f"]; b-text: "Videos, anime, elsewhere";
+        }
+        Keys {
+            a: ["s"]; a-text: "Newest or oldest first";
+            b: ["a"]; b-text: "Play it next";
+        }
+        Keys {
+            a: ["w"]; a-text: "Its own page on the web";
+            b: ["/"]; b-text: "Find in Saved";
         }
     }
     Group {

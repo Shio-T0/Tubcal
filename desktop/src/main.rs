@@ -21,6 +21,7 @@ mod nav;
 mod player;
 mod pool;
 mod rich;
+mod saved;
 mod server;
 mod settings;
 mod store;
@@ -116,6 +117,7 @@ fn main() -> anyhow::Result<()> {
     anime::init();
     player::init(window);
     settings::init();
+    saved::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

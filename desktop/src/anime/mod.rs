@@ -1559,6 +1559,12 @@ pub fn saved_changed(id: &str) {
     studio::saved_changed(id);
 }
 
+/// A forum thread, read in the Social tab (from Saved).
+pub fn open_thread(id: i64) {
+    nav::go("anime-social");
+    social::open_thread(id);
+}
+
 /// Your AniList list, as it's held here (for the pages that compare with it).
 pub(crate) fn entries() -> Vec<Value> {
     with(|d| d.entries.clone())

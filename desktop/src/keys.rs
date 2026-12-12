@@ -102,8 +102,13 @@ fn cycle_sleep() {
 
 fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
     let g = PENDING_G.with(|p| p.take()).is_some_and(|t| t.elapsed() < Duration::from_millis(1200));
+    let section = ui().global::<crate::Nav>().get_section();
     if g {
         let route = match text {
+            "g" if section == "saved" => {
+                crate::saved::first();
+                return true;
+            }
             "g" => {
                 nav::scroll_by(-1e7);
                 return true;
@@ -132,8 +137,10 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         return false;
     }
     let pl = ui().global::<Player>();
-    let section = ui().global::<crate::Nav>().get_section();
     let in_anime = section == "anime";
+    if section == "saved" && crate::saved::key(text) {
+        return true;
+    }
     if section == "settings" {
         if let Some(n) = text.parse::<usize>().ok().filter(|n| (1..=7).contains(n)) {
             crate::settings::open_nth(n);

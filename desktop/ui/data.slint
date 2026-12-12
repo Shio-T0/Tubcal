@@ -1190,3 +1190,107 @@ export global Social {
     callback show-spoilers();
     callback open-picture(string);
 }
+
+// ── saved ────────────────────────────────────────────────────────────────────
+
+// A line of Saved's index: a heading over a stretch of time, or one kept thing.
+// Every line's top is worked out by the host, so the lamp can glide to it.
+export struct SavedLine {
+    head: bool,
+    label: string,          // a heading's words: "This week"
+    count: string,          // how many under it
+    id: string,
+    title: string,
+    sub: string,            // "Video · Lofi Girl"
+    shape: string,          // wide | poster | round | letter
+    letter: string,         // the mark when there's no picture
+    thumb: image,
+    thumb-url: string,
+    done: bool,
+    noted: bool,
+    progress: float,
+    y: length,
+}
+
+// One line of the label beside a kept thing: "Kept" / "Thursday 3 December".
+export struct SavedFact {
+    label: string,
+    value: string,
+}
+
+// The one you're on, as the table shows it.
+export struct SavedEntry {
+    id: string,
+    kind: string,
+    kicker: string,         // "A VIDEO"
+    title: string,
+    native: string,         // the name in its own writing, when that's different
+    source: string,
+    channel-id: string,     // a video's channel, to open its page
+    face: image,
+    face-url: string,
+    picture: image,
+    picture-url: string,
+    shape: string,          // wide | poster | round | letter
+    letter: string,
+    site: string,           // under a letter mark: "news.ycombinator.com"
+    summary: string,
+    quote: string,          // what was said at a moment
+    at: string,             // a moment's time, "12:34"
+    facts: [SavedFact],
+    done: bool,
+    done-when: string,      // "Done on 4 December"
+    progress: float,
+    length: string,
+    open-label: string,     // "Play", "Resume at 4:12", "Open the title"
+    open-icon: string,      // play | open | web | read
+    can-queue: bool,
+    web-label: string,      // "On YouTube"; empty when there's nowhere else to go
+    has-link: bool,         // there's an address to copy
+}
+
+export global Saved {
+    in property <bool> loading;
+    in property <string> error;
+    in property <int> total;
+    in property <int> todo;
+    in property <int> done;
+    in property <string> state: "todo";        // todo | done | all
+    in property <[Choice]> states;
+    in property <[Choice]> families;            // everything | videos | anime | elsewhere
+    in property <string> family;
+    in property <bool> oldest;                  // the oldest kept first
+    in-out property <string> query;
+    in-out property <int> focus-search;         // bump it to put the cursor in the search box
+    in-out property <int> focus-note;           // bump it to put the cursor in the note
+    in property <[SavedLine]> lines;
+    in property <length> list-height;
+    in property <length> at-y;                  // the chosen line's top, in the index
+    in property <bool> by-key;                  // the last move came from the keys
+    in property <bool> has-chosen;
+    in property <SavedEntry> chosen;
+    in property <int> chosen-tick;              // changes with the one you're on
+    in-out property <string> note;              // the note being written
+    in property <string> note-state;            // "" | writing | kept | failed
+    in property <string> place;                 // "4 of 31"
+    in property <string> next-title;
+    in property <string> prev-title;
+    in property <string> empty;                 // nothing | filtered | all-done, or "" when there's a list
+    callback choose(string);
+    callback step(int);
+    callback open();
+    callback open-channel();
+    callback toggle-done();
+    callback remove();
+    callback queue();
+    callback copy-link();
+    callback open-web();
+    callback note-edited(string);
+    callback done-writing();                    // the keys go back to the page
+    callback set-state(string);
+    callback set-family(string);
+    callback toggle-order();
+    callback search(string);
+    callback show-all();
+    callback refresh();
+}

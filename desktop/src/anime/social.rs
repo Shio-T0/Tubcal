@@ -945,6 +945,11 @@ fn open_post(id: i64) {
     );
 }
 
+/// A thread, opened from somewhere else (Saved).
+pub fn open_thread(id: i64) {
+    open_topic(id);
+}
+
 fn open_topic(id: i64) {
     if id <= 0 {
         return;

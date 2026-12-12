@@ -103,6 +103,8 @@ fn show(route: &str, scroll: f32) {
 fn dispatch(route: &str, again: bool) {
     if page_of(route) == "settings" {
         crate::settings::show(route);
+    } else if page_of(route) == "saved" {
+        crate::saved::show(again);
     } else if section_of(page_of(route)) == "anime" {
         crate::anime::show(route, again);
     } else {
