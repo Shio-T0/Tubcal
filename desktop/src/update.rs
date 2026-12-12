@@ -7,9 +7,11 @@
 //! package downloads in the background and goes in when Tubcal closes, without a
 //! word (or at once, when you press Restart). If Tubcal stopped before that, the
 //! next start puts it in first. A copy that wasn't installed (run from cargo)
-//! never looks. TUBCAL_UPDATES=0 turns looking off.
+//! never looks. TUBCAL_UPDATES=0 turns looking off, and so does the switch in
+//! Settings → About (which can still look once, when you press Look).
 
-use crate::toast;
+use crate::{Prefs, toast, ui};
+use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -26,45 +28,98 @@ thread_local! {
     static READY: RefCell<Option<VelopackAsset>> = const { RefCell::new(None) };
 }
 static LOOKING: AtomicBool = AtomicBool::new(false);
+/// Someone pressed Look and waits for the answer, maybe of a look already under way.
+static ASKED: AtomicBool = AtomicBool::new(false);
 
 fn manager() -> Option<UpdateManager> {
     UpdateManager::new(GithubSource::new(REPO, None, false), None, None).ok()
 }
 
+fn off_by_env() -> bool {
+    std::env::var("TUBCAL_UPDATES").is_ok_and(|v| v == "0")
+}
+
+fn note(text: &str, busy: bool) {
+    let p = ui().global::<Prefs>();
+    p.set_update_note(text.into());
+    p.set_update_busy(busy);
+}
+
 /// Once the server answers. Call it on the interface thread.
 pub fn start() {
-    if std::env::var("TUBCAL_UPDATES").is_ok_and(|v| v == "0") || manager().is_none() {
+    if off_by_env() {
+        note("TUBCAL_UPDATES=0 is set, so Tubcal doesn't look.", false);
         return;
     }
+    if manager().is_none() {
+        note("This copy wasn't installed with Tubcal's installer, so it can't update itself.", false);
+        return;
+    }
+    note(&format!("You have version {}.", env!("CARGO_PKG_VERSION")), false);
     slint::Timer::single_shot(FIRST, look);
     TIMER.with(|t| t.start(slint::TimerMode::Repeated, EVERY, look));
 }
 
 fn look() {
-    if READY.with(|r| r.borrow().is_some()) || LOOKING.swap(true, Ordering::AcqRel) {
+    if crate::settings::updates_on() {
+        look_with(false);
+    }
+}
+
+/// Settings → About → Look: look now, and say what came of it.
+pub fn look_now() {
+    if off_by_env() || manager().is_none() {
         return;
     }
-    std::thread::spawn(|| {
+    if let Some(v) = READY.with(|r| r.borrow().as_ref().map(|p| p.Version.clone())) {
+        note(&format!("Tubcal {v} is downloaded. It goes in when you close Tubcal."), false);
+        return;
+    }
+    look_with(true);
+}
+
+fn look_with(report: bool) {
+    if READY.with(|r| r.borrow().is_some()) {
+        return;
+    }
+    if report {
+        ASKED.store(true, Ordering::Release);
+        note("Looking on GitHub…", true);
+    }
+    if LOOKING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
         let found = fetch();
         LOOKING.store(false, Ordering::Release);
-        if let Some(package) = found {
-            let _ = slint::invoke_from_event_loop(move || ready(package));
-        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let report = ASKED.swap(false, Ordering::AcqRel);
+            match found {
+                Ok(Some(package)) => ready(package),
+                Ok(None) if report => {
+                    note(&format!("You have the newest version, {}.", env!("CARGO_PKG_VERSION")), false);
+                }
+                Err(e) if report => note(&e, false),
+                _ => {}
+            }
+        });
     });
 }
 
-/// A newer version's package, once it's downloaded. Any failure (offline, GitHub's
+/// A newer version's package, once it's downloaded. A failure (offline, GitHub's
 /// limit of 60 questions an hour) waits for the next look.
-fn fetch() -> Option<VelopackAsset> {
-    let um = manager()?;
-    let UpdateCheck::UpdateAvailable(info) = um.check_for_updates().ok()? else { return None };
-    um.download_updates(&info, None).ok()?;
-    Some(info.TargetFullRelease)
+fn fetch() -> Result<Option<VelopackAsset>, String> {
+    let um = manager().ok_or("This copy can't update itself.")?;
+    let check = um.check_for_updates().map_err(|_| "GitHub didn't answer. Tubcal looks again later.".to_string())?;
+    let UpdateCheck::UpdateAvailable(info) = check else { return Ok(None) };
+    um.download_updates(&info, None).map_err(|_| "The new version didn't download. Tubcal tries again later.".to_string())?;
+    Ok(Some(info.TargetFullRelease))
 }
 
 fn ready(package: VelopackAsset) {
     let version = package.Version.clone();
     READY.with(|r| *r.borrow_mut() = Some(package));
+    note(&format!("Tubcal {version} is downloaded. It goes in when you close Tubcal."), false);
     toast::offer(&format!("Tubcal {version} is ready. It starts the next time you open Tubcal."), "Restart now", restart);
 }
 

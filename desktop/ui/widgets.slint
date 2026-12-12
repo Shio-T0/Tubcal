@@ -1086,3 +1086,190 @@ export component BackLink inherits Rectangle {
         }
     }
 }
+
+// On or off: a small track with a knob that slides across. On is drawn in ink,
+// the way everything you act on is.
+export component Switch inherits Tap {
+    in property <bool> on;
+    callback toggled(bool);
+    width: 44px;
+    height: 24px;
+    accessible-role: checkbox;
+    accessible-checked: root.on;
+    clicked => { root.toggled(!root.on); }
+    Rectangle {
+        border-radius: self.height / 2;
+        background: !root.active ? Theme.rule : root.on ? Theme.accent : root.hovered ? Theme.press : Theme.sunken;
+        border-width: root.on ? 0px : 1px;
+        border-color: Theme.rule-strong;
+        animate background { duration: Theme.calm; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.on ? Theme.on-accent : Theme.raised;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: Theme.shadow;
+        animate x { duration: Theme.calm; easing: ease-out; }
+    }
+}
+
+// A value along a line: drag the knob, or click where it should go; the arrow
+// keys step it. It shows `value` and never writes it: `changed` asks for a new
+// one while it moves (the owner sets `value`), `settled` once it's put down.
+export component Slider inherits FocusScope {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0.05;
+    callback changed(float);
+    callback settled(float);
+    property <bool> dragging;
+    property <float> held;
+    property <float> shown: root.dragging ? root.held : root.value;
+    property <length> knob: ta.pressed || ta.has-hover || root.has-focus ? 18px : 16px;
+    property <float> share: max(0, min(1, (root.shown - root.minimum) / (root.maximum - root.minimum)));
+    height: 28px;
+    focus-on-click: false;
+    min-width: 120px;
+    accessible-role: slider;
+    accessible-value: root.shown;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    pure function snap(v: float) -> float {
+        max(root.minimum, min(root.maximum, round(v / root.step) * root.step))
+    }
+    function at(x: length) -> float {
+        root.snap(root.minimum + max(0, min(1, (x - 8px) / (root.width - 16px))) * (root.maximum - root.minimum))
+    }
+    key-pressed(e) => {
+        if (e.text == Key.LeftArrow || e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.UpArrow) {
+            let v = root.snap(root.value + ((e.text == Key.LeftArrow || e.text == Key.DownArrow) ? -root.step : root.step));
+            root.changed(v);
+            root.settled(v);
+            return accept;
+        }
+        reject
+    }
+    // the line, and how much of it is filled
+    Rectangle {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 16px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.sunken;
+        border-width: 1px;
+        border-color: Theme.rule;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.share;
+            height: parent.height;
+            border-radius: 2px;
+            background: Theme.ink-3;
+        }
+    }
+    Rectangle {
+        x: 8px + (parent.width - 16px) * root.share - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.knob;
+        height: root.knob;
+        border-radius: self.width / 2;
+        background: Theme.paper;
+        border-width: 2px;
+        border-color: Theme.panel;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: Theme.shadow;
+        animate width, height { duration: Theme.quick; }
+    }
+    FocusRing {
+        x: -4px;
+        width: parent.width + 8px;
+        shown: root.has-focus;
+        radius: parent.height / 2;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button != PointerEventButton.left) {
+                return;
+            }
+            // no focus from the mouse: the keys stay with the app, and a menu
+            // closing later would hand focus to whatever comes next
+            if (e.kind == PointerEventKind.down) {
+                root.held = root.at(self.mouse-x);
+                root.dragging = true;
+                root.changed(root.held);
+            } else if (e.kind == PointerEventKind.up && root.dragging) {
+                root.dragging = false;
+                root.settled(root.held);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                let v = root.at(self.mouse-x);
+                if (v != root.held) {
+                    root.held = v;
+                    root.changed(v);
+                }
+            }
+        }
+    }
+}
+
+// One of many, behind a button that shows the choice: the list drops under it.
+export component Select inherits Tap {
+    in property <[Choice]> options;
+    in property <string> current;
+    in property <string> text;           // what the button says: the chosen option's words
+    in property <string> heading;
+    callback picked(string);
+    height: 34px;
+    width: max(176px, lay.preferred-width);
+    accessible-role: combobox;
+    accessible-value: root.text;
+    clicked => { menu.show(); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.down ? Theme.press : root.hovered ? Theme.panel-2 : Theme.surface;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    lay := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            text: root.text;
+            color: Theme.ink;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.chevron-down; size: 15px; tint: Theme.ink-3; }
+        }
+    }
+    menu := PopupWindow {
+        x: root.width - 240px;
+        y: root.height + 6px;
+        width: 240px;
+        ChoiceList {
+            width: 240px;
+            options: root.options;
+            current: root.current;
+            heading: root.heading;
+            picked(k) => { root.picked(k); }
+        }
+    }
+}

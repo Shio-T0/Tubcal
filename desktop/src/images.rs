@@ -246,6 +246,11 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h))
 }
 
+/// Where pictures are kept between runs.
+pub fn disk_dir() -> std::path::PathBuf {
+    cache_dir().join("desktop-img")
+}
+
 /// Drop week-old pictures from the disk cache (at start, off the interface thread).
 pub fn prune_disk() {
     std::thread::spawn(|| {

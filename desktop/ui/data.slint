@@ -649,3 +649,98 @@ export global Watching {
     callback next-now();
     callback stay();                      // not the next one yet
 }
+
+// ── settings ─────────────────────────────────────────────────────────────────
+//
+// What the Settings page shows and changes. Speed and volume are the player's
+// own (Player.speed, Player.volume); hiding watched videos is the Latest page's
+// (Videos.hide-watched); the colours are Theme.choice. Everything else is here.
+
+export global Prefs {
+    // the section open in the middle: appearance | playback | subtitles | videos
+    // | anime | keys | about
+    in-out property <string> section: "appearance";
+    callback open(string);
+
+    // appearance
+    in property <bool> still;            // nothing moves (the server's `fast_mode`)
+    callback set-theme(string);          // auto | light | dark
+    callback set-still(bool);
+
+    // playback
+    in property <int> quality: 1080;     // the tallest picture a video starts at
+    in property <bool> private;          // nothing you play is recorded
+    in property <bool> private-forced;   // TUBCAL_PRIVATE=1 is set for this run
+    callback set-quality(int);
+    callback set-private(bool);
+
+    // subtitles: the `subtitle_style` every player shares
+    in-out property <float> sub-size: 1;         // × the base size
+    in property <string> sub-font: "sans";       // sans | serif | mono | system
+    in property <int> sub-weight: 600;           // 400 | 600 | 800
+    in property <color> sub-color: #ffffff;
+    in property <string> sub-color-key: "#ffffff";
+    in property <bool> sub-color-own;            // a colour that isn't one of the six
+    in property <string> sub-edge: "outline";    // none | shadow | outline
+    in-out property <float> sub-bg: 0;          // the backdrop's opacity, 0..1
+    in-out property <float> sub-position: 6;     // % of the picture under the last line
+    in property <string> sub-lang;
+    in property <string> sub-lang-label: "Whatever the source picks";
+    in property <[Choice]> sub-langs;
+    in property <bool> sub-show: true;           // on when an episode starts
+    in property <bool> sub-default: true;        // nothing changed from the defaults
+    in-out property <bool> sub-night;            // the preview's picture is a night one
+    in property <string> mono-font: "monospace";
+    callback set-sub(string, string);            // a field, and its value as text
+    callback reset-sub();
+
+    // videos
+    in property <bool> alerts-here;      // live alerts reach this desktop
+    in property <bool> alerts: true;
+    in property <bool> quiet;            // quiet hours are set
+    in property <int> quiet-from: 22;
+    in property <int> quiet-to: 7;
+    callback set-alerts(bool);
+    callback set-quiet(bool, int, int);
+
+    // anime
+    in property <string> audio: "sub";   // sub | dub
+    in property <bool> auto-skip;
+    callback set-audio(string);
+    callback set-auto-skip(bool);
+    // AniList: "" not asked yet | linked | ready (a client, not linked) | setup
+    // (no client yet) | waiting (for the browser)
+    in property <string> anilist;
+    in property <string> anilist-error;
+    in property <string> redirect;       // where AniList sends you back to
+    in-out property <string> client-id;
+    in-out property <string> client-secret;
+    in property <bool> anilist-busy;
+    callback link-anilist();
+    callback cancel-link();
+    callback unlink-anilist();
+    callback new-client();
+    callback open-developer();
+    callback copy-redirect();
+
+    // about
+    in property <string> version;
+    in property <string> server;         // "http://127.0.0.1:5000"
+    in property <string> server-note;    // "Running · started by this app"
+    in property <string> data-file;
+    in property <string> data-note;      // "48 MB · 1,204 watched · 31 saved"
+    in property <string> state-dir;
+    in property <string> cache-dir;
+    in property <string> cache-note;
+    in property <bool> windows;
+    in property <bool> updates: true;
+    in property <string> update-note;
+    in property <bool> update-busy;
+    callback set-updates(bool);
+    callback check-updates();
+    callback open-folder(string);        // data | state | cache
+    callback read(string);               // licence | notices
+    in property <string> reading-title;
+    in property <string> reading;        // the text open in the reader, "" = none
+    callback close-reading();
+}

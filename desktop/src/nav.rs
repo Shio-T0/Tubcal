@@ -1,7 +1,7 @@
 //! Where you are, and how you got there. A route is a short string: `today`,
 //! `latest`, `live`, `history`, `search`, `channel:<id>`, `playlist:<id>`,
 //! `anime`, `anime-week`, `anime-season`, `anime-list`, `anime-search`,
-//! `title:<anilist id>`, `saved`, `settings`. Moving between one room's own tabs
+//! `title:<anilist id>`, `saved`, `settings`, `settings:<section>`. Moving between one room's own tabs
 //! replaces the place you're at (a tab isn't a destination); anything else is a
 //! step Back can undo, and Back puts you where you'd scrolled to.
 
@@ -9,7 +9,7 @@ use crate::{Nav, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TABS: [&str; 10] = ["today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-search"];
+const TABS: [&str; 11] = ["today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-search", "settings"];
 
 struct Entry {
     route: String,
@@ -100,7 +100,9 @@ fn show(route: &str, scroll: f32) {
 }
 
 fn dispatch(route: &str, again: bool) {
-    if section_of(page_of(route)) == "anime" {
+    if page_of(route) == "settings" {
+        crate::settings::show(route);
+    } else if section_of(page_of(route)) == "anime" {
         crate::anime::show(route, again);
     } else {
         crate::videos::show(route, again);

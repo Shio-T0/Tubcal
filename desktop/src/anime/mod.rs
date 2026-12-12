@@ -138,7 +138,7 @@ pub fn init() {
         set_status(id as i64, "CURRENT");
         play_episode(id as i64, 1);
     });
-    an.on_connect(|| crate::actions::open_web(&api().url("/settings?s=accounts")));
+    an.on_connect(|| nav::go("settings:anime"));
     an.on_set_week_mine(|on| {
         with(|d| d.week_mine = on);
         remember_view();
@@ -201,6 +201,11 @@ pub fn start() {
     load_week();
     load_seasonal();
     load_trending();
+}
+
+/// AniList was linked or unlinked in Settings: read the list again.
+pub fn account_changed() {
+    refresh();
 }
 
 fn refresh() {

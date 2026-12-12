@@ -1,0 +1,1830 @@
+// Settings: one section at a time in the middle, on a quiet column, and the
+// sections down a panel of their own against the window's right edge. Each
+// switch saves as you change it; nothing waits for an OK.
+
+import { Theme, ThemeChoice } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice, Nav, Prefs, Player, Videos, Anime } from "../data.slint";
+import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
+
+// ── the pieces of a section ─────────────────────────────────────────────────
+
+// The column the settings sit on, scrolling, in the middle of the space.
+component Column inherits Scroller {
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: max(40px, (root.width - 700px) / 2);
+        padding-right: max(40px, (root.width - 700px) / 2);
+        padding-top: 54px;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 34px;
+            @children
+        }
+    }
+}
+
+// What the section is: its number on a short rule, its name, a sentence.
+component Head inherits VerticalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> blurb;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: root.number;
+            font-family: Theme.display;
+            font-size: Theme.t-lead;
+            color: Theme.ink-4;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 22px; height: 1px; background: Theme.rule-strong; }
+        }
+        Kicker { text: "SETTINGS"; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: Theme.t-h1;
+        color: Theme.ink;
+    }
+    Text {
+        text: root.blurb;
+        color: Theme.ink-3;
+        font-size: Theme.t-body;
+        wrap: word-wrap;
+    }
+}
+
+// A few settings that belong together: a small heading over a card.
+component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <length> pad;            // above and below the rows, inside the card
+    spacing: 10px;
+    if !root.title.is-empty: HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Kicker { text: root.title; strong: true; }
+        Rectangle { horizontal-stretch: 1; }
+        if !root.note.is-empty: Text {
+            text: root.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        height: col.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        col := VerticalLayout {
+            padding-top: root.pad;
+            padding-bottom: root.pad;
+            @children
+        }
+    }
+}
+
+// One setting: what it is and what it does on the left, its control on the right.
+component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> first;            // the card's first row: no rule over it
+    in property <bool> dim;              // it can't be changed just now
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 17px;
+        spacing: 28px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: root.dim ? Theme.ink-3 : Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+            }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// The same, for a control too wide to sit beside the words: it goes under them.
+component Wide inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 19px;
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.label;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+            }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            @children
+        }
+    }
+}
+
+// A slider with its value written beside it.
+component Measured inherits HorizontalLayout {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0.05;
+    in property <string> text;
+    callback changed(float);
+    callback settled(float);
+    spacing: 12px;
+    Slider {
+        width: 196px;
+        value: root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        changed(v) => { root.changed(v); }
+        settled(v) => { root.settled(v); }
+    }
+    Text {
+        text: root.text;
+        width: 42px;
+        color: Theme.ink-2;
+        font-size: Theme.t-small;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// ── 01 appearance ───────────────────────────────────────────────────────────
+
+// The app in small, in one of its two palettes (the colours of theme.slint,
+// written out: the page itself may be in the other one).
+component Miniature inherits Rectangle {
+    in property <bool> evening;
+    property <color> side: root.evening ? #18191b : #e6e1d8;
+    property <color> page: root.evening ? #1d1e21 : #eeeae2;
+    property <color> card: root.evening ? #26282b : #f7f5f0;
+    property <color> line: root.evening ? #34363a : #dcd5c9;
+    property <color> ink: root.evening ? #ebe7df : #222326;
+    property <color> faint: root.evening ? #4a4944 : #c4beb3;
+    property <color> paper: root.evening ? #e6e1d7 : #26282b;
+    property <color> shu: root.evening ? #d28a72 : #ad563d;
+    property <length> left: root.width * 0.27;
+    background: root.page;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.left;
+        height: root.height;
+        background: root.side;
+        Rectangle {
+            x: 9px;
+            y: 11px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            border-width: 1.3px;
+            border-color: root.shu;
+        }
+        for i in 4: Rectangle {
+            x: 9px;
+            y: 30px + i * 11px;
+            width: (parent.width - 18px) * (i == 0 ? 1 : 0.72);
+            height: 4px;
+            border-radius: 2px;
+            background: i == 0 ? root.ink.transparentize(25%) : root.faint;
+        }
+    }
+    Rectangle { x: root.left; width: 1px; background: root.line; }
+    // a heading, a line under it, two cards and the one thing to press
+    Rectangle {
+        x: root.left + 12px;
+        y: 12px;
+        width: root.width * 0.34;
+        height: 6px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    Rectangle {
+        x: root.left + 12px;
+        y: 23px;
+        width: root.width * 0.2;
+        height: 4px;
+        border-radius: 2px;
+        background: root.faint;
+    }
+    for i in 2: Rectangle {
+        x: root.left + 12px + i * (root.width - root.left - 30px) / 2 + i * 6px;
+        y: 37px;
+        width: (root.width - root.left - 30px) / 2;
+        height: root.height - 50px;
+        border-radius: 4px;
+        background: root.card;
+        border-width: 1px;
+        border-color: root.line;
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height * 0.42;
+            border-radius: 2px;
+            background: root.line;
+        }
+        Rectangle {
+            x: 6px;
+            y: parent.height * 0.42 + 11px;
+            width: parent.width * 0.6;
+            height: 3px;
+            border-radius: 1.5px;
+            background: root.ink.transparentize(40%);
+        }
+        if i == 0: Rectangle {
+            x: 6px;
+            y: parent.height - 11px;
+            width: 18px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.paper;
+        }
+        if i == 1: Rectangle {
+            x: parent.width - 11px;
+            y: 9px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.shu;
+        }
+    }
+}
+
+// One of the three ways to colour the app, as a card you choose.
+component Look inherits Tap {
+    in property <ThemeChoice> choice;
+    in property <string> label;
+    in property <string> note;
+    property <bool> on: Theme.choice == root.choice;
+    accessible-role: radio-button;
+    accessible-checked: root.on;
+    accessible-label: root.label;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 12px;
+        Rectangle {
+            height: 104px;
+            Rectangle {
+                border-radius: 10px;
+                clip: true;
+                if root.choice != ThemeChoice.dark: Miniature { evening: false; }
+                if root.choice == ThemeChoice.dark: Miniature { evening: true; }
+                // auto: the evening comes in from the right
+                if root.choice == ThemeChoice.auto: Rectangle {
+                    x: parent.width / 2;
+                    width: parent.width / 2;
+                    clip: true;
+                    Miniature { x: -parent.x; width: parent.width * 2; evening: true; }
+                }
+            }
+            Rectangle {
+                border-radius: 10px;
+                border-width: root.on ? 2px : 1px;
+                border-color: root.on ? Theme.ink : root.hovered ? Theme.rule-strong : Theme.rule;
+                animate border-color { duration: Theme.quick; }
+            }
+            FocusRing {
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
+                shown: root.has-focus;
+                radius: 13px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 9px;
+            padding-left: 2px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    border-width: root.on ? 4.5px : 1.5px;
+                    border-color: root.on ? Theme.ink : Theme.rule-strong;
+                    animate border-width { duration: Theme.quick; }
+                }
+            }
+            Text {
+                text: root.label;
+                color: root.on ? Theme.ink : Theme.ink-2;
+                font-weight: root.on ? 600 : 400;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        Text {
+            text: root.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+        }
+    }
+    clicked => { Prefs.set-theme(root.choice == ThemeChoice.auto ? "auto" : root.choice == ThemeChoice.light ? "light" : "dark"); }
+}
+
+component AppearancePage inherits Column {
+    Head {
+        number: "01";
+        title: "Appearance";
+        blurb: "How Tubcal looks on this computer.";
+    }
+    Group {
+        title: "COLOURS";
+        pad: 6px;
+        HorizontalLayout {
+            padding: 16px;
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 18px;
+            Look {
+                choice: ThemeChoice.auto;
+                label: "By the time of day";
+                note: "Daylight from 06:30, evening from 19:00.";
+                horizontal-stretch: 1;
+            }
+            Look {
+                choice: ThemeChoice.light;
+                label: "Daylight";
+                note: "Washi paper and charcoal ink.";
+                horizontal-stretch: 1;
+            }
+            Look {
+                choice: ThemeChoice.dark;
+                label: "Evening";
+                note: "Charcoal, with bone-coloured ink.";
+                horizontal-stretch: 1;
+            }
+        }
+    }
+    Group {
+        title: "MOTION";
+        Row {
+            first: true;
+            label: "Keep everything still";
+            hint: "No fades, slides or breathing dots. The web pages follow this too.";
+            Switch {
+                on: Prefs.still;
+                toggled(v) => { Prefs.set-still(v); }
+            }
+        }
+    }
+}
+
+// ── 02 playback ─────────────────────────────────────────────────────────────
+
+component PlaybackPage inherits Column {
+    Head {
+        number: "02";
+        title: "Playback";
+        blurb: "How videos and episodes start. The player's own buttons change these as you watch, and they're kept.";
+    }
+    Group {
+        title: "SPEED AND SOUND";
+        Wide {
+            first: true;
+            label: "Speed";
+            hint: "Every video and episode starts at this speed. While one plays, < and > change it.";
+            Segmented {
+                options: [
+                    { key: "0.5", label: "0.5×" }, { key: "0.75", label: "0.75×" }, { key: "1", label: "Normal" },
+                    { key: "1.25", label: "1.25×" }, { key: "1.5", label: "1.5×" }, { key: "1.75", label: "1.75×" }, { key: "2", label: "2×" },
+                ];
+                current: "\{Player.speed}";
+                picked(k) => { Player.set-speed(k.to-float()); }
+            }
+        }
+        Row {
+            label: "Volume";
+            hint: "Where the sound starts.";
+            Measured {
+                value: Player.volume;
+                text: "\{round(Player.volume * 100)}%";
+                changed(v) => { Player.set-volume(v); }
+            }
+        }
+    }
+    Group {
+        title: "PICTURE";
+        Wide {
+            first: true;
+            label: "Picture quality";
+            hint: "A YouTube video starts at the best quality up to this height. The player's quality button changes it for one video.";
+            Segmented {
+                options: [
+                    { key: "360", label: "360p" }, { key: "480", label: "480p" }, { key: "720", label: "720p" },
+                    { key: "1080", label: "1080p" }, { key: "1440", label: "1440p" }, { key: "2160", label: "4K" },
+                ];
+                current: "\{Prefs.quality}";
+                picked(k) => { Prefs.set-quality(k.to-float()); }
+            }
+        }
+    }
+    Group {
+        title: "PRIVACY";
+        Row {
+            first: true;
+            dim: Prefs.private-forced;
+            label: "Private session";
+            hint: Prefs.private-forced
+                ? "On for this run: Tubcal was started with TUBCAL_PRIVATE=1."
+                : "What you play isn't added to your history, and your place in it isn't kept. It stays on until you switch it off.";
+            Switch {
+                on: Prefs.private;
+                active: !Prefs.private-forced;
+                toggled(v) => { Prefs.set-private(v); }
+            }
+        }
+    }
+}
+
+// ── 03 subtitles ────────────────────────────────────────────────────────────
+
+// A still to try the subtitles on: hills under a dawn sky, or the same at night.
+component Scene inherits Rectangle {
+    in property <bool> night;
+    background: root.night
+        ? @linear-gradient(180deg, #10141f 0%, #1f2133 52%, #3a3142 100%)
+        : @linear-gradient(180deg, #a7bccb 0%, #d8d8cc 50%, #f1dcbd 100%);
+    // the sun low over the hills, or the moon higher up
+    Rectangle {
+        x: root.width * 0.69;
+        y: root.height * (root.night ? 0.13 : 0.27);
+        width: root.height * (root.night ? 0.085 : 0.15);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.night ? #e9e3cf : #fbeed4;
+        drop-shadow-blur: root.night ? 18px : 30px;
+        drop-shadow-color: root.night ? #e9e3cf55 : #fff3d6aa;
+    }
+    if root.night: Rectangle {
+        for s in [
+            { x: 0.08, y: 0.10 }, { x: 0.17, y: 0.24 }, { x: 0.29, y: 0.07 }, { x: 0.38, y: 0.19 },
+            { x: 0.51, y: 0.11 }, { x: 0.58, y: 0.30 }, { x: 0.84, y: 0.08 }, { x: 0.92, y: 0.22 },
+            { x: 0.24, y: 0.36 }, { x: 0.46, y: 0.33 },
+        ]: Rectangle {
+            x: root.width * s.x;
+            y: root.height * s.y;
+            width: 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: #e9e3cf;
+            opacity: 0.7;
+        }
+    }
+    // three ridges, far to near
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #2a2d40 : #9aabb5;
+        commands: "M 0 318 C 110 296 210 306 320 284 C 440 260 540 300 660 282 C 780 264 880 232 1000 252 L 1000 562 L 0 562 Z";
+    }
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #1c1f2d : #7c8c83;
+        commands: "M 0 384 C 130 352 250 372 380 344 C 520 314 640 366 780 344 C 880 330 940 316 1000 324 L 1000 562 L 0 562 Z";
+    }
+    // a pale field near the bottom: white words on it need their edge
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #141621 : #ddd2bb;
+        commands: "M 0 440 C 170 420 310 448 480 430 C 650 412 810 444 1000 420 L 1000 562 L 0 562 Z";
+    }
+}
+
+// One line of a subtitle, drawn the way the player draws it.
+component Cue inherits Rectangle {
+    in property <string> text;
+    in property <length> em;
+    in property <string> family;
+    in property <int> weight;
+    width: t.preferred-width;
+    height: t.preferred-height;
+    if Prefs.sub-edge == "shadow": Text {
+        x: root.em * 0.07;
+        y: root.em * 0.07;
+        text: root.text;
+        font-size: root.em;
+        font-family: root.family;
+        font-weight: root.weight;
+        color: #000000c8;
+    }
+    t := Text {
+        x: 0;
+        y: 0;
+        text: root.text;
+        font-size: root.em;
+        font-family: root.family;
+        font-weight: root.weight;
+        color: Prefs.sub-color;
+        stroke: Prefs.sub-edge == "outline" ? #000000e6 : transparent;
+        stroke-width: Prefs.sub-edge == "outline" ? root.em * 0.07 : 0px;
+        stroke-style: outside;
+    }
+}
+
+component SubPreview inherits Rectangle {
+    // the player's sizes: a base of 46 at a picture 720 tall, and the gap under
+    // the last line a share of the picture
+    property <length> em: max(8px, root.height * 0.052 * Prefs.sub-size);
+    property <string> family: Prefs.sub-font == "serif" ? Theme.serif : Prefs.sub-font == "mono" ? Prefs.mono-font : Prefs.sub-font == "system" ? "sans-serif" : Theme.sans;
+    property <int> weight: Prefs.sub-weight >= 600 ? 700 : 400;
+    property <length> gap: root.height * Prefs.sub-position / 100;
+    property <length> margin: root.height * 8 / 720;
+    height: root.width * 9 / 16;
+    border-radius: Theme.radius-xl;
+    clip: true;
+    Scene { night: Prefs.sub-night; }
+    // the backdrop: one box around both lines
+    if Prefs.sub-bg > 0: Rectangle {
+        width: max(one.width, two.width) + 2 * root.margin + root.em * 0.4;
+        height: one.height + two.height + 2 * root.margin;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.gap - self.height + root.margin;
+        background: rgba(0, 0, 0, Prefs.sub-bg);
+    }
+    one := Cue {
+        x: (parent.width - self.width) / 2;
+        y: two.y - self.height;
+        text: "The rain should stop before morning.";
+        em: root.em;
+        family: root.family;
+        weight: root.weight;
+        opacity: Prefs.sub-show ? 1 : 0.35;
+    }
+    two := Cue {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.gap - self.height;
+        text: "Then we'll walk down to the harbour.";
+        em: root.em;
+        family: root.family;
+        weight: root.weight;
+        opacity: Prefs.sub-show ? 1 : 0.35;
+    }
+    // a word in the corner, and the light to try it in
+    Rectangle {
+        x: 14px;
+        y: 14px;
+        width: pv.preferred-width + 18px;
+        height: 22px;
+        border-radius: 11px;
+        background: #0000004d;
+        pv := Text {
+            text: Prefs.sub-show ? "PREVIEW" : "PREVIEW · OFF AT THE START";
+            color: #f2eee6;
+            font-size: Theme.t-kicker;
+            font-weight: 600;
+            letter-spacing: Theme.kicker-spacing;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: parent.width - self.width - 12px;
+        y: 12px;
+        width: light.width;
+        height: light.height;
+        border-radius: 16px;
+        background: #0e0f10b8;
+        light := Segmented {
+            x: 0;
+            y: 0;
+            on-stage: true;
+            options: [{ key: "day", label: "Day" }, { key: "night", label: "Night" }];
+            current: Prefs.sub-night ? "night" : "day";
+            picked(k) => { Prefs.sub-night = k == "night"; }
+        }
+    }
+}
+
+// The six colours subtitles come in, and one of your own if you chose it on the web.
+component Swatches inherits HorizontalLayout {
+    spacing: 10px;
+    alignment: end;
+    for c in [
+        { key: "#ffffff", tint: #ffffff, name: "White" },
+        { key: "#fbf1d8", tint: #fbf1d8, name: "Cream" },
+        { key: "#ffe45c", tint: #ffe45c, name: "Yellow" },
+        { key: "#8ee6ff", tint: #8ee6ff, name: "Sky" },
+        { key: "#b7f5a2", tint: #b7f5a2, name: "Green" },
+        { key: "#ffb8d9", tint: #ffb8d9, name: "Pink" },
+    ]: sw := Tap {
+        width: 26px;
+        height: 26px;
+        accessible-role: radio-button;
+        accessible-label: c.name;
+        accessible-checked: Prefs.sub-color-key == c.key;
+        clicked => { Prefs.set-sub("color", c.key); }
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-radius: self.width / 2;
+            border-width: Prefs.sub-color-key == c.key ? 2px : sw.hovered ? 1px : 0px;
+            border-color: Prefs.sub-color-key == c.key ? Theme.ink : Theme.rule-strong;
+        }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: c.tint;
+            border-width: 1px;
+            border-color: #00000026;
+        }
+        FocusRing { shown: sw.has-focus; radius: parent.width / 2; }
+    }
+    if Prefs.sub-color-own: Rectangle {
+        width: 26px;
+        height: 26px;
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: Theme.ink;
+        }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: Prefs.sub-color;
+            border-width: 1px;
+            border-color: #00000026;
+        }
+    }
+}
+
+component SubtitlesPage inherits Column {
+    Head {
+        number: "03";
+        title: "Subtitles";
+        blurb: "How subtitles look on anime episodes. The web pages and the phone use the same style, so a change here shows there too.";
+    }
+    SubPreview { }
+    Group {
+        title: "WHEN AN EPISODE STARTS";
+        Row {
+            first: true;
+            label: "Show subtitles";
+            hint: "Off, they wait until you turn them on with c or the player's subtitle button.";
+            Switch {
+                on: Prefs.sub-show;
+                toggled(v) => { Prefs.set-sub("show", v ? "true" : "false"); }
+            }
+        }
+        Row {
+            label: "Language";
+            hint: "The track to choose when an episode has more than one.";
+            Select {
+                options: Prefs.sub-langs;
+                current: Prefs.sub-lang;
+                text: Prefs.sub-lang-label;
+                heading: "LANGUAGE";
+                picked(k) => { Prefs.set-sub("lang", k); }
+            }
+        }
+    }
+    Group {
+        title: "THE WORDS";
+        Row {
+            first: true;
+            label: "Size";
+            Measured {
+                value: Prefs.sub-size;
+                minimum: 0.5;
+                maximum: 2.5;
+                step: 0.05;
+                text: "\{round(Prefs.sub-size * 100)}%";
+                changed(v) => { Prefs.sub-size = v; }
+                settled(v) => { Prefs.set-sub("size", v); }
+            }
+        }
+        Row {
+            label: "Typeface";
+            Segmented {
+                options: [{ key: "sans", label: "Sans" }, { key: "serif", label: "Serif" }, { key: "mono", label: "Mono" }, { key: "system", label: "System" }];
+                current: Prefs.sub-font;
+                picked(k) => { Prefs.set-sub("font", k); }
+            }
+        }
+        Row {
+            label: "Weight";
+            hint: "This app's player draws Semibold and Bold alike.";
+            Segmented {
+                options: [{ key: "400", label: "Regular" }, { key: "600", label: "Semibold" }, { key: "800", label: "Bold" }];
+                current: "\{Prefs.sub-weight}";
+                picked(k) => { Prefs.set-sub("weight", k); }
+            }
+        }
+        Row {
+            label: "Colour";
+            Swatches { }
+        }
+        Row {
+            label: "Edge";
+            hint: "What keeps the words readable on a pale picture.";
+            Segmented {
+                options: [{ key: "none", label: "None" }, { key: "shadow", label: "Shadow" }, { key: "outline", label: "Outline" }];
+                current: Prefs.sub-edge;
+                picked(k) => { Prefs.set-sub("edge", k); }
+            }
+        }
+    }
+    Group {
+        title: "BACKDROP AND PLACE";
+        Row {
+            first: true;
+            label: "Backdrop";
+            hint: "A dark box behind the lines, for busy pictures.";
+            Measured {
+                value: Prefs.sub-bg;
+                text: Prefs.sub-bg <= 0.001 ? "None" : "\{round(Prefs.sub-bg * 100)}%";
+                changed(v) => { Prefs.sub-bg = v; }
+                settled(v) => { Prefs.set-sub("bg", v); }
+            }
+        }
+        Row {
+            label: "Height";
+            hint: "The space under the last line, as a share of the picture.";
+            Measured {
+                value: Prefs.sub-position;
+                minimum: 2;
+                maximum: 30;
+                step: 1;
+                text: "\{round(Prefs.sub-position)}%";
+                changed(v) => { Prefs.sub-position = v; }
+                settled(v) => { Prefs.set-sub("position", v); }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Back to the defaults";
+            icon: Icons.rotate-ccw;
+            kind: ButtonKind.outline;
+            small: true;
+            active: !Prefs.sub-default;
+            clicked => { Prefs.reset-sub(); }
+        }
+    }
+}
+
+// ── 04 videos ───────────────────────────────────────────────────────────────
+
+// An hour of the day, a step back or on at a time.
+component Hour inherits HorizontalLayout {
+    in property <int> hour;
+    in property <string> label;
+    callback step(int);
+    spacing: 0px;
+    IconButton {
+        icon: Icons.chevron-left;
+        label: "An hour earlier";
+        size: 28px;
+        icon-size: 15px;
+        clicked => { root.step(-1); }
+    }
+    Text {
+        text: (root.hour < 10 ? "0" : "") + root.hour + ":00";
+        width: 50px;
+        color: Theme.ink;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-label: root.label;
+    }
+    IconButton {
+        icon: Icons.chevron-right;
+        label: "An hour later";
+        size: 28px;
+        icon-size: 15px;
+        clicked => { root.step(1); }
+    }
+}
+
+component VideosPage inherits Column {
+    pure function hh(h: int) -> string {
+        (h < 10 ? "0" : "") + h + ":00"
+    }
+    Head {
+        number: "04";
+        title: "Videos";
+        blurb: "YouTube, from the channels you follow.";
+    }
+    Group {
+        title: "LATEST";
+        Row {
+            first: true;
+            label: "Hide what you've watched";
+            hint: "Latest leaves out videos you've finished. The same switch is at the top of Latest.";
+            Switch {
+                on: Videos.hide-watched;
+                toggled(v) => { Videos.toggle-hide-watched(); }
+            }
+        }
+    }
+    if Prefs.alerts-here: Group {
+        title: "GOING LIVE";
+        Row {
+            first: true;
+            label: "Tell me before a stream";
+            hint: "A notification about ten minutes before a channel you follow goes live. Tubcal's server sends it, so it comes with this window closed too.";
+            Switch {
+                on: Prefs.alerts;
+                toggled(v) => { Prefs.set-alerts(v); }
+            }
+        }
+        Row {
+            dim: !Prefs.alerts;
+            label: "Quiet hours";
+            hint: Prefs.quiet ? "No notifications from " + root.hh(Prefs.quiet-from) + " to " + root.hh(Prefs.quiet-to) + "." : "Notifications at any hour.";
+            Switch {
+                on: Prefs.quiet;
+                active: Prefs.alerts;
+                toggled(v) => { Prefs.set-quiet(v, Prefs.quiet-from, Prefs.quiet-to); }
+            }
+        }
+        if Prefs.quiet: Rectangle {
+            height: hours.preferred-height;
+            hours := HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                alignment: end;
+                Text { text: "From"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                Hour {
+                    hour: Prefs.quiet-from;
+                    label: "Quiet from";
+                    step(d) => { Prefs.set-quiet(true, Math.mod(Prefs.quiet-from + d + 24, 24), Prefs.quiet-to); }
+                }
+                Text { text: "to"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                Hour {
+                    hour: Prefs.quiet-to;
+                    label: "Quiet until";
+                    step(d) => { Prefs.set-quiet(true, Prefs.quiet-from, Math.mod(Prefs.quiet-to + d + 24, 24)); }
+                }
+            }
+        }
+    }
+}
+
+// ── 05 anime ────────────────────────────────────────────────────────────────
+
+// A field to type into, on a soft well.
+component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    height: 38px;
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    animate background, border-color { duration: Theme.quick; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Rectangle {
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                text <=> root.text;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: root.secret ? InputType.password : InputType.text;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+            }
+        }
+    }
+}
+
+// A step of linking AniList: its number in a ring, what to do, and the means.
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> hint;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            Text {
+                text: root.number;
+                font-family: Theme.display;
+                font-size: Theme.t-small;
+                color: Theme.ink-2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        horizontal-stretch: 1;
+        VerticalLayout {
+            spacing: 3px;
+            padding-top: 3px;
+            Text { text: root.title; color: Theme.ink; font-weight: 500; }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+component AniListCard inherits Rectangle {
+    property <bool> confirm;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        // linked
+        if Prefs.anilist == "linked": HorizontalLayout {
+            padding: 22px;
+            padding-top: 18px;
+            padding-bottom: 18px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Avatar { source: Anime.viewer-face; name: Anime.viewer; size: 46px; ring: true; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Anime.viewer.is-empty ? "AniList is linked" : "Linked as " + Anime.viewer;
+                    color: Theme.ink;
+                    font-size: Theme.t-lead;
+                    font-weight: 500;
+                }
+                Text {
+                    text: "Your list, scores and places come from AniList, and the episodes you finish are marked there.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: root.confirm ? "Unlink now" : "Unlink";
+                    kind: root.confirm ? ButtonKind.danger : ButtonKind.outline;
+                    small: true;
+                    busy: Prefs.anilist-busy;
+                    clicked => {
+                        if (root.confirm) {
+                            root.confirm = false;
+                            Prefs.unlink-anilist();
+                        } else {
+                            root.confirm = true;
+                        }
+                    }
+                }
+            }
+        }
+        // a client, waiting to be linked
+        if Prefs.anilist == "ready": HorizontalLayout {
+            padding: 22px;
+            padding-top: 18px;
+            padding-bottom: 18px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 46px;
+                    height: 46px;
+                    border-radius: 23px;
+                    border-width: 1px;
+                    border-color: Theme.rule-strong;
+                    Icon { source: Icons.link; size: 19px; tint: Theme.ink-3; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text { text: "AniList isn't linked"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
+                Text {
+                    text: "AniList opens in your browser. Approve Tubcal there, and this page notices.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Button {
+                    text: "Link AniList";
+                    kind: ButtonKind.primary;
+                    busy: Prefs.anilist-busy;
+                    clicked => { Prefs.link-anilist(); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Another client";
+                        small: true;
+                        clicked => { Prefs.new-client(); }
+                    }
+                }
+            }
+        }
+        // waiting for the browser
+        if Prefs.anilist == "waiting": HorizontalLayout {
+            padding: 22px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: start;
+                    Breathing { label: "Waiting for AniList in your browser"; tint: Theme.ink-2; }
+                }
+                Text {
+                    text: "Approve Tubcal on the page that opened. This waits five minutes.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Stop waiting";
+                    kind: ButtonKind.outline;
+                    small: true;
+                    clicked => { Prefs.cancel-link(); }
+                }
+            }
+        }
+        // no client yet: three steps
+        if Prefs.anilist == "setup": VerticalLayout {
+            padding: 22px;
+            padding-top: 20px;
+            spacing: 20px;
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: "Link your AniList account"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
+                Text {
+                    text: "AniList wants a client of your own for Tubcal. It takes a minute, once.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            Step {
+                number: "1";
+                title: "Make a client on AniList";
+                hint: "On AniList's developer page, press Create New Client. Any name will do.";
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Open the page";
+                        icon: Icons.external-link;
+                        kind: ButtonKind.outline;
+                        small: true;
+                        clicked => { Prefs.open-developer(); }
+                    }
+                }
+            }
+            Step {
+                number: "2";
+                title: "Give it this redirect URL";
+                Rectangle {
+                    height: 38px;
+                    border-radius: Theme.radius-l;
+                    background: Theme.sunken;
+                    border-width: 1px;
+                    border-color: Theme.rule;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 5px;
+                        spacing: 8px;
+                        Text {
+                            text: Prefs.redirect;
+                            font-family: Prefs.mono-font;
+                            font-size: Theme.t-small;
+                            color: Theme.ink-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.copy;
+                                label: "Copy it";
+                                size: 28px;
+                                icon-size: 15px;
+                                clicked => { Prefs.copy-redirect(); }
+                            }
+                        }
+                    }
+                }
+            }
+            Step {
+                number: "3";
+                title: "Paste its ID and secret";
+                HorizontalLayout {
+                    spacing: 10px;
+                    Field { placeholder: "Client ID"; text <=> Prefs.client-id; horizontal-stretch: 1; }
+                    Field { placeholder: "Client secret"; text <=> Prefs.client-secret; secret: true; horizontal-stretch: 2; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Link AniList";
+                        kind: ButtonKind.primary;
+                        active: !Prefs.client-id.is-empty && !Prefs.client-secret.is-empty;
+                        busy: Prefs.anilist-busy;
+                        clicked => { Prefs.link-anilist(); }
+                    }
+                }
+            }
+        }
+        // the server hasn't said yet
+        if Prefs.anilist == "": HorizontalLayout {
+            padding: 22px;
+            alignment: start;
+            Breathing { label: "Asking the server"; }
+        }
+        if !Prefs.anilist-error.is-empty: HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-bottom: 16px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+                Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
+            }
+            Text {
+                text: Prefs.anilist-error;
+                color: Theme.shu;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+component AnimePage inherits Column {
+    Head {
+        number: "05";
+        title: "Anime";
+        blurb: "Your AniList account, and how episodes play.";
+    }
+    Group {
+        title: "ACCOUNT";
+        AniListCard { }
+    }
+    Group {
+        title: "EPISODES";
+        Row {
+            first: true;
+            label: "Sub or dub";
+            hint: "Which to start with when a source has both. The player's Sub/Dub switch changes it for one show.";
+            Segmented {
+                options: [{ key: "sub", label: "Subtitled" }, { key: "dub", label: "Dubbed" }];
+                current: Prefs.audio;
+                picked(k) => { Prefs.set-audio(k); }
+            }
+        }
+        Row {
+            label: "Skip openings";
+            hint: "Jump past the opening song by itself, where the source marks it. Off, a Skip button shows instead.";
+            Switch {
+                on: Prefs.auto-skip;
+                toggled(v) => { Prefs.set-auto-skip(v); }
+            }
+        }
+    }
+    Text {
+        text: "An episode counts as watched once you're 80% through it; then AniList is told.";
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+}
+
+// ── 06 keys ─────────────────────────────────────────────────────────────────
+
+// A key, or keys, and what they do. `join` says how the keys go together:
+// "" one after the other, "/" either, "–" a range, "+" held together.
+component KeyRow inherits Rectangle {
+    in property <[string]> keys;
+    in property <string> join;
+    in property <string> text;
+    height: 38px;
+    HorizontalLayout {
+        x: 22px;
+        width: 100px;
+        spacing: 4px;
+        alignment: start;
+        for k[i] in root.keys: HorizontalLayout {
+            spacing: 4px;
+            if i > 0 && !root.join.is-empty: Text {
+                text: root.join;
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Keycap { text: k; }
+            }
+        }
+    }
+    Text {
+        x: 132px;
+        width: parent.width - self.x - 12px;
+        text: root.text;
+        color: Theme.ink-2;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Two of them side by side, in even halves.
+component Keys inherits Rectangle {
+    in property <[string]> a;
+    in property <string> a-join;
+    in property <string> a-text;
+    in property <[string]> b;
+    in property <string> b-join;
+    in property <string> b-text;
+    height: 38px;
+    KeyRow { x: 0; width: parent.width / 2; keys: root.a; join: root.a-join; text: root.a-text; }
+    KeyRow { x: parent.width / 2; width: parent.width / 2; keys: root.b; join: root.b-join; text: root.b-text; }
+}
+
+component KeysPage inherits Column {
+    Head {
+        number: "06";
+        title: "Keys";
+        blurb: "Tubcal answers the keyboard as well as the mouse. While you type in a field, these keys type.";
+    }
+    Group {
+        title: "MOVING AROUND";
+        pad: 8px;
+        Keys {
+            a: ["g", "t"]; a-text: "Today";
+            b: ["g", "l"]; b-text: "Latest";
+        }
+        Keys {
+            a: ["g", "o"]; a-text: "Live";
+            b: ["g", "h"]; b-text: "History";
+        }
+        Keys {
+            a: ["g", "a"]; a-text: "Anime";
+            b: ["g", "w"]; b-text: "This week's episodes";
+        }
+        Keys {
+            a: ["g", "y"]; a-text: "Your anime list";
+            b: ["g", ","]; b-text: "Settings";
+        }
+        Keys {
+            a: ["1", "4"]; a-join: "–"; a-text: "The room's own pages";
+            b: ["/"]; b-text: "Search";
+        }
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "Scroll down, up";
+            b: ["d", "u"]; b-join: "/"; b-text: "A page down, up";
+        }
+        Keys {
+            a: ["g", "g"]; a-text: "To the top";
+            b: ["G"]; b-text: "To the bottom";
+        }
+        Keys {
+            a: ["Esc", "Alt ←"]; a-join: "/"; a-text: "Back";
+            b: ["r"]; b-text: "Look for new things";
+        }
+        Keys {
+            a: ["t"]; a-text: "Change the colours";
+            b: ["p"]; b-text: "Open the player";
+        }
+    }
+    Group {
+        title: "WHILE SOMETHING PLAYS";
+        pad: 8px;
+        Keys {
+            a: ["Space", "k"]; a-join: "/"; a-text: "Pause, play";
+            b: ["j", "l"]; b-join: "/"; b-text: "10 seconds back, on";
+        }
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "5 seconds back, on";
+            b: ["↑", "↓"]; b-join: "/"; b-text: "Louder, quieter";
+        }
+        Keys {
+            a: ["0", "9"]; a-join: "–"; a-text: "Jump to 0–90%";
+            b: ["Ctrl", "← →"]; b-join: "+"; b-text: "Chapters";
+        }
+        Keys {
+            a: ["m"]; a-text: "Sound off, on";
+            b: ["f", "F11"]; b-join: "/"; b-text: "Full screen";
+        }
+        Keys {
+            a: ["c"]; a-text: "Subtitles";
+            b: ["<", ">"]; b-join: "/"; b-text: "Slower, faster";
+        }
+        Keys {
+            a: ["N"]; a-text: "The next one";
+            b: ["z"]; b-text: "Sleep timer";
+        }
+        Keys {
+            a: ["Esc"]; a-text: "To the corner";
+            b: ["q"]; b-text: "Stop and close";
+        }
+    }
+    Group {
+        title: "IN THE ANIME, AND HERE";
+        pad: 8px;
+        Keys {
+            a: ["1", "4"]; a-join: "–"; a-text: "Home, week, seasons, list";
+            b: ["/"]; b-text: "Search titles";
+        }
+        Keys {
+            a: ["1", "7"]; a-join: "–"; a-text: "A section of Settings";
+            b: ["g", ","]; b-text: "Settings, from anywhere";
+        }
+    }
+}
+
+// ── 07 about ────────────────────────────────────────────────────────────────
+
+// A place on this computer, and a way to open it.
+component Place inherits Row {
+    in property <string> key;
+    Button {
+        text: "Open";
+        icon: Icons.folder;
+        kind: ButtonKind.outline;
+        small: true;
+        clicked => { Prefs.open-folder(root.key); }
+    }
+}
+
+component AboutPage inherits Column {
+    Head {
+        number: "07";
+        title: "About";
+        blurb: "This copy of Tubcal, where it keeps your things, and its licence.";
+    }
+    // the plate
+    Rectangle {
+        height: plate.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.paper;
+        plate := HorizontalLayout {
+            padding: 26px;
+            spacing: 20px;
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: 46px;
+                    height: 46px;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
+                    stroke: Theme.shu;
+                    stroke-width: 3.6px;
+                    fill: transparent;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Tubcal";
+                    font-family: Theme.display;
+                    font-size: Theme.t-h2;
+                    color: Theme.paper-ink;
+                }
+                Text {
+                    text: "The desktop app, version " + Prefs.version;
+                    color: Theme.paper-ink-2;
+                    font-size: Theme.t-small;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "Free software\nGPL-3.0-or-later";
+                    color: Theme.paper-ink-2;
+                    font-size: Theme.t-tiny;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+    }
+    Group {
+        title: "THE SERVER";
+        note: Prefs.server-note;
+        Row {
+            first: true;
+            label: Prefs.server;
+            hint: "Everything this app shows comes through Tubcal's own server, here on this computer.";
+        }
+    }
+    Group {
+        title: "WHERE YOUR THINGS ARE";
+        Place {
+            first: true;
+            key: "data";
+            label: "Your data";
+            hint: Prefs.data-file + (Prefs.data-note.is-empty ? "" : "\n" + Prefs.data-note);
+        }
+        Place {
+            key: "state";
+            label: "This app's own";
+            hint: Prefs.state-dir + "\nThe colours, which uploads you've seen, the pages' views.";
+        }
+        Place {
+            key: "cache";
+            label: "Pictures";
+            hint: Prefs.cache-dir + (Prefs.cache-note.is-empty ? "" : "\n" + Prefs.cache-note);
+        }
+    }
+    if Prefs.windows: Group {
+        title: "UPDATES";
+        Row {
+            first: true;
+            label: "Update by itself";
+            hint: "Every six hours Tubcal looks on GitHub for a new version and puts it in when you close it. It's the one thing this app fetches from the internet itself.";
+            Switch {
+                on: Prefs.updates;
+                toggled(v) => { Prefs.set-updates(v); }
+            }
+        }
+        Row {
+            label: "Look now";
+            hint: Prefs.update-note;
+            Button {
+                text: "Look";
+                icon: Icons.refresh-cw;
+                kind: ButtonKind.outline;
+                small: true;
+                busy: Prefs.update-busy;
+                clicked => { Prefs.check-updates(); }
+            }
+        }
+    }
+    Group {
+        title: "LICENCE";
+        Row {
+            first: true;
+            label: "GNU General Public License";
+            hint: "Version 3 or later. You may share and change Tubcal under its terms. It comes with no warranty.";
+            Button {
+                text: "Read";
+                icon: Icons.book-open;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Prefs.read("licence"); }
+            }
+        }
+        Row {
+            label: "The work of others";
+            hint: "Slint, libmpv, the Lucide icons, Gilda Display and what the server uses, with their licences.";
+            Button {
+                text: "Read";
+                icon: Icons.book-open;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Prefs.read("notices"); }
+            }
+        }
+    }
+}
+
+// A long text to read (the licence), over the section it came from.
+component Reader inherits Column {
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Back to About";
+            icon: Icons.arrow-left;
+            small: true;
+            clicked => { Prefs.close-reading(); }
+        }
+    }
+    Text {
+        text: Prefs.reading-title;
+        font-family: Theme.display;
+        font-size: Theme.t-h2;
+        color: Theme.ink;
+    }
+    Rectangle {
+        height: body.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        body := VerticalLayout {
+            padding: 28px;
+            Text {
+                text: Prefs.reading;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// ── the sections, down the right ────────────────────────────────────────────
+
+component Section inherits Tap {
+    in property <string> key;
+    in property <string> text;
+    in property <string> state;
+    in property <string> number;
+    in property <image> icon;
+    in property <bool> rail;
+    property <bool> on: Prefs.section == root.key && Prefs.reading.is-empty;
+    height: root.rail ? 46px : 58px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.on;
+    clicked => { Prefs.open(root.key); }
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 1px : 0px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    // the mark on the edge that faces the page
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: root.on ? 26px : 0px;
+        border-radius: 1px;
+        background: Theme.ink;
+        animate height { duration: Theme.calm; easing: ease-out; }
+    }
+    if root.rail: Icon {
+        source: root.icon;
+        size: 19px;
+        tint: root.on ? Theme.ink : root.hovered ? Theme.ink-2 : Theme.ink-3;
+    }
+    if !root.rail: HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 22px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 18px; tint: root.on ? Theme.ink : Theme.ink-3; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.text;
+                color: root.on ? Theme.ink : Theme.ink-2;
+                font-weight: root.on ? 600 : 400;
+            }
+            Text {
+                text: root.state;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.number;
+            font-family: Theme.display;
+            font-size: Theme.t-small;
+            color: root.on ? Theme.ink-3 : Theme.ink-4;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Sections inherits Rectangle {
+    in property <bool> rail;
+    background: Theme.bg-side;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle { x: 0; width: 1px; background: Theme.rule; }
+    VerticalLayout {
+        padding-top: 30px;
+        padding-bottom: 18px;
+        spacing: 2px;
+        if !root.rail: VerticalLayout {
+            padding-left: 24px;
+            padding-right: 22px;
+            padding-bottom: 22px;
+            spacing: 5px;
+            Kicker { text: "SETTINGS"; }
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+                }
+                Text {
+                    text: "Kept as you change them";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        if root.rail: HorizontalLayout {
+            alignment: center;
+            padding-bottom: 18px;
+            Icon { source: Icons.settings; size: 18px; tint: Theme.ink-4; }
+        }
+        Section {
+            key: "appearance";
+            text: "Appearance";
+            number: "01";
+            icon: Icons.palette;
+            rail: root.rail;
+            state: (Theme.choice == ThemeChoice.auto ? "By the time of day" : Theme.choice == ThemeChoice.light ? "Daylight" : "Evening") + (Prefs.still ? " · still" : "");
+        }
+        Section {
+            key: "playback";
+            text: "Playback";
+            number: "02";
+            icon: Icons.circle-play;
+            rail: root.rail;
+            state: (Player.speed == 1 ? "Normal speed" : "\{Player.speed}×") + " · " + (Prefs.quality >= 2160 ? "4K" : "\{Prefs.quality}p") + (Prefs.private ? " · private" : "");
+        }
+        Section {
+            key: "subtitles";
+            text: "Subtitles";
+            number: "03";
+            icon: Icons.captions;
+            rail: root.rail;
+            state: (Prefs.sub-show ? "" : "Off at the start · ") + "\{round(Prefs.sub-size * 100)}% · " + (Prefs.sub-edge == "outline" ? "outlined" : Prefs.sub-edge == "shadow" ? "shadowed" : "no edge");
+        }
+        Section {
+            key: "videos";
+            text: "Videos";
+            number: "04";
+            icon: Icons.monitor-play;
+            rail: root.rail;
+            state: (Videos.hide-watched ? "Watched hidden" : "Watched shown") + (Prefs.alerts-here ? (Prefs.alerts ? " · live alerts" : " · no alerts") : "");
+        }
+        Section {
+            key: "anime";
+            text: "Anime";
+            number: "05";
+            icon: Icons.tv;
+            rail: root.rail;
+            state: (Prefs.audio == "dub" ? "Dubbed" : "Subtitled") + (Prefs.anilist == "linked" ? " · AniList linked" : Prefs.anilist == "" || Prefs.anilist == "waiting" ? "" : " · AniList not linked");
+        }
+        Rectangle { height: 14px; }
+        if !root.rail: HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 22px;
+            padding-bottom: 6px;
+            Rule { horizontal-stretch: 1; }
+        }
+        Section {
+            key: "keys";
+            text: "Keys";
+            number: "06";
+            icon: Icons.keyboard;
+            rail: root.rail;
+            state: "What each key does";
+        }
+        Section {
+            key: "about";
+            text: "About";
+            number: "07";
+            icon: Icons.info;
+            rail: root.rail;
+            state: "Version " + Prefs.version;
+        }
+        Rectangle { vertical-stretch: 1; }
+        if !root.rail: HorizontalLayout {
+            padding-left: 24px;
+            spacing: 6px;
+            Keycap { text: "1"; }
+            Text { text: "–"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Keycap { text: "7"; }
+            Text { text: "a section"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 6px; }
+            Keycap { text: "Esc"; }
+            Text { text: "back"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+// ── the room ────────────────────────────────────────────────────────────────
+
+export component SettingsRoom inherits Rectangle {
+    // a narrow window keeps the sections as a rail of icons
+    property <bool> rail: root.width < 880px;
+    property <length> side: root.rail ? 70px : 264px;
+    Rectangle {
+        x: 0;
+        width: parent.width - root.side;
+        if !Prefs.reading.is-empty: Reader { }
+        if Prefs.reading.is-empty && Prefs.section == "appearance": AppearancePage { }
+        if Prefs.reading.is-empty && Prefs.section == "playback": PlaybackPage { }
+        if Prefs.reading.is-empty && Prefs.section == "subtitles": SubtitlesPage { }
+        if Prefs.reading.is-empty && Prefs.section == "videos": VideosPage { }
+        if Prefs.reading.is-empty && Prefs.section == "anime": AnimePage { }
+        if Prefs.reading.is-empty && Prefs.section == "keys": KeysPage { }
+        if Prefs.reading.is-empty && Prefs.section == "about": AboutPage { }
+    }
+    Sections {
+        x: parent.width - root.side;
+        width: root.side;
+        rail: root.rail;
+    }
+}

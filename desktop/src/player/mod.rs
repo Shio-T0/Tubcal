@@ -754,13 +754,15 @@ fn after_load() {
     if kind != Kind::Anime {
         return;
     }
-    let style = store::settings().at("subtitle_style").clone();
-    let lang = if style.s("lang").is_empty() { "en".to_string() } else { style.s("lang").to_string() };
-    let show = style.get("show").and_then(Value::as_bool).unwrap_or(true);
+    let style = crate::settings::subtitle_style(store::settings().at("subtitle_style"));
+    let show = style.b("show");
     let subs = anime.list("subtitles").to_vec();
+    // as the web's pickTrack: the language asked for, else the source's own pick,
+    // else the first
+    let lang = style.s("lang").to_ascii_lowercase();
     let chosen = subs
         .iter()
-        .position(|s| s.s("lang") == lang)
+        .position(|s| !lang.is_empty() && s.s("lang").to_ascii_lowercase().starts_with(&lang))
         .or_else(|| subs.iter().position(|s| s.b("default")))
         .or(if subs.is_empty() { None } else { Some(0) });
     let mut choices = vec![Choice { key: "".into(), label: "Off".into(), ..Default::default() }];
@@ -779,38 +781,44 @@ fn after_load() {
     });
 }
 
-/// The subtitle look you chose in Settings, as mpv options.
-fn apply_sub_style(style: &Value) {
+/// The subtitle look you chose in Settings, as mpv options. Settings → Subtitles
+/// draws its preview from the same numbers.
+fn apply_sub_style(raw: &Value) {
     let Some(m) = mpv() else { return };
-    let size = style.f("size").unwrap_or(1.0);
-    let _ = m.set_f64("sub-font-size", 46.0 * size);
-    if !style.s("color").is_empty() {
-        let _ = m.set_str("sub-color", style.s("color"));
-    }
+    let style = crate::settings::subtitle_style(raw);
+    let _ = m.set_f64("sub-font-size", 46.0 * style.f("size").unwrap_or(1.0));
+    let theme = ui().global::<crate::Theme>();
+    let font = match style.s("font") {
+        "serif" => theme.get_serif().to_string(),
+        "mono" => (if cfg!(windows) { "Consolas" } else { "monospace" }).to_string(),
+        "system" => (if cfg!(windows) { "Segoe UI" } else { "sans-serif" }).to_string(),
+        _ => theme.get_sans().to_string(),
+    };
+    let _ = m.set_str("sub-font", &font);
+    let _ = m.set_flag("sub-bold", style.i("weight").unwrap_or(600) >= 600);
+    let _ = m.set_str("sub-color", style.s("color"));
+    let _ = m.set_str("sub-outline-color", "#E6000000");
+    // the backdrop: one box around every line, its margin the shadow's offset
     let bg = style.f("bg").unwrap_or(0.0);
-    let bgc = if style.s("bg_color").is_empty() { "#000000" } else { style.s("bg_color") };
-    let alpha = ((bg.clamp(0.0, 1.0)) * 255.0).round() as u8;
-    let _ = m.set_str("sub-back-color", &format!("#{alpha:02X}{}", bgc.trim_start_matches('#')));
+    let alpha = (bg * 255.0).round() as u8;
+    let back = if bg > 0.0 { style.s("bg_color").trim_start_matches('#').to_string() } else { "000000".into() };
+    let edge = style.s("edge");
+    let shadow = if bg > 0.0 { 8.0 } else if edge == "shadow" { 2.5 } else { 0.0 };
+    let shadow_alpha = if bg > 0.0 { alpha } else { 0xC8 };
+    let _ = m.set_str("sub-back-color", &format!("#{shadow_alpha:02X}{back}"));
     let _ = m.set_str("sub-border-style", if bg > 0.0 { "background-box" } else { "outline-and-shadow" });
-    match style.s("edge") {
-        "shadow" => {
-            let _ = m.set_f64("sub-shadow-offset", 2.0);
-            let _ = m.set_f64("sub-outline-size", 0.0);
-        }
-        "outline" => {
-            let _ = m.set_f64("sub-outline-size", 2.5);
-            let _ = m.set_f64("sub-shadow-offset", 0.0);
-        }
-        _ => {
-            let _ = m.set_f64("sub-outline-size", 1.5);
-        }
-    }
-    if let Some(w) = style.f("weight") {
-        let _ = m.set_flag("sub-bold", w >= 600.0);
-    }
-    if let Some(pos) = style.f("position") {
-        // the web keeps the cue `position` % up from the bottom
-        let _ = m.set_f64("sub-pos", (100.0 - pos).clamp(0.0, 100.0));
+    let _ = m.set_f64("sub-shadow-offset", shadow);
+    let _ = m.set_f64("sub-outline-size", if edge == "outline" { 2.5 } else { 0.0 });
+    // the setting is the space under the last line, as a share of the picture
+    let _ = m.set_f64("sub-margin-y", 0.0);
+    let _ = m.set_f64("sub-pos", 100.0 - style.f("position").unwrap_or(6.0));
+}
+
+/// The subtitle style changed in Settings: an episode on screen takes it at once.
+pub fn restyle_subtitles() {
+    let anime = S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Anime));
+    if anime {
+        apply_sub_style(store::settings().at("subtitle_style"));
     }
 }
 

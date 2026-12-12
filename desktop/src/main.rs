@@ -22,6 +22,7 @@ mod player;
 mod pool;
 mod rich;
 mod server;
+mod settings;
 mod store;
 mod toast;
 #[cfg(windows)]
@@ -60,6 +61,7 @@ fn start_server() {
                     st.set_ready(true);
                     videos::start();
                     anime::start();
+                    settings::start();
                     ui().invoke_take_keys();
                     #[cfg(windows)]
                     update::start();
@@ -113,6 +115,7 @@ fn main() -> anyhow::Result<()> {
     videos::init();
     anime::init();
     player::init(window);
+    settings::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

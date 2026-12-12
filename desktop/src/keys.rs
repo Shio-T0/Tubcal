@@ -129,7 +129,14 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         return false;
     }
     let pl = ui().global::<Player>();
-    let in_anime = ui().global::<crate::Nav>().get_section() == "anime";
+    let section = ui().global::<crate::Nav>().get_section();
+    let in_anime = section == "anime";
+    if section == "settings" {
+        if let Some(n) = text.parse::<usize>().ok().filter(|n| (1..=7).contains(n)) {
+            crate::settings::open_nth(n);
+            return true;
+        }
+    }
     match text {
         "/" if in_anime => {
             let an = ui().global::<crate::Anime>();

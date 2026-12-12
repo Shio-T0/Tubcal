@@ -192,6 +192,11 @@ fn refresh_ytdlp(dir: &Path) {
     });
 }
 
+/// Whether this app started the server it shows.
+pub fn ours() -> bool {
+    OURS.lock().unwrap().is_some()
+}
+
 /// Stop the server, if this app started it.
 pub fn stop() {
     let Some(mut child) = OURS.lock().unwrap().take() else { return };

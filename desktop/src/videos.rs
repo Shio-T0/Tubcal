@@ -295,6 +295,7 @@ pub fn start() {
     pool::bg(|| api().get("/settings"), |res| {
         if let Ok(s) = res {
             ui().global::<Theme>().set_still(s.b("fast_mode"));
+            crate::settings::loaded(&s);
             store::set_settings(s);
             player::settings_changed();
         }

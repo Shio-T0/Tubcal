@@ -8,6 +8,7 @@ import { Tap, Icon, IconButton, Avatar, Toast, Breathing, Button, ButtonKind, Fo
 import { VideosRoom, ChannelPage, PlaylistPage, AddChannelSheet } from "pages/videos.slint";
 import { Theatre, Strip } from "player.slint";
 import { AnimeRoom } from "pages/anime.slint";
+import { SettingsRoom } from "pages/settings.slint";
 import { Cover } from "anime.slint";
 
 export { Theme, ThemeChoice }
@@ -466,13 +467,14 @@ export component AppWindow inherits Window {
                 if Nav.page == "channel": ChannelPage { }
                 if Nav.page == "playlist": PlaylistPage { }
                 if Nav.section == "anime": AnimeRoom { }
-                if Nav.section == "saved" || Nav.section == "settings": Rectangle {
+                if Nav.section == "settings": SettingsRoom { }
+                if Nav.section == "saved": Rectangle {
                     VerticalLayout {
                         alignment: center;
                         spacing: Theme.s3;
                         Kicker { text: "NOT BUILT YET"; horizontal-alignment: center; }
                         Text {
-                            text: Nav.section == "saved" ? "Saved" : "Settings";
+                            text: "Saved";
                             font-family: Theme.display;
                             font-size: Theme.t-h1;
                             color: Theme.ink;
