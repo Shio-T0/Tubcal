@@ -4,6 +4,7 @@
 //! or the pointer of the person at the computer.
 //!
 //!   go <route> · back · scroll <px> · key <text|esc|space|left|right|up|down|enter>
+//!   type <words, \n for Enter>
 //!   theme auto|light|dark · size <w> <h> · move <x> <y> · click <x> <y>
 //!   play <item id> · open <video id> · seek <s> · pause · expand · minimize · close
 //!   tab <about|chapters|comments|queue> · shot <file.png> · quit
@@ -17,6 +18,12 @@ use std::time::Duration;
 thread_local! {
     static DONE: Cell<usize> = const { Cell::new(0) };
     static TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// A script is driving this copy: it looks at AniList but changes nothing
+/// there by itself (opening the inbox leaves your notes unread).
+pub fn driven() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("TUBCAL_DRIVE").is_some()
 }
 
 pub fn start() {
@@ -68,6 +75,14 @@ fn run(line: &str) {
             if !keys::handle(&t, false, t.chars().all(char::is_uppercase), false) {
                 w.dispatch_event(WindowEvent::KeyPressed { text: t.clone().into() });
                 w.dispatch_event(WindowEvent::KeyReleased { text: t.into() });
+            }
+        }
+        // words into whatever has the focus, a letter at a time; "\n" is Enter
+        "type" => {
+            for ch in arg.replace("\\n", "\n").chars() {
+                let t: slint::SharedString = ch.to_string().into();
+                w.dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
+                w.dispatch_event(WindowEvent::KeyReleased { text: t });
             }
         }
         "theme" => ui().global::<Theme>().set_choice(match arg {

@@ -421,6 +421,9 @@ export struct Show {
     banner: image,          // the wide picture, where a page shows it
     banner-url: string,
     desc: string,           // the first lines of its story, where a page shows them
+    season: string,         // WINTER | SPRING | SUMMER | FALL, "" when unknown
+    when: string,           // "Spring 2019", "2019"
+    genres: string,         // "Comedy · Drama · Romance"
 }
 
 // A row of titles under a heading (a genre, say).
@@ -471,6 +474,8 @@ export struct AirDay {
 
 // Someone in a title's cast: the character and the Japanese voice.
 export struct Cast {
+    id: int,                // the character's AniList id
+    voice-id: int,          // the voice's, 0 when there's none
     name: string,
     role: string,           // "Main", "Supporting"
     face: image,
@@ -478,6 +483,76 @@ export struct Cast {
     voice: string,
     voice-face: image,
     voice-face-url: string,
+}
+
+// Someone on a page: a character, a voice, a member of staff, a studio, a user.
+export struct Face {
+    id: int,
+    kind: string,           // character | staff | studio | user
+    name: string,
+    native: string,
+    image: image,
+    image-url: string,
+    line: string,           // "Main role", "Voice actor", "Spring 2019"
+    note: string,
+}
+
+// One part of a whole: a bar in a list, or a stretch of a divided strip.
+export struct Share {
+    key: string,
+    label: string,
+    value: string,          // what's shown beside it: "265", "58%"
+    share: float,           // of the largest (bars) or of the whole (strips), 0..1
+    tone: int,              // which ink a strip draws it in, 0 strongest
+}
+
+// A title a character is in, with the voice they had there.
+export struct Appearance {
+    show: Show,
+    year: string,
+    season: string,         // the big word over the line: "Spring", or the year when there's no season
+    after: string,          // the small one beside it: the year, or what it is ("Film")
+    role: string,           // "Main role", "Supporting"
+    main: bool,
+    voice: Face,            // in the language chosen; id 0 when none
+}
+
+// A part someone played: the character, and the title it was in.
+export struct Role {
+    character: Face,
+    show: Show,
+    role: string,           // "Main role", "Supporting", or the staff job
+    main: bool,
+}
+
+// A year of someone's work, or of a studio's.
+export struct RoleYear {
+    year: string,
+    note: string,           // "3 roles · 1 main"
+    roles: [Role],
+}
+
+export struct ShowYear {
+    year: string,
+    note: string,
+    items: [Show],
+}
+
+// One of the browse page's filters: a drawer in the column, with what's chosen.
+export struct Drawer {
+    key: string,
+    label: string,
+    value: string,          // what's chosen, in words: "Romance, Drama", "Any"
+    set: bool,              // something is chosen in it
+}
+
+// A choice inside a drawer, on or off.
+export struct Pick {
+    key: string,
+    label: string,
+    note: string,
+    on: bool,
+    group: string,          // a heading it sits under ("Theme · Romance"), "" none
 }
 
 export global Anime {
@@ -553,20 +628,11 @@ export global Anime {
     callback set-list-view(string);
     callback set-list-filter(string);
 
-    // search, and browsing by genre
+    // the search box in the bar (it searches on the Browse page), and genres
     in-out property <string> query;
-    in property <string> searched;
-    in property <string> genre;
-    in property <[Choice]> genres;
-    in property <[Show]> results;
-    in property <bool> results-more;
-    in property <bool> searching;
-    in property <bool> searching-more;
-    in property <string> search-error;
     in property <[Show]> trending;
     callback search(string);
     callback pick-genre(string);
-    callback more-results();
     in-out property <int> focus-search;
 }
 
@@ -616,6 +682,7 @@ export global TitleView {
     callback set-audio(string);
 
     // more about it
+    in property <[Choice]> studios;      // key: the studio's id
     in property <[Cast]> cast;
     in property <[Show]> related;
     in property <[Show]> recommended;
@@ -743,4 +810,383 @@ export global Prefs {
     in property <string> reading-title;
     in property <string> reading;        // the text open in the reader, "" = none
     callback close-reading();
+}
+
+// ── the anime's other pages ──────────────────────────────────────────────────
+
+// A studio as the browse page lists it: its name and a few of its covers.
+export struct Studio {
+    id: int,
+    name: string,
+    line: string,
+    works: [Show],          // a few of its best known
+}
+
+// Browse: every title on AniList, narrowed by the drawers in the column; or
+// characters, people and studios.
+export global Browse {
+    in-out property <string> kind: "titles";   // titles | characters | staff | studios
+    in property <[Drawer]> drawers;
+    in-out property <string> drawer: "genres";  // the one that's open
+    in property <[Pick]> picks;          // the open drawer's choices
+    in-out property <string> tag-filter; // typed into the tags drawer
+    in property <[Pick]> chosen-tags;
+    in property <int> year-from;
+    in property <int> year-to;
+    in property <string> years-note;     // "Any year", "2015 to 2026"
+    in property <bool> hide-obscure: true;
+    in property <bool> signed-in: true;
+    in property <[Choice]> sentence;     // what's chosen, as words; key = what to take off
+    in property <bool> anything;         // something is chosen
+    in property <[Choice]> presets;
+    in property <string> sort: "popular";
+    in property <[Choice]> sorts;
+    in property <string> view: "covers"; // covers | cards
+    in property <[Show]> results;
+    in property <bool> loading;
+    in property <bool> loading-more;
+    in property <bool> more;
+    in property <string> error;
+    in property <string> count-note;
+    // characters, people and studios
+    in property <[Face]> faces;
+    in property <[Face]> born-today;
+    in property <string> faces-title;
+    in property <[Studio]> studios;
+    callback set-kind(string);
+    callback open-drawer(string);
+    callback pick(string, string);       // a drawer, and one of its choices
+    callback set-tag-filter(string);
+    callback step-year(string, int);     // "from" | "to", by
+    callback set-hide-obscure(bool);
+    callback take-off(string);
+    callback clear();
+    callback preset(string);
+    callback set-sort(string);
+    callback set-view(string);
+    callback more-results();
+    callback open-face(string, int);     // kind, id
+}
+
+// A character's page.
+export global CharacterView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> native;
+    in property <image> image;
+    in property <string> native-tall;    // the native name a character a line, to hang down beside the picture
+    in property <string> aliases;        // "also called …"
+    in property <string> hidden-aliases; // the names that give the story away
+    in property <[Stat]> vitals;
+    in property <styled-text> bio;
+    in property <bool> bio-empty;
+    in property <bool> has-spoilers;
+    in property <bool> spoilers;         // shown
+    in property <string> loved;          // "10,775 people love them"
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    in property <color> tint: transparent;   // the colour of the title they're best known from
+    in property <string> known-for;
+    in property <int> known-for-id;
+    in property <[Appearance]> appearances;
+    in property <[Choice]> languages;
+    in property <string> language: "Japanese";
+    in property <string> seen-note;      // "You've seen 4 of the 6"
+    in property <[Face]> voices;         // everyone who has voiced them; line: the language
+    callback toggle-spoilers();
+    callback set-language(string);
+    callback toggle-save();
+    callback toggle-favourite();
+    callback link(string);
+}
+
+// A voice actor's page, or anyone else on a title's staff.
+export global PersonView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> native;
+    in property <image> image;
+    in property <string> kicker;         // "VOICE ACTOR · JAPANESE"
+    in property <string> facts;          // "Born 13 October 1993 · Tokyo, Japan"
+    in property <[Stat]> figures;
+    in property <[Stat]> vitals;
+    in property <styled-text> bio;
+    in property <bool> bio-empty;
+    in property <string> loved;
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    in property <string> filter: "all";  // all | main | seen
+    in property <[Choice]> filters;
+    in property <[RoleYear]> years;
+    in property <[Role]> credits;        // their other work: songs, direction, …
+    in property <bool> has-roles;
+    callback set-filter(string);
+    callback toggle-save();
+    callback toggle-favourite();
+    callback link(string);
+}
+
+// A studio's page.
+export global StudioView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> kicker;         // "ANIMATION STUDIO"
+    in property <image> backdrop;
+    in property <string> backdrop-title;
+    in property <[Stat]> figures;
+    in property <string> yours;          // "You've seen 23 of theirs and scored them 78 on average"
+    in property <[Show]> known-for;
+    in property <[Share]> genres;
+    in property <string> sort: "newest"; // newest | popular | score
+    in property <bool> main-only: true;
+    in property <[ShowYear]> years;      // by year, newest first
+    in property <[Show]> works;          // the other sorts, ranked
+    in property <bool> more;
+    in property <bool> loading-more;
+    in property <string> works-error;
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    callback set-sort(string);
+    callback set-main-only(bool);
+    callback more-works();
+    callback retry();
+    callback toggle-save();
+    callback toggle-favourite();
+}
+
+// Someone's AniList profile (yours, from the face in the bar).
+export global ProfileView {
+    in property <string> name;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> me;
+    in property <image> avatar;
+    in property <image> banner;
+    in property <color> tint: transparent;
+    in property <string> since;          // "On AniList since January 2026"
+    in property <string> once;           // "Once called steper"
+    in property <styled-text> about;
+    in property <bool> about-empty;
+    in property <string> follows;        // "1 follower · follows 0"
+    in property <[Stat]> figures;
+    in property <string> spread;         // "Scores spread 16 points either side of 72"
+    in property <[Share]> genres;
+    in property <[Share]> formats;
+    in property <[Share]> shelves;
+    in property <[Show]> favourites;
+    in property <[Face]> characters;
+    in property <[Face]> people;
+    in property <[Face]> studios;
+    in property <[WeekDay]> months;      // titles finished each month this year (yours only)
+    in property <string> months-note;
+    in property <[WeekDay]> years;       // titles finished each year
+    in property <string> years-note;
+    in property <[Show]> watching;
+    in property <string> web;
+    callback open-face(string, int);
+    callback link(string);
+}
+
+// ── the Social tab ───────────────────────────────────────────────────────────
+
+// Someone on AniList, as the Social tab shows them.
+export struct Person {
+    id: int,
+    name: string,
+    avatar: image,
+    avatar-url: string,
+    tint: color,            // their profile colour, muted; transparent when they have none
+    line: string,           // "214 titles · 41 days · 74 on average"
+    follows-you: bool,
+    following: bool,        // you follow them
+    me: bool,
+}
+
+// A post in a stream: something someone wrote, or a step on their list.
+export struct Post {
+    id: int,
+    kind: string,           // text | list | message
+    who: Person,
+    to: string,             // a message: whose profile it was left on
+    when: string,           // "3h"
+    stamp: string,          // "3 hours ago"
+    day: string,            // over the first post of a day: "Today", "Yesterday"; "" for the rest
+    body: styled-text,
+    cut: bool,              // there's more than the stream shows
+    picture: image,
+    picture-url: string,
+    pictures: int,          // how many it has
+    action: string,         // a list step: "Watched episode 10 of", "Completed"
+    show-id: int,
+    show-title: string,
+    cover: image,
+    cover-url: string,
+    likes: int,
+    liked: bool,
+    replies: int,
+    open: bool,             // it's the one in the reader
+    mine: bool,
+}
+
+// A reply to a post, or a comment in a forum thread.
+export struct Reply {
+    id: int,
+    who: Person,
+    when: string,
+    stamp: string,
+    body: styled-text,
+    picture: image,
+    picture-url: string,
+    likes: int,
+    liked: bool,
+    depth: int,             // how far into a thread's replies it sits, 0 at the top
+    op: bool,               // by whoever started it
+    mine: bool,
+    to: string,             // a nested comment: whose it answers
+}
+
+// A forum thread in the list.
+export struct Topic {
+    id: int,
+    title: string,
+    snippet: string,
+    who: Person,
+    last: string,           // "Kai replied 3h ago"
+    started: string,        // "3 years ago"
+    category: string,       // "Anime · Releases"
+    show-id: int,
+    show-title: string,
+    cover: image,
+    cover-url: string,
+    replies: string,        // "16K"
+    views: string,
+    likes: int,
+    liked: bool,
+    sticky: bool,
+    locked: bool,
+    spoiler: bool,
+    followed: bool,
+    open: bool,
+    day: string,            // over the first thread of a day, newest first: "Today"
+}
+
+// Something in your inbox.
+export struct Note {
+    id: int,
+    group: string,          // airing | activity | forum | follows | media
+    who: Person,            // who did it; no name for the site's own notes
+    text: string,           // what happened: "liked your post.", or the whole sentence when no one did it
+    subject: string,        // the thread's title, the show's
+    cover: image,
+    cover-url: string,
+    when: string,
+    day: string,
+    fresh: bool,            // it came since you last looked
+}
+
+// A draft as it will read once posted: AniList's own render of it when that's
+// in, a close guess made here until then.
+export struct Preview {
+    body: styled-text,
+    shown: bool,            // there's something written
+    anilist: bool,          // AniList's own render of exactly these words
+    note: string,           // which of the two it is, in words
+    pictures: [image],
+    spoilers: bool,         // it hides a part that gives the story away
+    showing: bool,          // and that part is shown here
+}
+
+export global Social {
+    in property <bool> connected: true;
+    in property <string> view: "circle";      // circle | everyone | forum | inbox | people
+    in property <Person> me;
+    in property <string> me-line;              // "Follows 12 · 30 followers"
+    in property <int> unread;                  // notes AniList hasn't shown you yet
+    in property <[Person]> circle;             // some of the people you follow, for the rail
+    in property <int> circle-count;
+    // a stream of posts
+    in property <string> kind;                 // "" everything | text | list
+    in property <[Choice]> kinds;
+    in property <[Post]> posts;
+    in property <bool> loading;
+    in property <bool> loading-more;
+    in property <bool> has-more;
+    in property <string> error;
+    in property <bool> sending;
+    in-out property <string> status-draft;    // a post being written for your followers
+    in-out property <string> draft;           // a reply being written in the reader
+    in property <Preview> status-preview;
+    in property <Preview> draft-preview;
+    // the forum
+    in property <[Choice]> categories;
+    in property <string> category: "all";
+    in property <[Choice]> sorts;
+    in property <string> sort: "active";
+    in property <string> forum-note;          // what the category is for
+    in property <[Topic]> topics;
+    // the inbox
+    in property <[Choice]> groups;
+    in property <string> group: "all";
+    in property <[Note]> notes;
+    in property <string> inbox-note;          // "2 came since you last looked"
+    // people
+    in property <string> side: "following";   // following | followers
+    in property <[Person]> people;
+    in property <string> people-note;
+    // the reader beside the list
+    in property <string> reading;             // "" | post | topic
+    in property <Post> post;
+    in property <[image]> pictures;           // the open post's, all of them
+    in property <[string]> picture-urls;
+    in property <Topic> topic;
+    in property <styled-text> topic-body;
+    in property <bool> topic-spoilers;        // its spoilers are hidden
+    in property <[image]> topic-pictures;
+    in property <[Reply]> replies;
+    in property <bool> replies-loading;
+    in property <bool> replies-more;
+    in property <string> replies-note;        // "42 replies" / "Nobody has answered yet"
+    in property <string> reader-error;
+    in property <string> replying-to;         // "Kai": a forum comment you're answering
+    callback set-view(string);
+    callback set-kind(string);
+    callback more();
+    callback refresh();
+    callback post-status(string);
+    callback preview-edited(string, string);     // which box ("status" | "reply"), its words
+    callback preview-link(string, string);       // which box, the link pressed in its preview
+    callback open-post(int);
+    callback open-topic(int);
+    callback close-reader();
+    callback like-post(int);
+    callback like-reply(int);
+    callback like-topic();
+    callback follow-topic();
+    callback reply(string);
+    callback reply-to(int);
+    callback cancel-reply-to();
+    callback more-replies();
+    callback set-category(string);
+    callback set-sort(string);
+    callback search-forum(string);
+    callback set-group(string);
+    callback open-note(int);
+    callback set-side(string);
+    callback follow(int);
+    callback open-person(string);
+    callback link(string);
+    callback show-spoilers();
+    callback open-picture(string);
 }

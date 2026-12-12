@@ -185,6 +185,12 @@ fn fill(m: &Value) {
     let tags: Vec<_> = m.list("tags").iter().filter(|g| g.i("rank").unwrap_or(0) >= 60).take(8).map(|g| ss(g.s("name"))).collect();
     t.set_tags(ModelRc::new(VecModel::from(tags)));
     t.set_facts(ModelRc::new(VecModel::from(facts(m))));
+    let studios: Vec<Choice> = m
+        .list("studio_refs")
+        .iter()
+        .filter_map(|r| Some(Choice { key: ss(r.i("id")?.to_string()), label: ss(r.s("name")), ..Default::default() }))
+        .collect();
+    t.set_studios(ModelRc::new(VecModel::from(studios)));
     fill_record(m);
     fill_cast(m);
     fill_around(m);
@@ -322,6 +328,8 @@ fn fill_cast(m: &Value) {
             let face = c.s("image").to_string();
             let vface = voice.map(|v| v.s("image").to_string()).unwrap_or_default();
             Cast {
+                id: c.i("id").unwrap_or(0) as i32,
+                voice_id: voice.and_then(|v| v.i("id")).unwrap_or(0) as i32,
                 name: ss(c.s("name")),
                 role: ss(match c.s("role") {
                     "MAIN" => "Main",

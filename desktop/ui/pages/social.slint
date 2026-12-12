@@ -1,0 +1,1718 @@
+// Social: AniList's people, in three panes. Down the left, you and the ways in
+// (your circle, everyone, the forum, your inbox, people) with the faces you
+// follow. In the middle, the list you chose: posts arrive as letters and list
+// steps as quiet lines, threads as a register, notes by day. On the right, a
+// sheet with whatever you opened and everything said under it, the replies
+// hanging from one thread, and a box to answer in at its foot.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Act, Player, Social, Person, Post, Reply, Topic, Note, Choice, Preview } from "../data.slint";
+import { Tap, Icon, Button, ButtonKind, Rule, Loading, Trouble, Empty, Segmented, SearchBox, FocusRing, Kicker, Avatar, Pill, Dot, Grain, Scroller, Select, Chip, IconButton } from "../widgets.slint";
+import { TextLink } from "../anime.slint";
+
+// ── small pieces ────────────────────────────────────────────────────────────
+
+// A face in a ring of the colour they chose on AniList.
+component Ringed inherits Rectangle {
+    in property <Person> p;
+    in property <length> size: 40px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        border-radius: root.size / 2;
+        border-width: 1.5px;
+        border-color: root.p.tint == transparent ? Theme.rule-strong : root.p.tint;
+    }
+    Avatar {
+        x: 3px;
+        y: 3px;
+        source: root.p.avatar;
+        name: root.p.name;
+        size: root.size - 6px;
+    }
+}
+
+// A name you can press, for their profile.
+component Who inherits Tap {
+    in property <Person> p;
+    in property <length> size: Theme.t-body;
+    width: t.preferred-width;
+    height: t.preferred-height + 2px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { Social.open-person(root.p.name); }
+    t := Text {
+        y: 0;
+        text: root.p.name;
+        color: Theme.ink;
+        font-size: root.size;
+        font-weight: 600;
+    }
+    Rectangle {
+        y: t.preferred-height;
+        height: 1px;
+        background: Theme.ink-3;
+        opacity: root.hovered ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+}
+
+// A small round button with a count: a like, the replies.
+component Small inherits Tap {
+    in property <image> icon;
+    in property <string> count;
+    in property <bool> on;
+    in property <string> label;
+    height: 30px;
+    width: lay.preferred-width + 18px;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        border-radius: 15px;
+        background: root.on ? Theme.shu-soft : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: 15px; }
+    }
+    lay := HorizontalLayout {
+        x: 9px;
+        width: self.preferred-width;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 15px;
+                tint: root.on ? Theme.shu : root.hovered ? Theme.ink-2 : Theme.ink-3;
+                animate tint { duration: Theme.quick; }
+            }
+        }
+        if !root.count.is-empty: Text {
+            text: root.count;
+            color: root.on ? Theme.shu : Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A day, over the first thing of it: the word, and a rule running out.
+component DayMark inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 14px;
+    padding-top: 10px;
+    padding-bottom: 2px;
+    Text {
+        text: root.text;
+        font-family: Theme.display;
+        font-size: 21px;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Theme.rule; }
+    }
+}
+
+// A page's heading in the middle: what it is, in a line.
+component Head inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    spacing: 6px;
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: 34px;
+        color: Theme.ink;
+    }
+    if !root.line.is-empty: Text {
+        text: root.line;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+}
+
+// Somewhere to write: a line until you start, then room to say more, the
+// words as they'll read once posted, and the way to send them.
+component Writing inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> action: "Send";
+    in property <bool> busy;
+    in property <bool> roomy;            // a post rather than a reply: more room once you start
+    in property <Preview> preview;
+    in property <length> preview-max: 200px;   // past this the preview scrolls
+    callback send(string);
+    callback edited(string);
+    callback preview-link(string);
+    out property <bool> focused: input.has-focus;
+    property <bool> open: root.focused || !root.text.is-empty;
+    public function focus-it() {
+        input.focus();
+    }
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    background: root.focused ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: root.focused ? Theme.ink-3 : Theme.rule;
+    animate background, border-color { duration: Theme.quick; }
+    // anywhere in the box puts the cursor in it
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    lay := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 10px;
+        Rectangle {
+            height: max(root.open && root.roomy ? 70px : root.open ? 44px : 22px, input.preferred-height);
+            animate height { duration: Theme.calm; easing: ease-out; }
+            if root.text.is-empty: Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                text: root.placeholder;
+                color: Theme.ink-3;
+                font-size: Theme.t-body;
+                overflow: elide;
+            }
+            input := TextInput {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                edited => { root.edited(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Return && e.modifiers.control) {
+                        root.send(self.text);
+                        return accept;
+                    }
+                    if (e.text == Key.Escape) {
+                        self.clear-focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        // how it will read
+        if root.open && root.preview.shown: VerticalLayout {
+            spacing: 8px;
+            padding-top: 2px;
+            Rectangle { height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                spacing: 8px;
+                padding-top: 2px;
+                Kicker { text: "PREVIEW"; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: root.preview.anilist ? Icons.check : Icons.loader-circle;
+                        size: 12px;
+                        tint: root.preview.anilist ? Theme.moss : Theme.ink-4;
+                    }
+                }
+                Text {
+                    text: root.preview.note;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.preview.spoilers: VerticalLayout {
+                    alignment: center;
+                    TextLink {
+                        text: root.preview.showing ? "Hide the spoiler" : "Show the spoiler";
+                        tint: Theme.ink-3;
+                        size: Theme.t-tiny;
+                        clicked => { root.preview-link("spoilers:"); }
+                    }
+                }
+            }
+            fl := Flickable {
+                height: min(root.preview-max, body.preferred-height);
+                content-height: body.preferred-height;
+                body := StyledText {
+                    width: fl.width;
+                    text: root.preview.body;
+                    default-color: Theme.ink;
+                    default-font-size: 14.5px;
+                    link-color: Theme.ink;
+                    link-clicked(l) => { root.preview-link(l); }
+                }
+            }
+            if root.preview.pictures.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for img in root.preview.pictures: Rectangle {
+                    width: 96px;
+                    height: 64px;
+                    border-radius: 6px;
+                    background: Theme.sunken;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: img;
+                        image-fit: cover;
+                    }
+                }
+            }
+        }
+        if root.open: HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "Ctrl+Enter sends. AniList's markup works: __bold__, _italics_, ~!a spoiler!~";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Button {
+                text: root.busy ? "Sending" : root.action;
+                kind: ButtonKind.primary;
+                small: true;
+                busy: root.busy;
+                active: !root.text.is-empty && !root.busy;
+                opacity: root.text.is-empty ? 0.5 : 1;
+                clicked => { root.send(root.text); }
+            }
+        }
+    }
+}
+
+// ── the stream ──────────────────────────────────────────────────────────────
+
+// Something someone wrote: a letter, with its first lines, its picture, and
+// how it's been answered.
+component Letter inherits Rectangle {
+    in property <Post> p;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-xl;
+    background: root.p.open ? Theme.panel-2 : Theme.panel;
+    border-width: 1px;
+    border-color: root.p.open ? Theme.ink-4 : Theme.rule;
+    animate background, border-color { duration: Theme.calm; }
+    lay := VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 18px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            Ringed { p: root.p.who; size: 40px; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Who { p: root.p.who; }
+                    if root.p.kind == "message": Text {
+                        text: "on " + root.p.to + "'s profile";
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Text {
+                    text: root.p.stamp;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                }
+            }
+        }
+        StyledText {
+            text: root.p.body;
+            default-color: Theme.ink-2;
+            default-font-size: 14.5px;
+            link-color: Theme.ink;
+            link-clicked(l) => {
+                if (l == "spoilers:") {
+                    Social.open-post(root.p.id);
+                } else {
+                    Social.link(l);
+                }
+            }
+        }
+        if root.p.picture-url != "": pic := Tap {
+            height: 250px;
+            accessible-role: button;
+            accessible-label: "Open the post";
+            clicked => { Social.open-post(root.p.id); }
+            Rectangle {
+                border-radius: Theme.radius-l;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.p.picture;
+                    image-fit: cover;
+                    opacity: pic.hovered ? 0.92 : 1;
+                }
+            }
+            if root.p.pictures > 1: Pill {
+                x: parent.width - self.width - 10px;
+                y: parent.height - self.height - 10px;
+                text: "+" + (root.p.pictures - 1) + (root.p.pictures == 2 ? " picture" : " pictures");
+                tint: Theme.ink;
+                fill: Theme.panel;
+            }
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            Small {
+                icon: root.p.liked ? Icons.heart-fill : Icons.heart;
+                on: root.p.liked;
+                count: root.p.likes > 0 ? "" + root.p.likes : "";
+                label: root.p.liked ? "You like it. Press to take it back" : "Like it";
+                clicked => { Social.like-post(root.p.id); }
+            }
+            Small {
+                icon: Icons.message-square;
+                count: root.p.replies > 0 ? "" + root.p.replies : "";
+                label: "The replies";
+                clicked => { Social.open-post(root.p.id); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                TextLink {
+                    text: root.p.cut ? "Read on" : root.p.replies > 0 ? "Read the replies" : "Open";
+                    tint: Theme.ink-3;
+                    clicked => { Social.open-post(root.p.id); }
+                }
+            }
+        }
+    }
+}
+
+// A step on someone's list: one quiet line, the show's cover with their face
+// tucked against it.
+component Step inherits Tap {
+    in property <Post> p;
+    height: 64px;
+    accessible-role: button;
+    accessible-label: root.p.who.name + " " + root.p.action + " " + root.p.show-title;
+    clicked => { Social.open-post(root.p.id); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.p.open ? Theme.panel-2 : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        show := Tap {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: root.p.show-title;
+            clicked => { Nav.go("title:" + root.p.show-id); }
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 36px;
+                height: 52px;
+                border-radius: 4px;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.p.cover;
+                    image-fit: cover;
+                }
+            }
+            Ringed {
+                x: 20px;
+                y: 28px;
+                p: root.p.who;
+                size: 26px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 5px;
+                Who { p: root.p.who; size: Theme.t-small; }
+                Text {
+                    text: root.p.action;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: root.p.show-title;
+                color: show.hovered ? Theme.ink : Theme.ink-2;
+                font-family: Theme.serif;
+                font-size: 15px;
+                overflow: elide;
+            }
+        }
+        if root.p.likes > 0 || root.p.liked: VerticalLayout {
+            alignment: center;
+            Small {
+                icon: root.p.liked ? Icons.heart-fill : Icons.heart;
+                on: root.p.liked;
+                count: root.p.likes > 0 ? "" + root.p.likes : "";
+                label: "Like it";
+                clicked => { Social.like-post(root.p.id); }
+            }
+        }
+        if root.p.replies > 0: VerticalLayout {
+            alignment: center;
+            Small {
+                icon: Icons.message-square;
+                count: "" + root.p.replies;
+                label: "The replies";
+                clicked => { Social.open-post(root.p.id); }
+            }
+        }
+        Text {
+            text: root.p.when;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+            width: 30px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+component Stream inherits VerticalLayout {
+    spacing: Theme.s4;
+    alignment: start;
+    Head {
+        title: Social.view == "circle" ? "Your circle" : "Everyone";
+        line: Social.view != "circle" ? "What people all over AniList are talking about."
+            : Social.circle-count == 0 ? "You don't follow anyone yet, so only your own steps are here. Everyone has the rest, and People finds someone to follow."
+            : "What the people you follow have been writing and watching.";
+    }
+    if Social.view == "circle" && Social.connected: Writing {
+        text <=> Social.status-draft;
+        placeholder: "Write something for the people who follow you";
+        action: "Post";
+        roomy: true;
+        preview: Social.status-preview;
+        preview-max: 360px;
+        edited(t) => { Social.preview-edited("status", t); }
+        preview-link(l) => { Social.preview-link("status", l); }
+        busy: Social.sending;
+        send(t) => { Social.post-status(t); }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 4px;
+        Segmented {
+            options: Social.kinds;
+            current: Social.kind;
+            picked(k) => { Social.set-kind(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            icon: Icons.refresh-cw;
+            label: "Ask again";
+            size: 32px;
+            icon-size: 15px;
+            clicked => { Social.refresh(); }
+        }
+    }
+    if Social.error != "": Trouble { message: Social.error; }
+    if Social.loading && Social.posts.length == 0: Loading { label: "Asking AniList"; }
+    if !Social.loading && Social.error == "" && Social.posts.length == 0: Empty {
+        icon: Icons.leaf;
+        title: "A quiet moment";
+        body: Social.view == "circle" ? "Nobody you follow has posted lately. Everyone has more." : "Nothing here right now.";
+    }
+    VerticalLayout {
+        spacing: 12px;
+        opacity: Social.loading ? 0.5 : 1;
+        animate opacity { duration: Theme.calm; }
+        for p in Social.posts: VerticalLayout {
+            spacing: 12px;
+            if p.day != "": DayMark { text: p.day; }
+            if p.kind == "list": Step { p: p; }
+            if p.kind != "list": Letter { p: p; }
+        }
+    }
+    if Social.loading-more: Loading { label: "More"; }
+}
+
+// ── the forum ───────────────────────────────────────────────────────────────
+
+// A thread in the register: its title, its first lines, who answered last, and
+// how much has been said.
+component ThreadRow inherits Tap {
+    in property <Topic> t;
+    height: lay.preferred-height;
+    accessible-role: button;
+    accessible-label: root.t.title;
+    clicked => { Social.open-topic(root.t.id); }
+    Rectangle {
+        x: -14px;
+        width: parent.width + 28px;
+        border-radius: Theme.radius-l;
+        background: root.t.open ? Theme.panel-2 : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.rule;
+    }
+    lay := HorizontalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: start;
+            if root.t.cover-url != "": Rectangle {
+                width: 40px;
+                height: 56px;
+                border-radius: 4px;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.t.cover;
+                    image-fit: cover;
+                }
+            }
+            if root.t.cover-url == "": Ringed { p: root.t.who; size: 40px; }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.t.sticky: VerticalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    Icon { source: Icons.pin; size: 14px; tint: Theme.ink-3; }
+                }
+                Text {
+                    text: root.t.title;
+                    font-family: Theme.serif;
+                    font-size: 17px;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.t.snippet != "" && !root.t.spoiler: Text {
+                text: root.t.snippet;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+            if root.t.spoiler: Text {
+                text: "Talks about an episode: its first lines stay hidden.";
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                font-italic: true;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                if root.t.category != "": Kicker {
+                    text: root.t.category.to-uppercase();
+                    color: Theme.ink-3;
+                    vertical-alignment: center;
+                }
+                if root.t.show-title != "": Text {
+                    text: root.t.show-title;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.t.last;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.t.locked: Text {
+                    text: "Closed";
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                if root.t.followed: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.bell; size: 12px; tint: Theme.ink-3; }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            spacing: 2px;
+            width: 58px;
+            Text {
+                text: root.t.replies;
+                font-family: Theme.display;
+                font-size: 21px;
+                color: Theme.ink-2;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.t.replies == "1" ? "reply" : "replies";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.t.views + " read";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
+component Forum inherits VerticalLayout {
+    spacing: Theme.s4;
+    alignment: start;
+    Head {
+        title: "The forum";
+        line: Social.forum-note;
+    }
+    FlexboxLayout {
+        spacing-horizontal: 8px;
+        spacing-vertical: 8px;
+        for c in Social.categories: Chip {
+            text: c.label;
+            on: c.key == Social.category;
+            clicked => { Social.set-category(c.key); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        SearchBox {
+            horizontal-stretch: 1;
+            placeholder: "Find a thread by its words";
+            accepted(t) => { Social.search-forum(t); }
+            edited(t) => {
+                if (t.is-empty) {
+                    Social.search-forum("");
+                }
+            }
+        }
+        Select {
+            options: Social.sorts;
+            current: Social.sort;
+            heading: "In what order";
+            text: Social.sort == "new" ? "Newest" : Social.sort == "replies" ? "Most replies" : Social.sort == "views" ? "Most read" : "Latest replies";
+            picked(k) => { Social.set-sort(k); }
+        }
+    }
+    if Social.error != "": Trouble { message: Social.error; }
+    if Social.loading && Social.topics.length == 0: Loading { label: "Asking AniList"; }
+    if !Social.loading && Social.error == "" && Social.topics.length == 0: Empty {
+        icon: Icons.message-square;
+        title: "No threads here";
+        body: Social.category == "followed" ? "Follow a thread from the reader, and it waits here." : "Nothing fits that. Try other words.";
+    }
+    VerticalLayout {
+        spacing: 0;
+        opacity: Social.loading ? 0.5 : 1;
+        animate opacity { duration: Theme.calm; }
+        for t in Social.topics: VerticalLayout {
+            if t.day != "": DayMark { text: t.day; }
+            ThreadRow { t: t; }
+        }
+    }
+    if Social.loading-more: Loading { label: "More"; }
+}
+
+// ── the inbox ───────────────────────────────────────────────────────────────
+
+component NoteRow inherits Tap {
+    in property <Note> n;
+    height: 66px;
+    accessible-role: button;
+    accessible-label: root.n.who.name + " " + root.n.text + " " + root.n.subject;
+    clicked => { Social.open-note(root.n.id); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : root.n.fresh ? Theme.shu-soft.transparentize(55%) : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        // what kind of note: a small sign
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: Theme.sunken;
+                Icon {
+                    source: root.n.group == "airing" ? Icons.tv
+                        : root.n.group == "activity" ? Icons.message-square
+                        : root.n.group == "forum" ? Icons.list
+                        : root.n.group == "follows" ? Icons.user-plus
+                        : Icons.layers;
+                    size: 14px;
+                    tint: Theme.ink-3;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            if root.n.who.name != "": Ringed { p: root.n.who; size: 38px; }
+            if root.n.who.name == "" && root.n.cover-url != "": Rectangle {
+                width: 34px;
+                height: 48px;
+                border-radius: 4px;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.n.cover;
+                    image-fit: cover;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 5px;
+                if root.n.who.name != "": Who { p: root.n.who; size: Theme.t-small; }
+                Text {
+                    text: root.n.text;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.n.subject != "": Text {
+                text: root.n.subject;
+                color: Theme.ink-3;
+                font-family: Theme.serif;
+                font-size: 14px;
+                overflow: elide;
+            }
+        }
+        if root.n.fresh: VerticalLayout {
+            alignment: center;
+            Dot { tint: Theme.shu; }
+        }
+        Text {
+            text: root.n.when;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+            width: 30px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+component Inbox inherits VerticalLayout {
+    spacing: Theme.s4;
+    alignment: start;
+    Head {
+        title: "Your inbox";
+        line: Social.loading ? "" : Social.inbox-note;
+    }
+    FlexboxLayout {
+        spacing-horizontal: 8px;
+        spacing-vertical: 8px;
+        for g in Social.groups: Chip {
+            text: g.label;
+            on: g.key == Social.group;
+            clicked => { Social.set-group(g.key); }
+        }
+    }
+    if Social.error != "": Trouble { message: Social.error; }
+    if Social.loading && Social.notes.length == 0: Loading { label: "Asking AniList"; }
+    if !Social.loading && Social.error == "" && Social.notes.length == 0: Empty {
+        icon: Icons.bell;
+        title: "Nothing here";
+        body: "Episodes of what you watch, replies and follows come here.";
+    }
+    VerticalLayout {
+        spacing: 4px;
+        opacity: Social.loading ? 0.5 : 1;
+        animate opacity { duration: Theme.calm; }
+        for n in Social.notes: VerticalLayout {
+            spacing: 4px;
+            if n.day != "": DayMark { text: n.day; }
+            NoteRow { n: n; }
+        }
+    }
+    if Social.loading-more: Loading { label: "More"; }
+}
+
+// ── people ──────────────────────────────────────────────────────────────────
+
+component PersonRow inherits Tap {
+    in property <Person> p;
+    height: 70px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { Social.open-person(root.p.name); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Ringed { p: root.p; size: 46px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.p.name;
+                    color: Theme.ink;
+                    font-size: Theme.t-body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.p.follows-you && root.p.following: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "You follow each other"; }
+                }
+                if root.p.follows-you && !root.p.following: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "Follows you"; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.p.line != "": Text {
+                text: root.p.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        if !root.p.me: VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.p.following ? "Following" : "Follow";
+                icon: root.p.following ? Icons.user-check : Icons.user-plus;
+                kind: root.p.following ? ButtonKind.quiet : ButtonKind.outline;
+                small: true;
+                clicked => { Social.follow(root.p.id); }
+            }
+        }
+    }
+}
+
+component PeopleView inherits VerticalLayout {
+    spacing: Theme.s4;
+    alignment: start;
+    Head {
+        title: "People";
+        line: Social.people-note;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                options: [{ key: "following", label: "You follow" }, { key: "followers", label: "Follow you" }];
+                current: Social.side;
+                picked(k) => { Social.set-side(k); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        SearchBox {
+            width: 250px;
+            placeholder: "Someone's name, for their page";
+            accepted(t) => { Social.open-person(t); }
+        }
+    }
+    if Social.error != "": Trouble { message: Social.error; }
+    if Social.loading && Social.people.length == 0: Loading { label: "Asking AniList"; }
+    if !Social.loading && Social.error == "" && Social.people.length == 0: Empty {
+        icon: Icons.users;
+        title: Social.side == "followers" ? "Nobody follows you yet" : "You don't follow anyone yet";
+        body: "Open someone's page from a post or a thread, and follow them there or here.";
+    }
+    VerticalLayout {
+        spacing: 2px;
+        opacity: Social.loading ? 0.5 : 1;
+        for p in Social.people: PersonRow { p: p; }
+    }
+    if Social.loading-more: Loading { label: "More"; }
+}
+
+// ── the rail ────────────────────────────────────────────────────────────────
+
+component RailItem inherits Tap {
+    in property <string> key;
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> words: true;
+    in property <int> badge;
+    property <bool> on: Social.view == root.key;
+    height: 42px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    clicked => { Social.set-view(root.key); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel-2 : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    // a thread of ink beside where you are
+    Rectangle {
+        x: 0;
+        y: 12px;
+        width: 2px;
+        height: parent.height - 24px;
+        border-radius: 1px;
+        background: Theme.ink;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: Theme.calm; }
+    }
+    HorizontalLayout {
+        padding-left: root.words ? 14px : 0px;
+        padding-right: 10px;
+        spacing: 12px;
+        alignment: root.words ? stretch : center;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 17px;
+                tint: root.on ? Theme.ink : Theme.ink-3;
+            }
+        }
+        if root.words: Text {
+            text: root.label;
+            color: root.on ? Theme.ink : Theme.ink-2;
+            font-size: Theme.t-body;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.words && root.badge > 0: VerticalLayout {
+            alignment: center;
+            Pill { text: root.badge + " new"; tint: Theme.shu; fill: Theme.shu-soft; }
+        }
+    }
+    if !root.words && root.badge > 0: Dot {
+        x: parent.width - 16px;
+        y: 9px;
+        tint: Theme.shu;
+    }
+}
+
+component Rail inherits Rectangle {
+    in property <bool> words;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.rule;
+    }
+    VerticalLayout {
+        width: parent.width - 1px;
+        padding-left: root.words ? 18px : 10px;
+        padding-right: root.words ? 16px : 10px;
+        padding-top: 22px;
+        padding-bottom: 20px + (Player.active && !Player.expanded ? 76px : 0px);
+        spacing: 4px;
+        // you
+        if Social.connected && Social.me.name != "": you := Tap {
+            height: 66px;
+            accessible-role: button;
+            accessible-label: "Your profile";
+            clicked => { Nav.go("user:" + Social.me.name); }
+            Rectangle {
+                x: -8px;
+                width: parent.width + 16px;
+                border-radius: Theme.radius-l;
+                background: you.hovered ? Theme.hover : transparent;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: root.words ? stretch : center;
+                VerticalLayout {
+                    alignment: center;
+                    Ringed { p: Social.me; size: root.words ? 46px : 40px; }
+                }
+                if root.words: VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: Social.me.name;
+                        font-family: Theme.display;
+                        font-size: 19px;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Social.me-line;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-tiny;
+                        wrap: word-wrap;
+                        max-lines: 2;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        if !Social.connected && root.words: VerticalLayout {
+            spacing: 10px;
+            padding-bottom: 8px;
+            Text {
+                text: "Link your AniList account for your circle, your inbox and the people you follow.";
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Link it";
+                    kind: ButtonKind.outline;
+                    small: true;
+                    clicked => { Nav.go("settings:anime"); }
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        if Social.connected: RailItem { key: "circle"; label: "Your circle"; icon: Icons.users; words: root.words; }
+        RailItem { key: "everyone"; label: "Everyone"; icon: Icons.flower-2; words: root.words; }
+        RailItem { key: "forum"; label: "The forum"; icon: Icons.message-square; words: root.words; }
+        if Social.connected: RailItem { key: "inbox"; label: "Inbox"; icon: Icons.bell; words: root.words; badge: Social.unread; }
+        if Social.connected: RailItem { key: "people"; label: "People"; icon: Icons.user-plus; words: root.words; }
+        if root.words && Social.circle.length > 0: VerticalLayout {
+            padding-top: 28px;
+            spacing: 12px;
+            Kicker { text: "PEOPLE YOU FOLLOW"; }
+            FlexboxLayout {
+                spacing-horizontal: 8px;
+                spacing-vertical: 8px;
+                for f in Social.circle: face := Tap {
+                    width: 34px;
+                    height: 34px;
+                    accessible-role: button;
+                    accessible-label: f.name;
+                    clicked => { Social.open-person(f.name); }
+                    Ringed { p: f; size: 34px; opacity: face.hovered ? 0.8 : 1; }
+                }
+            }
+            if Social.circle-count > Social.circle.length: HorizontalLayout {
+                alignment: start;
+                TextLink {
+                    text: "and " + (Social.circle-count - Social.circle.length) + " more";
+                    tint: Theme.ink-3;
+                    clicked => { Social.set-view("people"); }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        if root.words && Social.connected: Text {
+            text: "Likes, replies, posts and follows go to AniList straight away, under your name.";
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// ── the reader ──────────────────────────────────────────────────────────────
+
+// Pictures, one under the other, whole; a press opens one in the browser.
+component Pictures inherits VerticalLayout {
+    in property <[image]> pictures;
+    spacing: 10px;
+    for img[i] in root.pictures: pic := Tap {
+        height: img.width > 0 ? min(420px, max(160px, self.width * img.height / max(1, img.width))) : 220px;
+        accessible-role: button;
+        accessible-label: "The picture, in the browser";
+        clicked => { Social.open-picture(Social.picture-urls[i]); }
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: Theme.sunken;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: img;
+                image-fit: contain;
+            }
+        }
+    }
+}
+
+component OpenPost inherits VerticalLayout {
+    spacing: 16px;
+    HorizontalLayout {
+        spacing: 14px;
+        Ringed { p: Social.post.who; size: 50px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                Who { p: Social.post.who; size: Theme.t-lead; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: Social.post.stamp + (Social.post.kind == "message" ? ", on " + Social.post.to + "'s profile" : "");
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+        }
+    }
+    if Social.post.kind == "list": step := Tap {
+        height: 112px;
+        accessible-role: button;
+        accessible-label: Social.post.show-title;
+        clicked => { Nav.go("title:" + Social.post.show-id); }
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: step.hovered ? Theme.panel-2 : Theme.sunken;
+            animate background { duration: Theme.quick; }
+        }
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 16px;
+            Rectangle {
+                width: 62px;
+                border-radius: 4px;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Social.post.cover;
+                    image-fit: cover;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 5px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Social.post.action;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                }
+                Text {
+                    text: Social.post.show-title;
+                    font-family: Theme.serif;
+                    font-size: 19px;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    if Social.post.kind != "list": StyledText {
+        text: Social.post.body;
+        default-color: Theme.ink;
+        default-font-size: 15.5px;
+        link-color: Theme.ink;
+        link-clicked(l) => { Social.link(l); }
+    }
+    Pictures { pictures: Social.pictures; }
+    HorizontalLayout {
+        spacing: 2px;
+        Small {
+            icon: Social.post.liked ? Icons.heart-fill : Icons.heart;
+            on: Social.post.liked;
+            count: Social.post.likes > 0 ? "" + Social.post.likes : "";
+            label: "Like it";
+            clicked => { Social.like-post(Social.post.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            TextLink {
+                text: "On AniList";
+                tint: Theme.ink-3;
+                clicked => { Act.open-web("https://anilist.co/activity/" + Social.post.id); }
+            }
+        }
+    }
+}
+
+component OpenTopic inherits VerticalLayout {
+    spacing: 16px;
+    if Social.topic.category != "": Kicker { text: Social.topic.category.to-uppercase(); }
+    Text {
+        text: Social.topic.title;
+        font-family: Theme.serif;
+        font-size: 25px;
+        color: Theme.ink;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Ringed { p: Social.topic.who; size: 38px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                Who { p: Social.topic.who; size: Theme.t-small; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: "started it " + Social.topic.started + "  ·  " + Social.topic.views + " have read it";
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+    }
+    if Social.topic.show-title != "": about := Tap {
+        height: 44px;
+        accessible-role: button;
+        accessible-label: Social.topic.show-title;
+        clicked => { Nav.go("title:" + Social.topic.show-id); }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 30px;
+                border-radius: 3px;
+                background: Theme.sunken;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Social.topic.cover;
+                    image-fit: cover;
+                }
+            }
+            Text {
+                text: "About " + Social.topic.show-title;
+                color: about.hovered ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    Rule { }
+    StyledText {
+        text: Social.topic-body;
+        default-color: Theme.ink;
+        default-font-size: 15px;
+        link-color: Theme.ink;
+        link-clicked(l) => { Social.link(l); }
+    }
+    Pictures { pictures: Social.topic-pictures; }
+    HorizontalLayout {
+        spacing: 2px;
+        Small {
+            icon: Social.topic.liked ? Icons.heart-fill : Icons.heart;
+            on: Social.topic.liked;
+            count: Social.topic.likes > 0 ? "" + Social.topic.likes : "";
+            label: "Like it";
+            clicked => { Social.like-topic(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            TextLink {
+                text: "On AniList";
+                tint: Theme.ink-3;
+                clicked => { Act.open-web("https://anilist.co/forum/thread/" + Social.topic.id); }
+            }
+        }
+    }
+}
+
+// A reply, hanging from the thread that runs down the replies; a comment that
+// answers another hangs a step in.
+component ReplyRow inherits Rectangle {
+    in property <Reply> r;
+    property <length> indent: min(root.r.depth, 4) * 24px;
+    height: lay.preferred-height;
+    // the thread
+    Rectangle {
+        x: root.indent + 17px;
+        width: 1px;
+        background: Theme.rule-strong;
+    }
+    lay := HorizontalLayout {
+        padding-left: root.indent;
+        padding-bottom: 20px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 35px;
+                height: 35px;
+                border-radius: 17.5px;
+                background: Theme.panel;
+                Ringed { p: root.r.who; size: 34px; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 7px;
+                Who { p: root.r.who; size: Theme.t-small; }
+                if root.r.op: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "Started it"; }
+                }
+                if root.r.to != "": Text {
+                    text: "to " + root.r.to;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.r.stamp;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+            }
+            StyledText {
+                text: root.r.body;
+                default-color: Theme.ink-2;
+                default-font-size: 14px;
+                link-color: Theme.ink;
+                link-clicked(l) => { Social.link(l); }
+            }
+            if root.r.picture-url != "": pic := Tap {
+                height: 200px;
+                accessible-role: button;
+                accessible-label: "The picture, in the browser";
+                clicked => { Social.open-picture(root.r.picture-url); }
+                Rectangle {
+                    border-radius: Theme.radius-l;
+                    background: Theme.sunken;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.r.picture;
+                        image-fit: contain;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Small {
+                    icon: root.r.liked ? Icons.heart-fill : Icons.heart;
+                    on: root.r.liked;
+                    count: root.r.likes > 0 ? "" + root.r.likes : "";
+                    label: "Like it";
+                    clicked => { Social.like-reply(root.r.id); }
+                }
+                if Social.reading == "topic" && Social.connected && !Social.topic.locked: VerticalLayout {
+                    alignment: center;
+                    TextLink {
+                        text: "Answer";
+                        tint: Theme.ink-3;
+                        clicked => { Social.reply-to(root.r.id); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+component Reader inherits Rectangle {
+    in property <bool> overlay;          // over the list, on a narrow window
+    background: Theme.panel;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.rule;
+    }
+    if Social.reading == "": VerticalLayout {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 40px;
+        width: min(300px, parent.width - 48px);
+        height: self.preferred-height;
+        spacing: 10px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: Icons.message-square; size: 26px; tint: Theme.ink-4; }
+        }
+        Text {
+            text: "Nothing open";
+            font-family: Theme.display;
+            font-size: 22px;
+            color: Theme.ink-2;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Press a post or a thread, and it opens here with everything said under it.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+    if Social.reading != "": VerticalLayout {
+        // a new post or thread opens at its top
+        property <int> opened: Social.reading == "topic" ? Social.topic.id : Social.post.id;
+        changed opened => {
+            sc.viewport-y = 0;
+        }
+        x: 1px;
+        width: parent.width - 1px;
+        height: parent.height;
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 28px;
+            padding-right: 14px;
+            spacing: 10px;
+            Kicker {
+                text: Social.reading == "topic" ? "A THREAD" : Social.post.kind == "list" ? (Social.post.mine ? "A STEP ON YOUR LIST" : "A STEP ON THEIR LIST") : Social.post.kind == "message" ? "A MESSAGE" : "A POST";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if Social.reading == "topic" && Social.connected: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: Social.topic.followed ? "Following" : "Follow the thread";
+                    icon: Icons.bell;
+                    kind: Social.topic.followed ? ButtonKind.soft : ButtonKind.quiet;
+                    small: true;
+                    clicked => { Social.follow-topic(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: root.overlay ? Icons.arrow-left : Icons.close;
+                    label: root.overlay ? "Back to the list" : "Close";
+                    size: 32px;
+                    icon-size: 16px;
+                    clicked => { Social.close-reader(); }
+                }
+            }
+        }
+        Rule { }
+        sc := Scroller {
+            vertical-stretch: 1;
+            near-end => { Social.more-replies(); }
+            VerticalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 24px;
+                padding-bottom: 28px;
+                spacing: 20px;
+                if Social.reading == "post" && Social.post.id > 0: OpenPost { }
+                if Social.reading == "topic" && Social.topic.id > 0: OpenTopic { }
+                if Social.topic-spoilers: HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Show what gives the story away";
+                        icon: Icons.eye;
+                        kind: ButtonKind.outline;
+                        small: true;
+                        clicked => { Social.show-spoilers(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    padding-top: 6px;
+                    Kicker {
+                        text: Social.replies-note.to-uppercase();
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Rectangle { height: 1px; background: Theme.rule; }
+                    }
+                }
+                if Social.reader-error != "": Trouble { message: Social.reader-error; }
+                if Social.replies-loading && Social.replies.length == 0: Loading { label: "Asking AniList"; }
+                VerticalLayout {
+                    spacing: 0;
+                    for r in Social.replies: ReplyRow { r: r; }
+                }
+                if Social.replies-loading && Social.replies.length > 0: Loading { label: "More"; }
+            }
+        }
+        // the answer box, at the foot
+        if Social.connected && !(Social.reading == "topic" && Social.topic.locked): Rectangle {
+            height: box.preferred-height;
+            background: Theme.panel;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.rule;
+            }
+            box := VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                padding-bottom: 14px + (Player.active && !Player.expanded ? 76px : 0px);
+                spacing: 8px;
+                if Social.replying-to != "": HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Answering " + Social.replying-to;
+                        color: Theme.ink-2;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                    }
+                    TextLink {
+                        text: "Not them";
+                        tint: Theme.ink-3;
+                        clicked => { Social.cancel-reply-to(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Writing {
+                    text <=> Social.draft;
+                    placeholder: Social.reading == "topic" ? "Add to the thread" : "Write a reply";
+                    action: "Reply";
+                    preview: Social.draft-preview;
+                    preview-max: 180px;
+                    edited(t) => { Social.preview-edited("reply", t); }
+                    preview-link(l) => { Social.preview-link("reply", l); }
+                    busy: Social.sending;
+                    send(t) => { Social.reply(t); }
+                }
+            }
+        }
+        if Social.reading == "topic" && Social.topic.locked: Text {
+            height: 48px;
+            text: "This thread is closed to new replies.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ── the tab ─────────────────────────────────────────────────────────────────
+
+// The middle column: it scrolls with the page's keys, a little in from its sides.
+component ListPane inherits Scroller {
+    in property <length> side: 36px;
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: Theme.s6;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            @children
+        }
+    }
+}
+
+export component SocialPage inherits Rectangle {
+    in property <length> top;            // where the room's bar ends
+    property <bool> wide: root.width >= 1080px;   // the reader beside the list
+    property <bool> words: root.width >= 860px;   // the rail with its words
+    property <length> rail-width: root.words ? 216px : 64px;
+    property <length> reader-width: root.wide ? clamp(root.width * 0.36, 380px, 540px) : 0px;
+    property <length> list-width: root.width - root.rail-width - root.reader-width;
+    Rail {
+        x: 0;
+        y: root.top;
+        width: root.rail-width;
+        height: root.height - root.top;
+        words: root.words;
+    }
+    Rectangle {
+        x: root.rail-width;
+        y: root.top;
+        width: root.list-width;
+        height: root.height - root.top;
+        ListPane {
+            side: root.list-width > 620px ? 44px : 32px;
+            near-end => { Social.more(); }
+            if Social.view == "circle" || Social.view == "everyone": Stream { }
+            if Social.view == "forum": Forum { }
+            if Social.view == "inbox": Inbox { }
+            if Social.view == "people": PeopleView { }
+        }
+    }
+    if root.wide: Reader {
+        x: root.rail-width + root.list-width;
+        y: root.top;
+        width: root.reader-width;
+        height: root.height - root.top;
+    }
+    if !root.wide && Social.reading != "": Reader {
+        x: root.rail-width;
+        y: root.top;
+        width: root.width - root.rail-width;
+        height: root.height - root.top;
+        overlay: true;
+    }
+}

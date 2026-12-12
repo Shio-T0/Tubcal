@@ -1,0 +1,929 @@
+// Browse: every title on AniList, narrowed by the filters down the right,
+// which stay put while the titles scroll. One drawer of filters is open at a
+// time; a shut one shows what's chosen in it. What's chosen is written out
+// over the results as a line of words, and pressing a word takes it off. With
+// nothing chosen there are a few places to start. It also finds characters,
+// people and studios, chosen from a band of tabs that stays under the bar.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Show, Choice, Nav, Anime, Browse, Drawer, Pick, Face, Studio } from "../data.slint";
+import { Tap, Icon, Button, ButtonKind, Rule, Loading, Trouble, Empty, Segmented, SearchBox, FocusRing, Kicker, Switch, Select, Tabs, Breathing, Scroller, Grain } from "../widgets.slint";
+import { Measure, Page, BandShadow } from "../room.slint";
+import { Cover, PosterGrid, Heading, FaceGrid, FaceTile, TextLink, Track } from "../anime.slint";
+
+// A choice in a drawer: a small pill, filled while it's on.
+component Pickable inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    in property <image> icon;
+    height: 28px;
+    width: lay.preferred-width;
+    accessible-role: checkbox;
+    accessible-checked: root.on;
+    accessible-label: root.text;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.on ? Theme.paper : root.hovered ? Theme.hover : transparent;
+        border-width: 1px;
+        border-color: root.on ? Theme.paper : root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    lay := HorizontalLayout {
+        padding-left: root.icon.width > 0 ? 9px : 12px;
+        padding-right: 12px;
+        spacing: 5px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 12px; tint: root.on ? Theme.paper-ink : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.paper-ink : Theme.ink-2;
+            font-size: 12.5px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A small round button that steps a year.
+component Step inherits Tap {
+    in property <bool> up;
+    width: 28px;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: root.up ? "A year later" : "A year earlier";
+    Rectangle {
+        border-radius: 14px;
+        background: root.hovered ? Theme.hover : transparent;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: 14px; }
+    }
+    Icon { source: root.up ? Icons.plus : Icons.minus; size: 13px; tint: Theme.ink-2; }
+}
+
+// A year you can step: − 2015 +.
+component YearStep inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> year;
+    in property <string> end;            // from | to
+    spacing: 6px;
+    Text {
+        width: 40px;
+        text: root.label;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+    }
+    Step { up: false; clicked => { Browse.step-year(root.end, -1); } }
+    Text {
+        width: 64px;
+        text: root.year > 0 ? root.year : "Any";
+        color: root.year > 0 ? Theme.ink : Theme.ink-4;
+        font-family: Theme.display;
+        font-size: 19px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Step { up: true; clicked => { Browse.step-year(root.end, 1); } }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+// What's inside the open drawer.
+component DrawerBody inherits VerticalLayout {
+    in property <string> key;
+    spacing: 10px;
+    padding-bottom: 18px;
+    // most drawers: their choices, flowing
+    if root.key != "tags" && root.key != "when": FlexboxLayout {
+        spacing-horizontal: 6px;
+        spacing-vertical: 7px;
+        for p in Browse.picks: Pickable {
+            text: p.label;
+            on: p.on;
+            clicked => { Browse.pick(root.key, p.key); }
+        }
+    }
+    // tags: type to find one; what's chosen stays on top
+    if root.key == "tags": VerticalLayout {
+        spacing: 10px;
+        SearchBox {
+            placeholder: "Find a tag";
+            text: Browse.tag-filter;
+            edited(t) => { Browse.set-tag-filter(t); }
+            accepted(t) => {
+                if (Browse.picks.length > 0) {
+                    Browse.pick("tags", Browse.picks[0].key);
+                    Browse.set-tag-filter("");
+                }
+            }
+        }
+        if Browse.chosen-tags.length > 0: FlexboxLayout {
+            spacing-horizontal: 6px;
+            spacing-vertical: 7px;
+            for p in Browse.chosen-tags: Pickable {
+                text: p.label;
+                on: true;
+                icon: Icons.x;
+                clicked => { Browse.pick("tags", p.key); }
+            }
+        }
+        for p[i] in Browse.picks: VerticalLayout {
+            spacing: 0;
+            if i == 0 || Browse.picks[i - 1].group != p.group: Kicker {
+                height: 26px;
+                vertical-alignment: bottom;
+                text: p.group.to-uppercase();
+                font-size: 9.5px;
+                color: Theme.ink-4;
+            }
+            line := Tap {
+                height: 28px;
+                accessible-role: button;
+                accessible-label: p.label;
+                clicked => { Browse.pick("tags", p.key); }
+                Rectangle {
+                    x: -8px;
+                    width: parent.width + 16px;
+                    border-radius: 6px;
+                    background: line.hovered ? Theme.hover : transparent;
+                    animate background { duration: Theme.quick; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: p.label;
+                        color: line.hovered ? Theme.ink : Theme.ink-2;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.plus; size: 13px; tint: Theme.ink-3; opacity: line.hovered ? 1 : 0; }
+                    }
+                }
+            }
+        }
+        if Browse.picks.length == 0 && !Browse.tag-filter.is-empty: Text {
+            text: "No tag by that name.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+        }
+    }
+    // when: a season, and years (the first four choices are the seasons, the
+    // six after them the ranges)
+    if root.key == "when" && Browse.picks.length >= 10: VerticalLayout {
+        spacing: 12px;
+        FlexboxLayout {
+            spacing-horizontal: 6px;
+            spacing-vertical: 7px;
+            for i in 4: Pickable {
+                text: Browse.picks[i].label;
+                on: Browse.picks[i].on;
+                icon: i == 0 ? Icons.snowflake : i == 1 ? Icons.flower-2 : i == 2 ? Icons.sun : Icons.leaf;
+                clicked => { Browse.pick("when", Browse.picks[i].key); }
+            }
+        }
+        Rule { }
+        YearStep { label: "From"; year: Browse.year-from; end: "from"; }
+        YearStep { label: "To"; year: Browse.year-to; end: "to"; }
+        FlexboxLayout {
+            spacing-horizontal: 6px;
+            spacing-vertical: 7px;
+            for i in 6: Pickable {
+                text: Browse.picks[4 + i].label;
+                on: Browse.picks[4 + i].on;
+                clicked => { Browse.pick("when", Browse.picks[4 + i].key); }
+            }
+        }
+    }
+}
+
+// One drawer: its handle (what it is, what's chosen in it), and when it's
+// open, its choices.
+component DrawerRow inherits VerticalLayout {
+    in property <Drawer> d;
+    property <bool> open: Browse.drawer == root.d.key;
+    spacing: 0;
+    handle := Tap {
+        height: 54px;
+        accessible-role: button;
+        accessible-label: root.d.label + ": " + root.d.value;
+        clicked => { Browse.open-drawer(root.d.key); }
+        Rectangle {
+            x: -10px;
+            width: parent.width + 20px;
+            y: 4px;
+            height: parent.height - 8px;
+            border-radius: Theme.radius-l;
+            background: handle.hovered && !root.open ? Theme.hover : transparent;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: handle.has-focus; radius: Theme.radius-l; }
+        }
+        // a thread of ink beside a drawer with something chosen in it
+        Rectangle {
+            x: -10px;
+            y: 17px;
+            width: 2px;
+            height: parent.height - 34px;
+            border-radius: 1px;
+            background: Theme.ink-2;
+            opacity: root.d.set ? 1 : 0;
+            animate opacity { duration: Theme.calm; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Kicker {
+                    text: root.d.label.to-uppercase();
+                    color: root.open || root.d.set ? Theme.ink-2 : Theme.ink-3;
+                }
+                Text {
+                    text: root.d.value;
+                    color: root.d.set ? Theme.ink : Theme.ink-4;
+                    font-size: Theme.t-small;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.chevron-down;
+                    size: 15px;
+                    tint: Theme.ink-3;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-rotation: root.open ? 180deg : 0deg;
+                    animate transform-rotation { duration: Theme.calm; easing: ease-in-out; }
+                }
+            }
+        }
+    }
+    if root.open: DrawerBody { key: root.d.key; }
+    Rule { }
+}
+
+// The column of drawers.
+component Drawers inherits VerticalLayout {
+    spacing: 0;
+    Rule { }
+    for d in Browse.drawers: DrawerRow { d: d; }
+    VerticalLayout {
+        padding-top: 18px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Leave out the little-known";
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch {
+                    on: Browse.hide-obscure;
+                    toggled(on) => { Browse.set-hide-obscure(on); }
+                }
+            }
+        }
+        Text {
+            text: "Titles fewer than 1,000 people have on their lists.";
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// What's chosen, as words. Pressing one takes it off.
+component Word inherits Tap {
+    in property <string> text;
+    in property <bool> first;
+    height: 34px;
+    width: lay.preferred-width;
+    accessible-role: button;
+    accessible-label: "Take off " + root.text;
+    lay := HorizontalLayout {
+        spacing: 12px;
+        if !root.first: Text {
+            text: "·";
+            color: Theme.ink-4;
+            font-family: Theme.display;
+            font-size: 24px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: w.preferred-width;
+            w := Text {
+                text: root.text;
+                color: root.hovered ? Theme.ink-3 : Theme.ink;
+                font-family: Theme.display;
+                font-size: 24px;
+                vertical-alignment: center;
+                animate color { duration: Theme.quick; }
+            }
+            // struck through while you point at it: it's about to go
+            Rectangle {
+                x: 0;
+                y: parent.height / 2 + 1px;
+                height: 1px;
+                width: root.hovered ? parent.width : 0px;
+                background: Theme.ink-3;
+                animate width { duration: Theme.calm; easing: ease-out; }
+            }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: 6px; }
+}
+
+// A place to start from, when nothing is chosen: a line on a short menu.
+component Start inherits Tap {
+    in property <Choice> c;
+    height: 58px;
+    accessible-role: button;
+    accessible-label: root.c.label;
+    clicked => { Browse.preset(root.c.key); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        y: 3px;
+        height: parent.height - 6px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.calm; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Text {
+            text: root.c.label;
+            font-family: Theme.display;
+            font-size: 20px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.c.note;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.arrow-right;
+                size: 15px;
+                tint: Theme.ink-2;
+                opacity: root.hovered ? 1 : 0.25;
+                animate opacity { duration: Theme.calm; }
+            }
+        }
+    }
+    Rule { y: parent.height - 1px; }
+}
+
+component Starts inherits Rectangle {
+    property <length> gap: 44px;
+    property <int> columns: self.width > 640px ? 2 : 1;
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(Browse.presets.length / root.columns);
+    height: root.rows * 58px + 1px;
+    for i in root.columns: Rule {
+        x: i * (root.each + root.gap);
+        y: 0;
+        width: root.each;
+    }
+    for c[i] in Browse.presets: Start {
+        c: c;
+        x: floor(i / root.rows) * (root.each + root.gap);
+        y: 1px + mod(i, root.rows) * 58px;
+        width: root.each;
+    }
+}
+
+// A title with its story, for reading through: the cover, what it is, the
+// first lines.
+component StoryCard inherits Tap {
+    in property <Show> s;
+    height: 214px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { Anime.open(root.s.id); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.calm; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 18px;
+        Cover {
+            width: 124px;
+            source: root.s.cover;
+            hovered: root.hovered;
+            radius: Theme.radius;
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            padding-top: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                Kicker { text: root.s.kicker.to-uppercase(); horizontal-stretch: 1; }
+                if !root.s.mean.is-empty: HorizontalLayout {
+                    spacing: 4px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.star; size: 11px; tint: Theme.gold; }
+                    }
+                    Text { text: root.s.mean; color: Theme.ink-2; font-size: Theme.t-tiny; vertical-alignment: center; }
+                }
+            }
+            name := Text {
+                text: root.s.title;
+                font-family: Theme.display;
+                font-size: 21px;
+                color: Theme.ink;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+            Text {
+                text: root.s.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    y: 2px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    text: root.s.desc;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    // as many lines as there's room for under a title of one line or two
+                    max-lines: name.preferred-height > 34px ? 3 : 5;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: root.s.genres;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.s.status != "": Text {
+                    text: root.s.shelf;
+                    color: root.s.status == "COMPLETED" ? Theme.moss : root.s.status == "PLANNING" ? Theme.mist : Theme.ink-2;
+                    font-size: Theme.t-tiny;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+component StoryGrid inherits Rectangle {
+    in property <[Show]> items;
+    property <length> gap: 16px;
+    property <int> columns: self.width > 980px ? 3 : self.width > 620px ? 2 : 1;
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.rows * 214px + (root.rows - 1) * root.gap);
+    for s[i] in root.items: StoryCard {
+        s: s;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * (214px + root.gap);
+        width: root.each;
+    }
+}
+
+// What the drawers let through, and how it's laid out.
+component Results inherits VerticalLayout {
+    in property <bool> side;             // the filters are down the right
+    spacing: Theme.s5;
+    alignment: start;
+    // what's chosen
+    if !Browse.anything: VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: "Every title on AniList";
+            font-family: Theme.display;
+            font-size: 30px;
+            color: Theme.ink;
+        }
+        Text {
+            text: root.side ? "Narrow it down with the filters on the right, or start from one of these."
+                : "Narrow it down with the filters above, or start from one of these.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+    }
+    if Browse.anything: VerticalLayout {
+        spacing: 4px;
+        FlexboxLayout {
+            spacing-horizontal: 12px;
+            spacing-vertical: 2px;
+            for w[i] in Browse.sentence: Word {
+                text: w.label;
+                first: i == 0;
+                clicked => { Browse.take-off(w.key); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: "Press a word to take it off, or";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            TextLink {
+                text: "start again";
+                size: Theme.t-tiny;
+                tint: Theme.ink-3;
+                clicked => { Browse.clear(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if !Browse.anything: Starts { }
+    // how they're laid out
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: Browse.anything ? 0px : 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: !Browse.anything && Browse.sort == "popular" ? "The most popular, to begin with" : Browse.count-note;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+        }
+        Select {
+            options: Browse.sorts;
+            current: Browse.sort;
+            heading: "In what order";
+            text: root.sort-words(Browse.sort);
+            picked(k) => { Browse.set-sort(k); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                options: [{ key: "covers", label: "Covers" }, { key: "cards", label: "With the story" }];
+                current: Browse.view;
+                picked(k) => { Browse.set-view(k); }
+            }
+        }
+    }
+    if Browse.error != "": Trouble { message: Browse.error; }
+    if Browse.loading && Browse.results.length == 0: Loading { label: "Asking AniList"; }
+    if !Browse.loading && Browse.results.length == 0 && Browse.error == "" && Browse.anything: Empty {
+        icon: Icons.compass;
+        title: "Nothing fits all of that";
+        body: Browse.hide-obscure ? "Take a word off the line above, or let the little-known in with the switch at the foot of the filters." : "Take a word off the line above.";
+    }
+    if Browse.view == "covers": PosterGrid {
+        items: Browse.results;
+        min-tile: 148px;
+        opacity: Browse.loading ? 0.45 : 1;
+        animate opacity { duration: Theme.calm; }
+    }
+    if Browse.view == "cards": StoryGrid {
+        items: Browse.results;
+        opacity: Browse.loading ? 0.45 : 1;
+        animate opacity { duration: Theme.calm; }
+    }
+    if Browse.loading-more: Loading { label: "More"; }
+    pure function sort-words(k: string) -> string {
+        return k == "popular" ? "Most popular"
+            : k == "trending" ? "Trending now"
+            : k == "score" ? "Highest scored"
+            : k == "favourites" ? "Most loved"
+            : k == "newest" ? "Newest first"
+            : k == "oldest" ? "Oldest first"
+            : k == "title" ? "By title"
+            : "Closest to the tags";
+    }
+}
+
+// The titles: what the filters let through. Without room for the filters
+// down the right, they fold into one line over the results.
+component Titles inherits VerticalLayout {
+    in property <bool> narrow;
+    property <bool> drawers-open;
+    spacing: Theme.s5;
+    if root.narrow: fold := Tap {
+        height: 48px;
+        accessible-role: button;
+        accessible-label: "Filters";
+        clicked => { root.drawers-open = !root.drawers-open; }
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: fold.hovered ? Theme.panel-2 : Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: fold.has-focus; radius: Theme.radius-l; }
+        }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.sliders-horizontal; size: 16px; tint: Theme.ink-2; }
+            }
+            Text {
+                text: "Filters";
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Browse.anything ? Browse.sentence.length + " chosen" : "";
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.chevron-down;
+                    size: 15px;
+                    tint: Theme.ink-3;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-rotation: root.drawers-open ? 180deg : 0deg;
+                    animate transform-rotation { duration: Theme.calm; easing: ease-in-out; }
+                }
+            }
+        }
+    }
+    if root.narrow && root.drawers-open: Drawers { }
+    Results { side: !root.narrow; }
+}
+
+// A studio in the finder: its name, a few of its best known behind it.
+component StudioLine inherits Tap {
+    in property <Studio> st;
+    height: 132px;
+    accessible-role: button;
+    accessible-label: root.st.name;
+    clicked => { Nav.go("studio:" + root.st.id); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: Theme.s5;
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.st.name;
+                font-family: Theme.display;
+                font-size: 28px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            Text { text: root.st.line; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; }
+        }
+        // its covers, fanned out a little
+        Rectangle {
+            width: 4 * 52px + 40px;
+            for w[i] in root.st.works: Cover {
+                x: i * 52px;
+                y: (parent.height - self.height) / 2 + (mod(i, 2) == 0 ? -4px : 4px);
+                width: 66px;
+                height: 99px;
+                source: w.cover;
+                radius: Theme.radius;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-offset-y: 2px;
+            }
+        }
+    }
+}
+
+// Faces in a row that runs sideways, on the page's measure.
+component FaceStrip inherits Track {
+    in property <[Face]> items;
+    in property <bool> round;
+    property <length> tile: 112px;
+    count: root.items.length;
+    item-w: root.tile;
+    gap: 22px;
+    height: (root.round ? root.tile : root.tile * 1.4) + 12px + 44px;
+    for f[i] in root.items: FaceTile {
+        f: f;
+        round: root.round;
+        x: i * (root.tile + 22px);
+        width: root.tile;
+    }
+}
+
+// Characters, people or studios.
+component People inherits VerticalLayout {
+    spacing: Theme.s6;
+    if Browse.born-today.length > 0: VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.cake; size: 18px; tint: Theme.ink-3; }
+            }
+            Text {
+                text: "Born on this day";
+                font-family: Theme.display;
+                font-size: 24px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Browse.kind == "characters" ? "As AniList has their birthdays" : "The ages are the ones they turn today";
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                vertical-alignment: bottom;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+        FaceStrip { items: Browse.born-today; round: Browse.kind != "characters"; }
+        Rule { }
+    }
+    Heading {
+        title: Browse.faces-title;
+        note: "Type a name into the search at the top to find someone";
+    }
+    if Browse.error != "": Trouble { message: Browse.error; }
+    if Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0: Loading { label: "Asking AniList"; }
+    if !Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0 && Browse.error == "": Empty {
+        icon: Icons.search;
+        title: "Nobody by that name";
+        body: "AniList knows no one called that. Try the name in its other order, or fewer letters of it.";
+    }
+    if Browse.kind != "studios": FaceGrid {
+        items: Browse.faces;
+        round: Browse.kind != "characters";
+        min-tile: 126px;
+    }
+    if Browse.kind == "studios": VerticalLayout {
+        spacing: 0;
+        for st[i] in Browse.studios: VerticalLayout {
+            if i > 0: Rule { }
+            StudioLine { st: st; }
+        }
+    }
+    if Browse.loading-more: Loading { label: "More"; }
+}
+
+// The way between the four kinds, under the room's bar. It stays put while
+// the page under it scrolls.
+component KindBar inherits Rectangle {
+    in property <length> gutter;
+    height: 58px;
+    background: Theme.panel;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    HorizontalLayout {
+        // pulled left by the tab's own padding, so the first icon lines up with the page
+        padding-left: root.gutter - 14px;
+        padding-right: root.gutter;
+        padding-top: 4px;
+        Tabs {
+            big: true;
+            options: [
+                { key: "titles", label: "Titles", icon: Icons.clapperboard },
+                { key: "characters", label: "Characters", icon: Icons.user },
+                { key: "staff", label: "People", icon: Icons.mic },
+                { key: "studios", label: "Studios", icon: Icons.building },
+            ];
+            current: Browse.kind;
+            picked(k) => { Browse.set-kind(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Browse.loading || Browse.loading-more: Breathing { label: "Asking AniList"; }
+    }
+    Rule { y: parent.height - 1px; background: Theme.rule-strong; }
+}
+
+// The filters, down the right. They stay put while the titles scroll past,
+// and scroll on their own when a long drawer is open.
+component FilterSide inherits Rectangle {
+    background: Theme.panel;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle { x: 0; width: 1px; background: Theme.rule; }
+    Scroller {
+        x: 1px;
+        y: 0;
+        width: parent.width - 1px;
+        height: parent.height;
+        VerticalLayout {
+            padding-left: 30px;
+            padding-right: 30px;
+            padding-top: Theme.s6;
+            padding-bottom: Theme.s6 + 72px;   // room for the player strip
+            spacing: Theme.s4;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.sliders-horizontal; size: 17px; tint: Theme.ink-2; }
+                }
+                Text {
+                    text: "Filters";
+                    font-family: Theme.display;
+                    font-size: 24px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if Browse.anything: VerticalLayout {
+                    alignment: center;
+                    TextLink {
+                        text: "Clear all";
+                        size: Theme.t-small;
+                        tint: Theme.ink-3;
+                        clicked => { Browse.clear(); }
+                    }
+                }
+            }
+            Drawers { }
+        }
+    }
+}
+
+export component BrowsePage inherits Rectangle {
+    in property <length> top;            // where the room's bar ends
+    in property <bool> narrow;           // too narrow for the filters beside the titles
+    property <bool> side: Browse.kind == "titles" && !root.narrow;
+    property <length> side-width: 320px;
+    property <length> page-width: root.side ? root.width - root.side-width : root.width;
+    bar := KindBar {
+        x: 0;
+        y: root.top;
+        width: root.width;
+        gutter: max(Measure.side, (root.page-width - Measure.max) / 2);
+    }
+    Rectangle {
+        x: 0;
+        y: bar.y + bar.height;
+        width: root.width;
+        height: root.height - self.y;
+        Page {
+            x: 0;
+            y: 0;
+            width: root.page-width;
+            height: parent.height;
+            top: Theme.s6;
+            near-end => {
+                if (Browse.more && !Browse.loading-more && !Browse.loading) {
+                    Browse.more-results();
+                }
+            }
+            if Browse.kind == "titles": Titles { narrow: !root.side; }
+            if Browse.kind != "titles": People { }
+        }
+        if root.side: FilterSide {
+            x: root.page-width;
+            y: 0;
+            width: root.side-width;
+            height: parent.height;
+        }
+        BandShadow { }
+    }
+}

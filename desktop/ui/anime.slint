@@ -6,7 +6,7 @@
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Show, Episode, Airing, AirDay, Cast, Anime } from "data.slint";
+import { Show, Episode, Airing, AirDay, Cast, Anime, Nav, Util, Face, Share, Stat } from "data.slint";
 import { Tap, Icon, IconButton, CircleButton, Card, FocusRing, Kicker, Pill, Dot, Rule, Avatar } from "widgets.slint";
 
 // A cover, upright, with a shade at its foot for whatever sits on it.
@@ -511,7 +511,7 @@ export component ShowLine inherits Tap {
     }
 }
 
-// A character and the voice behind it.
+// A character and the voice behind it: each opens its own page.
 export component CastCard inherits Rectangle {
     in property <Cast> c;
     height: 68px;
@@ -522,22 +522,45 @@ export component CastCard inherits Rectangle {
     HorizontalLayout {
         padding: 10px;
         spacing: 12px;
-        Avatar { source: root.c.face; name: root.c.name; size: 48px; }
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
+        who := Tap {
             horizontal-stretch: 1;
-            Text { text: root.c.name; color: Theme.ink; font-size: Theme.t-small; font-weight: 500; overflow: elide; }
-            Kicker { text: root.c.role.to-uppercase(); font-size: 9.5px; }
+            accessible-role: button;
+            accessible-label: root.c.name;
+            clicked => { Nav.go("character:" + root.c.id); }
+            HorizontalLayout {
+                spacing: 12px;
+                Avatar { source: root.c.face; name: root.c.name; size: 48px; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: root.c.name; color: who.hovered ? Theme.ink-2 : Theme.ink; font-size: Theme.t-small; font-weight: 500; overflow: elide; }
+                    Kicker { text: root.c.role.to-uppercase(); font-size: 9.5px; }
+                }
+            }
+            FocusRing { shown: who.has-focus; radius: Theme.radius; }
         }
-        if !root.c.voice.is-empty: VerticalLayout {
-            alignment: center;
-            spacing: 2px;
+        if !root.c.voice.is-empty: voice := Tap {
             horizontal-stretch: 1;
-            Text { text: root.c.voice; color: Theme.ink-2; font-size: Theme.t-small; horizontal-alignment: right; overflow: elide; }
-            Kicker { text: "VOICE"; font-size: 9.5px; horizontal-alignment: right; }
+            accessible-role: button;
+            accessible-label: "The voice: " + root.c.voice;
+            clicked => {
+                if (root.c.voice-id > 0) {
+                    Nav.go("person:" + root.c.voice-id);
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: root.c.voice; color: voice.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; horizontal-alignment: right; overflow: elide; }
+                    Kicker { text: "VOICE"; font-size: 9.5px; horizontal-alignment: right; }
+                }
+                Avatar { source: root.c.voice-face; name: root.c.voice; size: 48px; }
+            }
+            FocusRing { shown: voice.has-focus; radius: Theme.radius; }
         }
-        if !root.c.voice.is-empty: Avatar { source: root.c.voice-face; name: root.c.voice; size: 48px; }
     }
 }
 
@@ -559,9 +582,9 @@ component Paddle inherits Tap {
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 - 20px;
-        width: 38px;
-        height: 38px;
-        border-radius: 19px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
         background: root.hovered ? Theme.paper : Theme.raised;
         border-width: 1px;
         border-color: root.hovered ? Theme.paper : Theme.rule-strong;
@@ -590,6 +613,9 @@ export component Track inherits Rectangle {
     property <length> min-offset: min(0px, root.view-w - root.content-w);
     property <length> page: max(root.step, floor(root.view-w / root.step) * root.step);
     property <length> offset: 0px;
+    // a paddle sits in the gutter, or over the row's edge when there's none
+    // (a row inside a page), always wide enough to hold its whole button
+    property <length> paddle-w: max(root.gutter + 8px, 64px);
     clip: true;
     ta := TouchArea {
         scroll-event(e) => {
@@ -608,7 +634,7 @@ export component Track inherits Rectangle {
         }
         if root.offset < 0px: Paddle {
             x: 0;
-            width: root.gutter + 8px;
+            width: root.paddle-w;
             height: parent.height;
             back: true;
             shown: ta.has-hover;
@@ -616,7 +642,7 @@ export component Track inherits Rectangle {
         }
         if root.offset > root.min-offset: Paddle {
             x: parent.width - self.width;
-            width: root.gutter + 8px;
+            width: root.paddle-w;
             height: parent.height;
             shown: ta.has-hover;
             clicked => { root.offset = max(root.min-offset, root.offset - root.page); }
@@ -891,4 +917,403 @@ export component TopTenRail inherits VerticalLayout {
             }
         }
     }
+}
+
+// ── the room's page furniture ──────────────────────────────────────────────
+
+// How tall the bar across the top is: pages start under it, pictures behind it.
+export global Bar {
+    out property <length> height: 64px;
+}
+
+// ── small pieces ────────────────────────────────────────────────────────────
+
+// A page's own title, under the bar.
+export component PageHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> line;
+    spacing: Theme.s4;
+    VerticalLayout {
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-family: Theme.display;
+            font-size: 40px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+        if !root.line.is-empty: Text {
+            text: root.line;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            overflow: elide;
+        }
+    }
+    @children
+}
+
+// A part's heading on a page.
+export component Heading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 12px;
+    padding-bottom: Theme.s3;
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: 24px;
+        color: Theme.ink;
+        vertical-alignment: bottom;
+    }
+    if !root.note.is-empty: Text {
+        text: root.note;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: bottom;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    if root.note.is-empty: Rectangle { horizontal-stretch: 1; }
+    @children
+}
+
+
+// ── people, and the pages about them ─────────────────────────────────────────
+
+// Where a face leads: a character, a voice (or anyone on a staff), a studio,
+// someone on AniList.
+export global Faces {
+    public pure function route(f: Face) -> string {
+        return f.kind == "character" ? "character:" + f.id
+            : f.kind == "studio" ? "studio:" + f.id
+            : f.kind == "user" ? "user:" + f.name
+            : "person:" + f.id;
+    }
+}
+
+// Someone's picture: upright for a character, round for a person. Their
+// initial stands in when AniList has no picture of them.
+export component Portrait inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <bool> round;
+    in property <bool> hovered;
+    in property <length> radius: Theme.radius-l;
+    border-radius: root.round ? min(self.width, self.height) / 2 : root.radius;
+    clip: true;
+    background: Theme.sunken;
+    if root.source.width == 0: Text {
+        text: Util.initial(root.name);
+        font-family: Theme.display;
+        font-size: min(root.width, root.height) * 0.42;
+        color: Theme.ink-4;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.hovered ? 1.04 : 1;
+        animate transform-scale { duration: Theme.slow; easing: ease-out; }
+    }
+    @children
+}
+
+// Someone you can open: their picture, their name, a line under it.
+export component FaceTile inherits Tap {
+    in property <Face> f;
+    in property <bool> round: root.f.kind != "character";
+    property <length> pic-h: root.round ? root.width : root.width * 1.4;
+    height: root.pic-h + 12px + 44px;
+    accessible-role: button;
+    accessible-label: root.f.name;
+    clicked => { Nav.go(Faces.route(root.f)); }
+    Portrait {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.pic-h;
+        source: root.f.image;
+        name: root.f.name;
+        round: root.round;
+        hovered: root.hovered;
+        FocusRing { shown: root.has-focus; radius: parent.border-radius; }
+    }
+    if root.round: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.pic-h;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.ink-3 : Theme.rule-strong;
+        animate border-color { duration: Theme.calm; }
+    }
+    VerticalLayout {
+        x: 0;
+        y: root.pic-h + 12px;
+        width: root.width;
+        height: 44px;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: root.f.name;
+            color: root.hovered ? Theme.ink : Theme.ink;
+            font-size: 13px;
+            font-weight: 500;
+            horizontal-alignment: root.round ? center : left;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+        if !root.f.line.is-empty: Text {
+            text: root.f.line;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: root.round ? center : left;
+            overflow: elide;
+        }
+    }
+}
+
+// Faces in an even grid across the width.
+export component FaceGrid inherits Rectangle {
+    in property <[Face]> items;
+    in property <length> min-tile: 120px;
+    in property <length> gap: 22px;
+    in property <bool> round;
+    out property <int> columns: max(2, floor((self.width + root.gap) / (root.min-tile + root.gap)));
+    property <length> tile: (self.width - (root.columns - 1) * root.gap) / root.columns;
+    property <length> tile-h: (root.round ? root.tile : root.tile * 1.4) + 12px + 44px;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.rows * root.tile-h + (root.rows - 1) * 22px);
+    for f[i] in root.items: FaceTile {
+        f: f;
+        round: root.round;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + 22px);
+        width: root.tile;
+    }
+}
+
+// Faces in a row that runs sideways.
+export component FaceRail inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <[Face]> items;
+    in property <length> gutter;
+    in property <length> tile: 120px;
+    in property <bool> round;
+    spacing: 14px;
+    RailHead { title: root.title; note: root.note; gutter: root.gutter; }
+    Track {
+        gutter: root.gutter;
+        count: root.items.length;
+        item-w: root.tile;
+        gap: 22px;
+        height: (root.round ? root.tile : root.tile * 1.4) + 12px + 44px;
+        for f[i] in root.items: FaceTile {
+            f: f;
+            round: root.round;
+            x: i * (root.tile + 22px);
+            width: root.tile;
+        }
+    }
+}
+
+// Parts of a whole as thin bars, the largest across the whole width.
+export component BarList inherits VerticalLayout {
+    in property <[Share]> items;
+    in property <length> label-w: 120px;
+    spacing: 7px;
+    for b[i] in root.items: HorizontalLayout {
+        spacing: 14px;
+        height: 20px;
+        Text {
+            width: root.label-w;
+            text: b.label;
+            color: i == 0 ? Theme.ink : Theme.ink-2;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - 1px) / 2;
+                height: 1px;
+                background: Theme.rule;
+            }
+            Rectangle {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                height: 5px;
+                width: max(5px, parent.width * b.share);
+                border-radius: 2.5px;
+                background: i == 0 ? Theme.ink-2 : Theme.ink-3;
+                opacity: i == 0 ? 1 : 0.8;
+                animate width { duration: Theme.slow; easing: ease-out; }
+            }
+        }
+        Text {
+            width: 52px;
+            text: b.value;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The ink a part of a divided strip is drawn in: greys in steps, and the
+// colours that mean something (moss done, mist later, gold scored, shu now).
+export global Tones {
+    public pure function of(t: int) -> color {
+        return t == 0 ? Theme.ink
+            : t == 1 ? Theme.ink-2
+            : t == 2 ? Theme.ink-3
+            : t == 3 ? Theme.ink-4
+            : t == 4 ? Theme.moss
+            : t == 5 ? Theme.mist
+            : t == 6 ? Theme.gold
+            : t == 7 ? Theme.shu
+            : Theme.rule-strong;
+    }
+}
+
+// A whole, divided: one strip in panels like a screen, with the key under it.
+export component Divided inherits VerticalLayout {
+    in property <[Share]> items;
+    in property <length> strip-h: 10px;
+    spacing: 12px;
+    Rectangle {
+        height: root.strip-h;
+        HorizontalLayout {
+            spacing: 2px;
+            for s[i] in root.items: Rectangle {
+                horizontal-stretch: max(0.001, s.share);
+                min-width: 3px;
+                border-radius: i == 0 || i == root.items.length - 1 ? root.strip-h / 2 : 1px;
+                background: Tones.of(s.tone);
+                opacity: 0.85;
+            }
+        }
+    }
+    FlexboxLayout {
+        spacing-horizontal: 18px;
+        spacing-vertical: 6px;
+        for s in root.items: HorizontalLayout {
+            spacing: 7px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 8px; height: 8px; border-radius: 2px; background: Tones.of(s.tone); opacity: 0.85; }
+            }
+            Text { text: s.label; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+            Text { text: s.value; color: Theme.ink-4; font-size: Theme.t-small; vertical-alignment: center; }
+        }
+    }
+}
+
+// Facts as a placard: a small label over each, ruled apart.
+export component Placard inherits VerticalLayout {
+    in property <[Stat]> rows;
+    in property <bool> centred;
+    spacing: 0;
+    for r[i] in root.rows: VerticalLayout {
+        spacing: 0;
+        if i > 0: Rule { }
+        VerticalLayout {
+            padding-top: 11px;
+            padding-bottom: 11px;
+            spacing: 3px;
+            Kicker {
+                text: r.label.to-uppercase();
+                font-size: 9.5px;
+                color: Theme.ink-4;
+                horizontal-alignment: root.centred ? center : left;
+            }
+            Text {
+                text: r.value;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+                horizontal-alignment: root.centred ? center : left;
+            }
+        }
+    }
+}
+
+// A heart: in your AniList favourites or not.
+export component HeartButton inherits Tap {
+    in property <bool> on;
+    in property <bool> busy;
+    in property <length> size: 44px;
+    width: root.size;
+    height: root.size;
+    accessible-role: button;
+    accessible-label: root.on ? "In your favourites on AniList" : "Add to your favourites on AniList";
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.on ? Theme.shu-soft : root.hovered ? Theme.hover : transparent;
+        border-width: 1px;
+        border-color: root.on ? Theme.shu.transparentize(60%) : root.hovered ? Theme.ink-3 : Theme.rule-strong;
+        animate background, border-color { duration: Theme.calm; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    Icon {
+        source: root.on ? Icons.heart-fill : Icons.heart;
+        size: root.size * 0.4;
+        tint: root.on ? Theme.shu : root.hovered ? Theme.ink : Theme.ink-2;
+        opacity: root.busy ? 0.4 + 0.4 * sin(animation-tick() * 360deg / 1.4s) : 1;
+    }
+}
+
+// Words you can press, underlined while you point at them.
+export component TextLink inherits Tap {
+    in property <string> text;
+    in property <color> tint: Theme.ink;
+    in property <length> size: Theme.t-small;
+    in property <int> weight: 400;
+    in property <string> family: Theme.sans;
+    width: t.preferred-width;
+    height: t.preferred-height + 2px;
+    accessible-role: button;
+    accessible-label: root.text;
+    t := Text {
+        y: 0;
+        text: root.text;
+        color: root.tint;
+        font-size: root.size;
+        font-weight: root.weight;
+        font-family: root.family;
+    }
+    Rectangle {
+        y: t.preferred-height;
+        height: 1px;
+        background: root.tint;
+        opacity: root.hovered ? 0.6 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+}
+
+// The season a title came out in, with its mark.
+export component SeasonMark inherits HorizontalLayout {
+    in property <string> season;         // WINTER | SPRING | SUMMER | FALL
+    in property <string> text;
+    in property <color> tint: Theme.ink-3;
+    spacing: 5px;
+    if root.season != "": VerticalLayout {
+        alignment: center;
+        Icon {
+            size: 12px;
+            tint: root.tint;
+            source: root.season == "WINTER" ? Icons.snowflake : root.season == "SPRING" ? Icons.flower-2 : root.season == "SUMMER" ? Icons.sun : Icons.leaf;
+        }
+    }
+    Text { text: root.text; color: root.tint; font-size: Theme.t-tiny; vertical-alignment: center; overflow: elide; }
 }

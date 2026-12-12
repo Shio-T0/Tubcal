@@ -5,67 +5,15 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Show, Choice, Nav, Act, AppState, Anime, TitleView } from "../data.slint";
+import { Show, Choice, Nav, Act, AppState, Anime, TitleView, Browse, StudioView, Social } from "../data.slint";
 import { Tap, Icon, Button, ButtonKind, Avatar, Rule, Loading, Trouble, Empty, Chip, Segmented, SearchBox, BackLink, FocusRing, Kicker, Pill, Card, CircleButton, Figures, Ghost, Breathing, WeekChart, Tabs, ChoiceList, Grain } from "../widgets.slint";
 import { Measure, Page, WidePage } from "../room.slint";
-import { Cover, Tape, PosterGrid, EpisodeRow, SlipGrid, ShowLine, CastCard, PosterRail, WideRail, TopTenRail } from "../anime.slint";
-
-// How tall the bar across the top is: pages start under it, pictures behind it.
-global Bar {
-    out property <length> height: 64px;
-}
-
-// ── small pieces ────────────────────────────────────────────────────────────
-
-// A page's own title, under the bar.
-component PageHead inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> line;
-    spacing: Theme.s4;
-    VerticalLayout {
-        spacing: 4px;
-        horizontal-stretch: 1;
-        Text {
-            text: root.title;
-            font-family: Theme.display;
-            font-size: 40px;
-            color: Theme.ink;
-            overflow: elide;
-        }
-        if !root.line.is-empty: Text {
-            text: root.line;
-            color: Theme.ink-3;
-            font-size: Theme.t-small;
-            overflow: elide;
-        }
-    }
-    @children
-}
-
-// A part's heading on a page.
-component Heading inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> note;
-    spacing: 12px;
-    padding-bottom: Theme.s3;
-    Text {
-        text: root.title;
-        font-family: Theme.display;
-        font-size: 24px;
-        color: Theme.ink;
-        vertical-alignment: bottom;
-    }
-    if !root.note.is-empty: Text {
-        text: root.note;
-        color: Theme.ink-3;
-        font-size: Theme.t-small;
-        vertical-alignment: bottom;
-        horizontal-stretch: 1;
-        overflow: elide;
-    }
-    if root.note.is-empty: Rectangle { horizontal-stretch: 1; }
-    @children
-}
+import { BrowsePage } from "browse.slint";
+import { CharacterPage, PersonPage } from "people.slint";
+import { StudioPage } from "studio.slint";
+import { ProfilePage } from "profile.slint";
+import { SocialPage } from "social.slint";
+import { Cover, Tape, PosterGrid, EpisodeRow, SlipGrid, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink } from "../anime.slint";
 
 // ── the bar across the top ──────────────────────────────────────────────────
 
@@ -77,6 +25,8 @@ component TopNav inherits Rectangle {
         { key: "anime-week", label: "This week", note: Anime.today-count > 0 ? "\{Anime.today-count} today" : "" },
         { key: "anime-season", label: "Seasons" },
         { key: "anime-list", label: "My list" },
+        { key: "anime-browse", label: "Browse" },
+        { key: "anime-social", label: "Social", note: Social.unread > 0 ? "\{Social.unread} new" : "" },
     ];
     property <int> focus-tick: Anime.focus-search;
     changed focus-tick => {
@@ -85,10 +35,13 @@ component TopNav inherits Rectangle {
     // the bar stays from page to page: a page you open doesn't type into it
     property <string> page: Nav.page;
     changed page => {
-        if (root.page != "anime-search") {
+        if (root.page != "anime-browse") {
             search.blur-it();
         }
     }
+    // on a narrow window the room's name goes, and the search box waits as
+    // its icon until it's wanted
+    property <bool> narrow: root.width < 1180px;
     height: Bar.height;
     Rectangle {
         background: Theme.bg;
@@ -104,12 +57,21 @@ component TopNav inherits Rectangle {
         padding-left: root.gutter;
         padding-right: root.gutter;
         spacing: Theme.s5;
-        Text {
+        if !root.narrow: Text {
             text: "Anime";
             font-family: Theme.display;
             font-size: 26px;
             color: Theme.ink;
             vertical-alignment: center;
+        }
+        // a hairline between the room's name and its tabs
+        if !root.narrow: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1px;
+                height: 22px;
+                background: Theme.rule-strong;
+            }
         }
         VerticalLayout {
             alignment: center;
@@ -123,13 +85,20 @@ component TopNav inherits Rectangle {
             }
         }
         Rectangle { horizontal-stretch: 1; }
-        if Anime.refreshing: Breathing { label: "Refreshing"; }
+        if Anime.refreshing && !root.narrow: Breathing { label: "Refreshing"; }
         VerticalLayout {
             alignment: center;
+            Rectangle {
+            width: search.width;
+            height: search.height;
             search := SearchBox {
-                width: self.focused || !Anime.query.is-empty ? 320px : 240px;
-                placeholder: "Search anime";
-                hint-key: "/";
+                x: 0;
+                y: 0;
+                width: self.focused || !Anime.query.is-empty ? (root.narrow ? 220px : 320px) : root.narrow ? 44px : 240px;
+                hint-key: root.narrow ? "" : "/";
+                placeholder: Nav.page != "anime-browse" || Browse.kind == "titles" ? "Search anime"
+                    : Browse.kind == "characters" ? "Search characters"
+                    : Browse.kind == "studios" ? "Search studios" : "Search people";
                 text <=> Anime.query;
                 animate width { duration: Theme.calm; easing: ease-out; }
                 accepted(t) => { Anime.search(t); }
@@ -138,6 +107,12 @@ component TopNav inherits Rectangle {
                         Anime.search("");
                     }
                 }
+            }
+            // folded to its icon: a press opens it
+            if root.narrow && !search.focused && Anime.query.is-empty: TouchArea {
+                mouse-cursor: pointer;
+                clicked => { search.focus-it(); }
+            }
             }
         }
         VerticalLayout {
@@ -156,8 +131,8 @@ component TopNav inherits Rectangle {
                 width: 36px;
                 height: 36px;
                 accessible-role: button;
-                accessible-label: Anime.viewer + " on AniList";
-                clicked => { Act.open-web("https://anilist.co/user/" + Anime.viewer); }
+                accessible-label: "Your profile";
+                clicked => { Nav.go("user:" + Anime.viewer); }
                 Rectangle {
                     border-radius: 18px;
                     border-width: 2px;
@@ -784,106 +759,6 @@ component Library inherits VerticalLayout {
     }
 }
 
-// ── search, and browsing by genre ───────────────────────────────────────────
-
-component GenreTile inherits Tap {
-    in property <string> text;
-    in property <bool> on;
-    height: 64px;
-    accessible-role: button;
-    accessible-label: root.text;
-    Rectangle {
-        border-radius: Theme.radius-l;
-        background: root.on ? Theme.paper : root.hovered ? Theme.panel-2 : Theme.panel;
-        border-width: 1px;
-        border-color: root.on ? Theme.paper : root.hovered ? Theme.rule-strong : Theme.rule;
-        animate background { duration: Theme.quick; }
-        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
-    }
-    Text {
-        x: 16px;
-        width: parent.width - 32px;
-        text: root.text;
-        font-family: Theme.display;
-        font-size: 19px;
-        color: root.on ? Theme.paper-ink : Theme.ink;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component GenreGrid inherits Rectangle {
-    property <length> gap: 10px;
-    property <int> columns: max(2, floor((self.width + self.gap) / (170px + self.gap)));
-    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
-    property <int> rows: ceil(Anime.genres.length / root.columns);
-    height: max(0px, root.rows * 64px + (root.rows - 1) * root.gap);
-    for g[i] in Anime.genres: GenreTile {
-        text: g.label;
-        on: g.key == Anime.genre;
-        x: mod(i, root.columns) * (root.each + root.gap);
-        y: floor(i / root.columns) * (64px + root.gap);
-        width: root.each;
-        clicked => { Anime.pick-genre(g.key); }
-    }
-}
-
-component Find inherits VerticalLayout {
-    spacing: Theme.s6;
-    PageHead {
-        title: !Anime.searched.is-empty ? "“" + Anime.searched + "”" : !Anime.genre.is-empty ? Anime.genre : "Browse";
-        line: !Anime.searched.is-empty ? "Titles on AniList by that name."
-            : !Anime.genre.is-empty ? "The most popular of the kind. Pick it again to go back."
-            : "Search by title in the bar above, or pick a genre.";
-        if !Anime.searched.is-empty || !Anime.genre.is-empty: VerticalLayout {
-            alignment: center;
-            Button {
-                text: "Back to browsing";
-                icon: Icons.arrow-left;
-                kind: ButtonKind.outline;
-                clicked => {
-                    if (!Anime.genre.is-empty) {
-                        Anime.pick-genre(Anime.genre);
-                    } else {
-                        Anime.query = "";
-                        Anime.search("");
-                    }
-                }
-            }
-        }
-    }
-    if Anime.search-error != "": Trouble { message: Anime.search-error; }
-    if Anime.searched.is-empty && Anime.genre.is-empty: VerticalLayout {
-        Heading { title: "Genres"; }
-        GenreGrid { }
-    }
-    if Anime.searched.is-empty && Anime.genre.is-empty: VerticalLayout {
-        Heading { title: "Trending now"; note: "What people on AniList are watching this week"; }
-        if Anime.trending.length == 0: Loading { label: "Reading what's trending"; }
-        PosterGrid { items: Anime.trending; }
-    }
-    if !Anime.searched.is-empty || !Anime.genre.is-empty: VerticalLayout {
-        spacing: Theme.s5;
-        if Anime.searching && Anime.results.length == 0: Loading { label: "Asking AniList"; }
-        if !Anime.searching && Anime.results.length == 0 && !Anime.searched.is-empty && Anime.search-error == "": Empty {
-            icon: Icons.search;
-            title: "Nothing by that name";
-            body: "AniList found no anime called “" + Anime.searched + "”. Try its Japanese or English title.";
-        }
-        PosterGrid { items: Anime.results; }
-        if Anime.results-more: HorizontalLayout {
-            alignment: center;
-            Button {
-                text: Anime.searching-more ? "Loading" : "More";
-                busy: Anime.searching-more;
-                kind: ButtonKind.outline;
-                caps: true;
-                clicked => { Anime.more-results(); }
-            }
-        }
-    }
-}
-
 // ── a title ─────────────────────────────────────────────────────────────────
 
 // Which shelf it's on, as a menu under the list button.
@@ -1235,12 +1110,22 @@ component FactsCard inherits Card {
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
             }
-            Text {
+            if f.label != "Studio" || TitleView.studios.length == 0: Text {
                 text: f.value;
                 color: Theme.ink;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
+            }
+            // the studios open their own pages
+            if f.label == "Studio" && TitleView.studios.length > 0: FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing-horizontal: 10px;
+                spacing-vertical: 2px;
+                for st in TitleView.studios: TextLink {
+                    text: st.label;
+                    clicked => { Nav.go("studio:" + st.key); }
+                }
             }
         }
     }
@@ -1446,16 +1331,24 @@ export component AnimeRoom inherits Rectangle {
         top: Bar.height + Theme.s6;
         Library { }
     }
-    if Nav.page == "anime-search": Page {
-        top: Bar.height + Theme.s6;
-        Find { }
+    if Nav.page == "anime-browse": BrowsePage {
+        top: Bar.height;
+        narrow: root.width < 1000px;
+    }
+    if Nav.page == "anime-social": SocialPage {
+        top: Bar.height;
+    }
+    if Nav.page == "title": TitlePage { }
+    if Nav.page == "character": CharacterPage { }
+    if Nav.page == "person": PersonPage { }
+    if Nav.page == "studio": StudioPage {
         near-end => {
-            if (Anime.results-more && !Anime.searching-more && !Anime.searching) {
-                Anime.more-results();
+            if (StudioView.more && !StudioView.loading-more) {
+                StudioView.more-works();
             }
         }
     }
-    if Nav.page == "title": TitlePage { }
+    if Nav.page == "user": ProfilePage { }
     TopNav {
         y: 0;
         gutter: root.gutter;

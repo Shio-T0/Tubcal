@@ -3,7 +3,7 @@
 //! written as Markdown for Slint's StyledText; nothing from the page is ever
 //! taken as markup: every character of it is escaped first.
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if matches!(c, '\\' | '*' | '_' | '[' | ']' | '(' | ')' | '#' | '<' | '>' | '`' | '~' | '!' | '|' | '&' | '+' | '-' | '.') {

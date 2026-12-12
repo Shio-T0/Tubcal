@@ -1,0 +1,315 @@
+// Someone on AniList, yours from the face in the bar. Their banner hangs at
+// the top like a shop curtain, cut into panels; their picture sits under it.
+// Then a ledger of their numbers down one side and how their watching
+// divides up on the other, their favourites in rows, and for you, what you
+// finished month by month and year by year.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Act, Anime, ProfileView, Stat, Share, WeekDay, Face } from "../data.slint";
+import { Tap, Icon, Rule, Loading, Trouble, Kicker, BackLink, Avatar, Grain, CircleButton } from "../widgets.slint";
+import { WidePage } from "../room.slint";
+import { BarList, Divided, PosterRail, FaceRail, TextLink, Bar, Heading } from "../anime.slint";
+
+// The banner as a curtain: a rod, and the picture cut into hanging panels.
+component Curtain inherits Rectangle {
+    in property <length> gutter;
+    property <int> panels: root.width > 1100px ? 5 : 4;
+    property <length> gap: 7px;
+    property <length> span: root.width - 2 * root.gutter;
+    property <length> each: (root.span - (root.panels - 1) * root.gap) / root.panels;
+    property <length> drop: 200px;
+    height: 12px + root.drop;
+    // the rod
+    Rectangle {
+        x: root.gutter - 16px;
+        y: 0;
+        width: root.span + 32px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.ink-3;
+    }
+    for i in root.panels: Rectangle {
+        x: root.gutter + i * (root.each + root.gap);
+        y: 6px;
+        width: root.each;
+        height: root.drop;
+        clip: true;
+        border-bottom-left-radius: 3px;
+        border-bottom-right-radius: 3px;
+        background: Theme.panel-2;
+        // without a banner, the cloth takes their colour
+        Rectangle { background: ProfileView.tint; opacity: ProfileView.banner.width > 0 ? 0 : 0.35; }
+        Image {
+            x: -i * (root.each + root.gap);
+            y: 0;
+            width: root.span;
+            height: root.drop;
+            source: ProfileView.banner;
+            image-fit: cover;
+            opacity: 0.9;
+        }
+        // the loop the panel hangs by
+        Rectangle { y: 0; height: 12px; background: Theme.bg.transparentize(55%); }
+        Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    }
+}
+
+// Titles finished, a bar each month or year, the count over it.
+component Tally inherits Rectangle {
+    in property <[WeekDay]> items;
+    in property <length> bars: 76px;
+    height: 18px + root.bars + 22px;
+    HorizontalLayout {
+        spacing: 8px;
+        for d in root.items: VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                height: 14px;
+                text: d.count > 0 ? d.count : "";
+                color: d.today ? Theme.ink : Theme.ink-3;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: root.bars;
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: d.count > 0 ? max(3px, parent.height * d.share) : 1px;
+                    border-radius: 2px;
+                    background: d.today ? Theme.ink-2 : d.count > 0 ? Theme.ink-3 : Theme.rule-strong;
+                    opacity: d.today ? 1 : 0.7;
+                    animate height { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+            Text {
+                text: d.label;
+                color: d.today ? Theme.ink : Theme.ink-4;
+                font-size: Theme.t-tiny;
+                font-weight: d.today ? 600 : 400;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+// Their numbers, one under another.
+component Ledger inherits VerticalLayout {
+    in property <[Stat]> rows;
+    spacing: 0;
+    for r[i] in root.rows: VerticalLayout {
+        spacing: 0;
+        if i > 0: Rule { }
+        HorizontalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            Text {
+                text: r.value;
+                font-family: Theme.display;
+                font-size: 34px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            Kicker {
+                text: r.label.to-uppercase();
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
+component Part inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 10px;
+        Kicker { text: root.title.to-uppercase(); }
+        Text {
+            text: root.note;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    @children
+}
+
+export component ProfilePage inherits WidePage {
+    property <length> face: 112px;
+    VerticalLayout {
+        padding-top: Bar.height + 18px;
+        spacing: 0;
+        Rectangle {
+            height: curtain.height + root.face / 2 + 36px;
+            curtain := Curtain { x: 0; y: 0; width: parent.width; gutter: root.gutter; }
+            // their picture, under the curtain
+            Rectangle {
+                x: root.gutter + 26px;
+                y: curtain.height - root.face / 2 - 6px;
+                width: root.face + 10px;
+                height: root.face + 10px;
+                border-radius: self.width / 2;
+                background: Theme.bg;
+                Avatar {
+                    x: 5px;
+                    y: 5px;
+                    source: ProfileView.avatar;
+                    name: ProfileView.name;
+                    size: root.face;
+                }
+            }
+            VerticalLayout {
+                x: root.gutter + 26px + root.face + 32px;
+                y: curtain.height + 14px;
+                width: parent.width - self.x - root.gutter;
+                height: self.preferred-height;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: Theme.s4;
+                    Text {
+                        text: ProfileView.name;
+                        font-family: Theme.display;
+                        font-size: 42px;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if !ProfileView.web.is-empty: VerticalLayout {
+                        alignment: center;
+                        CircleButton {
+                            size: 40px;
+                            filled: false;
+                            icon: Icons.external-link;
+                            label: "Open on AniList";
+                            clicked => { Act.open-web(ProfileView.web); }
+                        }
+                    }
+                }
+                Text {
+                    text: ProfileView.since + (ProfileView.once.is-empty ? "" : "  ·  " + ProfileView.once) + (ProfileView.follows.is-empty ? "" : "  ·  " + ProfileView.follows);
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    if ProfileView.error != "": HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        Trouble { message: ProfileView.error; }
+    }
+    if ProfileView.loading && ProfileView.figures.length == 0: Loading { label: "Reading their profile"; }
+    if ProfileView.figures.length > 0: HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s8;
+        // the ledger, and what they say of themselves
+        VerticalLayout {
+            width: 300px;
+            spacing: Theme.s5;
+            alignment: start;
+            VerticalLayout {
+                Rule { background: Theme.rule-strong; }
+                Ledger { rows: ProfileView.figures; }
+                Rule { background: Theme.rule-strong; }
+            }
+            if !ProfileView.spread.is-empty: Text {
+                text: ProfileView.spread;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            if !ProfileView.about-empty: VerticalLayout {
+                spacing: 10px;
+                padding-top: Theme.s3;
+                Kicker { text: ProfileView.me ? "ABOUT YOU" : "ABOUT THEM"; }
+                StyledText {
+                    text: ProfileView.about;
+                    default-color: Theme.ink-2;
+                    default-font-size: Theme.t-small;
+                    link-color: Theme.ink;
+                    link-clicked(l) => { ProfileView.link(l); }
+                }
+            }
+        }
+        // how their watching divides up
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s6;
+            alignment: start;
+            if ProfileView.genres.length > 0: Part {
+                title: "What they watch most";
+                note: "Titles of each genre on their list";
+                BarList { items: ProfileView.genres; label-w: 130px; }
+            }
+            if ProfileView.shelves.length > 0: Part {
+                title: "How the list is divided";
+                Divided { items: ProfileView.shelves; strip-h: 12px; }
+            }
+            if ProfileView.formats.length > 0: Part {
+                title: "In what form";
+                Divided { items: ProfileView.formats; strip-h: 8px; }
+            }
+            if ProfileView.months.length > 0: Part {
+                title: "Finished this year";
+                note: ProfileView.months-note;
+                Tally { items: ProfileView.months; }
+            }
+            if ProfileView.years.length > 0: Part {
+                title: "Finished, year by year";
+                note: ProfileView.years-note;
+                Tally { items: ProfileView.years; bars: 56px; }
+            }
+        }
+    }
+    if ProfileView.watching.length > 0: PosterRail {
+        title: "Watching now";
+        note: ProfileView.watching.length + " on the go";
+        items: ProfileView.watching;
+        gutter: root.gutter;
+        tile: 150px;
+    }
+    if ProfileView.favourites.length > 0: PosterRail {
+        title: "Favourite titles";
+        items: ProfileView.favourites;
+        gutter: root.gutter;
+        tile: 150px;
+    }
+    if ProfileView.characters.length > 0: FaceRail {
+        title: "Favourite characters";
+        items: ProfileView.characters;
+        gutter: root.gutter;
+        tile: 116px;
+    }
+    if ProfileView.people.length > 0: FaceRail {
+        title: "Favourite people";
+        items: ProfileView.people;
+        gutter: root.gutter;
+        tile: 110px;
+        round: true;
+    }
+    if ProfileView.studios.length > 0: VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: 12px;
+        Heading { title: "Favourite studios"; }
+        FlexboxLayout {
+            spacing-horizontal: 22px;
+            spacing-vertical: 8px;
+            for f in ProfileView.studios: TextLink {
+                text: f.name;
+                family: Theme.display;
+                size: 24px;
+                tint: Theme.ink-2;
+                clicked => { Nav.go("studio:" + f.id); }
+            }
+        }
+    }
+}

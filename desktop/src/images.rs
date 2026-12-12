@@ -40,7 +40,9 @@ type Target = Box<dyn Fn(&str, &Image) -> bool>;
 thread_local! {
     static MEM: RefCell<(HashMap<String, Image>, VecDeque<String>)> = RefCell::new((HashMap::new(), VecDeque::new()));
     static PENDING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    static FAILED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    // pictures that couldn't be had, and when: asked again after a while,
+    // since most failures pass (a slow host, too many at once)
+    static FAILED: RefCell<HashMap<String, std::time::Instant>> = RefCell::new(HashMap::new());
     static TARGETS: RefCell<Vec<Target>> = RefCell::new(Vec::new());
 }
 
@@ -105,7 +107,7 @@ pub fn when_or(url: &str, size: Size, f: impl Fn(Image) + 'static, fallback: imp
         f(img);
         return;
     }
-    if FAILED.with(|x| x.borrow().contains(url)) {
+    if failed(url) {
         fallback();
         return;
     }
@@ -156,8 +158,13 @@ fn arrived(url: &str, img: Image) {
     });
 }
 
+/// It couldn't be had a moment ago.
+fn failed(url: &str) -> bool {
+    FAILED.with(|f| f.borrow().get(url).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(120)))
+}
+
 fn fetch(url: &str, size: Size, fallback: Option<Box<dyn FnOnce()>>) {
-    if FAILED.with(|f| f.borrow().contains(url)) {
+    if failed(url) {
         if let Some(fb) = fallback {
             fb();
         }
@@ -181,7 +188,7 @@ fn fetch(url: &str, size: Size, fallback: Option<Box<dyn FnOnce()>>) {
             }
             Err(url) => {
                 PENDING.with(|p| p.borrow_mut().remove(&url));
-                FAILED.with(|f| f.borrow_mut().insert(url.clone()));
+                FAILED.with(|f| f.borrow_mut().insert(url.clone(), std::time::Instant::now()));
                 if let Some(fb) = FALLBACKS.with(|f| f.borrow_mut().remove(&url)) {
                     fb();
                 }

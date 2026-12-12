@@ -8,7 +8,15 @@
 //! whenever a part arrives or something you did changes what they show (a
 //! change to your list is shown at once and put back if AniList refuses it).
 
+mod browse;
+mod html;
+mod markup;
+mod md;
+mod people;
+mod profile;
+mod social;
 pub mod shape;
+mod studio;
 mod title;
 pub mod watching;
 
@@ -60,14 +68,6 @@ struct Data {
     list_sort: String,
     list_view: String,
     list_filter: String,
-    // search and genres
-    search_token: u64,
-    searched: String,
-    genre: String,
-    results: Vec<Value>,
-    results_page: i64,
-    results_more: bool,
-    genres: Vec<String>,
     trending: Vec<Value>,
     // what comes next after what you finished
     sequels: Vec<Value>,
@@ -182,12 +182,16 @@ pub fn init() {
         with(|d| d.list_filter = f.to_string());
         build_list();
     });
-    an.on_search(|q| search(q.trim()));
-    an.on_pick_genre(|g| pick_genre(&g));
-    an.on_more_results(more_results);
+    an.on_search(|q| browse::search(q.trim()));
+    an.on_pick_genre(|g| browse::genre(&g));
 
     title::init();
     watching::init();
+    browse::init();
+    people::init();
+    studio::init();
+    social::init();
+    profile::init();
 }
 
 fn remember_view() {
@@ -206,6 +210,7 @@ pub fn start() {
 /// AniList was linked or unlinked in Settings: read the list again.
 pub fn account_changed() {
     refresh();
+    social::account_changed();
 }
 
 fn refresh() {
@@ -253,19 +258,29 @@ pub fn show(route: &str, again: bool) {
                 load_season();
             }
         }
-        "anime-search" => {
-            load_genres();
-            load_trending();
-            let an = a();
-            if an.get_searched().is_empty() && with(|d| d.genre.is_empty()) {
-                an.set_focus_search(an.get_focus_search() + 1);
-            }
-        }
+        "anime-browse" => browse::show(again),
+        "anime-social" => social::show(again),
         "title" => {
             if let Ok(id) = arg.parse::<i64>() {
                 title::open(id, again);
             }
         }
+        "character" => {
+            if let Ok(id) = arg.parse::<i64>() {
+                people::open_character(id, again);
+            }
+        }
+        "person" => {
+            if let Ok(id) = arg.parse::<i64>() {
+                people::open_person(id, again);
+            }
+        }
+        "studio" => {
+            if let Ok(id) = arg.parse::<i64>() {
+                studio::open(id, again);
+            }
+        }
+        "user" => profile::open(arg, again),
         _ => {}
     }
 }
@@ -318,6 +333,7 @@ fn load_list(quiet: bool) {
         }
         build_all();
         title::list_changed();
+        social::viewer_known();
     });
 }
 
@@ -369,7 +385,7 @@ fn watch_of(m: &Value) -> (String, Watch, Value) {
 // ── a title as the interface shows it ───────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq)]
-enum Ctx {
+pub(crate) enum Ctx {
     Feature,
     Going,
     Stalled,
@@ -379,6 +395,8 @@ enum Ctx {
     Season,
     Plan,
     Row,
+    Card, // a result with its story: Browse's cards
+    Work, // a studio's: when it came out, and its score
 }
 
 fn minutes(m: i64) -> String {
@@ -428,7 +446,7 @@ fn airing_line(w: &Watch) -> String {
     if w.airing_at > 0 && w.airing_ep > 0 { format!("Ep {} · {}", w.airing_ep, short_day(w.airing_at)) } else { String::new() }
 }
 
-fn show_of(m: &Value, ctx: Ctx) -> Show {
+pub(crate) fn show_of(m: &Value, ctx: Ctx) -> Show {
     let id = m.i("id").unwrap_or(0);
     let (status, w, entry) = watch_of(m);
     let total_s = |n: i64| if w.total > 0 { format!("Episode {n} of {}", w.total) } else { format!("Episode {n}") };
@@ -499,12 +517,25 @@ fn show_of(m: &Value, ctx: Ctx) -> Show {
             let line = if updated > 0 { fmt::ago(updated) } else { String::new() };
             (what.clone(), line, studio_of(m))
         }
+        Ctx::Card => {
+            let eps = if w.total > 1 { format!("{} episodes", w.total) } else { String::new() };
+            let line = [eps, when_of(m), studio_of(m)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            (if format.is_empty() { "Anime".into() } else { format.clone() }, line, String::new())
+        }
+        Ctx::Work => {
+            let line = [format.clone(), mean.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            (when_of(m), line, String::new())
+        }
     };
     let score = entry.f("score").unwrap_or(0.0);
     // the wide picture and the story only where a page shows them
     let wide = matches!(ctx, Ctx::Feature | Ctx::Going | Ctx::Stalled);
     let banner_url = if wide { m.s("banner").to_string() } else { String::new() };
-    let desc = if ctx == Ctx::Feature { first_sentences(&shape::plain(m.s("description")), 260) } else { String::new() };
+    let desc = match ctx {
+        Ctx::Feature => first_sentences(&shape::plain(m.s("description")), 260),
+        Ctx::Card => first_sentences(&shape::plain(m.s("description")), 320),
+        _ => String::new(),
+    };
     let cover_url = if ctx == Ctx::Side || ctx == Ctx::Row {
         if m.s("cover").is_empty() { m.s("cover_xl") } else { m.s("cover") }
     } else if m.s("cover_xl").is_empty() {
@@ -538,6 +569,18 @@ fn show_of(m: &Value, ctx: Ctx) -> Show {
         banner: images::get(&banner_url, Size::Large),
         banner_url: banner_url.into(),
         desc: desc.into(),
+        season: m.s("season").into(),
+        when: when_of(m).into(),
+        genres: m.list("genres").iter().filter_map(Value::as_str).take(3).collect::<Vec<_>>().join(" · ").into(),
+    }
+}
+
+/// When a title came out: "Spring 2019", or the year alone.
+pub fn when_of(m: &Value) -> String {
+    match (m.s("season"), m.i("year").or(m.i("start_year"))) {
+        (s, Some(y)) if !s.is_empty() => format!("{} {y}", shape::season_word(s)),
+        (_, Some(y)) => y.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -568,6 +611,10 @@ fn date_words(d: &str) -> String {
         }
         Err(_) => d.to_string(),
     }
+}
+
+pub(crate) fn set_cover_pub(s: &mut Show, url: &str, img: &Image) -> bool {
+    set_cover(s, url, img)
 }
 
 fn set_cover(s: &mut Show, url: &str, img: &Image) -> bool {
@@ -604,7 +651,7 @@ fn airings(rows: Vec<Airing>) -> ModelRc<Airing> {
     ModelRc::from(m)
 }
 
-fn ss(s: impl AsRef<str>) -> SharedString {
+pub(crate) fn ss(s: impl AsRef<str>) -> SharedString {
     SharedString::from(s.as_ref())
 }
 
@@ -1088,128 +1135,6 @@ fn build_sequels() {
 
 // ── search and genres ───────────────────────────────────────────────────────
 
-fn search(q: &str) {
-    let an = a();
-    if q.is_empty() {
-        with(|d| {
-            d.searched.clear();
-            d.results.clear();
-        });
-        an.set_searched("".into());
-        build_results();
-        return;
-    }
-    if nav::current() != "anime-search" {
-        nav::go("anime-search");
-    }
-    with(|d| {
-        d.searched = q.to_string();
-        d.genre.clear();
-        d.results.clear();
-        d.results_page = 1;
-        d.search_token += 1;
-    });
-    an.set_searched(q.into());
-    an.set_genre("".into());
-    an.set_searching(true);
-    build_results();
-    fetch_results();
-}
-
-fn pick_genre(g: &str) {
-    let again = with(|d| d.genre == g);
-    with(|d| {
-        d.genre = if again { String::new() } else { g.to_string() };
-        d.searched.clear();
-        d.results.clear();
-        d.results_page = 1;
-        d.search_token += 1;
-    });
-    let an = a();
-    an.set_query("".into());
-    an.set_searched("".into());
-    an.set_genre(with(|d| d.genre.clone()).into());
-    if nav::current() != "anime-search" {
-        nav::go("anime-search");
-    } else {
-        nav::scroll_by(-1e7);
-    }
-    build_results();
-    if !again {
-        an.set_searching(true);
-        fetch_results();
-    }
-}
-
-fn fetch_results() {
-    let (q, genre, page, token) = with(|d| (d.searched.clone(), d.genre.clone(), d.results_page, d.search_token));
-    let path = if !q.is_empty() {
-        format!("/anime/search{}", query(&[("q", &q), ("page", &page.to_string())]))
-    } else {
-        format!("/anime/discover{}", query(&[("genres", &genre), ("sort", "popular"), ("page", &page.to_string())]))
-    };
-    pool::bg(
-        move || api().get_slow(&path, 60),
-        move |res| {
-            if with(|d| d.search_token) != token {
-                return;
-            }
-            let an = a();
-            an.set_searching(false);
-            an.set_searching_more(false);
-            match res {
-                Ok(v) => {
-                    an.set_search_error("".into());
-                    with(|d| {
-                        let items = v.list("items").to_vec();
-                        for m in &items {
-                            if let Some(id) = m.i("id") {
-                                d.known.entry(id).or_insert_with(|| m.clone());
-                            }
-                        }
-                        let seen: HashSet<i64> = d.results.iter().filter_map(|m| m.i("id")).collect();
-                        d.results.extend(items.into_iter().filter(|m| !seen.contains(&m.i("id").unwrap_or(-1))));
-                        d.results_more = v.b("has_next");
-                    });
-                }
-                Err(e) => an.set_search_error(e.into()),
-            }
-            build_results();
-        },
-    );
-}
-
-fn more_results() {
-    if with(|d| !d.results_more || d.results.is_empty()) {
-        return;
-    }
-    with(|d| d.results_page += 1);
-    a().set_searching_more(true);
-    fetch_results();
-}
-
-fn build_results() {
-    let (items, more) = with(|d| (d.results.clone(), d.results_more));
-    let an = a();
-    an.set_results(shows(items.iter().map(|m| show_of(m, Ctx::Poster)).collect()));
-    an.set_results_more(more && !items.is_empty());
-}
-
-fn load_genres() {
-    if with(|d| !d.genres.is_empty()) {
-        return;
-    }
-    pool::bg(|| api().get_slow("/anime/genres", 60), |res| {
-        if let Ok(v) = res {
-            let genres: Vec<String> = v.list("genres").iter().filter_map(|g| g.as_str().map(str::to_string)).filter(|g| g != "Hentai").collect();
-            with(|d| d.genres = genres.clone());
-            a().set_genres(ModelRc::new(VecModel::from(
-                genres.iter().map(|g| Choice { key: ss(g), label: ss(g), ..Default::default() }).collect::<Vec<_>>(),
-            )));
-        }
-    });
-}
-
 fn load_trending() {
     if with(|d| std::mem::replace(&mut d.trending_asked, true)) {
         return;
@@ -1419,7 +1344,6 @@ fn changed() {
     build_list();
     build_week();
     build_season();
-    build_results();
     title::list_changed();
     watching::episodes_changed();
 }
@@ -1631,6 +1555,17 @@ pub fn saved_changed(id: &str) {
     if let Some(n) = id.strip_prefix("anime:").and_then(|x| x.parse::<i64>().ok()) {
         title::saved_changed(n);
     }
+    people::saved_changed(id);
+    studio::saved_changed(id);
+}
+
+/// Your AniList list, as it's held here (for the pages that compare with it).
+pub(crate) fn entries() -> Vec<Value> {
+    with(|d| d.entries.clone())
+}
+
+pub(crate) fn viewer() -> Value {
+    with(|d| d.viewer.clone())
 }
 
 pub fn entry(id: i64) -> Option<Value> {
