@@ -494,7 +494,11 @@ fn path_for(s: &So) -> String {
                 q.push(("group", s.group.as_str()));
             }
             // AniList clears the whole count, so only the whole inbox does it
-            if s.page == 1 && s.group == "all" && !crate::devtools::driven() {
+            #[cfg(debug_assertions)]
+            let driven = crate::devtools::driven();
+            #[cfg(not(debug_assertions))]
+            let driven = false;
+            if s.page == 1 && s.group == "all" && !driven {
                 q.push(("reset", "1"));
             }
             format!("/anime/notifications{}", query(&q))

@@ -41,6 +41,14 @@ if ! out=$(cd desktop && cargo metadata --locked --format-version 1 2>&1 >/dev/n
 $out"
 fi
 
+# The workflow builds the release profile, where debug-only code (devtools) is
+# left out; a debug build here wouldn't show a call into it.
+echo "Checking a release build..."
+if ! out=$(cd desktop && cargo check --release --locked --quiet 2>&1); then
+  die "the release build doesn't compile:
+$out"
+fi
+
 [ -z "$(git status --porcelain)" ] || die "commit or stash your changes first: the release is built from HEAD"
 branch=$(git rev-parse --abbrev-ref HEAD)
 git fetch -q origin
