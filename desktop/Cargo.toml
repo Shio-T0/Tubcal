@@ -24,7 +24,6 @@ image = { version = "0.25.10", default-features = false, features = [
   "webp",
   "gif",
 ] }
-libc = "0.2.191"
 libmpv2-sys = "4.0.1"
 open = "5.4.5"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -33,6 +32,10 @@ sha2 = "0.11.3"
 slint = "1.19"
 ureq = { version = "3.6.0", default-features = false, features = ["json"] }
 url = "2.5.9"
+
+# Linux: the C locale mpv wants, and SIGTERM for the server.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 # Windows: the installer and its updates (Velopack; vpk in the release workflow is
 # the same version), and a job object that takes the server down with the app.

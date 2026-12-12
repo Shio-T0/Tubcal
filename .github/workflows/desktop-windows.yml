@@ -97,8 +97,12 @@ jobs:
             vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --outputDir build/releases || echo "No earlier release to make an update from."
           fi
+          # win10-x64: the installer turns away 32-bit and pre-10 Windows, which
+          # Node, Python 3.13 and the Rust build don't run on. The feed stays
+          # releases.win.json (the channel is win unless --channel says otherwise).
           vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal.exe \
             --packTitle Tubcal --packAuthors Tubcal --icon desktop/windows/tubcal.ico \
+            --runtime win10-x64 \
             --splashImage desktop/windows/splash.png --noPortable --outputDir build/releases
           ls -la build/releases
           # the installer, under the name people download
