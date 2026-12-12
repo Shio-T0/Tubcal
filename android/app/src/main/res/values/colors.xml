@@ -4,4 +4,6 @@
          background so the screen behind the now-transparent system bars is the warm
          dark of the UI, not black — no visible band where the WebView "stops". -->
     <color name="ink">#FF1C140D</color>
+    <!-- the launcher icon's background: the dark of the painted disc -->
+    <color name="launcher_bg">#FF212124</color>
 </resources>

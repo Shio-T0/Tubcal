@@ -55,7 +55,8 @@ STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/tubcal
 TUBCAL_HOME=${TUBCAL_HOME:-$XDG_DATA/tubcal} # installer-owned: private tools + install record
 BIN_DIR=${TUBCAL_BIN_DIR:-$HOME/.local/bin}
 APPS_DIR=$XDG_DATA/applications
-ICON_DIR=$XDG_DATA/icons/hicolor/scalable/apps
+ICON_DIR=$XDG_DATA/icons/hicolor/512x512/apps
+OLD_ICON=$XDG_DATA/icons/hicolor/scalable/apps/tubcal.svg # where older installs put the icon
 UNIT_DIR=$XDG_CONF/systemd/user
 CONF=$TUBCAL_HOME/install.conf
 
@@ -1322,7 +1323,7 @@ sparse_patterns() { # → stdout: non-cone patterns, everything but what's left 
   local id p
   echo "/*"
   # Without the web interface, none of frontend/ but the icon the menu entry uses.
-  ((ON[web])) || printf '%s\n' '!/frontend/*' '/frontend/public/' '!/frontend/public/*' '/frontend/public/icon.svg'
+  ((ON[web])) || printf '%s\n' '!/frontend/*' '/frontend/public/' '!/frontend/public/*' '/frontend/public/icon-512.png'
   for id in "${MOD_IDS[@]}"; do
     ((ON[$id])) && continue
     for p in ${MAN[$id.paths]:-}; do echo "!/$p"; done
@@ -1540,12 +1541,13 @@ install_launcher() {
     mv "$BIN_DIR/tubcal.new" "$BIN_DIR/tubcal" || return 1
   if ((ON[desktop])); then
     mkdir -p "$APPS_DIR" "$ICON_DIR"
-    cp "$APP_DIR/frontend/public/icon.svg" "$ICON_DIR/tubcal.svg"
+    cp "$APP_DIR/frontend/public/icon-512.png" "$ICON_DIR/tubcal.png"
+    rm -f "$OLD_ICON"
     render "$src/tubcal.desktop" >"$APPS_DIR/tubcal.desktop"
     has update-desktop-database && update-desktop-database -q "$APPS_DIR" 2>/dev/null
     has gtk-update-icon-cache && gtk-update-icon-cache -q -t "$XDG_DATA/icons/hicolor" 2>/dev/null
   else
-    rm -f "$APPS_DIR/tubcal.desktop" "$ICON_DIR/tubcal.svg"
+    rm -f "$APPS_DIR/tubcal.desktop" "$ICON_DIR/tubcal.png" "$OLD_ICON"
   fi
   if ((SYSTEMD)); then
     mkdir -p "$UNIT_DIR"
@@ -2771,7 +2773,7 @@ do_uninstall() {
     rm -f "$UNIT_DIR/tubcal.service"
     systemctl --user daemon-reload >/dev/null 2>&1
   fi
-  rm -f "$BIN_DIR/tubcal" "$APPS_DIR/tubcal.desktop" "$ICON_DIR/tubcal.svg" "$XDG_CONF/autostart/tubcal.desktop"
+  rm -f "$BIN_DIR/tubcal" "$APPS_DIR/tubcal.desktop" "$ICON_DIR/tubcal.png" "$OLD_ICON" "$XDG_CONF/autostart/tubcal.desktop"
   has update-desktop-database && update-desktop-database -q "$APPS_DIR" 2>/dev/null
   rm -rf "${TUBCAL_HOME:?}/bin" "$TUBCAL_HOME/tools" "$TUBCAL_HOME/node" "$CONF"
   rm -rf "$STATE_DIR" "$PHONE_CACHE"

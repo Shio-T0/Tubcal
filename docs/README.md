@@ -11,7 +11,7 @@ The technical side lives in the repository's own README and CLAUDE.md.
 - `assets/video/<id>.mp4` and `<id>.webp`: one silent H.264 video (1920×1080) and poster
   per entry. Only the one on the set loads.
 - `assets/css/showcase.css`, `assets/js/showcase.js`, `assets/fonts/` (Fraunces and
-  Schibsted Grotesk, self-hosted), `assets/icon.svg`.
+  Schibsted Grotesk, self-hosted), `assets/icon.png`.
 - `404.html`: self-contained, so it works at any depth.
 
 Plain HTML, CSS and JavaScript. No build step for the page itself, no dependencies. With

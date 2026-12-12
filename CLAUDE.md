@@ -464,7 +464,7 @@ textual-image up (importing it queries the terminal).
 - `interfaces()` keeps one of `web`/`tui` on (in the menu, switching one off brings
   the other back; `tubcal remove` refuses instead) and locks `3d` off without web.
 - No frontend build; the sparse patterns leave out `frontend/` but
-  `frontend/public/icon.svg` (the menu entry's icon); in a clone the git-ignored
+  `frontend/public/icon-512.png` (the menu entry's icon); in a clone the git-ignored
   `node_modules`/`dist` go too (`remove_web_build`).
 - Node.js only when `needs_node` (web, or the Screening Room's yt-dlp, whose YouTube
   challenges run on it); a private Node nothing needs is removed.
