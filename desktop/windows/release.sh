@@ -12,7 +12,7 @@
 #
 # The workflow .github/workflows/desktop-windows.yml then builds on a Windows
 # machine of GitHub's, checks the server there, and publishes release
-# desktop-v<version>: Tubcal-win-Setup.exe for new installs, and the packages
+# desktop-v<version>: Tubcal-Setup.exe for new installs, and the packages
 # installed copies update from. It takes about half an hour; follow it with
 #   gh run watch
 set -euo pipefail
@@ -33,6 +33,13 @@ die() { echo "release.sh: $*" >&2; exit 1; }
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' desktop/Cargo.toml | head -1)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "desktop/Cargo.toml's version ($version) isn't plain x.y.z"
 tag=desktop-v$version
+
+# The workflow builds with --locked, so the lock file has to agree with Cargo.toml,
+# its version included (cargo build in desktop/ brings it up to date).
+if ! out=$(cd desktop && cargo metadata --locked --format-version 1 2>&1 >/dev/null); then
+  die "desktop/Cargo.lock doesn't match desktop/Cargo.toml: run cargo build in desktop/ and commit the lock file
+$out"
+fi
 
 [ -z "$(git status --porcelain)" ] || die "commit or stash your changes first: the release is built from HEAD"
 branch=$(git rev-parse --abbrev-ref HEAD)
