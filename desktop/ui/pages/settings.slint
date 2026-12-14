@@ -1280,6 +1280,18 @@ component AnimePage inherits Column {
                 toggled(v) => { Prefs.set-auto-skip(v); }
             }
         }
+        Wide {
+            label: "Picture quality";
+            hint: "Auto plays the largest picture the source has, and moves down a size only when the connection can't keep up. A size you pick stays; where the source doesn't have it, the next size down plays. The player's quality button changes this too.";
+            Segmented {
+                options: [
+                    { key: "auto", label: "Auto" }, { key: "1080", label: "1080p" }, { key: "720", label: "720p" },
+                    { key: "480", label: "480p" }, { key: "360", label: "360p" },
+                ];
+                current: Prefs.anime-quality;
+                picked(k) => { Prefs.set-anime-quality(k); }
+            }
+        }
     }
     Text {
         text: "An episode counts as watched once you're 80% through it; then AniList is told.";
@@ -1795,7 +1807,7 @@ component Sections inherits Rectangle {
             number: "05";
             icon: Icons.tv;
             rail: root.rail;
-            state: (Prefs.audio == "dub" ? "Dubbed" : "Subtitled") + (Prefs.anilist == "linked" ? " · AniList linked" : Prefs.anilist == "" || Prefs.anilist == "waiting" ? "" : " · AniList not linked");
+            state: (Prefs.audio == "dub" ? "Dubbed" : "Subtitled") + " · " + (Prefs.anime-quality == "auto" ? "Auto quality" : Prefs.anime-quality + "p") + (Prefs.anilist == "linked" ? " · AniList linked" : Prefs.anilist == "" || Prefs.anilist == "waiting" ? "" : " · AniList not linked");
         }
         Rectangle { height: 14px; }
         if !root.rail: HorizontalLayout {

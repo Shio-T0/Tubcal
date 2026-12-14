@@ -371,7 +371,7 @@ component Controls inherits Rectangle {
                     background: parent.hovered ? #ffffff1a : transparent;
                 }
                 q := Text {
-                    text: Player.quality;
+                    text: Player.quality-label != "" ? Player.quality-label : Player.quality;
                     color: Theme.stage-ink-2;
                     font-size: Theme.t-small;
                     font-weight: 600;

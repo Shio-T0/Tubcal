@@ -5,16 +5,22 @@
 //! History is posted when an item opens, then progress every 5 s and on pause,
 //! stop and end; a video under 95 % picks up 2 s before where you left it.
 //! An anime episode's progress (`anime:<id>:<ep>`) is what lets the server mark
-//! it on AniList once you're past 80 %.
+//! it on AniList once you're past 80 %. An episode plays at one of the sizes
+//! its source lists (`ladder.rs`), and `steady.rs` watches for the picture
+//! stopping for data.
 
+pub mod ladder;
 pub mod mpv;
 pub mod render;
+pub mod steady;
 
 use crate::api::{Get, api, query, seg};
 use crate::images::{self, Size};
 use crate::{AppWindow, Chapter, Choice, Comment, Player, fmt, pool, rich, store, toast, ui};
+use ladder::{Rung, Want};
 use mpv::{EndReason, Event, Mpv, Prop, PropFormat};
 use render::GlRender;
+use steady::{Look, Steady, Verdict};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -24,6 +30,13 @@ use std::time::{Duration, Instant};
 
 const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 const FADE: f64 = 12.0;
+/// After Auto steps down, later episodes start no higher for this long.
+const CAP_FOR: Duration = Duration::from_secs(20 * 60);
+/// The next episode is looked up when this much of the current one is left
+/// (the server keeps what it found for five minutes).
+const WARM_LEFT: f64 = 240.0;
+/// A next episode looked up ahead is used for this long.
+const WARM_KEEPS: Duration = Duration::from_secs(10 * 60);
 
 static MPV: OnceLock<Arc<Mpv>> = OnceLock::new();
 
@@ -67,6 +80,20 @@ struct Playing {
     streams: Vec<Value>,
     itag: String,
     anime: Value,
+    /// An episode's sizes, best first, and the one playing.
+    rungs: Vec<Rung>,
+    rung: usize,
+    /// Auto: the rung may step down by itself.
+    auto: bool,
+}
+
+/// An episode looked up before its turn: its stream key, what the source said
+/// and its sizes.
+struct Warm {
+    key: String,
+    data: Value,
+    rungs: Vec<Rung>,
+    at: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -96,6 +123,13 @@ struct State {
     chapters: Vec<(f64, f64, String)>,
     last_tab: String,
     retried: Option<(String, Instant)>,
+    steady: Steady,
+    /// The height Auto stepped down to, and when.
+    auto_cap: Option<(i64, Instant)>,
+    /// The subtitle to keep when the same episode opens again (a new size).
+    keep_sub: Option<String>,
+    warm: Option<Warm>,
+    warmed_for: String,
 }
 
 thread_local! {
@@ -120,6 +154,11 @@ thread_local! {
         chapters: Vec::new(),
         last_tab: String::new(),
         retried: None,
+        steady: Steady::new(Instant::now()),
+        auto_cap: None,
+        keep_sub: None,
+        warm: None,
+        warmed_for: String::new(),
     });
     static TICK: slint::Timer = slint::Timer::default();
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
@@ -331,7 +370,11 @@ fn on_event(ev: Event) {
     let pl = p();
     match ev {
         Event::FileLoaded => {
-            S.with(|s| s.borrow_mut().loaded = true);
+            S.with(|s| {
+                let mut s = s.borrow_mut();
+                s.loaded = true;
+                s.steady.opened(Instant::now());
+            });
             pl.set_stage("Buffering".into());
             after_load();
         }
@@ -422,7 +465,8 @@ fn tick() {
         if l.dur > 0.0 {
             pl.set_duration(l.dur as f32);
         }
-        pl.set_buffered((l.cache.max(0.0) + l.pos) as f32);
+        // demuxer-cache-time is where the cache ends, not how much is in it
+        pl.set_buffered(l.cache.max(l.pos) as f32);
         pl.set_buffering(l.buffering);
         pl.set_muted(l.muted);
         if S.with(|s| s.borrow().faded_from.is_none()) {
@@ -482,6 +526,8 @@ fn tick() {
     }
 
     sleep_tick();
+    keep_steady();
+    warm_next();
 
     // keep the volume you set, between runs
     let save = S.with(|s| s.borrow().volume_saved_at.is_some_and(|t| t.elapsed() > Duration::from_secs(2)));
@@ -532,7 +578,19 @@ pub fn play(item: Value, start: Option<f64>) {
         s.comments.set_vec(Vec::new());
         s.comments_for.clear();
         s.comments_next = None;
-        s.playing = Some(Playing { item: item.clone(), kind, vid: vid.clone(), streams: Vec::new(), itag: String::new(), anime: Value::Null });
+        s.keep_sub = None;
+        s.steady.reset(Instant::now());
+        s.playing = Some(Playing {
+            item: item.clone(),
+            kind,
+            vid: vid.clone(),
+            streams: Vec::new(),
+            itag: String::new(),
+            anime: Value::Null,
+            rungs: Vec::new(),
+            rung: 0,
+            auto: false,
+        });
         s.token
     });
     let _ = m.command(&["stop"]);
@@ -565,6 +623,7 @@ pub fn play(item: Value, start: Option<f64>) {
     pl.set_heat_path("".into());
     pl.set_qualities(ModelRc::default());
     pl.set_quality("".into());
+    pl.set_quality_label("".into());
     pl.set_subtitles(ModelRc::default());
     pl.set_subtitle("".into());
     pl.set_description(rich::styled(&rich::text(extra.s("description"))));
@@ -617,35 +676,35 @@ pub fn play(item: Value, start: Option<f64>) {
     match kind {
         Kind::Anime => {
             let key = extra.s("stream_key").to_string();
-            pool::bg(
-                move || api().get_slow(&format!("/anime/stream/{}", seg(&key)), 90).map(|d| (key, d)),
-                move |res| {
-                    if current_token() != token {
-                        return;
+            // looked up ahead (the countdown into it, or its Next button)
+            let warm = S.with(|s| {
+                let mut s = s.borrow_mut();
+                match s.warm.take() {
+                    Some(w) if w.key == key && w.at.elapsed() < WARM_KEEPS => Some(w),
+                    other => {
+                        s.warm = other;
+                        None
                     }
-                    match res {
-                        Ok((key, data)) => {
-                            let streams = data.list("streams").to_vec();
-                            let Some(s) = streams.first().cloned() else {
-                                fail("No source had this episode.");
-                                return;
-                            };
-                            let itag = s.s("itag").to_string();
-                            let url = stream_url(Kind::Anime, &key, &s);
-                            crate::anime::watching::stream(&data);
-                            S.with(|st| {
-                                if let Some(pl) = st.borrow_mut().playing.as_mut() {
-                                    pl.streams = streams;
-                                    pl.itag = itag;
-                                    pl.anime = data;
-                                }
-                            });
-                            load(&url, start);
+                }
+            });
+            if let Some(w) = warm {
+                #[cfg(debug_assertions)]
+                eprintln!("tubcal: this episode was looked up ahead");
+                start_episode(&w.key, w.data, w.rungs, start);
+            } else {
+                pool::bg(
+                    move || resolve_episode(&key),
+                    move |res| {
+                        if current_token() != token {
+                            return;
                         }
-                        Err(e) => fail(&e),
-                    }
-                },
-            );
+                        match res {
+                            Ok((key, data, rungs)) => start_episode(&key, data, rungs, start),
+                            Err(e) => fail(&e),
+                        }
+                    },
+                );
+            }
         }
         _ => {
             let v = vid.clone();
@@ -727,8 +786,284 @@ fn set_qualities(streams: &[Value], pick: &Value) {
     pl.set_quality(pick.s("quality").into());
 }
 
+// ── an episode's sizes ──────────────────────────────────────────────────────
+
+/// Off the interface thread: what the source has for an episode, and its sizes.
+fn resolve_episode(key: &str) -> Result<(String, Value, Vec<Rung>), String> {
+    let data = api().get_slow(&format!("/anime/stream/{}", seg(key)), 90)?;
+    let rungs = rungs_of(key, &data);
+    Ok((key.to_string(), data, rungs))
+}
+
+/// The sizes: the variants of the source's HLS master, else its separate
+/// files at named sizes ("1080p", "720p"). Empty: it plays as it comes.
+fn rungs_of(key: &str, data: &Value) -> Vec<Rung> {
+    let streams = data.list("streams");
+    let Some(first) = streams.first() else { return Vec::new() };
+    if first.s("kind") == "hls" {
+        let path = format!("/api/anime/hls/{}/{}.m3u8", seg(key), seg(first.s("itag")));
+        if let Ok(bytes) = api().bytes(&path) {
+            let rungs = ladder::parse_master(&String::from_utf8_lossy(&bytes), &api().url(&path));
+            if !rungs.is_empty() {
+                return rungs;
+            }
+        }
+    }
+    let mut rungs: Vec<Rung> = streams
+        .iter()
+        .filter_map(|s| {
+            let height = s.s("quality").trim_end_matches('p').parse::<i64>().ok().filter(|h| *h > 0)?;
+            Some(Rung { height, bandwidth: 0, url: stream_url(Kind::Anime, key, s), hls_bitrate: None })
+        })
+        .collect();
+    rungs.sort_by(|a, b| b.height.cmp(&a.height));
+    rungs.dedup_by_key(|r| r.height);
+    rungs
+}
+
+/// The quality chosen for episodes (Settings → Anime, or the player's menu).
+fn episode_want() -> Want {
+    Want::from_setting(&crate::local::get("anime_quality"))
+}
+
+fn start_episode(key: &str, data: Value, rungs: Vec<Rung>, start: f64) {
+    let streams = data.list("streams").to_vec();
+    let Some(first) = streams.first().cloned() else {
+        fail("No source had this episode.");
+        return;
+    };
+    let want = episode_want();
+    let cap = S.with(|s| s.borrow().auto_cap.filter(|(_, at)| at.elapsed() < CAP_FOR).map(|(h, _)| h));
+    let rung = ladder::pick(&rungs, want, cap);
+    let chosen = rungs.get(rung).cloned();
+    crate::anime::watching::stream(&data);
+    S.with(|st| {
+        if let Some(pl) = st.borrow_mut().playing.as_mut() {
+            pl.itag = first.s("itag").to_string();
+            pl.streams = streams;
+            pl.anime = data;
+            pl.rungs = rungs;
+            pl.rung = rung;
+            pl.auto = want == Want::Auto;
+        }
+    });
+    show_episode_qualities();
+    match chosen {
+        Some(r) => load_with(&r.url, start, r.hls_bitrate),
+        None => load(&stream_url(Kind::Anime, key, &first), start),
+    }
+}
+
+/// The quality menu for an episode: Auto, then each size with its bitrate.
+fn show_episode_qualities() {
+    let Some((rungs, rung, auto)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.rungs.clone(), p.rung, p.auto))) else { return };
+    let pl = p();
+    if rungs.len() < 2 {
+        pl.set_qualities(ModelRc::default());
+        pl.set_quality("".into());
+        pl.set_quality_label("".into());
+        return;
+    }
+    let now = rungs.get(rung).map(Rung::label).unwrap_or_default();
+    let mut choices = vec![Choice {
+        key: "auto".into(),
+        label: "Auto".into(),
+        note: if auto { now.clone() } else { rungs[0].label() }.into(),
+        ..Default::default()
+    }];
+    choices.extend(rungs.iter().map(|r| Choice { key: r.label().into(), label: r.label().into(), note: r.rate().into(), ..Default::default() }));
+    pl.set_qualities(ModelRc::new(VecModel::from(choices)));
+    pl.set_quality(if auto { "auto".into() } else { now.as_str().into() });
+    pl.set_quality_label(if auto { format!("Auto · {now}") } else { now }.into());
+}
+
+/// The same video again from where it is, on fresh connections: another size,
+/// or the same one after it hung. Paused stays paused; the subtitles stay.
+fn reopen_at(url: &str, hls_bitrate: Option<i64>) {
+    let pl = p();
+    let pos = pl.get_position() as f64;
+    let paused = pl.get_paused();
+    let sub = pl.get_subtitle().to_string();
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.loaded = false;
+        s.keep_sub = Some(sub);
+    });
+    load_with(url, pos, hls_bitrate);
+    if paused {
+        if let Some(m) = mpv() {
+            let _ = m.set_flag("pause", true);
+        }
+    }
+}
+
+fn switch_rung(i: usize) {
+    let Some(r) = S.with(|s| {
+        let mut s = s.borrow_mut();
+        let pl = s.playing.as_mut()?;
+        let r = pl.rungs.get(i).cloned()?;
+        pl.rung = i;
+        Some(r)
+    }) else {
+        return;
+    };
+    show_episode_qualities();
+    reopen_at(&r.url, r.hls_bitrate);
+}
+
+fn pick_episode_quality(key: &str) {
+    let Some((rungs, rung)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.rungs.clone(), p.rung))) else { return };
+    if rungs.is_empty() {
+        return;
+    }
+    let (target, want) = if key == "auto" {
+        // your choice lifts what Auto stepped down to
+        S.with(|s| s.borrow_mut().auto_cap = None);
+        (0, Want::Auto)
+    } else {
+        let Some(i) = rungs.iter().position(|r| r.label() == key) else { return };
+        (i, if rungs[i].height > 0 { Want::Max(rungs[i].height) } else { Want::Auto })
+    };
+    S.with(|s| {
+        if let Some(pl) = s.borrow_mut().playing.as_mut() {
+            pl.auto = want == Want::Auto;
+        }
+    });
+    remember_episode_quality(want);
+    if target != rung {
+        switch_rung(target);
+    } else {
+        show_episode_qualities();
+    }
+}
+
+/// A choice from Settings: kept, and the episode on screen follows it.
+pub fn set_episode_quality(want: Want) {
+    if want == Want::Auto {
+        S.with(|s| s.borrow_mut().auto_cap = None);
+    }
+    remember_episode_quality(want);
+    let Some((rungs, rung)) = S.with(|s| s.borrow().playing.as_ref().filter(|p| p.kind == Kind::Anime).map(|p| (p.rungs.clone(), p.rung))) else {
+        return;
+    };
+    if rungs.is_empty() {
+        return;
+    }
+    let target = ladder::pick(&rungs, want, None);
+    S.with(|s| {
+        if let Some(pl) = s.borrow_mut().playing.as_mut() {
+            pl.auto = want == Want::Auto;
+        }
+    });
+    if target != rung {
+        switch_rung(target);
+    } else {
+        show_episode_qualities();
+    }
+}
+
+/// Keep the choice for later episodes, and show it in Settings.
+fn remember_episode_quality(want: Want) {
+    let v = match want {
+        Want::Auto => json!("auto"),
+        Want::Max(h) => json!(h),
+    };
+    crate::local::set("anime_quality", v);
+    ui().global::<crate::Prefs>().set_anime_quality(match want {
+        Want::Auto => "auto".into(),
+        Want::Max(h) => format!("{h}").into(),
+    });
+}
+
+/// Ten times a second: is the picture stopping for data?
+fn keep_steady() {
+    let Some((kind, can_step_down)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.kind, p.auto && p.rung + 1 < p.rungs.len()))) else {
+        return;
+    };
+    if kind == Kind::Live {
+        return;
+    }
+    let pl = p();
+    let (waiting, cache_end) = LIVE.lock().unwrap().as_ref().map(|l| (l.buffering, l.cache)).unwrap_or((false, 0.0));
+    let loaded = S.with(|s| s.borrow().loaded);
+    let look = Look { playing: pl.get_has_frame() && loaded && !pl.get_paused() && !pl.get_ended(), waiting, cache_end, can_step_down };
+    match S.with(|s| s.borrow_mut().steady.look(Instant::now(), look)) {
+        Verdict::Fine => {}
+        Verdict::Reopen => {
+            eprintln!("tubcal: no data for a while; opening the stream again");
+            reopen_here();
+        }
+        Verdict::Smaller(ratio) => smaller(ratio),
+    }
+}
+
+/// The stream that's playing, opened again where it is.
+fn reopen_here() {
+    let Some((kind, vid, key, rung, stream)) = S.with(|s| {
+        let s = s.borrow();
+        let p = s.playing.as_ref()?;
+        let stream = p.streams.iter().find(|x| x.s("itag") == p.itag).cloned();
+        Some((p.kind, p.vid.clone(), p.item.at("extra").s("stream_key").to_string(), p.rungs.get(p.rung).cloned(), stream))
+    }) else {
+        return;
+    };
+    match (rung, stream) {
+        (Some(r), _) => reopen_at(&r.url, r.hls_bitrate),
+        (None, Some(st)) if kind == Kind::Anime => reopen_at(&stream_url(kind, &key, &st), None),
+        (None, Some(st)) => reopen_at(&stream_url(kind, &vid, &st), None),
+        _ => {}
+    }
+}
+
+/// Auto: one size down. `ratio`: how fast the stream came in, × real time
+/// (for the log).
+fn smaller(ratio: Option<f64>) {
+    let Some((rungs, from)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.rungs.clone(), p.rung))) else { return };
+    let Some(to) = ladder::step_down(&rungs, from) else { return };
+    let (a, b) = (rungs[from].label(), rungs[to].label());
+    eprintln!("tubcal: {a} came in at {ratio:?}× real time; {b} now");
+    S.with(|s| s.borrow_mut().auto_cap = Some((rungs[to].height, Instant::now())));
+    switch_rung(to);
+    toast::say(&format!("Playing at {b}: the connection was too slow for {a}."));
+}
+
+/// Near an episode's end, the next one in line is looked up, so it starts at
+/// once when its turn comes.
+fn warm_next() {
+    let Some((id, kind)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.s("id").to_string(), p.kind))) else { return };
+    if kind != Kind::Anime || S.with(|s| s.borrow().warmed_for == id) {
+        return;
+    }
+    let pl = p();
+    let (pos, dur) = (pl.get_position() as f64, pl.get_duration() as f64);
+    if dur <= 0.0 || pos < 30.0 || dur - pos > WARM_LEFT {
+        return;
+    }
+    S.with(|s| s.borrow_mut().warmed_for = id);
+    let Some(next) = queued_first() else { return };
+    let key = next.at("extra").s("stream_key").to_string();
+    if key.is_empty() {
+        return;
+    }
+    pool::bg(
+        move || resolve_episode(&key),
+        |res| {
+            if let Ok((key, data, rungs)) = res {
+                S.with(|s| s.borrow_mut().warm = Some(Warm { key, data, rungs, at: Instant::now() }));
+            }
+        },
+    );
+}
+
 fn load(url: &str, start: f64) {
+    load_with(url, start, None);
+}
+
+/// `hls_bitrate`: the variant mpv takes from a master (None: the best).
+fn load_with(url: &str, start: f64, hls_bitrate: Option<i64>) {
     let Some(m) = mpv() else { return };
+    let _ = m.set_str("hls-bitrate", &hls_bitrate.map(|b| b.to_string()).unwrap_or_else(|| "max".into()));
+    S.with(|s| s.borrow_mut().steady.opened(Instant::now()));
     let title = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.s("title").to_string()).unwrap_or_default());
     let (vol, speed) = S.with(|s| {
         let s = s.borrow();
@@ -755,16 +1090,23 @@ fn after_load() {
         return;
     }
     let style = crate::settings::subtitle_style(store::settings().at("subtitle_style"));
-    let show = style.b("show");
     let subs = anime.list("subtitles").to_vec();
-    // as the web's pickTrack: the language asked for, else the source's own pick,
-    // else the first
-    let lang = style.s("lang").to_ascii_lowercase();
-    let chosen = subs
-        .iter()
-        .position(|s| !lang.is_empty() && s.s("lang").to_ascii_lowercase().starts_with(&lang))
-        .or_else(|| subs.iter().position(|s| s.b("default")))
-        .or(if subs.is_empty() { None } else { Some(0) });
+    let keep = S.with(|s| s.borrow_mut().keep_sub.take());
+    let (chosen, show) = match keep {
+        // the same episode again (another size): the subtitles you had
+        Some(k) => (k.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).filter(|i| *i < subs.len()), !k.is_empty()),
+        // as the web's pickTrack: the language asked for, else the source's own
+        // pick, else the first
+        None => {
+            let lang = style.s("lang").to_ascii_lowercase();
+            let chosen = subs
+                .iter()
+                .position(|s| !lang.is_empty() && s.s("lang").to_ascii_lowercase().starts_with(&lang))
+                .or_else(|| subs.iter().position(|s| s.b("default")))
+                .or(if subs.is_empty() { None } else { Some(0) });
+            (chosen, style.b("show"))
+        }
+    };
     let mut choices = vec![Choice { key: "".into(), label: "Off".into(), ..Default::default() }];
     for (i, s) in subs.iter().enumerate() {
         let label = if s.s("label").is_empty() { s.s("lang") } else { s.s("label") };
@@ -1041,10 +1383,11 @@ fn pick_quality(label: &str) {
         let st = pl.streams.iter().find(|x| x.s("quality") == label)?.clone();
         Some((pl.kind, pl.vid.clone(), st))
     });
-    let Some((kind, vid, st)) = found else { return };
-    if kind == Kind::Anime {
+    if S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Anime)) {
+        pick_episode_quality(label);
         return;
     }
+    let Some((kind, vid, st)) = found else { return };
     let pos = p().get_position() as f64;
     let paused = p().get_paused();
     S.with(|s| {
@@ -1596,6 +1939,27 @@ pub fn clipboard_set(text: &str) -> bool {
         }
         c.as_mut().is_some_and(|c| c.set_text(text.to_string()).is_ok())
     })
+}
+
+/// What mpv is playing, for the development driver.
+#[cfg(debug_assertions)]
+pub fn probe() -> String {
+    let Some(m) = mpv() else { return "no mpv".into() };
+    let g = |k: &str| m.get_str(k).unwrap_or_else(|| "-".into());
+    let pl = p();
+    format!(
+        "quality={} label={:?} options={} height={} sid={} hls-bitrate={} pos={} cache-end={} buffering={} path={}",
+        pl.get_quality(),
+        pl.get_quality_label().as_str(),
+        pl.get_qualities().row_count(),
+        g("video-params/h"),
+        g("sid"),
+        g("hls-bitrate"),
+        g("time-pos"),
+        g("demuxer-cache-time"),
+        g("paused-for-cache"),
+        g("path").chars().take(90).collect::<String>(),
+    )
 }
 
 /// Before the app quits: the last progress, synchronously.

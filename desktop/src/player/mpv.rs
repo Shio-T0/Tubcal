@@ -87,10 +87,19 @@ impl Mpv {
             ("idle", "yes"),
             ("audio-client-name", "Tubcal"),
             ("title", "Tubcal"),
+            // read ahead as far as 200 MiB goes (minutes of 1080p), keep some
+            // behind for seeking back
             ("cache", "yes"),
             ("demuxer-max-bytes", "200MiB"),
             ("demuxer-max-back-bytes", "60MiB"),
             ("demuxer-readahead-secs", "90"),
+            // start, and go on after a stop, only with 3 s in hand: one wait
+            // instead of a stutter every second on a slow connection
+            ("cache-pause-initial", "yes"),
+            ("cache-pause-wait", "3"),
+            // an HLS segment that fails is asked for again; ffmpeg's own
+            // default gives up after a few tries and skips it (a 4 s jump)
+            ("demuxer-lavf-o", "seg_max_retry=5"),
             ("network-timeout", "25"),
             ("osd-level", "0"),
             ("sub-auto", "no"),

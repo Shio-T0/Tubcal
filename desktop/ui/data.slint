@@ -332,6 +332,7 @@ export global Player {
     in property <string> heat-path;     // the "most replayed" ridge, as path commands on a 1000×100 box
     in property <[Choice]> qualities;
     in property <string> quality;
+    in property <string> quality-label;  // the button's words when they aren't the key ("Auto · 1080p")
     in property <[Choice]> subtitles;
     in property <string> subtitle;       // the chosen track's key, "" = off
     in property <string> sleep;          // "", "end", "23 min"
@@ -773,8 +774,10 @@ export global Prefs {
     // anime
     in property <string> audio: "sub";   // sub | dub
     in property <bool> auto-skip;
+    in property <string> anime-quality: "auto";  // auto | a height ("1080")
     callback set-audio(string);
     callback set-auto-skip(bool);
+    callback set-anime-quality(string);
     // AniList: "" not asked yet | linked | ready (a client, not linked) | setup
     // (no client yet) | waiting (for the browser)
     in property <string> anilist;

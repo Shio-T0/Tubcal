@@ -71,6 +71,10 @@ pub fn init() {
         LANGS.iter().map(|(k, l)| Choice { key: (*k).into(), label: (*l).into(), ..Default::default() }).collect::<Vec<_>>(),
     )));
     pr.set_quality(local::get("max_height").as_i64().unwrap_or(1080) as i32);
+    pr.set_anime_quality(match crate::player::ladder::Want::from_setting(&local::get("anime_quality")) {
+        crate::player::ladder::Want::Max(h) => format!("{h}").into(),
+        crate::player::ladder::Want::Auto => "auto".into(),
+    });
     pr.set_private_forced(std::env::var("TUBCAL_PRIVATE").is_ok_and(|v| v == "1"));
     pr.set_private(local::private());
     pr.set_updates(updates_on());
@@ -126,6 +130,9 @@ pub fn init() {
         let a = if a == "dub" { "dub" } else { "sub" };
         p().set_audio(a.into());
         put(json!({ "anime_sub_pref": a }));
+    });
+    pr.on_set_anime_quality(|k| {
+        crate::player::set_episode_quality(crate::player::ladder::Want::from_setting(&json!(k.as_str())));
     });
     pr.on_set_auto_skip(|on| {
         p().set_auto_skip(on);

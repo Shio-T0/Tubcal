@@ -8,6 +8,7 @@
 //!   theme auto|light|dark · size <w> <h> · move <x> <y> · click <x> <y>
 //!   play <item id> · open <video id> · seek <s> · pause · expand · minimize · close
 //!   tab <about|chapters|comments|queue> · shot <file.png> · quit
+//!   episode <anilist id> <n> · quality <auto|1080p|…> · probe (what mpv plays, to stderr)
 
 use crate::{Act, Nav, Player, Theme, ThemeChoice, keys, nav, player, ui};
 use slint::ComponentHandle;
@@ -109,6 +110,9 @@ fn run(line: &str) {
         "minimize" => player::minimize(),
         "close" => player::close(),
         "tab" => ui().global::<Player>().set_tab(arg.into()),
+        "episode" => crate::anime::play_episode(nums.first().copied().unwrap_or(0.0) as i64, nums.get(1).copied().unwrap_or(1.0) as i64),
+        "quality" => ui().global::<Player>().invoke_pick_quality(arg.into()),
+        "probe" => eprintln!("tubcal-drive: {}", player::probe()),
         "shot" => match w.take_snapshot() {
             Ok(px) => {
                 let (pw, ph) = (px.width(), px.height());
