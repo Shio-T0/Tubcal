@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Tubcal
+GenericName=Videos and Anime
+Comment=YouTube and anime from your Tubcal server, played in a window of its own
+TryExec=@BIN@
+Exec=@EXEC@
+Icon=tubcal-desktop
+Terminal=false
+StartupNotify=false
+StartupWMClass=tubcal-desktop
+Categories=AudioVideo;Video;Player;
+Keywords=youtube;anime;anilist;videos;mpv;
