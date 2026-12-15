@@ -140,6 +140,17 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
   installer ships it (below).
 - ureq, url, serde, serde_json, image, glow, chrono, sha2, arboard, open, libc and
   anyhow: MIT or Apache-2.0 (some also Unlicense or Zlib).
+- For the News room, which reads feeds and article pages itself:
+  [feed-rs](https://github.com/feed-rs/feed-rs) (MIT) for RSS, Atom and JSON Feed;
+  [dom_smoothie](https://github.com/niklak/dom_smoothie) (MIT), a Rust port of
+  Mozilla's [Readability.js](https://github.com/mozilla/readability) (Apache-2.0),
+  for cutting an article page down to its text; dom_query and html5ever (MIT or
+  Apache-2.0) and selectors (MPL-2.0, from Servo) to read HTML; encoding_rs
+  (Apache-2.0 or MIT, with WHATWG data under BSD-3-Clause); jiff (Unlicense or MIT);
+  and for secure connections rustls (Apache-2.0, ISC or MIT) on
+  [AWS-LC](https://github.com/aws/aws-lc) (aws-lc-rs/aws-lc-sys: ISC, Apache-2.0,
+  MIT and BSD-3-Clause parts, with code from OpenSSL and BoringSSL), with
+  webpki-roots (Mozilla's root certificates, CDLA-Permissive-2.0).
 - On Windows also: [Velopack](https://velopack.io) (MIT), the installer and its
   updater; windows-sys (MIT or Apache-2.0); and, to build it, embed-resource (MIT).
 

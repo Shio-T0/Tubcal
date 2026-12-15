@@ -552,6 +552,62 @@ on a phone over adb:
 `install.sh --update`, which never asks for root. Test the installer in containers
 (e.g. `docker run … sh install.sh --yes`), never against your real `$HOME`.
 
+## The desktop app in a Linux app menu (`desktop/linux/`)
+
+`desktop/linux/install.sh` builds the desktop app (`cargo build --release --locked`)
+and installs it for the user: `~/.local/bin/tubcal-desktop`, the menu entry
+`tubcal-desktop.desktop` (rendered from the template beside it: `@BIN@`, `@EXEC@`,
+the path unquoted when it can be) and the icon (`ui/app-icon.png`) in the user's
+hicolor theme, then refreshes the desktop database and the icon cache. `--no-build`
+installs the release build already there, `--uninstall` takes it out. The entry is
+"Tubcal (Videos and Anime)", so it reads apart from install.sh's web entry "Tubcal
+(Media Hub)"; `StartupWMClass=tubcal-desktop` is winit's class (the binary's name).
+The installed copy is a copy: rebuilding doesn't change it. It finds its server the
+way any build does (`server.rs`: the `tubcal` launcher, else the checkout built into
+it, `TUBCAL_REPO`, or `~/.local/share/tubcal/app`). install.sh doesn't offer the
+desktop app yet.
+
+## The desktop app's News room (`desktop/src/news/`)
+
+Any RSS/Atom/JSON feeds you add, laid out as a paper. Unlike the rest of the desktop
+app (and unlike the web's Wire/Edition, which it shares nothing with), its backend is
+Rust inside the app: it fetches feeds and article pages itself and never asks the
+Python server for news. The server is used only for what every room shares: pictures
+(`/api/img`) and Saved (`POST /api/saved`, kind `article`, platform `news`).
+- `net.rs`: two ureq agents (rustls). A feed you added is fetched wherever it is (your
+  LAN included); an address a feed named (an article page) only when every address
+  its host resolves to is public (`PublicOnly`, a ureq `Resolver`, so the connection
+  goes to the checked address, redirects included; skipped behind a proxy). No
+  cookies; conditional GET (ETag/Last-Modified); size caps; `html_text` decodes by
+  header or `<meta charset>`.
+- `feeds.rs`: feed-rs into `Fresh` stories (id = `news:` + sha of the link; summary
+  dropped when it's only "Comments" or HN-style counts, which go to `counts`); a page
+  instead of a feed is searched for `<link rel=alternate>`, then the usual paths
+  (`/feed`, `/rss`, `/atom.xml`…); OPML in and out.
+- `store.rs`: one lock. `state/news.json` (feeds, read marks, written on every
+  change) and `cache/news-stories.json` (stories, after each look). A first look at a
+  feed marks all but its 30 newest / last week read. Stories that left the feed stay
+  `keep` days.
+- `article.rs` + `blocks.rs`: the reader's text. The feed's own HTML when it has ≥150
+  words (setting `whole`: short/always/never), else the page through dom_smoothie
+  (Readability) into `Block`s (text/head/quote/code/picture/video/rule). Every
+  character from a page is escaped before it becomes Slint Markdown; `blocks.rs`
+  tests that nothing a page writes parses as markup. Pages kept 14 days in
+  `cache/news-pages/`. "Read ahead" fetches the newest unread pages of headline-only
+  feeds (and of feeds whose pictures are < 600 px) for a picture and a dek.
+- `mod.rs`: routes `news`, `news-latest`, `feed:<id>`, `story:<id>` (the reader moves
+  between stories with `nav::replace`, so Back goes to the paper). The front page is
+  laid out once (`Front`) and only re-laid out on new stories, `r`, or coming back to
+  the room, so reading dims a story in place. One feed: its name isn't repeated on
+  every line (`ONE_FEED`). Looks every `every` minutes while the app is open.
+- UI: `ui/pages/news.slint` (masthead with the 72-season calendar from `season.rs`,
+  front page, lists, the reader with its folded rail), Settings → News (`06`, Keys and
+  About moved to 07/08), the sidebar's FEEDS. Keys: j/k cursor (or next story in the
+  reader), J/K part, Enter/o, m, s, A, u, r, 1/2, `g n`; reader: Space (then the next
+  unread), o, c, y, l, +/−.
+- Tests: `cargo test --bin tubcal-desktop news::` (the live one: `news::live --
+  --ignored`).
+
 ## Tubcal for Windows (`desktop/windows/`)
 
 Windows gets only the desktop app (`desktop/`: Rust + Slint, a client of the server

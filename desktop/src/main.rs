@@ -18,6 +18,7 @@ mod images;
 mod keys;
 mod local;
 mod nav;
+mod news;
 mod player;
 mod pool;
 mod rich;
@@ -63,6 +64,7 @@ fn start_server() {
                     videos::start();
                     anime::start();
                     settings::start();
+                    news::start();
                     ui().invoke_take_keys();
                     #[cfg(windows)]
                     update::start();
@@ -118,6 +120,7 @@ fn main() -> anyhow::Result<()> {
     player::init(window);
     settings::init();
     saved::init();
+    news::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

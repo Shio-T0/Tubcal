@@ -925,6 +925,13 @@ fn entry(item: &Value) -> SavedEntry {
             facts.push(fact("Folder", item.s("source")));
         }
         "page" => open_label = "Open the page".into(),
+        "article" if item.s("platform") == "news" => {
+            open_label = "Read it".into();
+            open_icon = "open";
+            facts.push(fact("Feed", item.s("source")));
+            facts.push(fact("Site", web.as_deref().map(host_of).unwrap_or_default()));
+            facts.push(fact("Posted", item.i("published_at").filter(|t| *t > 0).map(fmt::date).unwrap_or_default()));
+        }
         _ => {
             facts.push(fact("Site", web.as_deref().map(host_of).unwrap_or_default()));
             facts.push(fact("Posted", item.i("published_at").filter(|t| *t > 0).map(fmt::date).unwrap_or_default()));
@@ -1039,6 +1046,7 @@ fn open() {
         "staff" => nav::go(&format!("person:{id}")),
         "studio" => nav::go(&format!("studio:{id}")),
         "thread" => crate::anime::open_thread(id),
+        "article" if crate::news::open_saved(&item) => {}
         "subreddit" => actions::open_web(&format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
         _ => match web_url(&item) {
             Some(u) => actions::open_web(&u),

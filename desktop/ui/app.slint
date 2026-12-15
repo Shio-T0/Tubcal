@@ -3,13 +3,14 @@
 
 import { Theme, ThemeChoice } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act, Anime, Show } from "data.slint";
+import { Nav, AppState, Videos, Player, AddChannel, Channel, WeekDay, Act, Anime, Show, News } from "data.slint";
 import { Tap, Icon, IconButton, Avatar, Toast, Breathing, Button, ButtonKind, FocusRing, Scroller, Kicker, Pill, Grain, WeekChart, Keycap } from "widgets.slint";
 import { VideosRoom, ChannelPage, PlaylistPage, AddChannelSheet } from "pages/videos.slint";
 import { Theatre, Strip } from "player.slint";
 import { AnimeRoom } from "pages/anime.slint";
 import { SettingsRoom } from "pages/settings.slint";
 import { SavedRoom } from "pages/saved.slint";
+import { NewsRoom, ReaderRoom, Seal } from "pages/news.slint";
 import { Cover } from "anime.slint";
 
 export { Theme, ThemeChoice }
@@ -141,13 +142,20 @@ component Sidebar inherits Rectangle {
             clicked => { Nav.go("anime"); }
         }
         Place {
+            text: "News";
+            icon: Icons.newspaper;
+            on: Nav.section == "news";
+            note: News.unread > 0 ? "\{News.unread}" : "";
+            clicked => { Nav.go("news"); }
+        }
+        Place {
             text: "Saved";
             icon: Icons.bookmark;
             on: Nav.section == "saved";
             clicked => { Nav.go("saved"); }
         }
         // your channels, for a quick jump
-        if Nav.section != "anime" && Side.channels.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Side.channels.length > 0: VerticalLayout {
             padding-top: 22px;
             spacing: 2px;
             vertical-stretch: 1;
@@ -215,6 +223,72 @@ component Sidebar inherits Rectangle {
             }
             }
         }
+        // your feeds, while you read the news
+        if Nav.section == "news" && News.feeds.length > 0: VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead {
+                text: "FEEDS";
+                count: News.feeds.length;
+                IconButton {
+                    icon: Icons.plus;
+                    label: "Add a feed";
+                    size: 24px;
+                    icon-size: 14px;
+                    tint: Theme.ink-3;
+                    clicked => { Nav.go("settings:news"); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    VerticalLayout {
+                        alignment: start;
+                        for f in News.feeds: ft := Tap {
+                            height: 36px;
+                            clicked => { News.open-feed(f.id); }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                background: News.view == "feed" && News.feed.id == f.id && Nav.page == "feed" ? Theme.panel : ft.hovered ? Theme.hover : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 11px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Seal { letter: f.seal; tint: f.tint; size: 20px; }
+                                }
+                                Text {
+                                    text: f.name;
+                                    color: ft.hovered || f.unread > 0 ? Theme.ink : Theme.ink-2;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if f.bad: VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.shu; }
+                                }
+                                if f.unread > 0: VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: f.unread; tint: Theme.shu; fill: Theme.shu-soft; }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: 28px;
+                    background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+                }
+            }
+        }
         if Nav.section == "anime" && Anime.side.length > 0: VerticalLayout {
             padding-top: 22px;
             spacing: 2px;
@@ -271,9 +345,9 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
-        if (Nav.section != "anime" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0): Rectangle { vertical-stretch: 1; }
+        if (Nav.section != "anime" && Nav.section != "news" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0) || (Nav.section == "news" && News.feeds.length == 0): Rectangle { vertical-stretch: 1; }
         // a week of watching
-        if Nav.section != "anime" && Side.week.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Side.week.length > 0: VerticalLayout {
             padding-top: 12px;
             padding-bottom: 12px;
             padding-left: 12px;
@@ -407,6 +481,8 @@ export component AppWindow inherits Window {
                 if Nav.section == "anime": AnimeRoom { }
                 if Nav.section == "settings": SettingsRoom { }
                 if Nav.section == "saved": SavedRoom { }
+                if Nav.section == "news" && Nav.page != "story": NewsRoom { }
+                if Nav.page == "story": ReaderRoom { }
             }
             if Player.active && !Player.expanded: Strip {
                 y: parent.height - self.height;
