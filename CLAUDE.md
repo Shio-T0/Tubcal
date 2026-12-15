@@ -608,6 +608,56 @@ Python server for news. The server is used only for what every room shares: pict
 - Tests: `cargo test --bin tubcal-desktop news::` (the live one: `news::live --
   --ignored`).
 
+## The desktop app's Films room (`desktop/src/films/`)
+
+Any film on TMDB, your TMDB account's lists, and the films that play here. It works
+like the Anime room (shelves, a title page, a person's page, play and resume, a
+diary) but looks like a film programme: stills in dark square frames, Gilda Display
+titles, small-caps captions, posters as sleeves, a ticket card on each film. Like
+News, its backend is Rust inside the app. The Python server is used only for
+pictures (`/api/img`), Saved (kind `film`, platform `tmdb`) and trailers (the
+YouTube player).
+- **Only legal sources.** Nothing is scraped from streaming sites (the user asked for
+  a scraper frontend; that was declined). What plays:
+  - Internet Archive items marked public domain or CC, and films released 96 or more
+    years ago (`ia.rs`, `free()`);
+  - the user's own files (`library.rs`: the folders in Settings → Films, matched by
+    the title and year in the name);
+  - trailers.
+  For everything else the film page lists where it streams (TMDB's JustWatch data).
+- `tmdb.rs`: the user's own key (a Read Access Token as bearer, or a v3 `api_key`),
+  pasted in Settings → Films or on the room's first page. The account is a session
+  from an approved request token (browser). Answers are cached on disk
+  (`cache/films/`, `cached(key, ttl, …)`, stale copy when offline); writes
+  (watchlist, rating, favourite) are never cached. A debug build only takes
+  `TUBCAL_TMDB_BASE` to point at a stand-in.
+- `store.rs`: `state/films.json` holds the diary, resume places, folder matches and
+  the room's choices. It names films, so it never goes to the server.
+  `state/tmdb.json` (0600) holds the key and session.
+- `watch.rs`: a film plays in the app's mpv (`player::Kind::Film`). The Archive's
+  sizes become quality rungs, each called by its usual tier (`tier_of`: a 304-line
+  file is "360p"). Its machine-made `.asr.srt` subtitles are offered, never chosen.
+  Past 80% the film goes in the diary and, by choice, off the TMDB watchlist. A
+  private session (`TUBCAL_PRIVATE`) keeps nothing.
+- Pages:
+  - `mod.rs`: Tonight (a feature with "start now, it ends at", where you left off,
+    free to watch, the watchlist, in cinemas, the week's ten);
+  - `lists.rs`: the calendar (two weeks, in cinemas or at home), the decades (a
+    ruler of decades and years), your films (watchlist, diary by month, rated,
+    favourites, numbers, folders) and search (films, people, collections);
+  - `title.rs`: a film's page (tabs Watch, Credits, Like it, Details, Pictures,
+    Reviews);
+  - `people.rs`: a person's page, and the set pages (`film-set:<collection|company|
+    keyword|genre>:<id>`);
+  - `prefs.rs`: Settings → Films (07; Keys and About are now 08 and 09).
+  - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
+- Models are built with `model()`/`model_rc()`, which watch for pictures and are
+  re-noted by `relines()` as details arrive. A model of another row type that holds
+  a `Film` (the diary's `DiaryLine`) needs its own `images::watch_model`.
+- Keys: 1–5 the pages, `/`, `r`, h/l (tonight's films, two weeks, a year); on a
+  film: `p` play, `T` trailer (`t` stays the colours), `w` watchlist, `m` watched.
+- Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `tmdb.rs`).
+
 ## Tubcal for Windows (`desktop/windows/`)
 
 Windows gets only the desktop app (`desktop/`: Rust + Slint, a client of the server

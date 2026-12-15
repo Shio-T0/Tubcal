@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const SECTIONS: [&str; 8] = ["appearance", "playback", "subtitles", "videos", "anime", "news", "keys", "about"];
+pub const SECTIONS: [&str; 9] = ["appearance", "playback", "subtitles", "videos", "anime", "news", "films", "keys", "about"];
 
 /// The languages a subtitle track can be asked for (the web's SUBTITLE_LANGS).
 const LANGS: [(&str, &str); 13] = [
@@ -239,12 +239,13 @@ pub fn open(section: &str) {
     match s {
         "anime" => anilist_status(),
         "news" => crate::news::settings_shown(),
+        "films" => crate::films::prefs::settings_shown(),
         "about" => about(),
         _ => {}
     }
 }
 
-/// The keys 1 to 8.
+/// The keys 1 to 9.
 pub fn open_nth(n: usize) {
     if let Some(s) = SECTIONS.get(n.wrapping_sub(1)) {
         open(s);

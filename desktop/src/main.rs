@@ -13,6 +13,7 @@ mod anime;
 mod api;
 #[cfg(debug_assertions)]
 mod devtools;
+mod films;
 mod fmt;
 mod images;
 mod keys;
@@ -65,6 +66,7 @@ fn start_server() {
                     anime::start();
                     settings::start();
                     news::start();
+                    films::start();
                     ui().invoke_take_keys();
                     #[cfg(windows)]
                     update::start();
@@ -112,6 +114,7 @@ fn main() -> anyhow::Result<()> {
         ui().global::<Theme>().set_evening(fmt::is_evening());
         tell_the_time();
         anime::minute();
+        films::minute();
     });
 
     toast::init();
@@ -122,6 +125,7 @@ fn main() -> anyhow::Result<()> {
     settings::init();
     saved::init();
     news::init();
+    films::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

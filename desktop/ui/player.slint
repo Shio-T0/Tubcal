@@ -5,6 +5,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Player, Chapter, Comment, Choice, Video, Act, Watching, Episode } from "data.slint";
+import { Films } from "films/data.slint";
 import { Tap, Icon, IconButton, Button, ButtonKind, Avatar, Breathing, ChoiceList, FocusRing, Kicker, Dot, CircleButton, Segmented } from "widgets.slint";
 
 export global Clock {
@@ -553,7 +554,7 @@ export component Screen inherits Rectangle {
                 on-stage: true;
                 clicked => { Player.retry(); }
             }
-            if Player.kind != "anime": Button {
+            if Player.kind != "anime" && Player.kind != "film": Button {
                 text: "Watch on YouTube";
                 icon: Icons.external-link;
                 kind: ButtonKind.quiet;
@@ -994,6 +995,8 @@ export component Theatre inherits Rectangle {
                     clicked => {
                         if (Player.kind == "anime") {
                             Watching.open-show();
+                        } else if (Player.kind == "film") {
+                            Films.go-to(Player.channel-id);
                         } else {
                             Player.minimize();
                             Act.open-channel(Player.channel-id);
@@ -1001,15 +1004,15 @@ export component Theatre inherits Rectangle {
                     }
                     chl := HorizontalLayout {
                         spacing: 10px;
-                        if Player.kind == "anime": Rectangle {
+                        if Player.kind == "anime" || Player.kind == "film": Rectangle {
                             width: 27px;
                             height: 38px;
-                            border-radius: 4px;
+                            border-radius: Player.kind == "film" ? 2px : 4px;
                             clip: true;
                             background: Theme.stage-raised;
-                            Image { source: Watching.cover; width: parent.width; height: parent.height; image-fit: cover; }
+                            Image { source: Player.kind == "film" ? Player.cover : Watching.cover; width: parent.width; height: parent.height; image-fit: cover; }
                         }
-                        if Player.kind != "anime": Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
+                        if Player.kind != "anime" && Player.kind != "film": Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
                         VerticalLayout {
                             alignment: center;
                             Text { text: Player.channel; color: ch.hovered ? Theme.stage-ink : Theme.stage-ink-2; font-size: Theme.t-body; font-weight: 500; }
@@ -1026,7 +1029,7 @@ export component Theatre inherits Rectangle {
                         picked(k) => { Watching.set-audio(k); }
                     }
                 }
-                if Player.kind != "anime" && Player.channel-id != "": VerticalLayout {
+                if Player.kind != "anime" && Player.kind != "film" && Player.channel-id != "": VerticalLayout {
                     alignment: center;
                     Button {
                         small: true;

@@ -5,6 +5,7 @@
 import { Theme, ThemeChoice } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Choice, Nav, Prefs, Player, Videos, Anime, News, NewsFeed } from "../data.slint";
+import { FilmPrefs, Films } from "../films/data.slint";
 import { Seal } from "news.slint";
 import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
 
@@ -1541,6 +1542,195 @@ component NewsPage inherits Column {
     }
 }
 
+component FilmsPage inherits Column {
+    Head {
+        number: "07";
+        title: "Films";
+        blurb: "Every film there is, from The Movie Database (TMDB). Tubcal asks TMDB itself, with your key; what you watch is kept on this computer.";
+    }
+    Group {
+        title: "YOUR TMDB KEY";
+        note: FilmPrefs.has-key ? "Kept on this computer only" : "";
+        Wide {
+            first: true;
+            label: FilmPrefs.has-key ? "Another key" : "The key";
+            hint: "Your account's Settings → API on themoviedb.org has it: the API Read Access Token (the long one) or the shorter API key. Either works.";
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.key-text;
+                    placeholder: FilmPrefs.has-key ? "Paste a new key to change it" : "eyJhbGciOiJIUzI1NiJ9…";
+                    secret: true;
+                    accepted(t) => { FilmPrefs.save-key(t); }
+                }
+                Button {
+                    text: "Use this key";
+                    kind: ButtonKind.primary;
+                    busy: FilmPrefs.key-state == "checking";
+                    clicked => { FilmPrefs.save-key(FilmPrefs.key-text); }
+                }
+            }
+        }
+        if !FilmPrefs.key-note.is-empty: Rectangle {
+            height: kn.preferred-height;
+            kn := HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 1px;
+                    if FilmPrefs.key-state == "checking": Icon { source: Icons.loader-circle; size: 15px; tint: Theme.ink-3; }
+                    if FilmPrefs.key-state == "good": Icon { source: Icons.check; size: 15px; tint: Theme.moss; }
+                    if FilmPrefs.key-state == "bad": Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
+                }
+                Text {
+                    text: FilmPrefs.key-note;
+                    color: FilmPrefs.key-state == "bad" ? Theme.shu : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        Row {
+            label: "Get a key";
+            hint: "Free, for personal use. TMDB asks a few questions about what it's for.";
+            Button {
+                text: "Open themoviedb.org";
+                icon: Icons.external-link;
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { FilmPrefs.get-key(); }
+            }
+        }
+        if FilmPrefs.has-key: Row {
+            label: "Forget the key";
+            hint: "The Films room asks for one again. Your diary and places stay.";
+            Button {
+                text: "Forget it";
+                small: true;
+                kind: ButtonKind.quiet;
+                clicked => { FilmPrefs.forget-key(); }
+            }
+        }
+    }
+    if FilmPrefs.has-key: Group {
+        title: "YOUR TMDB ACCOUNT";
+        Row {
+            first: true;
+            label: FilmPrefs.account == "signed-in" ? "Signed in as " + FilmPrefs.account-name : FilmPrefs.account == "waiting" ? "Waiting for TMDB" : "Not signed in";
+            hint: FilmPrefs.account-note != "" ? FilmPrefs.account-note
+                : FilmPrefs.account == "signed-in" ? "Your watchlist, ratings and favourites come from TMDB, and change there when you change them here."
+                : "Signing in brings your watchlist, ratings and favourites. Tubcal opens TMDB's page in your browser for you to approve it; your password never passes through Tubcal.";
+            if FilmPrefs.account == "": Button {
+                text: "Sign in";
+                small: true;
+                kind: ButtonKind.primary;
+                clicked => { FilmPrefs.sign-in(); }
+            }
+            if FilmPrefs.account == "waiting": Button {
+                text: "Cancel";
+                small: true;
+                kind: ButtonKind.quiet;
+                clicked => { FilmPrefs.cancel-sign-in(); }
+            }
+            if FilmPrefs.account == "signed-in": Button {
+                text: "Sign out";
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { FilmPrefs.sign-out(); }
+            }
+        }
+        Row {
+            label: "Off the watchlist once watched";
+            hint: "A film you finish here, or mark as watched, comes off your TMDB watchlist.";
+            dim: FilmPrefs.account != "signed-in";
+            Switch {
+                on: FilmPrefs.off-watchlist;
+                toggled(v) => { FilmPrefs.set-off-watchlist(v); }
+            }
+        }
+    }
+    Group {
+        title: "WHAT PLAYS HERE";
+        Row {
+            first: true;
+            label: "Films from the Internet Archive";
+            hint: "The Internet Archive keeps thousands of films that are in the public domain or under an open licence. Tubcal looks there for each film you open, and plays a free copy straight from archive.org.";
+            Switch {
+                on: FilmPrefs.archive;
+                toggled(v) => { FilmPrefs.set-archive(v); }
+            }
+        }
+        Wide {
+            label: "Your folders";
+            hint: "Films you have as files. Each is matched to its film on TMDB by the title and year in its name, like \"Detour (1945).mkv\" or a folder \"Detour (1945)\".";
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.folder-text;
+                    placeholder: "~/Videos/Films";
+                    accepted(t) => { FilmPrefs.add-folder(t); }
+                }
+                Button {
+                    text: "Add";
+                    icon: Icons.plus;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.add-folder(FilmPrefs.folder-text); }
+                }
+            }
+        }
+        for f[i] in FilmPrefs.folders: Row {
+            label: f;
+            hint: i == FilmPrefs.folders.length - 1 ? FilmPrefs.folder-note : "";
+            IconButton {
+                icon: Icons.x;
+                label: "Not this folder";
+                size: 32px;
+                icon-size: 14px;
+                clicked => { FilmPrefs.remove-folder(i); }
+            }
+        }
+        if FilmPrefs.folders.length > 0: Row {
+            label: "Look through them again";
+            hint: "Tubcal looks when it starts. New files show up after this, or the next start.";
+            Button {
+                text: FilmPrefs.scanning ? "Looking…" : "Look now";
+                icon: Icons.refresh-cw;
+                small: true;
+                busy: FilmPrefs.scanning;
+                kind: ButtonKind.outline;
+                clicked => { FilmPrefs.scan(); }
+            }
+        }
+    }
+    Group {
+        title: "WHERE YOU ARE";
+        Row {
+            first: true;
+            label: "Country";
+            hint: "For the release calendar, certificates and where each film is streaming.";
+            Select {
+                options: FilmPrefs.regions;
+                current: FilmPrefs.region;
+                heading: "COUNTRY";
+                text: FilmPrefs.region-label;
+                picked(k) => { FilmPrefs.set-region(k); }
+            }
+        }
+    }
+    Text {
+        text: "This product uses the TMDB API but is not endorsed or certified by TMDB. Where each film streams comes from JustWatch, through TMDB.";
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        wrap: word-wrap;
+    }
+}
+
 // ── 07 keys ─────────────────────────────────────────────────────────────────
 
 // A key, or keys, and what they do. `join` says how the keys go together:
@@ -1595,7 +1785,7 @@ component Keys inherits Rectangle {
 
 component KeysPage inherits Column {
     Head {
-        number: "07";
+        number: "08";
         title: "Keys";
         blurb: "Tubcal answers the keyboard as well as the mouse. While you type in a field, these keys type.";
     }
@@ -1620,7 +1810,10 @@ component KeysPage inherits Column {
         }
         Keys {
             a: ["g", "n"]; a-text: "News";
-            b: ["g", "s"]; b-text: "Saved";
+            b: ["g", "f"]; b-text: "Films";
+        }
+        Keys {
+            a: ["g", "s"]; a-text: "Saved";
         }
         Keys {
             a: ["1", "4"]; a-join: "–"; a-text: "The room's own pages";
@@ -1736,6 +1929,26 @@ component KeysPage inherits Column {
         }
     }
     Group {
+        title: "IN THE FILMS";
+        pad: 8px;
+        Keys {
+            a: ["1", "5"]; a-join: "–"; a-text: "The room's five pages";
+            b: ["/"]; b-text: "Search films";
+        }
+        Keys {
+            a: ["h", "l"]; a-join: "/"; a-text: "Tonight's films, weeks, years";
+            b: ["r"]; b-text: "Read it all again";
+        }
+        Keys {
+            a: ["p"]; a-text: "On a film's page, play it";
+            b: ["T"]; b-text: "Its trailer";
+        }
+        Keys {
+            a: ["w"]; a-text: "On your watchlist, or off it";
+            b: ["m"]; b-text: "Watched, in the diary";
+        }
+    }
+    Group {
         title: "IN THE ANIME, AND HERE";
         pad: 8px;
         Keys {
@@ -1751,7 +1964,7 @@ component KeysPage inherits Column {
             b: ["g", "c"]; b-text: "Social";
         }
         Keys {
-            a: ["1", "8"]; a-join: "–"; a-text: "A section of Settings";
+            a: ["1", "9"]; a-join: "–"; a-text: "A section of Settings";
             b: ["g", ","]; b-text: "Settings, from anywhere";
         }
     }
@@ -1773,7 +1986,7 @@ component Place inherits Row {
 
 component AboutPage inherits Column {
     Head {
-        number: "08";
+        number: "09";
         title: "About";
         blurb: "This copy of Tubcal, where it keeps your things, and its licence.";
     }
@@ -2097,6 +2310,14 @@ component Sections inherits Rectangle {
             rail: root.rail;
             state: News.feeds.length == 0 ? "No feeds yet" : News.feeds.length == 1 ? "One feed" : "\{News.feeds.length} feeds";
         }
+        Section {
+            key: "films";
+            text: "Films";
+            number: "07";
+            icon: Icons.film;
+            rail: root.rail;
+            state: !FilmPrefs.has-key ? "No TMDB key yet" : (FilmPrefs.account == "signed-in" ? "TMDB account linked" : "TMDB key, no account") + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
+        }
         Rectangle { height: 14px; }
         if !root.rail: HorizontalLayout {
             padding-left: 24px;
@@ -2107,7 +2328,7 @@ component Sections inherits Rectangle {
         Section {
             key: "keys";
             text: "Keys";
-            number: "07";
+            number: "08";
             icon: Icons.keyboard;
             rail: root.rail;
             state: "What each key does";
@@ -2115,7 +2336,7 @@ component Sections inherits Rectangle {
         Section {
             key: "about";
             text: "About";
-            number: "08";
+            number: "09";
             icon: Icons.info;
             rail: root.rail;
             state: "Version " + Prefs.version;
@@ -2126,7 +2347,7 @@ component Sections inherits Rectangle {
             spacing: 6px;
             Keycap { text: "1"; }
             Text { text: "–"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
-            Keycap { text: "8"; }
+            Keycap { text: "9"; }
             Text { text: "a section"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
             Rectangle { width: 6px; }
             Keycap { text: "Esc"; }
@@ -2152,6 +2373,7 @@ export component SettingsRoom inherits Rectangle {
         if Prefs.reading.is-empty && Prefs.section == "videos": VideosPage { }
         if Prefs.reading.is-empty && Prefs.section == "anime": AnimePage { }
         if Prefs.reading.is-empty && Prefs.section == "news": NewsPage { }
+        if Prefs.reading.is-empty && Prefs.section == "films": FilmsPage { }
         if Prefs.reading.is-empty && Prefs.section == "keys": KeysPage { }
         if Prefs.reading.is-empty && Prefs.section == "about": AboutPage { }
     }

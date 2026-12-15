@@ -71,9 +71,9 @@ fn with<T>(f: impl FnOnce(&mut Data) -> T) -> T {
 
 /// The kinds the web's Saved knows (saveable.js), and an anime episode, which
 /// the player here can keep.
-const KINDS: [&str; 26] = [
+const KINDS: [&str; 27] = [
     "video", "moment", "playlist", "ytchannel", "anime", "episode", "character", "staff", "studio", "thread", "story", "post", "subreddit", "repo",
-    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link",
+    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link", "film",
 ];
 
 fn kind_of(item: &Value) -> &'static str {
@@ -103,7 +103,7 @@ fn kind_of(item: &Value) -> &'static str {
 /// The three families the page sorts by: what plays, the anime, and the rest.
 fn family_of(kind: &str) -> &'static str {
     match kind {
-        "video" | "moment" | "playlist" | "ytchannel" => "videos",
+        "video" | "moment" | "playlist" | "ytchannel" | "film" => "videos",
         "anime" | "episode" | "character" | "staff" | "studio" | "thread" => "anime",
         _ => "elsewhere",
     }
@@ -137,6 +137,7 @@ fn one_of(kind: &str) -> &'static str {
         "podcast" => "Episode",
         "doc" => "Manual",
         "page" => "Page",
+        "film" => "Film",
         _ => "Link",
     }
 }
@@ -169,6 +170,7 @@ fn kicker_of(kind: &str) -> &'static str {
         "podcast" => "A PODCAST EPISODE",
         "doc" => "A MANUAL",
         "page" => "A PAGE IN TUBCAL",
+        "film" => "A FILM",
         _ => "A LINK",
     }
 }
@@ -204,7 +206,7 @@ fn shape_of(kind: &str, item: &Value) -> &'static str {
         return "letter";
     }
     match kind {
-        "anime" | "character" | "staff" => "poster",
+        "anime" | "character" | "staff" | "film" => "poster",
         "episode" => {
             if thumb == item.at("extra").s("cover") {
                 "poster"
@@ -925,6 +927,11 @@ fn entry(item: &Value) -> SavedEntry {
             facts.push(fact("Folder", item.s("source")));
         }
         "page" => open_label = "Open the page".into(),
+        "film" => {
+            open_label = "Open the film".into();
+            open_icon = "open";
+            facts.push(fact("Year", extra.s("year").to_string()));
+        }
         "article" if item.s("platform") == "news" => {
             open_label = "Read it".into();
             open_icon = "open";
@@ -1047,6 +1054,7 @@ fn open() {
         "studio" => nav::go(&format!("studio:{id}")),
         "thread" => crate::anime::open_thread(id),
         "article" if crate::news::open_saved(&item) => {}
+        "film" if crate::films::open_saved(&item) => {}
         "subreddit" => actions::open_web(&format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
         _ => match web_url(&item) {
             Some(u) => actions::open_web(&u),

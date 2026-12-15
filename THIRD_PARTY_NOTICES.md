@@ -185,3 +185,12 @@ whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
   The title page credits them in its theme menu.
 - Episode streams come from hianime.at and its ZokoAnime embed. Tubcal includes no
   code or content from them.
+- The desktop app's Films room reads every film, person, picture and review from
+  [The Movie Database (TMDB)](https://www.themoviedb.org), with a key the user gets
+  from TMDB. This product uses the TMDB API but is not endorsed or certified by
+  TMDB. Where a film streams comes from [JustWatch](https://www.justwatch.com),
+  through TMDB. The room says both on its first page and in Settings → Films.
+- Free films in that room play from the [Internet Archive](https://archive.org):
+  only items it marks as in the public domain or under a Creative Commons licence,
+  and films released 96 or more years ago, which are in the public domain in the
+  United States. Tubcal includes none of them; it plays them from archive.org.

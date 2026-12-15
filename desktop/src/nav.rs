@@ -3,7 +3,9 @@
 //! `anime`, `anime-week`, `anime-season`, `anime-list`, `anime-browse`,
 //! `title:<anilist id>`, `character:<id>`, `person:<id>`, `studio:<id>`,
 //! `user:<name>` (yours with no name), `saved`, `settings`, `settings:<section>`,
-//! `news`, `news-latest`, `feed:<id>`, `story:<id>`. Moving between one room's own tabs
+//! `news`, `news-latest`, `feed:<id>`, `story:<id>`, `films`, `films-calendar`,
+//! `films-years`, `films-list` (`films-list:<shelf>`), `films-search`,
+//! `film:<tmdb id>`, `film-person:<id>`, `film-set:<kind>:<id>`. Moving between one room's own tabs
 //! replaces the place you're at (a tab isn't a destination); anything else is a
 //! step Back can undo, and Back puts you where you'd scrolled to.
 
@@ -11,8 +13,9 @@ use crate::{Nav, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TABS: [&str; 14] = [
+const TABS: [&str; 19] = [
     "today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-browse", "anime-social", "settings", "news", "news-latest",
+    "films", "films-calendar", "films-years", "films-list", "films-search",
 ];
 
 struct Entry {
@@ -33,6 +36,8 @@ fn section_of(page: &str) -> &'static str {
         "saved" => "saved",
         "settings" => "settings",
         "news" | "news-latest" | "feed" | "story" => "news",
+        "film" | "film-person" | "film-set" => "films",
+        p if p.starts_with("films") => "films",
         "title" | "character" | "person" | "studio" | "user" => "anime",
         p if p.starts_with("anime") => "anime",
         _ => "videos",
@@ -125,6 +130,8 @@ fn dispatch(route: &str, again: bool) {
         crate::saved::show(again);
     } else if section_of(page_of(route)) == "news" {
         crate::news::show(route, again);
+    } else if section_of(page_of(route)) == "films" {
+        crate::films::show(route, again);
     } else if section_of(page_of(route)) == "anime" {
         crate::anime::show(route, again);
     } else {
