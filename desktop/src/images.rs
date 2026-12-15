@@ -232,8 +232,10 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         }
         b
     };
-    let img = image::load_from_memory(&bytes).map_err(|_| url.to_string())?;
-    let mut rgba = img.to_rgba8();
+    let mut rgba = match fullest_frame(&bytes) {
+        Some(frame) => frame,
+        None => image::load_from_memory(&bytes).map_err(|_| url.to_string())?.to_rgba8(),
+    };
     let (w, h) = rgba.dimensions();
     // a missing full-size still is a 120 px grey placeholder, not an error
     if url.contains("maxresdefault") && w <= 120 {
@@ -251,6 +253,28 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     }
     let (w, h) = rgba.dimensions();
     Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h))
+}
+
+/// An animated GIF is drawn still: as the frame with the most of the picture
+/// in it, since many start empty and draw themselves in. None for anything
+/// that isn't a GIF of several frames.
+fn fullest_frame(bytes: &[u8]) -> Option<image::RgbaImage> {
+    use image::AnimationDecoder;
+    if !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?.into_frames();
+    let mut best: Option<(usize, image::RgbaImage)> = None;
+    let mut count = 0;
+    for frame in frames.take(90) {
+        let buffer = frame.ok()?.into_buffer();
+        count += 1;
+        let seen = buffer.pixels().filter(|p| p.0[3] > 16).count();
+        if best.as_ref().is_none_or(|(most, _)| seen > *most) {
+            best = Some((seen, buffer));
+        }
+    }
+    best.filter(|_| count > 1).map(|(_, b)| b)
 }
 
 /// Where pictures are kept between runs.

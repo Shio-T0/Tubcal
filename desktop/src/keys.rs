@@ -151,6 +151,29 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
             return true;
         }
     }
+    let page = ui().global::<crate::Nav>().get_page();
+    // the week: a day sideways, and yours or everything
+    if page == "anime-week" {
+        let by = match text {
+            "h" => -1,
+            "l" => 1,
+            t if is(t, Key::LeftArrow) => -1,
+            t if is(t, Key::RightArrow) => 1,
+            _ => 0,
+        };
+        if by != 0 {
+            crate::anime::step_week_day(by);
+            return true;
+        }
+        if text == "m" {
+            let an = ui().global::<crate::Anime>();
+            an.invoke_set_week_mine(!an.get_week_mine());
+            return true;
+        }
+    }
+    if page == "user" && crate::anime::profile_key(text) {
+        return true;
+    }
     match text {
         "/" if in_anime => {
             let an = ui().global::<crate::Anime>();

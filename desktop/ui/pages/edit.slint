@@ -1,0 +1,1403 @@
+// Changing your own AniList profile, from its page. The bio has a desk of its
+// own: the markup in a quiet monospace column, a row of buttons that write it
+// for you, and beside it a preview in AniList's own colours (light or dark),
+// drawn the way anilist.co draws it. The other parts are Settings' rows: each
+// change goes to AniList as you make it.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Act, Nav, Player, Prefs, ProfileEdit, ProfileView, Choice, Fav, Toggle, BioCheck, BioInk, Show } from "../data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Segmented, Switch, Select, Scroller, FocusRing, Loading, Trouble, Empty, Rule, Breathing } from "../widgets.slint";
+import { Group, Row, Wide, Field } from "settings.slint";
+import { BioView } from "../bio.slint";
+import { Cover } from "../anime.slint";
+
+// ── pieces ──────────────────────────────────────────────────────────────────
+
+// A part's heading: its name, and a line on what it changes.
+component EditHead inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    spacing: 6px;
+    padding-bottom: Theme.s2;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: root.title;
+            font-family: Theme.display;
+            font-size: 36px;
+            color: Theme.ink;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if ProfileEdit.busy != "": VerticalLayout {
+            alignment: center;
+            Breathing { }
+        }
+    }
+    if !root.line.is-empty: Text {
+        text: root.line;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+}
+
+// While your settings are read, or when they couldn't be.
+component Waiting inherits VerticalLayout {
+    if ProfileEdit.loading: Loading { label: "Reading your settings from AniList"; }
+    if ProfileEdit.error != "": Trouble {
+        message: ProfileEdit.error;
+        action: "Try again";
+        act => { ProfileEdit.reload(); }
+    }
+}
+
+// A switch that sends one setting.
+component SetSwitch inherits Switch {
+    in property <string> key;
+    toggled(v) => { ProfileEdit.set(root.key, v ? "true" : "false"); }
+}
+
+// A name in a row with a remove that asks once more.
+component NameRow inherits Rectangle {
+    in property <Choice> c;
+    in property <bool> first;
+    callback remove(string);
+    height: 48px;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text {
+            text: root.c.label;
+            color: Theme.ink;
+            font-size: Theme.t-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.c.note == "sure" ? "Remove it" : "Remove";
+                kind: root.c.note == "sure" ? ButtonKind.danger : ButtonKind.quiet;
+                small: true;
+                clicked => { root.remove(root.c.key); }
+            }
+        }
+    }
+}
+
+// A field to add a name with, under a card's rows.
+component AddRow inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> first;
+    callback add(string);
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 10px;
+        f := Field {
+            horizontal-stretch: 1;
+            placeholder: root.placeholder;
+            accepted(t) => {
+                root.add(t);
+                self.text = "";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Add";
+                icon: Icons.plus;
+                kind: ButtonKind.soft;
+                small: true;
+                active: f.text != "";
+                clicked => {
+                    root.add(f.text);
+                    f.text = "";
+                }
+            }
+        }
+    }
+}
+
+// ── look and names ──────────────────────────────────────────────────────────
+
+component Swatch inherits Tap {
+    in property <string> key;
+    in property <color> fill;
+    property <bool> on: ProfileEdit.color == root.key;
+    width: 38px;
+    height: 38px;
+    accessible-role: button;
+    accessible-label: root.key;
+    clicked => { ProfileEdit.set("color", root.key); }
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.on ? 2px : 0px;
+        border-color: Theme.ink;
+        background: transparent;
+    }
+    Rectangle {
+        width: root.on ? 26px : root.hovered ? 30px : 28px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.fill;
+        animate width { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; radius: root.width / 2; }
+}
+
+export component LookPart inherits VerticalLayout {
+    spacing: Theme.s7;
+    EditHead {
+        title: "Look and names";
+        line: "How your page looks, and how AniList writes titles and names for you. Each change goes to AniList as you make it.";
+    }
+    if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
+    if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
+        spacing: 34px;
+        Group {
+            title: "YOUR COLOUR";
+            Wide {
+                first: true;
+                label: "Profile colour";
+                hint: "Your name, your links and the words you tint in your bio take it.";
+                HorizontalLayout {
+                    spacing: 6px;
+                    Swatch { key: "blue"; fill: #3db4f2; }
+                    Swatch { key: "purple"; fill: #c063ff; }
+                    Swatch { key: "pink"; fill: #fc9dd6; }
+                    Swatch { key: "orange"; fill: #ef881a; }
+                    Swatch { key: "red"; fill: #e13333; }
+                    Swatch { key: "green"; fill: #4cca51; }
+                    Swatch { key: "gray"; fill: #677b94; }
+                }
+            }
+            if ProfileEdit.supporter: Row {
+                label: "A colour of your own";
+                hint: "As #rrggbb. AniList keeps this for supporters.";
+                Field {
+                    width: 150px;
+                    placeholder: "#3db4f2";
+                    text: ProfileEdit.color.character-count == 7 ? ProfileEdit.color : "";
+                    accepted(t) => { ProfileEdit.set("color", t); }
+                }
+            }
+            if ProfileEdit.supporter: Row {
+                label: "Your badge";
+                hint: "The words on your supporter badge. Enter sends them.";
+                Field {
+                    width: 200px;
+                    text: ProfileEdit.badge;
+                    accepted(t) => { ProfileEdit.set("badge", t); }
+                }
+            }
+        }
+        Group {
+            title: "TITLES AND NAMES";
+            Row {
+                first: true;
+                label: "Titles";
+                hint: "“As styled” keeps the capitals and signs a title is written with.";
+                Select {
+                    options: ProfileEdit.title-languages;
+                    current: ProfileEdit.title-language;
+                    text: ProfileEdit.title-language-words;
+                    heading: "WRITE TITLES IN";
+                    picked(k) => { ProfileEdit.set("title-language", k); }
+                }
+            }
+            Row {
+                label: "Characters and staff";
+                hint: "The order of names, or their own script.";
+                Select {
+                    options: ProfileEdit.name-languages;
+                    current: ProfileEdit.name-language;
+                    text: ProfileEdit.name-language-words;
+                    heading: "WRITE NAMES";
+                    picked(k) => { ProfileEdit.set("name-language", k); }
+                }
+            }
+        }
+        Group {
+            title: "TIME";
+            Row {
+                first: true;
+                label: "Timezone";
+                hint: ProfileEdit.timezone-words;
+                HorizontalLayout {
+                    spacing: 6px;
+                    IconButton { icon: Icons.chevron-left; label: "A zone further west"; size: 32px; clicked => { ProfileEdit.set("timezone-step", "-1"); } }
+                    IconButton { icon: Icons.chevron-right; label: "A zone further east"; size: 32px; clicked => { ProfileEdit.set("timezone-step", "1"); } }
+                    Button {
+                        text: "This computer's";
+                        kind: ButtonKind.soft;
+                        small: true;
+                        clicked => { ProfileEdit.set("timezone-here", ""); }
+                    }
+                }
+            }
+        }
+        Group {
+            title: "ADULT CONTENT";
+            Row {
+                first: true;
+                label: "Show 18+ titles";
+                hint: "On AniList, everywhere you are signed in.";
+                SetSwitch { key: "adult"; on: ProfileEdit.adult; }
+            }
+            if ProfileEdit.adult: Row {
+                label: "In search results";
+                SetSwitch { key: "adult-search"; on: ProfileEdit.adult-search; }
+            }
+            if ProfileEdit.adult: Row {
+                label: "In the quick search";
+                SetSwitch { key: "adult-quick"; on: ProfileEdit.adult-quick; }
+            }
+            if ProfileEdit.adult: Row {
+                label: "Posts about 18+ titles in feeds";
+                SetSwitch { key: "adult-activity"; on: ProfileEdit.adult-activity; }
+            }
+        }
+        Group {
+            title: "ON ANILIST";
+            Row {
+                first: true;
+                label: "Picture, banner and name";
+                hint: "AniList lets only its own site change these.";
+                Button {
+                    text: "AniList's settings";
+                    icon: Icons.external-link;
+                    kind: ButtonKind.outline;
+                    small: true;
+                    clicked => { Act.open-web("https://anilist.co/settings"); }
+                }
+            }
+        }
+    }
+}
+
+// ── lists and scores ────────────────────────────────────────────────────────
+
+// A part of your list, in its place, with a move up and a move down.
+component SectionRow inherits Rectangle {
+    in property <Choice> c;
+    in property <int> at;
+    in property <int> count;
+    height: 44px;
+    if root.at > 0: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            width: 22px;
+            text: root.at + 1;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.c.label;
+            color: Theme.ink-2;
+            font-size: Theme.t-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.chevron-up;
+                label: "Move up";
+                size: 30px;
+                icon-size: 16px;
+                active: root.at > 0;
+                opacity: root.at > 0 ? 1 : 0.3;
+                clicked => { ProfileEdit.move-section(root.at, -1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.chevron-down;
+                label: "Move down";
+                size: 30px;
+                icon-size: 16px;
+                active: root.at < root.count - 1;
+                opacity: root.at < root.count - 1 ? 1 : 0.3;
+                clicked => { ProfileEdit.move-section(root.at, 1); }
+            }
+        }
+    }
+}
+
+export component ListsPart inherits VerticalLayout {
+    spacing: Theme.s7;
+    EditHead {
+        title: "Lists and scores";
+        line: "How your list is scored, sorted and divided. Each change goes to AniList as you make it.";
+    }
+    if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
+    if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
+        spacing: 34px;
+        Group {
+            title: "SCORES";
+            Row {
+                first: true;
+                label: "Score format";
+                hint: "The scores you've given are converted to it.";
+                Select {
+                    options: ProfileEdit.score-formats;
+                    current: ProfileEdit.score-format;
+                    text: ProfileEdit.score-format-words;
+                    heading: "SCORE OUT OF";
+                    picked(k) => { ProfileEdit.set("score-format", k); }
+                }
+            }
+            Row {
+                label: "Score by category";
+                hint: "Rate a title's story, characters and so on, each on its own.";
+                SetSwitch { key: "advanced"; on: ProfileEdit.advanced; }
+            }
+            if ProfileEdit.advanced: VerticalLayout {
+                for c[i] in ProfileEdit.categories: NameRow {
+                    c: c;
+                    first: false;
+                    remove(k) => { ProfileEdit.remove-category(k); }
+                }
+                AddRow {
+                    placeholder: "Another category";
+                    add(t) => { ProfileEdit.add-category(t); }
+                }
+            }
+        }
+        Group {
+            title: "ORDER";
+            Row {
+                first: true;
+                label: "Titles in each part";
+                hint: "How each part of your list is sorted when it opens.";
+                Select {
+                    options: ProfileEdit.row-orders;
+                    current: ProfileEdit.row-order;
+                    text: ProfileEdit.row-order-words;
+                    heading: "SORT BY";
+                    picked(k) => { ProfileEdit.set("row-order", k); }
+                }
+            }
+            Row {
+                label: "Completed, by format";
+                hint: "Finished TV, films, OVAs and so on, each in a part of its own.";
+                SetSwitch { key: "split-completed"; on: ProfileEdit.split-completed; }
+            }
+        }
+        if ProfileEdit.sections.length > 0: Group {
+            title: "THE PARTS OF YOUR LIST";
+            note: "Sent a moment after you stop moving them";
+            pad: 6px;
+            for c[i] in ProfileEdit.sections: SectionRow { c: c; at: i; count: ProfileEdit.sections.length; }
+        }
+        Group {
+            title: "CUSTOM LISTS";
+            note: "Titles stay on their shelves when a list is removed";
+            for c[i] in ProfileEdit.custom-lists: NameRow {
+                c: c;
+                first: i == 0;
+                remove(k) => { ProfileEdit.remove-custom-list(k); }
+            }
+            AddRow {
+                first: ProfileEdit.custom-lists.length == 0;
+                placeholder: "A new list's name";
+                add(t) => { ProfileEdit.add-custom-list(t); }
+            }
+        }
+    }
+}
+
+// ── notices and feed ────────────────────────────────────────────────────────
+
+export component NoticesPart inherits VerticalLayout {
+    spacing: Theme.s7;
+    EditHead {
+        title: "Notices and feed";
+        line: "What AniList tells you about, and what your list posts to your feed. Each change goes to AniList as you make it.";
+    }
+    if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
+    if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
+        spacing: 34px;
+        Group {
+            title: "EPISODES";
+            Row {
+                first: true;
+                label: "New episodes";
+                hint: "A notice when an episode of something you're watching comes out.";
+                SetSwitch { key: "airing"; on: ProfileEdit.airing; }
+            }
+        }
+        Group {
+            title: "TELL ME WHEN";
+            pad: 4px;
+            for n[i] in ProfileEdit.notices: VerticalLayout {
+                if i == 0 || ProfileEdit.notices[i - 1].group != n.group: HorizontalLayout {
+                    padding-left: 22px;
+                    padding-top: i == 0 ? 14px : 22px;
+                    padding-bottom: 4px;
+                    Text {
+                        text: n.group.to-uppercase();
+                        color: Theme.ink-4;
+                        font-size: Theme.t-kicker;
+                        font-weight: 600;
+                        letter-spacing: Theme.kicker-spacing;
+                    }
+                }
+                Row {
+                    first: i == 0 || ProfileEdit.notices[i - 1].group != n.group;
+                    label: n.label;
+                    Switch {
+                        on: n.on;
+                        toggled(v) => { ProfileEdit.toggle-notice(n.key, v); }
+                    }
+                }
+            }
+        }
+        Group {
+            title: "YOUR FEED";
+            Row {
+                first: true;
+                label: "Changes made close together";
+                hint: "Changes to one title within this time become one post.";
+                Select {
+                    options: ProfileEdit.merge-times;
+                    current: ProfileEdit.merge-time;
+                    text: ProfileEdit.merge-time-words;
+                    heading: "JOIN THEM WITHIN";
+                    picked(k) => { ProfileEdit.set("merge-time", k); }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 22px;
+                padding-top: 18px;
+                padding-bottom: 4px;
+                Text {
+                    text: "POST WHEN";
+                    color: Theme.ink-4;
+                    font-size: Theme.t-kicker;
+                    font-weight: 600;
+                    letter-spacing: Theme.kicker-spacing;
+                }
+            }
+            for a[i] in ProfileEdit.list-activity: Row {
+                first: i == 0;
+                label: a.label;
+                Switch {
+                    on: a.on;
+                    toggled(v) => { ProfileEdit.toggle-list-activity(a.key, v); }
+                }
+            }
+        }
+        Group {
+            title: "MESSAGES";
+            Row {
+                first: true;
+                label: "Only from people you follow";
+                hint: "Others can't send you messages.";
+                SetSwitch { key: "restrict-messages"; on: ProfileEdit.restrict-messages; }
+            }
+        }
+    }
+}
+
+// ── favourites ──────────────────────────────────────────────────────────────
+
+component FavRow inherits Rectangle {
+    in property <Fav> f;
+    in property <int> at;
+    in property <int> count;
+    in property <bool> round;
+    height: 64px;
+    if root.at > 0: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 12px;
+        spacing: 14px;
+        Text {
+            width: 22px;
+            text: root.at + 1;
+            color: Theme.ink-4;
+            font-size: Theme.t-small;
+            font-family: Theme.display;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        name := Tap {
+            horizontal-stretch: 1;
+            accessible-role: button;
+            accessible-label: root.f.name;
+            clicked => { ProfileEdit.open-fav(root.f.id); }
+            HorizontalLayout {
+                spacing: 14px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                Rectangle {
+                    width: root.round ? 48px : 34px;
+                    border-radius: root.round ? 24px : 4px;
+                    clip: true;
+                    background: Theme.sunken;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.f.picture;
+                        image-fit: cover;
+                    }
+                    if root.f.picture-url == "": Text {
+                        text: root.f.name.character-count > 0 ? "·" : "";
+                        color: Theme.ink-4;
+                    }
+                }
+                Text {
+                    text: root.f.name;
+                    color: name.hovered ? Theme.ink : Theme.ink-2;
+                    font-size: Theme.t-body;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.chevron-up;
+                label: "Move up";
+                size: 30px;
+                icon-size: 16px;
+                active: root.at > 0;
+                opacity: root.at > 0 ? 1 : 0.3;
+                clicked => { ProfileEdit.move-fav(root.at, -1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.chevron-down;
+                label: "Move down";
+                size: 30px;
+                icon-size: 16px;
+                active: root.at < root.count - 1;
+                opacity: root.at < root.count - 1 ? 1 : 0.3;
+                clicked => { ProfileEdit.move-fav(root.at, 1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.f.sure ? "Take it off" : "Remove";
+                kind: root.f.sure ? ButtonKind.danger : ButtonKind.quiet;
+                small: true;
+                clicked => { ProfileEdit.remove-fav(root.at); }
+            }
+        }
+    }
+}
+
+export component FavouritesEditPart inherits VerticalLayout {
+    spacing: Theme.s6;
+    EditHead {
+        title: "Favourites' order";
+        line: "The order your favourites stand in on your page. A move is sent a moment after you stop.";
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 14px;
+        Segmented {
+            options: ProfileEdit.fav-kinds;
+            current: ProfileEdit.fav-kind;
+            picked(k) => { ProfileEdit.set-fav-kind(k); }
+        }
+        if ProfileEdit.favs-saving: VerticalLayout {
+            alignment: center;
+            Text { text: "Sending the order…"; color: Theme.ink-3; font-size: Theme.t-tiny; }
+        }
+    }
+    if ProfileEdit.favs.length == 0: Empty {
+        icon: Icons.heart;
+        title: "None of these yet";
+        body: "The heart on a title, a character, a person or a studio makes it a favourite.";
+    }
+    if ProfileEdit.favs.length > 0: Group {
+        note: ProfileEdit.favs-note;
+        pad: 4px;
+        for f[i] in ProfileEdit.favs: FavRow { f: f; at: i; count: ProfileEdit.favs.length; round: ProfileEdit.fav-kind != "anime"; }
+    }
+}
+
+// ── the bio desk ────────────────────────────────────────────────────────────
+
+// A button of the bio's: an icon, and its name and key along the bottom
+// while it's under the pointer.
+component Tool inherits Tap {
+    in property <image> icon;
+    in property <string> what;           // the act it asks for
+    in property <string> label;
+    in property <string> keys;
+    in property <bool> tray;             // it opens a tray of its own
+    in property <bool> on;
+    callback act(string);
+    width: 30px;
+    height: 30px;
+    accessible-role: button;
+    accessible-label: root.label;
+    clicked => { root.act(root.what); }
+    changed hovered => {
+        ProfileEdit.bio-hint = self.hovered ? root.label : ProfileEdit.bio-hint == root.label ? "" : ProfileEdit.bio-hint;
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.on ? Theme.panel-2 : root.down ? Theme.press : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius; }
+    }
+    Icon {
+        source: root.icon;
+        size: 16px;
+        tint: root.active ? (root.hovered || root.on ? Theme.ink : Theme.ink-2) : Theme.ink-4;
+    }
+}
+
+component ToolGap inherits Rectangle {
+    width: 13px;
+    Rectangle { x: 6px; y: 9px; width: 1px; height: parent.height - 18px; background: Theme.rule; }
+}
+
+// The trays under the buttons: a picture's address and size, a link, a video,
+// a title to show as a card, the markup in a page, the versions you replaced.
+component TrayField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> grab;
+    callback accepted(string);
+    callback edited(string);
+    public function take() { input.focus(); }
+    height: 34px;
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    init => {
+        if (root.grab) {
+            input.focus();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Rectangle {
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                text <=> root.text;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        ProfileEdit.bio-tray = "";
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+}
+
+component TrayLabel inherits Text {
+    color: Theme.ink-3;
+    font-size: Theme.t-tiny;
+    vertical-alignment: center;
+}
+
+component Tray inherits Rectangle {
+    in property <string> title;
+    in property <string> line;
+    height: lay.preferred-height;
+    background: Theme.panel;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    lay := VerticalLayout {
+        padding-left: 18px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Kicker { text: root.title; strong: true; }
+            Text {
+                text: root.line;
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            IconButton {
+                icon: Icons.close;
+                label: "Close";
+                size: 26px;
+                icon-size: 14px;
+                clicked => { ProfileEdit.bio-tray = ""; }
+            }
+        }
+        @children
+    }
+}
+
+component LinkTray inherits Tray {
+    property <bool> url-picked: ProfileEdit.bio-picked.starts-with("http");
+    title: "LINK";
+    line: "Words that open an address.";
+    HorizontalLayout {
+        spacing: 8px;
+        url := TrayField {
+            grab: true;
+            horizontal-stretch: 3;
+            text: root.url-picked ? ProfileEdit.bio-picked : "";
+            placeholder: "https://…";
+            accepted => { ProfileEdit.bio-insert("link", url.text, words.text, ""); }
+        }
+        words := TrayField {
+            horizontal-stretch: 2;
+            text: root.url-picked ? "" : ProfileEdit.bio-picked;
+            placeholder: "The words (the address, if none)";
+            accepted => { ProfileEdit.bio-insert("link", url.text, words.text, ""); }
+        }
+        Button {
+            text: "Put it in";
+            kind: ButtonKind.soft;
+            small: true;
+            active: url.text != "";
+            clicked => { ProfileEdit.bio-insert("link", url.text, words.text, ""); }
+        }
+    }
+}
+
+component PictureTray inherits Tray {
+    property <string> size: "";
+    property <string> place: "inline";
+    title: "PICTURE";
+    line: root.place == "left" || root.place == "right" ? "The words after it stand beside it, as long as they reach." : "From an address on the web: AniList doesn't keep pictures itself.";
+    HorizontalLayout {
+        spacing: 8px;
+        url := TrayField {
+            grab: true;
+            horizontal-stretch: 1;
+            placeholder: "https://… .png, .jpg or .gif";
+            accepted => { ProfileEdit.bio-insert("picture", url.text, root.size, root.place); }
+        }
+        Button {
+            text: "Put it in";
+            kind: ButtonKind.soft;
+            small: true;
+            active: url.text != "";
+            clicked => { ProfileEdit.bio-insert("picture", url.text, root.size, root.place); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        TrayLabel { text: "Width"; width: 44px; }
+        Segmented {
+            options: [
+                { key: "", label: "Its own" },
+                { key: "100%", label: "Full" },
+                { key: "50%", label: "Half" },
+                { key: "300", label: "300" },
+                { key: "200", label: "200" },
+                { key: "100", label: "100" },
+            ];
+            current: root.size;
+            picked(k) => { root.size = k; }
+        }
+        Rectangle { }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        TrayLabel { text: "Place"; width: 44px; }
+        Segmented {
+            options: [
+                { key: "inline", label: "In the line" },
+                { key: "centre", label: "Centred" },
+                { key: "left", label: "Left" },
+                { key: "right", label: "Right" },
+            ];
+            current: root.place;
+            picked(k) => { root.place = k; }
+        }
+        Rectangle { }
+    }
+}
+
+component VideoTray inherits Tray {
+    property <bool> centre: true;
+    title: "VIDEO";
+    line: "A YouTube video, played on the page.";
+    HorizontalLayout {
+        spacing: 8px;
+        url := TrayField {
+            grab: true;
+            horizontal-stretch: 1;
+            text: ProfileEdit.bio-picked;
+            placeholder: "https://www.youtube.com/watch?v=…";
+            accepted => { ProfileEdit.bio-insert("video", url.text, root.centre ? "centre" : "", ""); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout { alignment: center; Switch { on: root.centre; toggled(v) => { root.centre = v; } } }
+            TrayLabel { text: "Centred"; }
+        }
+        Button {
+            text: "Put it in";
+            kind: ButtonKind.soft;
+            small: true;
+            active: url.text != "";
+            clicked => { ProfileEdit.bio-insert("video", url.text, root.centre ? "centre" : "", ""); }
+        }
+    }
+}
+
+component FoundRow inherits Tap {
+    in property <Show> s;
+    height: 52px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { ProfileEdit.bio-insert("card", root.s.id, "", ""); }
+    Rectangle {
+        x: -8px;
+        width: parent.width + 16px;
+        border-radius: Theme.radius;
+        background: root.hovered ? Theme.hover : transparent;
+        FocusRing { shown: root.has-focus; radius: Theme.radius; }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        Cover { width: 30px; source: root.s.cover; radius: 3px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.s.title; color: Theme.ink; font-size: Theme.t-small; overflow: elide; }
+            Text { text: root.s.when != "" ? root.s.kicker + " · " + root.s.when : root.s.kicker; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+    }
+}
+
+component CardTray inherits Tray {
+    title: "TITLE CARD";
+    line: "A title's cover and name, from its AniList address on a line of its own.";
+    HorizontalLayout {
+        spacing: 8px;
+        q := TrayField {
+            grab: true;
+            horizontal-stretch: 1;
+            text: ProfileEdit.bio-picked;
+            placeholder: "Find a title";
+            edited(t) => { ProfileEdit.bio-find(t); }
+            accepted(t) => { ProfileEdit.bio-find(t); }
+        }
+        if ProfileEdit.bio-finding: VerticalLayout { alignment: center; Breathing { } }
+    }
+    for s in ProfileEdit.bio-found: FoundRow { s: s; }
+}
+
+// The markup, a line each: what you write, and what it makes.
+component Sample inherits HorizontalLayout {
+    in property <string> write;
+    in property <string> makes;
+    spacing: 16px;
+    Text {
+        width: 210px;
+        text: root.write;
+        font-family: Prefs.mono-font;
+        font-size: 12px;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        text: root.makes;
+        color: Theme.ink-3;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+}
+
+component HelpTray inherits Tray {
+    title: "MARKUP";
+    line: "What AniList reads in a bio. The buttons write it for you.";
+    VerticalLayout {
+        spacing: 5px;
+        Sample { write: "**bold**   _slanted_"; makes: "Bold, slanted"; }
+        Sample { write: "~~struck~~"; makes: "Struck through"; }
+        Sample { write: "# Heading"; makes: "A heading; ## and ### are smaller"; }
+        Sample { write: "~~~words~~~"; makes: "Centred, over several lines too"; }
+        Sample { write: "~!the twist!~"; makes: "A spoiler, kept back until pressed"; }
+        Sample { write: "> words"; makes: "A quote, in a box"; }
+        Sample { write: "- item"; makes: "A list"; }
+        Sample { write: "---"; makes: "A rule across, after a blank line"; }
+        Sample { write: "[words](https://…)"; makes: "A link"; }
+        Sample { write: "<a>words</a>"; makes: "Words in your colour"; }
+        Sample { write: "img200(https://…)"; makes: "A picture 200 px wide; img50% is half"; }
+        Sample { write: "<img align=\"left\" src=…>"; makes: "A picture with the words beside it"; }
+        Sample { write: "youtube(https://…)"; makes: "A video"; }
+        Sample { write: "https://anilist.co/anime/1/"; makes: "Alone on its line: the title's card"; }
+        Sample { write: "`code`"; makes: "Typewriter letters"; }
+    }
+}
+
+component VersionsTray inherits Tray {
+    title: "EARLIER VERSIONS";
+    line: "What each save replaced, kept on this computer. Putting one back doesn't save it.";
+    for v in ProfileEdit.bio-versions: Tap {
+        height: 44px;
+        accessible-role: button;
+        accessible-label: v.label;
+        clicked => { ProfileEdit.bio-restore(v.key.to-float()); }
+        Rectangle {
+            x: -8px;
+            width: parent.width + 16px;
+            border-radius: Theme.radius;
+            background: parent.hovered ? Theme.hover : transparent;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: v.label; color: Theme.ink; font-size: Theme.t-small; }
+            Text { text: v.note; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+    }
+}
+
+// The markup itself: a quiet monospace column that keeps the cursor in sight.
+// Its own history steps back through typing and the buttons alike.
+component Writer inherits Rectangle {
+    public function take-focus() { input.focus(); }
+    property <int> tick: ProfileEdit.bio-tick;
+    changed tick => {
+        input.set-selection-offsets(ProfileEdit.bio-anchor, ProfileEdit.bio-cursor);
+        input.focus();
+    }
+    background: Theme.sunken;
+    keys := FocusScope {
+        capture-key-pressed(e) => {
+            if (e.modifiers.control && !e.modifiers.alt) {
+                if (e.text == "z" && !e.modifiers.shift) { ProfileEdit.bio-undo(); return accept; }
+                if (e.text == "Z" || e.text == "y" || (e.text == "z" && e.modifiers.shift)) { ProfileEdit.bio-redo(); return accept; }
+                if (e.text == "b") { ProfileEdit.bio-act("bold", input.anchor-position-byte-offset, input.cursor-position-byte-offset); return accept; }
+                if (e.text == "i") { ProfileEdit.bio-act("italic", input.anchor-position-byte-offset, input.cursor-position-byte-offset); return accept; }
+                if (e.text == "k") { ProfileEdit.bio-open-tray("link", input.anchor-position-byte-offset, input.cursor-position-byte-offset); return accept; }
+                if (e.text == "s") { ProfileEdit.bio-save(); return accept; }
+            }
+            if (e.text == Key.Escape && input.has-focus) {
+                if (ProfileEdit.bio-tray != "") {
+                    ProfileEdit.bio-tray = "";
+                } else {
+                    input.clear-focus();
+                }
+                return accept;
+            }
+            reject
+        }
+        fl := Flickable {
+            interactive: false;
+            content-height: max(self.height, input.preferred-height + 48px);
+            input := TextInput {
+                x: 22px;
+                y: 20px;
+                width: fl.width - 44px;
+                height: max(self.preferred-height, fl.height - 40px);
+                text <=> ProfileEdit.bio-text;
+                single-line: false;
+                wrap: word-wrap;
+                font-family: Prefs.mono-font;
+                font-size: 13px;
+                color: Theme.ink;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                page-height: fl.height - 60px;
+                edited => { ProfileEdit.bio-edited(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset); }
+                cursor-position-changed(p) => {
+                    // keep the cursor's line in sight, with a little room
+                    if (p.y + self.y + fl.content-y < 12px) {
+                        fl.content-y = min(0px, -(p.y + self.y - 12px));
+                    } else if (p.y + self.y + 34px + fl.content-y > fl.height) {
+                        fl.content-y = max(fl.height - fl.content-height, -(p.y + self.y + 34px - fl.height));
+                    }
+                }
+            }
+            if ProfileEdit.bio-text == "": Text {
+                x: 24px;
+                y: 20px;
+                width: fl.width - 48px;
+                text: "Write about yourself here. The preview shows it as AniList will.";
+                color: Theme.ink-4;
+                font-family: Prefs.mono-font;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+    }
+    out property <int> anchor: input.anchor-position-byte-offset;
+    out property <int> cursor: input.cursor-position-byte-offset;
+    // how far down it is, 0..1, for the preview to follow
+    out property <float> down: fl.content-height > fl.height ? -fl.content-y / (fl.content-height - fl.height) : 0;
+}
+
+// A thing worth a second look, and where it is: pressing it goes there.
+component CheckLine inherits Tap {
+    in property <BioCheck> c;
+    in property <int> at;
+    height: 30px;
+    accessible-role: button;
+    accessible-label: root.c.words;
+    clicked => { ProfileEdit.bio-check(root.at); }
+    Rectangle {
+        x: -8px;
+        width: parent.width + 16px;
+        border-radius: Theme.radius;
+        background: root.hovered ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.gold; }
+        }
+        Text {
+            text: root.c.words;
+            color: Theme.ink-2;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: "Show me";
+            color: root.hovered ? Theme.ink : Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The preview: the page's ground, the bio's box on it, as anilist.co has them.
+component Preview inherits Rectangle {
+    in property <float> follow;          // 0..1: how far down the writer is
+    property <bool> dark: ProfileEdit.bio-dark;
+    property <BioInk> ink: {
+        text: root.dark ? #9fadbd : #5c728a,
+        strong: root.dark ? #c5d0dc : #3c4e60,
+        faint: root.dark ? #728aa1 : #8a9aab,
+        rule: root.dark ? #22303f : #dde3ea,
+        well: root.dark ? #0f161f : #f2f4f6,
+        bar: root.dark ? #3a4a5c : #c8d1da,
+        link: ProfileEdit.bio-tint,
+        heads: Theme.sans,
+    };
+    background: root.dark ? #0b1622 : #edf1f5;
+    clip: true;
+    changed follow => {
+        sc.viewport-y = -root.follow * max(0px, sc.viewport-height - sc.visible-height);
+    }
+    sc := Scroller {
+        HorizontalLayout {
+            padding: 22px;
+            padding-bottom: 40px;
+            Rectangle {
+                background: root.dark ? #151f2e : #fafafa;
+                border-radius: 4px;
+                height: inner.preferred-height;
+                inner := VerticalLayout {
+                    padding: 25px;
+                    if ProfileEdit.bio-preview.length == 0: Text {
+                        text: "Nothing to show yet.";
+                        color: root.ink.faint;
+                        font-size: Theme.t-small;
+                    }
+                    BioView {
+                        parts: ProfileEdit.bio-preview;
+                        span: max(120px, sc.width - 44px - 50px);
+                        ink: root.ink;
+                        link(l) => { ProfileEdit.bio-link(l); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BioDesk inherits Rectangle {
+    in property <length> side;
+    property <bool> wide: root.width >= 980px;
+    property <string> view: root.wide ? ProfileEdit.bio-view : (ProfileEdit.bio-view == "preview" ? "preview" : "write");
+    property <bool> writing: root.view != "preview";
+    property <bool> showing: root.view != "write";
+    property <length> write-width: root.view == "both" ? (root.width - 2 * root.side) * 0.5 : root.width - 2 * root.side;
+    // the head: what you're writing, where it stands, and the doing
+    head := VerticalLayout {
+        x: root.side;
+        y: 26px;
+        width: root.width - 2 * root.side;
+        height: self.preferred-height;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "Your bio";
+                font-family: Theme.display;
+                font-size: 30px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    options: root.wide
+                        ? [{ key: "write", label: "Write" }, { key: "both", label: "Side by side" }, { key: "preview", label: "Preview" }]
+                        : [{ key: "write", label: "Write" }, { key: "preview", label: "Preview" }];
+                    current: root.view;
+                    picked(k) => { ProfileEdit.bio-view = k; }
+                }
+            }
+            if ProfileEdit.bio-versions.length > 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Earlier versions";
+                    icon: Icons.history;
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    on: ProfileEdit.bio-tray == "versions";
+                    clicked => { ProfileEdit.bio-tray = ProfileEdit.bio-tray == "versions" ? "" : "versions"; }
+                }
+            }
+            if ProfileEdit.bio-changed: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Put back AniList's";
+                    icon: Icons.rotate-ccw;
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    clicked => { ProfileEdit.bio-revert(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: ProfileEdit.bio-saving ? "Saving…" : "Save to AniList";
+                    icon: Icons.check;
+                    kind: ButtonKind.primary;
+                    small: true;
+                    busy: ProfileEdit.bio-saving;
+                    active: ProfileEdit.bio-changed && !ProfileEdit.bio-saving;
+                    clicked => { ProfileEdit.bio-save(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                y: (parent.height - 7px) / 2;
+                border-radius: 3.5px;
+                background: ProfileEdit.bio-changed ? Theme.gold : Theme.moss;
+            }
+            Text {
+                text: ProfileEdit.bio-state;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+    }
+    if ProfileEdit.loading || ProfileEdit.error != "": VerticalLayout {
+        x: root.side;
+        y: head.y + head.height + 30px;
+        width: root.width - 2 * root.side;
+        Waiting { }
+    }
+    // the desk: writer on the left, preview on the right
+    if !ProfileEdit.loading && ProfileEdit.error == "": desk := Rectangle {
+        x: root.side;
+        y: head.y + head.height + 18px;
+        width: root.width - 2 * root.side;
+        height: root.height - self.y - 24px - (Player.active && !Player.expanded ? 76px : 0px);
+        border-radius: Theme.radius-xl;
+        border-width: 1px;
+        border-color: Theme.rule;
+        clip: true;
+        if root.writing: VerticalLayout {
+            x: 0;
+            width: root.write-width;
+            height: parent.height;
+            // the buttons
+            Rectangle {
+                height: 48px;
+                background: Theme.panel;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 1px;
+                    Tool { icon: Icons.bold; what: "bold"; label: "Bold · Ctrl+B"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.italic; what: "italic"; label: "Slanted · Ctrl+I"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.strikethrough; what: "strike"; label: "Struck through"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.heading; what: "heading"; label: "Heading: each press a size smaller, then none"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.palette; what: "tint"; label: "In your colour"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    ToolGap { }
+                    Tool { icon: Icons.align-center; what: "centre"; label: "Centred"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.eye-off; what: "spoiler"; label: "Spoiler: kept back until pressed"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.quote; what: "quote"; label: "Quote, in a box"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.list; what: "list"; label: "List"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.code; what: "code"; label: "Typewriter letters"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.minus; what: "rule"; label: "A rule across"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    ToolGap { }
+                    Tool { icon: Icons.link; what: "link"; label: "Link · Ctrl+K"; on: ProfileEdit.bio-tray == "link"; act(w) => { ProfileEdit.bio-open-tray(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.image; what: "picture"; label: "Picture"; on: ProfileEdit.bio-tray == "picture"; act(w) => { ProfileEdit.bio-open-tray(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.square-play; what: "video"; label: "YouTube video"; on: ProfileEdit.bio-tray == "video"; act(w) => { ProfileEdit.bio-open-tray(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.tv; what: "card"; label: "A title's card"; on: ProfileEdit.bio-tray == "card"; act(w) => { ProfileEdit.bio-open-tray(w, writer.anchor, writer.cursor); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            if ProfileEdit.bio-tray == "link": LinkTray { }
+            if ProfileEdit.bio-tray == "picture": PictureTray { }
+            if ProfileEdit.bio-tray == "video": VideoTray { }
+            if ProfileEdit.bio-tray == "card": CardTray { }
+            if ProfileEdit.bio-tray == "help": HelpTray { }
+            if ProfileEdit.bio-tray == "versions": VersionsTray { }
+            writer := Writer {
+                vertical-stretch: 1;
+                changed down => { root.writer-follow = self.down; }
+            }
+            // what to look at again
+            if ProfileEdit.bio-checks.length > 0: Rectangle {
+                height: checks.preferred-height;
+                background: Theme.panel;
+                Rectangle { y: 0; height: 1px; background: Theme.rule; }
+                checks := VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for c[i] in ProfileEdit.bio-checks: CheckLine {
+                        visible: i < 4;
+                        height: i < 4 ? 30px : 0px;
+                        c: c;
+                        at: i;
+                    }
+                    if ProfileEdit.bio-checks.length > 4: Text {
+                        text: "and " + (ProfileEdit.bio-checks.length - 4) + " more further down";
+                        color: Theme.ink-4;
+                        font-size: Theme.t-tiny;
+                    }
+                }
+            }
+            Rectangle {
+                height: 38px;
+                background: Theme.panel;
+                Rectangle { y: 0; height: 1px; background: Theme.rule; }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 8px;
+                    spacing: 2px;
+                    Text {
+                        text: ProfileEdit.bio-hint != "" ? ProfileEdit.bio-hint : ProfileEdit.bio-count;
+                        color: ProfileEdit.bio-hint != "" ? Theme.ink-2 : Theme.ink-4;
+                        font-size: Theme.t-tiny;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    VerticalLayout { alignment: center; Tool { icon: Icons.undo-2; what: "undo"; label: "Undo · Ctrl+Z"; active: ProfileEdit.bio-can-undo; act(w) => { ProfileEdit.bio-undo(); } } }
+                    VerticalLayout { alignment: center; Tool { icon: Icons.redo-2; what: "redo"; label: "Redo · Ctrl+Y"; active: ProfileEdit.bio-can-redo; act(w) => { ProfileEdit.bio-redo(); } } }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Markup";
+                            icon: Icons.circle-help;
+                            kind: ButtonKind.quiet;
+                            small: true;
+                            on: ProfileEdit.bio-tray == "help";
+                            clicked => { ProfileEdit.bio-tray = ProfileEdit.bio-tray == "help" ? "" : "help"; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.writing && root.showing: Rectangle {
+            x: root.write-width;
+            width: 1px;
+            background: Theme.rule;
+        }
+        if root.showing: VerticalLayout {
+            x: root.writing ? root.write-width + 1px : 0px;
+            width: parent.width - self.x;
+            height: parent.height;
+            Rectangle {
+                height: 48px;
+                background: Theme.panel;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; Kicker { text: "AS ON ANILIST"; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            options: [{ key: "light", label: "Light" }, { key: "dark", label: "Dark" }];
+                            current: ProfileEdit.bio-dark ? "dark" : "light";
+                            picked(k) => { ProfileEdit.bio-dark = k == "dark"; }
+                        }
+                    }
+                }
+            }
+            Preview {
+                vertical-stretch: 1;
+                follow: root.writing ? root.writer-follow : 0;
+            }
+        }
+    }
+    // how far down the writer is, for the preview beside it to follow
+    property <float> writer-follow;
+}

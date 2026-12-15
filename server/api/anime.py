@@ -222,7 +222,9 @@ def set_settings():
                   "adult_content", "airing_notifications", "staff_name_language",
                   "restrict_messages", "activity_merge_time", "notification_options",
                   "disabled_list_activity", "custom_lists", "advanced_scoring",
-                  "advanced_scoring_enabled", "split_completed")
+                  "advanced_scoring_enabled", "split_completed", "section_order",
+                  "row_order", "timezone", "adult_search", "adult_quick_search",
+                  "adult_activities", "donator_badge")
         if k in body
     }
     if not allowed:
@@ -344,6 +346,26 @@ def user(name):
         return err(f"AniList user failed: {e}", 502)
 
 
+@anime_bp.get("/user/<name>/list")
+@guarded("user list")
+def user_list(name):
+    data = anilist.user_list(name)
+    return ok(data) if data else err("user not found", 404)
+
+
+@anime_bp.get("/user/<name>/stats")
+@guarded("user statistics")
+def user_stats(name):
+    data = anilist.user_stats(name)
+    return ok(data) if data else err("user not found", 404)
+
+
+@anime_bp.get("/writing/<int:user_id>")
+@guarded("user writing")
+def user_writing(user_id):
+    return ok(anilist.user_writing(user_id))
+
+
 @anime_bp.get("/thread/<int:thread_id>")
 def thread(thread_id):
     try:
@@ -366,6 +388,14 @@ def thread_comment(thread_id):
         return ok(anilist.save_thread_comment(token, thread_id, text, parent_id=body.get("parent_id")))
     except Exception as e:
         return err(f"AniList comment failed: {e}", 502)
+
+
+@anime_bp.get("/media_cards")
+@guarded("media cards")
+def media_cards():
+    """?ids=1,2,3: light titles for the link cards in a bio."""
+    ids = [int(x) for x in (request.args.get("ids") or "").split(",") if x.strip().isdigit()]
+    return ok(anilist.media_cards(ids))
 
 
 @anime_bp.get("/media_card/<int:media_id>")
@@ -762,6 +792,13 @@ def add_custom_list(token):
         raise ValueError(f"“{name}” already exists")
     anilist.update_user(token, custom_lists=current + [name])
     return ok(anilist.viewer_settings(token))
+
+
+@anime_bp.post("/favourites/order")
+@authed("favourites")
+def order_favourites(token):
+    b = _body()
+    return ok(anilist.order_favourites(token, b.get("kind"), b.get("ids") or []))
 
 
 @anime_bp.delete("/customlists/<path:name>")

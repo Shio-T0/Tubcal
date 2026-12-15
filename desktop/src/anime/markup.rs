@@ -93,7 +93,7 @@ pub fn to_html(text: &str) -> String {
     html
 }
 
-fn list_item(t: &str) -> Option<(&'static str, &str)> {
+pub(super) fn list_item(t: &str) -> Option<(&'static str, &str)> {
     if let Some(rest) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("+ ")) {
         return Some(("ul", rest));
     }
@@ -116,7 +116,7 @@ fn space(c: Option<char>) -> bool {
 
 /// One line's inline markup as HTML tags; whatever isn't markup stays as typed
 /// (AniList takes a little HTML too).
-fn inline(s: &str) -> String {
+pub(super) fn inline(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let at = |i: usize| c.get(i).copied();
     let rest = |i: usize| c[i..].iter().collect::<String>();
@@ -131,7 +131,10 @@ fn inline(s: &str) -> String {
         // `code`
         if ch == '`' {
             if let Some(end) = find(i + 1, "`") {
-                out.push_str(&format!("<code>{}</code>", rest(i + 1).chars().take(end - i - 1).collect::<String>()));
+                let inside: String = rest(i + 1).chars().take(end - i - 1).collect();
+                // as typed: a tag inside code is words, not a tag
+                let inside = inside.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+                out.push_str(&format!("<code>{inside}</code>"));
                 i = end + 1;
                 continue;
             }
@@ -290,7 +293,7 @@ fn media(c: &[char], i: usize) -> Option<(String, usize)> {
         "youtube" => format!("<div class='youtube' id='{arg}'></div>"),
         "webm" => format!("<video muted loop autoplay controls><source src='{arg}'></video>"),
         k => {
-            let width = k.trim_start_matches("img:").trim_end_matches('%');
+            let width = k.trim_start_matches("img:");
             format!("<img width='{width}' src='{arg}'>")
         }
     };

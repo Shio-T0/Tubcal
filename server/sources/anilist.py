@@ -390,12 +390,13 @@ def viewer_settings(token):
     def fetch():
         d = _post(
             "query { Viewer { id name siteUrl about(asHtml:false) bannerImage"
-            " avatar { large }"
+            " avatar { large } donatorTier donatorBadge"
             " options { titleLanguage displayAdultContent airingNotifications profileColor"
-            " staffNameLanguage restrictMessagesToFollowing activityMergeTime"
+            " staffNameLanguage restrictMessagesToFollowing activityMergeTime timezone"
+            " includeAdultContentInSearch includeAdultContentInQuickSearch displayAdultActivities"
             " notificationOptions { type enabled } disabledListActivity { type disabled } }"
-            " mediaListOptions { scoreFormat animeList { customLists advancedScoring"
-            " advancedScoringEnabled splitCompletedSectionByFormat } } } }",
+            " mediaListOptions { scoreFormat rowOrder animeList { customLists advancedScoring"
+            " advancedScoringEnabled splitCompletedSectionByFormat sectionOrder } } } }",
             token=token,
         )
         v = d.get("Viewer") or {}
@@ -429,6 +430,14 @@ def viewer_settings(token):
             "advanced_scoring": [c for c in (al.get("advancedScoring") or []) if c],
             "advanced_scoring_enabled": bool(al.get("advancedScoringEnabled")),
             "split_completed": bool(al.get("splitCompletedSectionByFormat")),
+            "section_order": [c for c in (al.get("sectionOrder") or []) if c],
+            "row_order": (v.get("mediaListOptions") or {}).get("rowOrder") or "score",
+            "timezone": o.get("timezone"),
+            "adult_search": o.get("includeAdultContentInSearch"),
+            "adult_quick_search": o.get("includeAdultContentInQuickSearch"),
+            "adult_activities": o.get("displayAdultActivities"),
+            "donator_tier": v.get("donatorTier") or 0,
+            "donator_badge": v.get("donatorBadge"),
         }
 
     data, _ = cache.cached(key, 300, fetch)
@@ -448,6 +457,12 @@ _USER_FIELDS = {
     "activity_merge_time": ("Int", "activityMergeTime"),
     "notification_options": ("[NotificationOptionInput]", "notificationOptions"),
     "disabled_list_activity": ("[ListActivityOptionInput]", "disabledListActivity"),
+    "row_order": ("String", "rowOrder"),
+    "timezone": ("String", "timezone"),
+    "adult_search": ("Boolean", "includeAdultContentInSearch"),
+    "adult_quick_search": ("Boolean", "includeAdultContentInQuickSearch"),
+    "adult_activities": ("Boolean", "displayAdultActivities"),
+    "donator_badge": ("String", "donatorBadge"),
 }
 
 # The anime-list options ride in one MediaListOptionsInput; each studio field maps
@@ -457,6 +472,7 @@ _LIST_OPTION_FIELDS = {
     "advanced_scoring": "advancedScoring",
     "advanced_scoring_enabled": "advancedScoringEnabled",
     "split_completed": "splitCompletedSectionByFormat",
+    "section_order": "sectionOrder",
 }
 
 
@@ -487,6 +503,32 @@ def update_user(token, **fields):
     if list_opts:
         cache.invalidate("anilist:lists:")  # custom lists are list groups
     return d.get("UpdateUser")
+
+
+# UpdateFavouriteOrder's arguments per kind: the ids, and their places.
+_FAVOURITE_ORDER = {
+    "anime": ("animeIds", "animeOrder"),
+    "character": ("characterIds", "characterOrder"),
+    "staff": ("staffIds", "staffOrder"),
+    "studio": ("studioIds", "studioOrder"),
+}
+
+
+def order_favourites(token, kind, ids):
+    """Put one kind of the viewer's favourites in this order (first = 1)."""
+    if kind not in _FAVOURITE_ORDER:
+        raise ValueError(f"can't arrange {kind} favourites")
+    ids = [int(i) for i in ids]
+    if not ids or len(ids) != len(set(ids)) or any(i <= 0 for i in ids):
+        raise ValueError("each favourite once, by its id")
+    id_arg, order_arg = _FAVOURITE_ORDER[kind]
+    _post(
+        f"mutation ($ids:[Int],$order:[Int]){{ UpdateFavouriteOrder({id_arg}:$ids,{order_arg}:$order)"
+        "{ anime { pageInfo { total } } } }",
+        {"ids": ids, "order": list(range(1, len(ids) + 1))}, token=token,
+    )
+    cache.invalidate("anilist:user:")  # favourites shown on profiles
+    return {"ids": ids}
 
 
 def delete_custom_list(token, name):
@@ -1472,6 +1514,32 @@ def _snippet(body, n=200):
     return (t[:n].rstrip() + "…") if len(t) > n else t
 
 
+# A thread as the forum's register lists it.
+_THREAD_ROW = (
+    "id title body(asHtml:false) replyCount viewCount likeCount isLiked isSubscribed"
+    " repliedAt createdAt isSticky isLocked"
+    " categories { id name }"
+    " mediaCategories { id title { romaji english } coverImage { large } } "
+    + _USER + " replyUser { " + _PERSON + " }"
+)
+
+
+def _norm_thread_row(t):
+    return {
+        "id": t["id"], "title": t.get("title"), "snippet": _snippet(t.get("body")),
+        "replies": t.get("replyCount"), "views": t.get("viewCount"),
+        "replied_at": t.get("repliedAt"), "created_at": t.get("createdAt"),
+        "sticky": bool(t.get("isSticky")), "locked": bool(t.get("isLocked")),
+        "categories": [{"id": c["id"], "name": c["name"]} for c in (t.get("categories") or [])],
+        "media": _first_media_category(t.get("mediaCategories")),
+        "spoiler": bool(_SPOILER_RE.search(t.get("title") or "")),
+        "likes": t.get("likeCount") or 0, "liked": bool(t.get("isLiked")),
+        "subscribed": bool(t.get("isSubscribed")),
+        "user": _norm_user(t.get("user")),
+        "reply_user": _norm_user(t["replyUser"]) if t.get("replyUser") else None,
+    }
+
+
 # The forum's order dial, as AniList ThreadSort lists.
 THREAD_SORTS = {
     "active": "[IS_STICKY,REPLIED_AT_DESC]",
@@ -1502,32 +1570,13 @@ def forum_threads(category_id=None, media_id=None, search=None, spoiler=None, pa
         decl.append("$q:String"); args.append("search:$q"); variables["q"] = search
     query = (
         "query (" + ",".join(decl) + "){ Page(page:$page,perPage:$perPage){ pageInfo { hasNextPage }"
-        " threads(" + ",".join(args) + "){"
-        " id title body(asHtml:false) replyCount viewCount likeCount isLiked isSubscribed"
-        " repliedAt createdAt isSticky isLocked"
-        " categories { id name }"
-        " mediaCategories { id title { romaji english } coverImage { large } } "
-        + _USER + " replyUser { " + _PERSON + " } } } }"
+        " threads(" + ",".join(args) + "){ " + _THREAD_ROW + " } } }"
     )
 
     def fetch():
         d = _post(query, variables)
         pg = d.get("Page") or {}
-        out = []
-        for t in pg.get("threads") or []:
-            out.append({
-                "id": t["id"], "title": t.get("title"), "snippet": _snippet(t.get("body")),
-                "replies": t.get("replyCount"), "views": t.get("viewCount"),
-                "replied_at": t.get("repliedAt"), "created_at": t.get("createdAt"),
-                "sticky": bool(t.get("isSticky")), "locked": bool(t.get("isLocked")),
-                "categories": [{"id": c["id"], "name": c["name"]} for c in (t.get("categories") or [])],
-                "media": _first_media_category(t.get("mediaCategories")),
-                "spoiler": bool(_SPOILER_RE.search(t.get("title") or "")),
-                "likes": t.get("likeCount") or 0, "liked": bool(t.get("isLiked")),
-                "subscribed": bool(t.get("isSubscribed")),
-                "user": _norm_user(t.get("user")),
-                "reply_user": _norm_user(t["replyUser"]) if t.get("replyUser") else None,
-            })
+        out = [_norm_thread_row(t) for t in pg.get("threads") or [] if t]
         if spoiler == "safe":
             out = [x for x in out if not x["spoiler"]]
         elif spoiler == "only":
@@ -1587,10 +1636,10 @@ def user_profile(name):
         " genres { genre count }"
         " statuses { status count } formats { format count } } }"
         " favourites {"
-        " anime(perPage:12) { nodes { id title { romaji english } coverImage { large } } }"
-        " characters(perPage:12) { nodes { id name { userPreferred } image { large } } }"
-        " staff(perPage:12) { nodes { id name { userPreferred } image { large } } }"
-        " studios(perPage:12) { nodes { id name } } } } }"
+        " anime(perPage:25) { nodes { id title { romaji english } coverImage { large } } }"
+        " characters(perPage:25) { nodes { id name { userPreferred } image { large } } }"
+        " staff(perPage:25) { nodes { id name { userPreferred } image { large } } }"
+        " studios(perPage:25) { nodes { id name } } } } }"
     )
 
     def fetch():
@@ -1657,7 +1706,7 @@ def user_profile(name):
             "favourite_studios": [{"id": n["id"], "name": n.get("name")} for n in nodes("studios")],
         }
 
-    data, _ = cache.cached(f"anilist:user:v3:{name.lower()}", 600, fetch)
+    data, _ = cache.cached(f"anilist:user:v4:{name.lower()}", 600, fetch)
     return data
 
 
@@ -1689,6 +1738,223 @@ def user_card(name):
         }
 
     data, _ = cache.cached(f"anilist:user:card:{name.lower()}", 600, fetch)
+    return data
+
+
+# ── someone's profile, part by part ──────────────────────────────────────────
+#
+# What AniList shows anyone on a user's page, each part its own read so a page
+# asks only for the part you open: their list, their numbers, and what they've
+# written in public besides their posts.
+
+# A title on someone's list: enough for a row, lighter than _MEDIA (a list runs
+# to hundreds), with the viewer's own entry so a row can say "yours too".
+_LIST_MEDIA = """
+id
+type
+title { romaji english native }
+coverImage { large extraLarge color }
+format
+status
+episodes
+duration
+genres
+averageScore
+popularity
+season
+seasonYear
+startDate { year month day }
+countryOfOrigin
+isAdult
+nextAiringEpisode { episode airingAt }
+mediaListEntry { id status score progress }
+"""
+
+# A title as a bio's link card shows it: no list entry, since a card is cached
+# for everyone and the app knows your own list already.
+_CARD_MEDIA = _LIST_MEDIA.replace("mediaListEntry { id status score progress }\n", "")
+
+
+def media_cards(ids):
+    """Titles by id, light, in the order asked (at most 25): the cards a bio
+    draws for the AniList links in it. One `id_in` request for the ones not
+    cached; each title is cached on its own. Adult titles are left out."""
+    want = []
+    for i in ids:
+        if isinstance(i, int) and i > 0 and i not in want:
+            want.append(i)
+    want = want[:25]
+    if not want:
+        return []
+    keys = [f"anilist:card:v1:{i}" for i in want]
+
+    def fetch_missing(missing):
+        ask = [int(k.rsplit(":", 1)[1]) for k in missing]
+        q = "query ($ids:[Int]){ Page(perPage:50){ media(id_in:$ids, type:ANIME){ " + _CARD_MEDIA + " } } }"
+        rows = ((_post(q, {"ids": ask}) or {}).get("Page") or {}).get("media") or []
+        return {f"anilist:card:v1:{m['id']}": norm_media(m) for m in rows
+                if m and m.get("id") and not m.get("isAdult")}
+
+    got = cache.cached_many(keys, config.TTL_ANILIST_MEDIA, fetch_missing)
+    return [got[k] for k in keys if got.get(k)]
+
+
+def _norm_list_entry(e):
+    return {
+        "status": e.get("status"), "score": e.get("score") or 0,
+        "score_100": e.get("score100") or 0,
+        "progress": e.get("progress") or 0, "repeat": e.get("repeat") or 0,
+        "notes": (e.get("notes") or "").strip() or None,
+        "updated_at": e.get("updatedAt"), "created_at": e.get("createdAt"),
+        "started_at": _fuzzy_date(e.get("startedAt")),
+        "completed_at": _fuzzy_date(e.get("completedAt")),
+        "media": norm_media(e.get("media")),
+    }
+
+
+def user_list(name):
+    """Anyone's anime list as their profile shows it: every shelf and custom
+    list, each entry with their progress, their score (in their own format,
+    named in `user.score_format`, and out of 100), their dates and their public
+    notes. AniList keeps private
+    entries out for anyone but their owner; adult titles are left out here as
+    everywhere else."""
+    query = (
+        "query ($n:String){ MediaListCollection(userName:$n, type:ANIME){"
+        " user { id name mediaListOptions { scoreFormat } }"
+        " lists { name isCustomList status entries {"
+        " status score progress repeat notes updatedAt createdAt"
+        " score100: score(format:POINT_100)"
+        " startedAt { year month day } completedAt { year month day }"
+        " media {" + _LIST_MEDIA + "} } } } }"
+    )
+
+    def fetch():
+        coll = _post(query, {"n": name}).get("MediaListCollection")
+        if not coll:
+            return None
+        u = coll.get("user") or {}
+        fmt = (u.get("mediaListOptions") or {}).get("scoreFormat") or "POINT_100"
+        lists = []
+        for lst in coll.get("lists") or []:
+            entries = [_norm_list_entry(e) for e in lst.get("entries") or []
+                       if e and e.get("media") and not e["media"].get("isAdult")]
+            lists.append({"name": lst.get("name"), "status": lst.get("status"),
+                          "custom": bool(lst.get("isCustomList")), "entries": entries})
+        return {"user": {"id": u.get("id"), "name": u.get("name"), "score_format": fmt},
+                "lists": lists}
+
+    data, _ = cache.cached(f"anilist:user:list:{name.lower()}", config.TTL_ANILIST_SOCIAL, fetch)
+    return data
+
+
+def _stat_rows(rows, key):
+    return [{"key": r.get(key), "count": r.get("count") or 0,
+             "mean": r.get("meanScore") or 0, "minutes": r.get("minutesWatched") or 0}
+            for r in rows or [] if r and r.get(key) is not None]
+
+
+def _stat_people(rows, key):
+    out = []
+    for r in rows or []:
+        p = (r or {}).get(key) or {}
+        if not p.get("id"):
+            continue
+        row = {"id": p["id"], "count": r.get("count") or 0, "mean": r.get("meanScore") or 0}
+        if key == "studio":
+            row["name"] = p.get("name")
+        else:
+            row["name"] = (p.get("name") or {}).get("userPreferred")
+            row["image"] = (p.get("image") or {}).get("large")
+            if key == "staff":
+                row["role"] = ", ".join((p.get("primaryOccupations") or [])[:2])
+        out.append(row)
+    return out
+
+
+def user_stats(name):
+    """The numbers AniList keeps for anyone, past the ones on the profile: how
+    their scores spread, the lengths, release years and countries they watch,
+    the years they started titles in, and their most watched tags, studios,
+    voices and staff, each with the mean score they gave. Some accounts never
+    get statistics; then every part comes back empty."""
+    query = (
+        "query ($n:String){ User(name:$n){ id mediaListOptions { scoreFormat }"
+        " statistics { anime { count meanScore minutesWatched"
+        " scores(sort:MEAN_SCORE) { score count meanScore }"
+        " lengths(sort:COUNT_DESC) { length count meanScore }"
+        " releaseYears(sort:ID) { releaseYear count meanScore }"
+        " startYears(sort:ID) { startYear count meanScore minutesWatched }"
+        " countries(sort:COUNT_DESC) { country count meanScore }"
+        " tags(limit:16, sort:COUNT_DESC) { tag { id name category isAdult } count meanScore }"
+        " studios(limit:12, sort:COUNT_DESC) { studio { id name } count meanScore }"
+        " voiceActors(limit:12, sort:COUNT_DESC) { voiceActor { id name { userPreferred } image { large } }"
+        " count meanScore }"
+        " staff(limit:12, sort:COUNT_DESC) { staff { id name { userPreferred } image { large }"
+        " primaryOccupations } count meanScore } } } } }"
+    )
+
+    def fetch():
+        u = _post(query, {"n": name}).get("User")
+        if not u:
+            return None
+        a = (u.get("statistics") or {}).get("anime") or {}
+        return {
+            "score_format": (u.get("mediaListOptions") or {}).get("scoreFormat") or "POINT_100",
+            "count": a.get("count") or 0, "mean": a.get("meanScore") or 0,
+            "scores": sorted(_stat_rows(a.get("scores"), "score"), key=lambda r: r["key"]),
+            "lengths": _stat_rows(a.get("lengths"), "length"),
+            "release_years": sorted(_stat_rows(a.get("releaseYears"), "releaseYear"), key=lambda r: r["key"]),
+            "start_years": sorted(_stat_rows(a.get("startYears"), "startYear"), key=lambda r: r["key"]),
+            "countries": _stat_rows(a.get("countries"), "country"),
+            "tags": [{"key": (r.get("tag") or {}).get("name"), "category": (r.get("tag") or {}).get("category"),
+                      "count": r.get("count") or 0, "mean": r.get("meanScore") or 0}
+                     for r in a.get("tags") or []
+                     if r and (r.get("tag") or {}).get("name") and not (r.get("tag") or {}).get("isAdult")],
+            "studios": _stat_people(a.get("studios"), "studio"),
+            "voice_actors": _stat_people(a.get("voiceActors"), "voiceActor"),
+            "staff": _stat_people(a.get("staff"), "staff"),
+        }
+
+    data, _ = cache.cached(f"anilist:user:stats:{name.lower()}", config.TTL_ANILIST_STATS, fetch)
+    return data
+
+
+def user_writing(user_id):
+    """What someone has written in public besides their posts: their reviews,
+    the forum threads they started, and their latest comments in the forum,
+    newest first, each part with its total."""
+    query = (
+        "query ($id:Int){"
+        " r: Page(perPage:12){ pageInfo { total } reviews(userId:$id, mediaType:ANIME, sort:[CREATED_AT_DESC]){"
+        " " + _REVIEW_CARD + " siteUrl } }"
+        " t: Page(perPage:15){ pageInfo { total } threads(userId:$id, sort:[ID_DESC]){ " + _THREAD_ROW + " } }"
+        " c: Page(perPage:15){ pageInfo { total } threadComments(userId:$id, sort:[ID_DESC]){"
+        " id comment(asHtml:false) createdAt likeCount thread { id title } } } }"
+    )
+
+    def part(pg, field, norm):
+        pg = pg or {}
+        return {"items": [norm(x) for x in pg.get(field) or [] if x],
+                "total": (pg.get("pageInfo") or {}).get("total") or 0}
+
+    def comment(c):
+        th = c.get("thread") or {}
+        return {"id": c["id"], "text": _snippet(c.get("comment"), 320), "created_at": c.get("createdAt"),
+                "likes": c.get("likeCount") or 0,
+                "thread": {"id": th.get("id"), "title": (th.get("title") or "").strip()},
+                "spoiler": bool(_SPOILER_RE.search(th.get("title") or ""))}
+
+    def review_row(r):
+        return {**_norm_review(r), "site_url": r.get("siteUrl")}
+
+    def fetch():
+        d = _post(query, {"id": int(user_id)})
+        return {"reviews": part(d.get("r"), "reviews", review_row),
+                "threads": part(d.get("t"), "threads", _norm_thread_row),
+                "comments": part(d.get("c"), "threadComments", comment)}
+
+    data, _ = cache.cached(f"anilist:user:writing:{int(user_id)}", config.TTL_ANILIST_SOCIAL, fetch)
     return data
 
 

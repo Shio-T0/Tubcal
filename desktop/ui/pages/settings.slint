@@ -67,7 +67,7 @@ component Head inherits VerticalLayout {
 }
 
 // A few settings that belong together: a small heading over a card.
-component Group inherits VerticalLayout {
+export component Group inherits VerticalLayout {
     in property <string> title;
     in property <string> note;
     in property <length> pad;            // above and below the rows, inside the card
@@ -99,7 +99,7 @@ component Group inherits VerticalLayout {
 }
 
 // One setting: what it is and what it does on the left, its control on the right.
-component Row inherits Rectangle {
+export component Row inherits Rectangle {
     in property <string> label;
     in property <string> hint;
     in property <bool> first;            // the card's first row: no rule over it
@@ -138,7 +138,7 @@ component Row inherits Rectangle {
 }
 
 // The same, for a control too wide to sit beside the words: it goes under them.
-component Wide inherits Rectangle {
+export component Wide inherits Rectangle {
     in property <string> label;
     in property <string> hint;
     in property <bool> first;
@@ -934,7 +934,7 @@ component VideosPage inherits Column {
 // ── 05 anime ────────────────────────────────────────────────────────────────
 
 // A field to type into, on a soft well.
-component Field inherits Rectangle {
+export component Field inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> secret;
@@ -1739,8 +1739,16 @@ component KeysPage inherits Column {
         title: "IN THE ANIME, AND HERE";
         pad: 8px;
         Keys {
-            a: ["1", "4"]; a-join: "–"; a-text: "Home, week, seasons, list";
+            a: ["1", "6"]; a-join: "–"; a-text: "Home, week, seasons, list, browse, social";
             b: ["/"]; b-text: "Search titles";
+        }
+        Keys {
+            a: ["h", "l"]; a-join: "/"; a-text: "A day of the week, a part of a profile";
+            b: ["m"]; b-text: "The week: yours, or everything";
+        }
+        Keys {
+            a: ["g", "p"]; a-text: "Your profile";
+            b: ["g", "c"]; b-text: "Social";
         }
         Keys {
             a: ["1", "8"]; a-join: "–"; a-text: "A section of Settings";

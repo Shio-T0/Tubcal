@@ -56,13 +56,33 @@ fn p() -> Prefs<'static> {
 
 // ── starting ────────────────────────────────────────────────────────────────
 
+/// The computer's monospace font, by name: Slint takes "monospace" as a
+/// family called that, finds none and draws the sans, so fontconfig is asked.
+fn mono_family() -> String {
+    if cfg!(windows) {
+        return "Consolas".into();
+    }
+    if cfg!(target_os = "macos") {
+        return "Menlo".into();
+    }
+    std::process::Command::new("fc-match")
+        .args(["-f", "%{family[0]}", "monospace"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|f| f.trim().to_string())
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "DejaVu Sans Mono".into())
+}
+
 pub fn init() {
     let pr = p();
     pr.set_version(env!("CARGO_PKG_VERSION").into());
     pr.set_windows(cfg!(windows));
     // the server's live alerts go out through notify-send
     pr.set_alerts_here(cfg!(target_os = "linux"));
-    pr.set_mono_font(if cfg!(windows) { "Consolas" } else { "monospace" }.into());
+    pr.set_mono_font(mono_family().into());
     pr.set_redirect(api().url("/api/oauth/anilist/callback").into());
     pr.set_server(api().url("").trim_end_matches('/').into());
     pr.set_state_dir(shown_path(&local::state_dir()).into());

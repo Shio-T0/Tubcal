@@ -333,101 +333,6 @@ export component EpisodeRow inherits Tap {
     }
 }
 
-// One airing in the week's programme.
-export component Slip inherits Tap {
-    in property <Airing> a;
-    in property <bool> today;
-    height: 74px;
-    accessible-role: button;
-    accessible-label: root.a.title;
-    clicked => { Anime.open(root.a.show); }
-    Rectangle {
-        border-radius: Theme.radius-l;
-        background: root.a.mine ? (root.hovered ? Theme.panel-2 : Theme.panel) : root.hovered ? Theme.hover : transparent;
-        border-width: root.a.mine ? 1px : 0px;
-        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
-        animate background { duration: Theme.quick; }
-        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
-    }
-    HorizontalLayout {
-        padding: 9px;
-        padding-right: 12px;
-        spacing: 12px;
-        VerticalLayout {
-            width: 40px;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.a.time;
-                color: root.a.out ? Theme.ink-4 : root.today ? Theme.shu : Theme.ink-2;
-                font-size: Theme.t-small;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-            if root.a.out: HorizontalLayout {
-                alignment: end;
-                Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
-            }
-        }
-        Cover {
-            source: root.a.cover;
-            hovered: root.hovered;
-            width: 38px;
-            radius: 4px;
-            opacity: root.a.out && !root.hovered ? 0.6 : 1;
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 3px;
-            horizontal-stretch: 1;
-            Text {
-                text: root.a.title;
-                color: root.a.mine ? Theme.ink : Theme.ink-2;
-                font-size: Theme.t-small;
-                font-weight: root.a.mine ? 500 : 400;
-                wrap: word-wrap;
-                overflow: elide;
-                max-lines: 2;
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                Text {
-                    text: "Episode " + root.a.episode + (root.a.total > 0 ? " of " + root.a.total : "");
-                    color: Theme.ink-3;
-                    font-size: Theme.t-tiny;
-                    vertical-alignment: center;
-                }
-                if root.a.mine: Text {
-                    text: "·  " + root.a.shelf;
-                    color: Theme.ink-2;
-                    font-size: Theme.t-tiny;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
-        }
-    }
-}
-
-// A day's airings, in an even grid.
-export component SlipGrid inherits Rectangle {
-    in property <[Airing]> items;
-    in property <bool> today;
-    property <length> gap: 10px;
-    property <int> columns: max(1, floor((self.width + self.gap) / (250px + self.gap)));
-    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
-    property <int> rows: ceil(root.items.length / root.columns);
-    height: max(0px, root.rows * 74px + (root.rows - 1) * 6px);
-    for a[i] in root.items: Slip {
-        a: a;
-        today: root.today;
-        x: mod(i, root.columns) * (root.each + root.gap);
-        y: floor(i / root.columns) * (74px + 6px);
-        width: root.each;
-    }
-}
-
 // A title as a line in your list's register.
 export component ShowLine inherits Tap {
     in property <Show> s;
@@ -1129,6 +1034,7 @@ export component FaceRail inherits VerticalLayout {
 export component BarList inherits VerticalLayout {
     in property <[Share]> items;
     in property <length> label-w: 120px;
+    in property <length> value-w: 52px;
     spacing: 7px;
     for b[i] in root.items: HorizontalLayout {
         spacing: 14px;
@@ -1160,7 +1066,7 @@ export component BarList inherits VerticalLayout {
             }
         }
         Text {
-            width: 52px;
+            width: root.value-w;
             text: b.value;
             color: Theme.ink-3;
             font-size: Theme.t-small;

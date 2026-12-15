@@ -5,15 +5,15 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Show, Choice, Nav, Act, AppState, Anime, TitleView, Browse, StudioView, Social } from "../data.slint";
-import { Tap, Icon, Button, ButtonKind, Avatar, Rule, Loading, Trouble, Empty, Chip, Segmented, SearchBox, BackLink, FocusRing, Kicker, Pill, Card, CircleButton, Figures, Ghost, Breathing, WeekChart, Tabs, ChoiceList, Grain } from "../widgets.slint";
+import { Airing, AirDay, DayPart, Show, Choice, Nav, Act, AppState, Anime, TitleView, Browse, StudioView, Social } from "../data.slint";
+import { Tap, Icon, Button, ButtonKind, Avatar, Rule, Loading, Trouble, Empty, Chip, Segmented, SearchBox, BackLink, FocusRing, Kicker, Pill, Dot, Card, CircleButton, Figures, Ghost, Breathing, WeekChart, Tabs, ChoiceList, Grain } from "../widgets.slint";
 import { Measure, Page, WidePage } from "../room.slint";
 import { BrowsePage } from "browse.slint";
 import { CharacterPage, PersonPage } from "people.slint";
 import { StudioPage } from "studio.slint";
 import { ProfilePage } from "profile.slint";
 import { SocialPage } from "social.slint";
-import { Cover, Tape, PosterGrid, EpisodeRow, SlipGrid, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink } from "../anime.slint";
+import { Cover, Tape, PosterGrid, EpisodeRow, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink } from "../anime.slint";
 
 // ── the bar across the top ──────────────────────────────────────────────────
 
@@ -445,17 +445,64 @@ component Home inherits WidePage {
 }
 
 // ── this week ───────────────────────────────────────────────────────────────
+//
+// Seven days along the top, each with its own little line of the day: a mark
+// where each episode airs, the four parts of the day ruled in, and now, today.
+// Under them the day you picked, in four columns: night, morning, afternoon
+// and evening, each a lane read from the top, with a line where now is.
+
+// A day as a line from midnight to midnight: a tick for each airing, yours
+// taller and darker, the parts ruled in, and now in vermilion.
+component DayLine inherits Rectangle {
+    in property <[Airing]> items;
+    in property <float> now: -1;
+    in property <bool> on;
+    in property <bool> mine-only;
+    height: 18px;
+    property <color> base: root.on ? Theme.paper-ink : Theme.ink;
+    // the line
+    Rectangle {
+        y: parent.height - 4px;
+        height: 1px;
+        background: root.base;
+        opacity: 0.18;
+    }
+    // the parts: night | morning | afternoon | evening
+    for q in 3: Rectangle {
+        x: parent.width * (q + 1) / 4;
+        y: parent.height - 7px;
+        width: 1px;
+        height: 7px;
+        background: root.base;
+        opacity: 0.22;
+    }
+    for a in root.items: Rectangle {
+        x: clamp(parent.width * a.at - 1px, 0px, parent.width - 2px);
+        y: parent.height - 4px - self.height;
+        width: 2px;
+        height: a.mine ? 11px : 6px;
+        border-radius: 1px;
+        background: root.base;
+        opacity: a.mine ? (a.out ? 0.5 : 0.95) : (a.out ? 0.18 : 0.38);
+    }
+    if root.now >= 0: Rectangle {
+        x: clamp(parent.width * root.now - 1px, 0px, parent.width - 2px);
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        border-radius: 1px;
+        background: Theme.shu;
+    }
+}
 
 component DayTile inherits Tap {
-    in property <string> label;
-    in property <string> date;
-    in property <int> count;
-    in property <int> mine;
+    in property <AirDay> d;
     in property <bool> on;
     in property <bool> show-mine;
-    height: 92px;
+    in property <bool> compact;          // little room: "Sat", "19 Dec", the count alone
+    height: 112px;
     accessible-role: tab;
-    accessible-label: root.label;
+    accessible-label: root.d.label + " " + root.d.date;
     Rectangle {
         border-radius: Theme.radius-l;
         background: root.on ? Theme.paper : root.hovered ? Theme.panel-2 : Theme.panel;
@@ -465,38 +512,249 @@ component DayTile inherits Tap {
         FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
     }
     VerticalLayout {
-        padding: 14px;
+        padding: root.compact ? 11px : 14px;
+        padding-bottom: 12px;
         spacing: 2px;
-        Text {
-            text: root.label;
-            font-family: Theme.display;
-            font-size: 21px;
-            color: root.on ? Theme.paper-ink : Theme.ink;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.compact ? root.d.short : root.d.label;
+                font-family: Theme.display;
+                font-size: root.compact ? 19px : 21px;
+                color: root.on ? Theme.paper-ink : Theme.ink;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            // (narrow, the label already says "Today")
+            if root.d.today && !root.compact: VerticalLayout {
+                alignment: center;
+                Dot { tint: Theme.shu; }
+            }
         }
         Text {
-            text: root.date;
+            text: root.compact ? root.d.short-date : root.d.date;
             color: root.on ? Theme.paper-ink-2 : Theme.ink-3;
             font-size: Theme.t-tiny;
             overflow: elide;
         }
         Rectangle { vertical-stretch: 1; }
         Text {
-            text: root.count == 0 ? "Nothing" : root.count + (root.count == 1 ? " episode" : " episodes") + (root.show-mine && root.mine > 0 ? " · " + root.mine + " yours" : "");
-            color: root.on ? Theme.paper-ink : root.count == 0 ? Theme.ink-4 : Theme.ink-2;
+            text: root.d.items.length == 0 ? (root.compact ? "—" : "Nothing")
+                : root.compact ? root.d.items.length + (root.show-mine && root.d.mine > 0 ? " · " + root.d.mine : "")
+                : root.d.items.length + (root.d.items.length == 1 ? " episode" : " episodes") + (root.show-mine && root.d.mine > 0 ? " · " + root.d.mine + " yours" : "");
+            color: root.on ? Theme.paper-ink : root.d.items.length == 0 ? Theme.ink-4 : Theme.ink-2;
             font-size: Theme.t-tiny;
             font-weight: 600;
             overflow: elide;
+        }
+        Rectangle { height: 4px; }
+        DayLine {
+            items: root.d.items;
+            now: root.d.now;
+            on: root.on;
+        }
+    }
+}
+
+// Where now is, between what has aired and what hasn't.
+component NowLine inherits HorizontalLayout {
+    in property <string> time;
+    spacing: 8px;
+    height: 22px;
+    Text {
+        text: "Now · " + root.time;
+        color: Theme.shu;
+        font-size: Theme.t-tiny;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Theme.shu; opacity: 0.7; }
+    }
+}
+
+// An episode in a lane: its time over its title, the cover beside them. Yours
+// sit on a card; the rest are quieter lines. Out already: the cover fades and
+// a press on it plays the episode.
+component AirCard inherits Tap {
+    in property <Airing> a;
+    in property <bool> today;
+    height: 88px;
+    accessible-role: button;
+    accessible-label: root.a.title + ", episode " + root.a.episode + ", " + root.a.time;
+    clicked => { Anime.open(root.a.show); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.a.mine ? (root.hovered ? Theme.panel-2 : Theme.panel) : root.hovered ? Theme.hover : transparent;
+        border-width: root.a.mine ? 1px : 0px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+        cover := Tap {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: root.a.out && root.a.mine ? "Play episode " + root.a.episode : root.a.title;
+            clicked => {
+                if (root.a.out && root.a.mine) {
+                    Anime.play-episode(root.a.show, root.a.episode);
+                } else {
+                    Anime.open(root.a.show);
+                }
+            }
+            Cover {
+                width: parent.width;
+                height: parent.height;
+                source: root.a.cover;
+                hovered: root.hovered;
+                radius: 5px;
+                opacity: root.a.out && !root.hovered ? 0.55 : 1;
+                animate opacity { duration: Theme.quick; }
+            }
+            if root.a.out && root.a.mine: Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: #000000a0;
+                opacity: cover.hovered ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+                Icon { source: Icons.play-fill; size: 13px; tint: #ffffff; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.a.time;
+                    color: root.a.out ? Theme.ink-4 : root.today ? Theme.shu : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if root.a.out: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
+                }
+                if !root.a.out && root.a.left != "": Text {
+                    text: root.a.left;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.a.title;
+                color: root.a.mine ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: root.a.mine ? 500 : 400;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Text {
+                text: "Episode " + root.a.episode + (root.a.total > 0 ? " of " + root.a.total : "") + (root.a.mine ? "  ·  " + root.a.shelf : "");
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// A part of the day as a lane: its name, its hours and how many, then its
+// episodes from the top, and where now is when it's now.
+component PartLane inherits Rectangle {
+    in property <DayPart> p;
+    in property <bool> today;
+    in property <bool> mine-only;
+    property <image> icon: root.p.key == "night" ? Icons.moon-star : root.p.key == "morning" ? Icons.sunrise : root.p.key == "afternoon" ? Icons.sun : Icons.sunset;
+    border-radius: Theme.radius-xl;
+    background: root.p.now ? Theme.surface : transparent;
+    border-width: 1px;
+    border-color: root.p.now ? Theme.rule-strong : Theme.rule;
+    lay := VerticalLayout {
+        padding: 12px;
+        padding-top: 14px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 9px;
+            padding-left: 4px;
+            padding-right: 4px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: root.icon; size: 17px; tint: root.p.now ? Theme.ink : Theme.ink-3; }
+            }
+            Text {
+                text: root.p.label;
+                font-family: Theme.display;
+                font-size: 20px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            if root.p.now: VerticalLayout {
+                alignment: center;
+                Pill { text: "NOW"; tint: Theme.shu; fill: Theme.shu-soft; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.p.items.length == 0 ? "" : root.p.items.length;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 4px;
+            Text {
+                text: root.p.hours + (!root.mine-only && root.p.mine > 0 ? "  ·  " + root.p.mine + " yours" : "");
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+            }
+        }
+        Rectangle { height: 4px; }
+        for a[i] in root.p.items: VerticalLayout {
+            spacing: 8px;
+            if root.p.now && i == root.p.now-at: NowLine { time: root.p.now-time; }
+            AirCard { a: a; today: root.today; }
+        }
+        if root.p.now && root.p.now-at >= root.p.items.length: NowLine { time: root.p.now-time; }
+        if root.p.items.length == 0: Rectangle {
+            height: 64px;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: Theme.rule;
+            Text {
+                text: root.mine-only ? "None of yours" : "Nothing airs";
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
 }
 
 component Week inherits VerticalLayout {
+    in property <length> span: 1100px;   // the width the page has (the layout can't ask itself)
     property <int> day: Anime.week.length > 0 ? min(Anime.week-day, Anime.week.length - 1) : 0;
+    property <int> lanes: root.span >= 860px ? 4 : root.span >= 520px ? 2 : 1;
     spacing: Theme.s5;
     PageHead {
         title: "This week";
-        line: "Every episode airing in the next seven days, in your time.";
+        line: "The next seven days, in your time, by the part of the day.";
         VerticalLayout {
             alignment: center;
             Segmented {
@@ -513,10 +771,8 @@ component Week inherits VerticalLayout {
     if Anime.week.length > 0: HorizontalLayout {
         spacing: 10px;
         for d[i] in Anime.week: DayTile {
-            label: d.label;
-            date: d.date;
-            count: d.items.length;
-            mine: d.mine;
+            d: d;
+            compact: root.span < 1000px;
             show-mine: !Anime.week-mine;
             on: i == root.day;
             horizontal-stretch: 1;
@@ -528,33 +784,102 @@ component Week inherits VerticalLayout {
     if Anime.week-loading && Anime.week.length == 0: Loading { label: "Reading the week's programme"; }
     if Anime.week.length > 0: VerticalLayout {
         spacing: Theme.s4;
-        Heading {
-            title: Anime.week[root.day].label == "Today" || Anime.week[root.day].label == "Tomorrow"
-                ? Anime.week[root.day].label + ", " + Anime.week[root.day].date
-                : Anime.week[root.day].label + " " + Anime.week[root.day].date;
-            note: Anime.week[root.day].items.length == 0 ? "" : Anime.week[root.day].items.length == 1 ? "1 episode" : Anime.week[root.day].items.length + " episodes";
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: end;
-                VerticalLayout {
-                    alignment: end;
-                    Rectangle { width: 14px; height: 14px; border-radius: 4px; background: Theme.panel; border-width: 1px; border-color: Theme.rule-strong; }
+        HorizontalLayout {
+            spacing: Theme.s4;
+            Heading {
+                horizontal-stretch: 1;
+                title: Anime.week[root.day].label == "Today" || Anime.week[root.day].label == "Tomorrow"
+                    ? Anime.week[root.day].label + ", " + Anime.week[root.day].date
+                    : Anime.week[root.day].label + " " + Anime.week[root.day].date;
+                note: Anime.week[root.day].items.length == 0 ? "" : Anime.week[root.day].items.length == 1 ? "1 episode" : Anime.week[root.day].items.length + " episodes";
+            }
+            // the next of yours, wherever in the week it is
+            if Anime.week-next.show != 0: next := Tap {
+                width: min(380px, root.span * 0.45, nl.preferred-width + 28px);
+                height: 46px;
+                accessible-role: button;
+                accessible-label: "Next of yours: " + Anime.week-next.title;
+                clicked => {
+                    if (Anime.week-day != Anime.week-next-on) {
+                        Anime.week-day = Anime.week-next-on;
+                    } else {
+                        Anime.open(Anime.week-next.show);
+                    }
                 }
-                Text { text: "on your list"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: bottom; }
-                Rectangle { width: 10px; }
-                VerticalLayout {
-                    alignment: end;
-                    Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+                Rectangle {
+                    border-radius: 23px;
+                    background: next.hovered ? Theme.panel-2 : Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.rule;
+                    FocusRing { shown: next.has-focus; radius: 23px; }
                 }
-                Text { text: "out already"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: bottom; }
+                nl := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 18px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 15px;
+                            clip: true;
+                            background: Theme.sunken;
+                            Image { width: parent.width; height: parent.height; source: Anime.week-next.cover; image-fit: cover; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: "NEXT OF YOURS · " + (Anime.week-next.left != "" ? Anime.week-next.left : Anime.week-next-day + " at " + Anime.week-next.time).to-uppercase();
+                            color: Theme.shu;
+                            font-size: Theme.t-kicker;
+                            font-weight: 600;
+                            letter-spacing: 1.2px;
+                        }
+                        Text {
+                            text: Anime.week-next.title + " · ep " + Anime.week-next.episode;
+                            color: Theme.ink;
+                            font-size: Theme.t-small;
+                            overflow: elide;
+                        }
+                    }
+                }
             }
         }
-        if Anime.week[root.day].items.length == 0: Empty {
-            icon: Icons.calendar;
-            title: Anime.week-mine ? "None of yours airs that day" : "Nothing airs that day";
-            body: Anime.week-mine ? "Pick another day, or see everything that airs." : "Pick another day.";
+        if root.lanes == 4: HorizontalLayout {
+            spacing: 14px;
+            for p in Anime.week[root.day].parts: PartLane {
+                p: p;
+                today: root.day == 0;
+                mine-only: Anime.week-mine;
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+            }
         }
-        SlipGrid { items: Anime.week[root.day].items; today: root.day == 0; }
+        if root.lanes == 2: VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 14px;
+                PartLane { p: Anime.week[root.day].parts[0]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+                PartLane { p: Anime.week[root.day].parts[1]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                PartLane { p: Anime.week[root.day].parts[2]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+                PartLane { p: Anime.week[root.day].parts[3]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+            }
+        }
+        if root.lanes == 1: VerticalLayout {
+            spacing: 14px;
+            for p in Anime.week[root.day].parts: PartLane {
+                p: p;
+                today: root.day == 0;
+                mine-only: Anime.week-mine;
+            }
+        }
     }
 }
 
@@ -1321,7 +1646,7 @@ export component AnimeRoom inherits Rectangle {
     if Nav.page == "anime": Home { }
     if Nav.page == "anime-week": Page {
         top: Bar.height + Theme.s6;
-        Week { }
+        Week { span: root.width - 2 * root.gutter; }
     }
     if Nav.page == "anime-season": Page {
         top: Bar.height + Theme.s6;
@@ -1348,7 +1673,9 @@ export component AnimeRoom inherits Rectangle {
             }
         }
     }
-    if Nav.page == "user": ProfilePage { }
+    if Nav.page == "user": ProfilePage {
+        top: Bar.height;
+    }
     TopNav {
         y: 0;
         gutter: root.gutter;

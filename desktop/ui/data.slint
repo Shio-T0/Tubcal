@@ -463,14 +463,32 @@ export struct Airing {
     mine: bool,             // on your list
     out: bool,              // it has aired
     shelf: string,          // "Watching", "Planning", "" when it isn't yours
+    at: float,              // when in its day, 0 at midnight to 1 at the next
+    left: string,           // "in 3 hours", for what airs later today; "" otherwise
+}
+
+// A part of a day in the week's programme: night, morning, afternoon, evening.
+export struct DayPart {
+    key: string,            // night | morning | afternoon | evening
+    label: string,          // "Morning"
+    hours: string,          // "06:00 – 12:00"
+    items: [Airing],
+    mine: int,
+    now: bool,              // today, and we're in it
+    now-at: int,            // how many of its airings are out: where the line for now goes
+    now-time: string,       // "14:22"
 }
 
 export struct AirDay {
     label: string,          // "Today", "Saturday"
     date: string,           // "12 December"
+    short: string,          // where there's little room: "Today", "Sat"
+    short-date: string,     // "12 Dec"
     today: bool,
     items: [Airing],
     mine: int,              // how many of them are yours
+    parts: [DayPart],       // the same airings, by the part of the day
+    now: float,             // today: how far through it we are, 0..1; -1 other days
 }
 
 // Someone in a title's cast: the character and the Japanese voice.
@@ -598,6 +616,9 @@ export global Anime {
     in property <bool> week-loading;
     in property <string> week-error;
     in-out property <int> week-day;      // which of the seven is open
+    in property <Airing> week-next;      // the next of yours to air; show 0 when none
+    in property <string> week-next-day;  // "today", "tomorrow", "Friday"
+    in property <int> week-next-on;      // which of the seven it's on
     callback set-week-mine(bool);
 
     // the season
@@ -969,39 +990,6 @@ export global StudioView {
     callback toggle-favourite();
 }
 
-// Someone's AniList profile (yours, from the face in the bar).
-export global ProfileView {
-    in property <string> name;
-    in property <bool> loading;
-    in property <string> error;
-    in property <bool> me;
-    in property <image> avatar;
-    in property <image> banner;
-    in property <color> tint: transparent;
-    in property <string> since;          // "On AniList since January 2026"
-    in property <string> once;           // "Once called steper"
-    in property <styled-text> about;
-    in property <bool> about-empty;
-    in property <string> follows;        // "1 follower · follows 0"
-    in property <[Stat]> figures;
-    in property <string> spread;         // "Scores spread 16 points either side of 72"
-    in property <[Share]> genres;
-    in property <[Share]> formats;
-    in property <[Share]> shelves;
-    in property <[Show]> favourites;
-    in property <[Face]> characters;
-    in property <[Face]> people;
-    in property <[Face]> studios;
-    in property <[WeekDay]> months;      // titles finished each month this year (yours only)
-    in property <string> months-note;
-    in property <[WeekDay]> years;       // titles finished each year
-    in property <string> years-note;
-    in property <[Show]> watching;
-    in property <string> web;
-    callback open-face(string, int);
-    callback link(string);
-}
-
 // ── the Social tab ───────────────────────────────────────────────────────────
 
 // Someone on AniList, as the Social tab shows them.
@@ -1192,6 +1180,215 @@ export global Social {
     callback link(string);
     callback show-spoilers();
     callback open-picture(string);
+}
+
+// ── someone's profile ────────────────────────────────────────────────────────
+
+// A title on someone's list, as their profile's register shows it.
+// A bio, block by block, as anilist.co draws it.
+export struct BioBlock {
+    kind: string,           // text | head | code | picture | card | video | rule | secret
+    text: styled-text,      // text, head
+    plain: string,          // code: the line; card: the title
+    level: int,             // head: 1–6
+    center: bool,
+    marker: string,         // an item of a list: "1." or "•"; a secret: "fold" or ""
+    picture: image,         // picture; card: the cover
+    picture-url: string,
+    width: length,          // picture: as written (0: its own)
+    share: float,           // ... or a share of the column (0: none)
+    show-id: int,           // card; secret: its number
+    line: string,           // card: "TV · Finished · Spring 2015 · 80%"
+}
+
+// A run of blocks, in a quote's box or not, and perhaps with a picture
+// standing to one side of them.
+export struct BioPart {
+    quote: bool,
+    blocks: [BioBlock],
+    side: string,           // "" | left | right
+    picture: image,
+    picture-url: string,
+    width: length,          // as written (0: its own)
+}
+
+export struct ListRow {
+    id: int,
+    title: string,
+    native: string,
+    cover: image,
+    cover-url: string,
+    what: string,           // "TV · 2024 · 12 episodes"
+    progress: string,       // "11 / 12", "4", "" on a plan
+    share: float,           // how far through, 0..1; -1 when nobody knows how long it is
+    score: string,          // their score in their own format, "" none
+    score-share: float,     // the same out of 100, 0..1
+    when: string,           // "3 days ago", "Finished 4 Mar"
+    note: string,           // the note they left on it, when it's public
+    repeat: int,            // how many times they've watched it again
+    yours: string,          // "Yours too · Completed · 85"; "" when it isn't on your list
+    airing: bool,
+}
+
+// A review someone wrote.
+export struct ReviewRow {
+    id: int,
+    show-id: int,
+    show: string,
+    cover: image,
+    cover-url: string,
+    summary: string,
+    score: string,          // "85"
+    liked: string,          // "12 of 15 found it helpful"
+    when: string,
+    url: string,            // on AniList
+}
+
+// Something someone said in a forum thread.
+export struct Remark {
+    id: int,
+    text: string,
+    thread-id: int,
+    thread: string,
+    when: string,
+    likes: int,
+    spoiler: bool,
+}
+
+// A title two people scored apart, each score out of 100.
+export struct Apart {
+    show: Show,
+    mine: int,
+    theirs: int,
+}
+
+// Someone's AniList profile (yours, from the face in the bar), in parts:
+// overview | list | activity | follows | favourites | numbers | writing | you
+export global ProfileView {
+    in property <string> name;
+    in property <int> user-id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> me;
+    in property <image> avatar;
+    in property <image> banner;
+    in property <color> tint: transparent;
+    in property <string> since;          // "On AniList since January 2026"
+    in property <string> once;           // "Once called steper"
+    in property <[BioPart]> bio;
+    in property <bool> about-empty;
+    in property <string> follows;        // "1 follower · follows 0"
+    in property <[Stat]> figures;
+    in property <string> spread;         // "Scores spread 16 points either side of 72"
+    in property <[Share]> genres;
+    in property <[Share]> formats;
+    in property <[Share]> shelves;
+    in property <[Show]> favourites;
+    in property <[Face]> characters;
+    in property <[Face]> people;
+    in property <[Face]> studios;
+    in property <[WeekDay]> months;      // titles finished each month this year
+    in property <string> months-note;
+    in property <[WeekDay]> years;       // titles finished each year
+    in property <string> years-note;
+    in property <[Show]> watching;
+    in property <string> web;
+    callback open-face(string, int);
+    callback link(string);
+
+    // the parts, and the one open
+    in property <[Choice]> sections;     // note: a count, where there is one
+    in property <string> section: "overview";
+    callback set-section(string);
+
+    // you and them
+    in property <bool> can-follow;       // you're signed in, and it isn't you
+    in property <bool> following;
+    in property <bool> follows-you;
+    in property <bool> follow-busy;
+    callback follow();
+
+    // what they did lately, for the overview
+    in property <[Post]> lately;
+
+    // their list
+    in property <[Choice]> list-shelves; // key: a status, or "custom:<name>"
+    in property <string> list-shelf;
+    in property <[Choice]> list-sorts;
+    in property <string> list-sort: "recent";
+    in-out property <string> list-filter;
+    in property <[ListRow]> rows;
+    in property <int> rows-more;         // how many more there are past those shown
+    in property <string> list-note;      // "27 titles · 312 episodes · 74 on average"
+    in property <bool> list-loading;
+    in property <string> list-error;
+    callback set-list-shelf(string);
+    callback set-list-sort(string);
+    callback set-list-filter(string);
+    callback more-rows();
+
+    // what they've been doing
+    in property <[Choice]> kinds;
+    in property <string> kind;
+    in property <[Post]> posts;
+    in property <bool> posts-loading;
+    in property <bool> posts-more;
+    in property <string> posts-error;
+    callback set-kind(string);
+    callback more-posts();
+    callback open-post(int);
+
+    // who they follow, and who follows them
+    in property <string> side: "following";   // following | followers
+    in property <int> following-count;
+    in property <int> followers-count;
+    in property <[Person]> circle;
+    in property <bool> circle-loading;
+    in property <bool> circle-more;
+    in property <string> circle-error;
+    callback set-side(string);
+    callback more-circle();
+    callback follow-person(int);
+    callback open-person(string);
+
+    // in numbers
+    in property <bool> numbers-loading;
+    in property <string> numbers-error;
+    in property <bool> numbers-empty;    // AniList has none for them
+    in property <[WeekDay]> scores;      // how many titles at each score
+    in property <string> scores-note;
+    in property <[Share]> lengths;
+    in property <[WeekDay]> release-years;
+    in property <string> release-note;
+    in property <[Share]> countries;
+    in property <[Share]> tags;
+    in property <[Share]> top-studios;   // key: the studio's id
+    in property <[Face]> voices;
+    in property <[Face]> staff;
+
+    // reviews and the forum
+    in property <bool> writing-loading;
+    in property <string> writing-error;
+    in property <[ReviewRow]> reviews;
+    in property <int> reviews-total;
+    in property <[Topic]> threads;
+    in property <int> threads-total;
+    in property <[Remark]> remarks;
+    in property <int> remarks-total;
+    callback open-thread(int);
+
+    // how your list and theirs line up
+    in property <bool> compare-loading;
+    in property <string> compare-error;
+    in property <string> affinity;       // "72%", "—"
+    in property <string> affinity-words; // "Close", "Far apart"
+    in property <float> affinity-share;  // -1..1 as the dial reads it
+    in property <[Stat]> compare-figures;
+    in property <[string]> shared-genres;
+    in property <[Show]> both-loved;
+    in property <[Apart]> apart;
+    in property <[Show]> their-picks;
+    in property <[Show]> my-picks;
 }
 
 // ── saved ────────────────────────────────────────────────────────────────────
@@ -1464,4 +1661,144 @@ export global News {
     callback set-ahead(bool);
     callback set-keep(string);
     callback export-opml();
+}
+
+// The colours a bio is drawn in: the room's own, or AniList's for a preview.
+export struct BioInk {
+    text: color,
+    strong: color,          // headings, titles
+    faint: color,           // markers, notes
+    rule: color,
+    well: color,            // a quote's box
+    bar: color,             // a quote's edge
+    link: color,
+    heads: string,          // the big headings' typeface
+}
+
+// A thing in a bio worth a second look, where it is in the text (bytes).
+export struct BioCheck {
+    words: string,
+    start: int,
+    end: int,
+}
+
+// One of your favourites, to arrange.
+export struct Fav {
+    id: int,
+    name: string,
+    line: string,
+    picture: image,
+    picture-url: string,
+    sure: bool,             // remove was pressed once
+}
+
+// A switch in a list of them.
+export struct Toggle {
+    key: string,
+    label: string,
+    group: string,
+    on: bool,
+}
+
+// Changing your own AniList profile, part by part. Everything but the bio is
+// sent the moment it changes; the bio waits for Save.
+export global ProfileEdit {
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> busy;           // the setting being sent, "" when none
+    callback set(string, string);        // a setting by name, its new value as text
+    callback reload();
+
+    // look and names
+    in property <string> color;          // blue … gray, or #rrggbb
+    in property <bool> supporter;
+    in property <string> badge;
+    in property <[Choice]> title-languages;
+    in property <string> title-language;
+    in property <string> title-language-words;
+    in property <[Choice]> name-languages;
+    in property <string> name-language;
+    in property <string> name-language-words;
+    in property <[Choice]> timezones;
+    in property <string> timezone;
+    in property <string> timezone-words;
+    in property <bool> adult;
+    in property <bool> adult-search;
+    in property <bool> adult-quick;
+    in property <bool> adult-activity;
+
+    // lists and scoring
+    in property <[Choice]> score-formats;
+    in property <string> score-format;
+    in property <string> score-format-words;
+    in property <[Choice]> row-orders;
+    in property <string> row-order;
+    in property <string> row-order-words;
+    in property <bool> split-completed;
+    in property <[Choice]> sections;     // the order your list's parts come in
+    callback move-section(int, int);     // which, by how many
+    in property <[Choice]> custom-lists; // note: "sure" once remove was pressed
+    callback add-custom-list(string);
+    callback remove-custom-list(string);
+    in property <bool> advanced;
+    in property <[Choice]> categories;
+    callback add-category(string);
+    callback remove-category(string);
+
+    // notices and activity
+    in property <bool> airing;
+    in property <[Toggle]> notices;
+    callback toggle-notice(string, bool);
+    in property <[Choice]> merge-times;
+    in property <string> merge-time;
+    in property <string> merge-time-words;
+    in property <[Toggle]> list-activity;
+    callback toggle-list-activity(string, bool);
+    in property <bool> restrict-messages;
+
+    // favourites
+    in property <[Choice]> fav-kinds;    // note: how many
+    in property <string> fav-kind: "anime";
+    in property <[Fav]> favs;
+    in property <string> favs-note;
+    in property <bool> favs-saving;
+    callback set-fav-kind(string);
+    callback move-fav(int, int);
+    callback remove-fav(int);
+    callback open-fav(int);
+
+    // the bio
+    in-out property <string> bio-text;
+    in property <int> bio-anchor;
+    in property <int> bio-cursor;
+    in property <int> bio-tick;          // the editor takes bio-anchor/-cursor when it moves
+    in property <[BioPart]> bio-preview;
+    in property <[BioCheck]> bio-checks;
+    in property <string> bio-count;      // "1,204 characters · 38 lines"
+    in property <string> bio-state;      // where the draft stands against AniList
+    in property <bool> bio-changed;
+    in property <bool> bio-saving;
+    in property <bool> bio-can-undo;
+    in property <bool> bio-can-redo;
+    in property <[Choice]> bio-versions; // key: its place, label: when, note: how long
+    in-out property <string> bio-view: "both";   // write | both | preview
+    in-out property <bool> bio-dark: true;       // the preview in AniList's dark look
+    in property <color> bio-tint;        // your colour as AniList shows it
+    in-out property <string> bio-tray;   // "" | link | picture | video | card | versions | help
+    in-out property <string> bio-hint;   // what the button under the pointer does
+    in property <string> bio-picked;     // the words selected when a tray opened
+    in property <[Show]> bio-found;
+    in property <bool> bio-finding;
+    callback bio-edited(string, int, int);       // the text, anchor, cursor
+    callback bio-act(string, int, int);          // a button: what, anchor, cursor
+    callback bio-open-tray(string, int, int);
+    callback bio-insert(string, string, string, string);   // what, then the tray's fields
+    callback bio-find(string);
+    callback bio-undo();
+    callback bio-redo();
+    callback bio-save();
+    callback bio-revert();
+    callback bio-restore(int);
+    callback bio-check(int);
+    callback bio-link(string);
 }

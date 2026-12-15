@@ -15,6 +15,8 @@ pub struct Post {
     pub markdown: String,
     /// Pictures big enough to look at (emoji-sized ones are left out).
     pub pictures: Vec<String>,
+    /// Each picture's width as written ("220", "50%", or "" for none).
+    pub widths: Vec<String>,
     /// It has a spoiler, shown or not.
     pub spoilers: bool,
     /// Cut short, at `limit` letters.
@@ -26,6 +28,10 @@ struct Style {
     bold: bool,
     italic: bool,
     strike: bool,
+    underline: bool,
+    code: bool,
+    /// in an `<a>` that goes nowhere: people use it to colour words
+    tint: bool,
     link: Option<String>,
 }
 
@@ -43,6 +49,8 @@ struct Out {
     letters: usize,
     limit: usize,
     cut: bool,
+    /// the colour for `tint` words ("#5a7fa8"), or none
+    tint: String,
 }
 
 impl Out {
@@ -93,7 +101,12 @@ impl Out {
         let mut space = false; // a space is owed before the next word
         fn close(md: &mut String, open: &mut Vec<&'static str>, from: usize) {
             while open.len() > from {
-                md.push_str(open.pop().unwrap_or(""));
+                let m = open.pop().unwrap_or("");
+                md.push_str(match m {
+                    "<u>" => "</u>",
+                    "<font>" => "</font>",
+                    m => m,
+                });
             }
         }
         for s in &spans {
@@ -114,7 +127,8 @@ impl Out {
                 continue;
             }
             space |= lead;
-            let want: Vec<&'static str> = [(s.style.bold, "**"), (s.style.italic, "*"), (s.style.strike, "~~")]
+            let tinted = s.style.tint && s.style.link.is_none() && !self.tint.is_empty();
+            let want: Vec<&'static str> = [(s.style.bold, "**"), (s.style.italic, "*"), (s.style.strike, "~~"), (s.style.underline, "<u>"), (tinted, "<font>")]
                 .into_iter()
                 .filter(|(on, _)| *on)
                 .map(|(_, m)| m)
@@ -127,11 +141,23 @@ impl Out {
             }
             for m in want {
                 if !open.contains(&m) {
-                    md.push_str(m);
+                    if m == "<font>" {
+                        md.push_str(&format!("<font color=\"{}\">", self.tint));
+                    } else {
+                        md.push_str(m);
+                    }
                     open.push(m);
                 }
             }
-            let piece = escape(&flat);
+            // code is taken as typed: backticks around it, long enough that
+            // none inside can close it
+            let piece = if s.style.code {
+                let ticks = "`".repeat(flat.split(|c| c != '`').map(str::len).max().unwrap_or(0) + 1);
+                let pad = if flat.starts_with('`') || flat.ends_with('`') { " " } else { "" };
+                format!("{ticks}{pad}{flat}{pad}{ticks}")
+            } else {
+                escape(&flat)
+            };
             match &s.style.link {
                 Some(to) => md.push_str(&format!("[{piece}]({})", url_part(to))),
                 None => md.push_str(&piece),
@@ -152,7 +178,7 @@ impl Out {
 
 /// A link's text when it's only the address: an AniList page by the name in
 /// its address ("Full Metal Panic"), anywhere else by where it is, shortened.
-fn friendly(url: &str) -> String {
+pub(super) fn friendly(url: &str) -> String {
     let rest = url.split_once("://").map(|x| x.1).unwrap_or(url);
     let rest = rest.strip_prefix("www.").unwrap_or(rest);
     let mut parts = rest.split('/');
@@ -257,7 +283,7 @@ pub fn youtube_id(s: &str) -> Option<String> {
 }
 
 /// An attribute's value, in single quotes, double quotes or none.
-fn attr(tag: &str, name: &str) -> Option<String> {
+pub(super) fn attr(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
     let mut from = 0;
     while let Some(i) = lower[from..].find(name) {
@@ -352,25 +378,40 @@ fn loose_markdown(text: &str, style: &Style, out: &mut Out) {
 /// A post's HTML as Markdown. `limit` (letters) cuts it short for a list; 0 keeps
 /// it whole. Spoilers are a line to press unless `show_spoilers`.
 pub fn post(html: &str, show_spoilers: bool, limit: usize) -> Post {
-    let mut out = Out { limit, ..Default::default() };
+    post_with(html, show_spoilers, limit, "")
+}
+
+/// The same, with words in an `<a>` that goes nowhere in `tint` ("#5a7fa8"), as
+/// AniList shows them in the writer's colour.
+pub fn post_with(html: &str, show_spoilers: bool, limit: usize, tint: &str) -> Post {
+    let mut out = Out { limit, tint: tint.to_string(), ..Default::default() };
     let mut pictures = Vec::new();
     let mut spoilers = false;
     // what's open: the styles, and the spans a spoiler started at
+    let mut widths = Vec::new();
     let mut bold = 0;
     let mut italic = 0;
     let mut strike = 0;
+    let mut underline = 0;
+    let mut code = 0;
     let mut link: Option<String> = None;
     let mut href = String::new();
+    // the <a>s open: true for one that goes nowhere
+    let mut anchors: Vec<bool> = Vec::new();
+    let mut tinted = 0;
     let mut spans_open = 0;
     let mut hiding: Option<usize> = None; // the span depth a hidden spoiler started at
     let mut showing: Vec<usize> = Vec::new();
     // inside a <video>: its words are for browsers that can't play it
     let mut video: Option<String> = None;
     let mut rest = html;
-    let style = |bold: i32, italic: i32, strike: i32, link: &Option<String>| Style {
+    let style = |bold: i32, italic: i32, strike: i32, (underline, code, tinted): (i32, i32, i32), link: &Option<String>| Style {
         bold: bold > 0,
         italic: italic > 0,
         strike: strike > 0,
+        underline: underline > 0,
+        code: code > 0,
+        tint: tinted > 0,
         link: link.clone(),
     };
     while !rest.is_empty() {
@@ -379,11 +420,14 @@ pub fn post(html: &str, show_spoilers: bool, limit: usize) -> Post {
             if hiding.is_none() && video.is_none() {
                 let text = entities(&rest[..lt]);
                 if link.is_some() && text.trim() == href {
-                    out.text(&friendly(&href), &style(bold, italic, strike, &link));
+                    out.text(&friendly(&href), &style(bold, italic, strike, (underline, code, tinted), &link));
                 } else if link.is_some() {
-                    out.text(&text, &style(bold, italic, strike, &link));
+                    out.text(&text, &style(bold, italic, strike, (underline, code, tinted), &link));
+                } else if code > 0 {
+                    // code is as typed: no markdown inside it
+                    out.text(&text, &style(bold, italic, strike, (underline, code, tinted), &link));
                 } else {
-                    loose_markdown(&text, &style(bold, italic, strike, &link), &mut out);
+                    loose_markdown(&text, &style(bold, italic, strike, (underline, code, tinted), &link), &mut out);
                 }
             }
             rest = &rest[lt..];
@@ -394,7 +438,7 @@ pub fn post(html: &str, show_spoilers: bool, limit: usize) -> Post {
         let gt = rest.find('>').filter(|_| starts_tag);
         let Some(gt) = gt else {
             if hiding.is_none() {
-                out.text("<", &style(bold, italic, strike, &link));
+                out.text("<", &style(bold, italic, strike, (underline, code, tinted), &link));
             }
             rest = &rest[1..];
             continue;
@@ -485,26 +529,40 @@ pub fn post(html: &str, show_spoilers: bool, limit: usize) -> Post {
             ("b" | "strong", true) => bold = (bold - 1).max(0),
             ("i" | "em", false) => italic += 1,
             ("i" | "em", true) => italic = (italic - 1).max(0),
+            ("u" | "ins", false) => underline += 1,
+            ("u" | "ins", true) => underline = (underline - 1).max(0),
+            ("code", false) => code += 1,
+            ("code", true) => code = (code - 1).max(0),
             ("del" | "s" | "strike", false) => strike += 1,
             ("del" | "s" | "strike", true) => strike = (strike - 1).max(0),
             ("a", false) => {
                 href = attr(tag, "href").unwrap_or_default();
-                link = target(&href);
+                let to = target(&href);
+                anchors.push(to.is_none());
+                if to.is_some() {
+                    link = to;
+                } else {
+                    tinted += 1;
+                }
             }
-            ("a", true) => link = None,
+            ("a", true) => match anchors.pop() {
+                Some(true) => tinted = (tinted - 1).max(0),
+                _ => link = None,
+            },
             ("img", false) => {
                 let src = attr(tag, "src").unwrap_or_default();
                 let width = attr(tag, "width").and_then(|w| w.trim_end_matches("px").trim().parse::<i64>().ok());
                 let small = width.is_some_and(|w| w > 0 && w < 64);
                 if (src.starts_with("https://") || src.starts_with("http://")) && !small && !pictures.contains(&src) {
                     pictures.push(src);
+                    widths.push(attr(tag, "width").unwrap_or_default().trim().to_string());
                 }
             }
             _ => {}
         }
     }
     out.flush();
-    Post { markdown: out.paras.join("\n\n"), pictures, spoilers, cut: out.cut }
+    Post { markdown: out.paras.join("\n\n"), pictures, widths, spoilers, cut: out.cut }
 }
 
 #[cfg(test)]

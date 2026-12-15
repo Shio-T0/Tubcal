@@ -111,6 +111,7 @@ fn main() -> anyhow::Result<()> {
     clock.start(slint::TimerMode::Repeated, Duration::from_secs(60), || {
         ui().global::<Theme>().set_evening(fmt::is_evening());
         tell_the_time();
+        anime::minute();
     });
 
     toast::init();

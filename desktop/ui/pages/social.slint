@@ -14,7 +14,7 @@ import { TextLink } from "../anime.slint";
 // ── small pieces ────────────────────────────────────────────────────────────
 
 // A face in a ring of the colour they chose on AniList.
-component Ringed inherits Rectangle {
+export component Ringed inherits Rectangle {
     in property <Person> p;
     in property <length> size: 40px;
     width: root.size;

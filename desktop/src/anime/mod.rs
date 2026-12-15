@@ -8,7 +8,9 @@
 //! whenever a part arrives or something you did changes what they show (a
 //! change to your list is shown at once and put back if AniList refuses it).
 
+mod bio;
 mod browse;
+mod edit;
 mod html;
 mod markup;
 mod md;
@@ -22,8 +24,8 @@ pub mod watching;
 
 use crate::api::{Get, api, query};
 use crate::images::{self, Size};
-use crate::{AirDay, Airing, Anime, Cast, Choice, Show, ShowRow, Stat, WeekDay, fmt, local, nav, pool, store, toast, ui};
-use chrono::{Datelike, Local, TimeZone};
+use crate::{AirDay, Airing, Anime, Cast, Choice, DayPart, Show, ShowRow, Stat, WeekDay, fmt, local, nav, pool, store, toast, ui};
+use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde_json::{Value, json};
 use shape::{Ep, Watch};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
@@ -192,6 +194,7 @@ pub fn init() {
     studio::init();
     social::init();
     profile::init();
+    edit::init();
 }
 
 fn remember_view() {
@@ -847,7 +850,30 @@ fn is_mine_airing(it: &Value) -> bool {
     entry_of(id).is_some_and(|e| matches!(e.s("status"), "CURRENT" | "REPEATING" | "PLANNING"))
 }
 
-/// The next seven days, each with its airings in order.
+/// The parts a day is laid out in, each from the hour it starts until the next:
+/// six hours apiece, so a part is the same width on the day's line.
+const PARTS: [(&str, &str, u32); 4] = [("night", "Night", 0), ("morning", "Morning", 6), ("afternoon", "Afternoon", 12), ("evening", "Evening", 18)];
+
+fn part_index(hour: u32) -> usize {
+    PARTS.iter().rposition(|p| hour >= p.2).unwrap_or(0)
+}
+
+fn part_hours(i: usize) -> String {
+    let from = PARTS[i].2;
+    let to = PARTS.get(i + 1).map(|p| p.2).unwrap_or(24);
+    format!("{from:02}:00 – {to:02}:00")
+}
+
+/// How far through its local day a moment is, 0 at midnight.
+fn day_fraction(t: i64) -> f32 {
+    Local.timestamp_opt(t, 0).single().map(|d| (d.hour() * 3600 + d.minute() * 60 + d.second()) as f32 / 86400.0).unwrap_or(0.0)
+}
+
+fn hour_of(t: i64) -> u32 {
+    Local.timestamp_opt(t, 0).single().map(|d| d.hour()).unwrap_or(0)
+}
+
+/// The next seven days, each with its airings in order and by part of the day.
 fn days(only_mine: bool) -> Vec<AirDay> {
     let items = with(|d| d.week.clone());
     let now = fmt::now();
@@ -889,10 +915,32 @@ fn days(only_mine: bool) -> Vec<AirDay> {
                     mine: is_mine,
                     out: t <= now,
                     shelf: shape::shelf_name(&status).into(),
+                    at: day_fraction(t),
+                    left: if t > now && t - now < 86400 && i == 0 { fmt::until(t).into() } else { SharedString::new() },
                 },
             ));
         }
         rows.sort_by_key(|r| r.0);
+        let today = i == 0;
+        let now_part = part_index(hour_of(now));
+        let parts: Vec<DayPart> = PARTS
+            .iter()
+            .enumerate()
+            .map(|(p, (key, label, _))| {
+                let mine: Vec<&(i64, Airing)> = rows.iter().filter(|r| part_index(hour_of(r.0)) == p).collect();
+                let is_now = today && p == now_part;
+                DayPart {
+                    key: ss(*key),
+                    label: ss(*label),
+                    hours: ss(part_hours(p)),
+                    mine: mine.iter().filter(|r| r.1.mine).count() as i32,
+                    now: is_now,
+                    now_at: if is_now { mine.iter().filter(|r| r.0 <= now).count() as i32 } else { -1 },
+                    now_time: if is_now { ss(fmt::clock_at(now)) } else { SharedString::new() },
+                    items: airings(mine.into_iter().map(|r| r.1.clone()).collect()),
+                }
+            })
+            .collect();
         let dt = Local.timestamp_opt(from + 3600, 0).single();
         let label = match i {
             0 => "Today".to_string(),
@@ -902,9 +950,13 @@ fn days(only_mine: bool) -> Vec<AirDay> {
         out.push(AirDay {
             label: label.into(),
             date: dt.map(|d| d.format("%-d %B").to_string()).unwrap_or_default().into(),
-            today: i == 0,
+            short: if today { ss("Today") } else { dt.map(|d| d.format("%a").to_string()).unwrap_or_default().into() },
+            short_date: dt.map(|d| d.format("%-d %b").to_string()).unwrap_or_default().into(),
+            today,
             mine: mine_n,
             items: airings(rows.into_iter().map(|r| r.1).collect()),
+            parts: ModelRc::new(VecModel::from(parts)),
+            now: if today { day_fraction(now) } else { -1.0 },
         });
     }
     out
@@ -919,7 +971,44 @@ fn build_week() {
     an.set_week_yours(yours as i32);
     an.set_week_mine(only);
     let loaded = with(|d| d.week_loaded);
-    an.set_week(ModelRc::new(VecModel::from(if loaded { days(only) } else { Vec::new() })));
+    let week = if loaded { days(only) } else { Vec::new() };
+    // the next of yours still to come, and the day it's on
+    let mut next = Airing::default();
+    let (mut next_on, mut next_day) = (0, String::new());
+    'find: for (i, d) in week.iter().enumerate() {
+        for a in d.items.iter() {
+            if a.mine && !a.out {
+                next = a;
+                next_on = i as i32;
+                next_day = match i {
+                    0 => "today".into(),
+                    1 => "tomorrow".into(),
+                    _ => d.label.to_string(),
+                };
+                break 'find;
+            }
+        }
+    }
+    an.set_week_next(next);
+    an.set_week_next_on(next_on);
+    an.set_week_next_day(next_day.into());
+    an.set_week(ModelRc::new(VecModel::from(week)));
+}
+
+/// Another minute: what's out and where now is move on.
+pub fn minute() {
+    if nav::current() == "anime-week" && with(|d| d.week_loaded) {
+        build_week();
+    }
+}
+
+/// A day sideways in the week (h and l).
+pub fn step_week_day(by: i32) {
+    let an = a();
+    let n = an.get_week().row_count() as i32;
+    if n > 0 {
+        an.set_week_day((an.get_week_day() + by).clamp(0, n - 1));
+    }
 }
 
 // ── the season ──────────────────────────────────────────────────────────────
@@ -1565,9 +1654,29 @@ pub fn open_thread(id: i64) {
     social::open_thread(id);
 }
 
+/// A post, in the Social tab's reader.
+pub fn open_activity(id: i64) {
+    nav::go("anime-social");
+    social::open_activity(id);
+}
+
 /// Your AniList list, as it's held here (for the pages that compare with it).
 pub(crate) fn entries() -> Vec<Value> {
     with(|d| d.entries.clone())
+}
+
+/// A setting of your account changed on your profile page: what this room
+/// shows that follows it is read again (scores convert to the new format,
+/// titles and names come in the new language).
+pub(super) fn settings_changed(field: &str, value: Value) {
+    with(|d| {
+        if d.viewer.is_object() {
+            d.viewer[field] = value;
+        }
+    });
+    if matches!(field, "score_format" | "title_language" | "staff_name_language") {
+        refresh();
+    }
 }
 
 pub(crate) fn viewer() -> Value {
@@ -1654,4 +1763,9 @@ pub(crate) fn with_cast(rows: Vec<Cast>) -> ModelRc<Cast> {
 /// The player started something else.
 pub fn playing_changed() {
     title::playing_changed();
+}
+
+/// A key on someone's profile: h and l move between its parts.
+pub fn profile_key(text: &str) -> bool {
+    profile::key(text)
 }

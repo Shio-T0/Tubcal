@@ -554,3 +554,134 @@ def test_match_episode_thread_names_the_episode():
     assert anilist.match_episode_thread(rows, 7) is None
     assert anilist.match_episode_thread(rows, None) is None
     assert anilist.match_episode_thread([{"id": 9, "title": "Ep. 05 discussion"}], 5)["id"] == 9
+
+
+# ── someone's profile, part by part ──────────────────────────────────────────
+
+def test_user_list_keeps_custom_lists_and_leaves_adult_titles_out(client, monkeypatch):
+    def media(i, adult=False):
+        return {"id": i, "title": {"romaji": f"t{i}"}, "isAdult": adult, "format": "TV"}
+
+    def fake_post(query, variables=None, token=None):
+        assert "userName:$n" in query and variables == {"n": "Kai"}
+        return {"MediaListCollection": {
+            "user": {"id": 7, "name": "Kai", "mediaListOptions": {"scoreFormat": "POINT_10_DECIMAL"}},
+            "lists": [
+                {"name": "Completed", "status": "COMPLETED", "isCustomList": False, "entries": [
+                    {"status": "COMPLETED", "score": 8.5, "score100": 85, "progress": 12, "notes": "  ",
+                     "completedAt": {"year": 2026, "month": 3, "day": 4}, "media": media(1)},
+                    {"status": "COMPLETED", "score": 9, "score100": 90, "progress": 2, "media": media(2, adult=True)},
+                ]},
+                {"name": "Comfort", "status": None, "isCustomList": True, "entries": [
+                    {"status": "COMPLETED", "score": 8.5, "progress": 12, "notes": "rewatch in winter",
+                     "media": media(1)},
+                ]},
+            ]}}
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    d = client.get("/api/anime/user/Kai/list").get_json()["data"]
+    assert d["user"] == {"id": 7, "name": "Kai", "score_format": "POINT_10_DECIMAL"}
+    done, comfort = d["lists"]
+    assert [e["media"]["id"] for e in done["entries"]] == [1]
+    e = done["entries"][0]
+    assert (e["score"], e["score_100"], e["completed_at"], e["notes"]) == (8.5, 85, "2026-03-04", None)
+    assert comfort["custom"] and comfort["entries"][0]["notes"] == "rewatch in winter"
+
+
+def test_user_list_of_nobody_is_a_404(client, monkeypatch):
+    monkeypatch.setattr(anilist, "_post", lambda q, v=None, token=None: {"MediaListCollection": None})
+    assert client.get("/api/anime/user/nobody/list").status_code == 404
+
+
+def test_user_stats_sorts_buckets_and_drops_adult_tags(client, monkeypatch):
+    def fake_post(query, variables=None, token=None):
+        return {"User": {"id": 7, "mediaListOptions": {"scoreFormat": "POINT_10"}, "statistics": {"anime": {
+            "count": 3, "meanScore": 7.5,
+            "scores": [{"score": 9, "count": 1, "meanScore": 9}, {"score": 6, "count": 2, "meanScore": 6}],
+            "releaseYears": [{"releaseYear": 2024, "count": 2}, {"releaseYear": 2001, "count": 1}],
+            "tags": [{"tag": {"name": "Iyashikei", "category": "Theme-Slice of Life", "isAdult": False}, "count": 2},
+                     {"tag": {"name": "Nudity", "isAdult": True}, "count": 1}],
+            "studios": [{"studio": {"id": 3, "name": "Shaft"}, "count": 2, "meanScore": 8}],
+            "voiceActors": [{"voiceActor": {"id": 9, "name": {"userPreferred": "Kana Hanazawa"},
+                                            "image": {"large": "v.png"}}, "count": 2, "meanScore": 7}],
+            "staff": [{"staff": None, "count": 1}],
+        }}}}
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    d = client.get("/api/anime/user/Kai/stats").get_json()["data"]
+    assert [r["key"] for r in d["scores"]] == [6, 9]
+    assert [r["key"] for r in d["release_years"]] == [2001, 2024]
+    assert [t["key"] for t in d["tags"]] == ["Iyashikei"]
+    assert d["studios"] == [{"id": 3, "count": 2, "mean": 8, "name": "Shaft"}]
+    assert d["voice_actors"][0]["name"] == "Kana Hanazawa" and d["staff"] == []
+    assert d["score_format"] == "POINT_10" and d["lengths"] == []
+
+
+def test_user_writing_has_reviews_threads_and_comments_with_totals(client, monkeypatch):
+    def fake_post(query, variables=None, token=None):
+        assert variables == {"id": 7} and "userId:$id" in query
+        return {
+            "r": {"pageInfo": {"total": 1}, "reviews": [{
+                "id": 4, "summary": "Quiet and kind", "score": 80, "rating": 3, "ratingAmount": 4,
+                "createdAt": 100, "siteUrl": "https://anilist.co/review/4",
+                "user": {"id": 7, "name": "Kai"}, "media": {"id": 1, "title": {"romaji": "Mushishi"}}}]},
+            "t": {"pageInfo": {"total": 0}, "threads": []},
+            "c": {"pageInfo": {"total": 21}, "threadComments": [{
+                "id": 5, "comment": "A ~!secret!~ lovely ending", "createdAt": 200, "likeCount": 2,
+                "thread": {"id": 6, "title": "[Spoilers] Mushishi - Episode 26 Discussion\n"}}]},
+        }
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    d = client.get("/api/anime/writing/7").get_json()["data"]
+    r = d["reviews"]["items"][0]
+    assert (d["reviews"]["total"], r["summary"], r["site_url"], r["media"]["title"]) == (
+        1, "Quiet and kind", "https://anilist.co/review/4", "Mushishi")
+    assert d["threads"] == {"items": [], "total": 0}
+    c = d["comments"]["items"][0]
+    assert d["comments"]["total"] == 21
+    assert c["text"] == "A lovely ending" and c["spoiler"]
+    assert c["thread"] == {"id": 6, "title": "[Spoilers] Mushishi - Episode 26 Discussion"}
+
+
+def test_media_cards_keep_the_order_asked_and_fetch_only_what_isnt_cached(client, monkeypatch):
+    asked = []
+
+    def fake_post(query, variables=None, token=None):
+        asked.append(variables["ids"])
+        rows = [{"id": i, "title": {"romaji": f"t{i}"}, "format": "TV", "status": "FINISHED",
+                 "season": "SPRING", "seasonYear": 2015, "averageScore": 80, "isAdult": i == 3}
+                for i in variables["ids"]]
+        return {"Page": {"media": list(reversed(rows))}}
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    d = client.get("/api/anime/media_cards?ids=2,1,3,2,x").get_json()["data"]
+    assert [m["id"] for m in d] == [2, 1]          # asked order, no repeats, adult left out
+    assert (d[0]["format"], d[0]["status"], d[0]["season"], d[0]["year"], d[0]["score"]) == ("TV", "FINISHED", "SPRING", 2015, 80)
+    assert "mediaListEntry" not in anilist._CARD_MEDIA
+    client.get("/api/anime/media_cards?ids=1,4")
+    assert asked == [[2, 1, 3], [4]]
+
+
+def test_update_user_sends_the_new_profile_fields_by_their_graphql_names(monkeypatch):
+    sent = []
+    monkeypatch.setattr(anilist, "_post", lambda q, v=None, token=None: sent.append((q, v)) or {"UpdateUser": {"id": 1}})
+    anilist.update_user("tok", row_order="title", timezone="+01:00", adult_search=False,
+                        donator_badge="hi", section_order=["Watching", "Planning"], nonsense=1)
+    q, v = sent[0]
+    for gql in ("rowOrder:$row_order", "timezone:$timezone", "includeAdultContentInSearch:$adult_search",
+                "donatorBadge:$donator_badge", "animeListOptions:$animeListOptions"):
+        assert gql in q
+    assert v["animeListOptions"] == {"sectionOrder": ["Watching", "Planning"]}
+    assert "nonsense" not in v
+
+
+def test_favourites_are_put_in_order_one_kind_at_a_time(monkeypatch):
+    sent = []
+    monkeypatch.setattr(anilist, "_post", lambda q, v=None, token=None: sent.append((q, v)) or {})
+    anilist.order_favourites("tok", "character", [9, 3, 5])
+    q, v = sent[0]
+    assert "UpdateFavouriteOrder(characterIds:$ids,characterOrder:$order)" in q
+    assert v == {"ids": [9, 3, 5], "order": [1, 2, 3]}
+    for bad in (("planet", [1]), ("anime", []), ("anime", [1, 1]), ("anime", [0])):
+        with pytest.raises(ValueError):
+            anilist.order_favourites("tok", *bad)

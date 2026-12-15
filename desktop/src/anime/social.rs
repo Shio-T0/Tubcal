@@ -524,9 +524,15 @@ fn path_for(s: &So) -> String {
 }
 
 /// The server's words for a failure, made plain.
-fn error_words(e: &str) -> String {
+pub(super) fn error_words(e: &str) -> String {
     let low = e.to_lowercase();
-    if low.contains("not connected") || low.contains("connect anilist") || low.contains("reconnect") {
+    if low.starts_with("no such endpoint") {
+        // a server started before this part existed
+        "The Tubcal server is older than this app. Restart it to see this.".into()
+    } else if low.starts_with("the tubcal server") {
+        // the app's own words when the server is down or slow (api.rs)
+        e.into()
+    } else if low.contains("not connected") || low.contains("connect anilist") || low.contains("reconnect") {
         "This needs your AniList account. Link it in the settings.".into()
     } else if low.contains("429") || low.contains("rate") || low.contains("too many") {
         "AniList asked for a pause. Try again in a minute.".into()
@@ -633,7 +639,7 @@ fn build_list() {
 
 // ── shapes ──────────────────────────────────────────────────────────────────
 
-fn person_of(u: &Value) -> Person {
+pub(super) fn person_of(u: &Value) -> Person {
     let url = super::browse::picture(u.s("avatar"));
     let me = super::viewer().i("id").unwrap_or(-1);
     let stats = u.at("stats");
@@ -671,7 +677,7 @@ fn action_of(a: &Value) -> String {
     format!("{words} {progress} of")
 }
 
-fn post_of(a: &Value, spoilers: bool, limit: usize) -> Post {
+pub(super) fn post_of(a: &Value, spoilers: bool, limit: usize) -> Post {
     let kind = match a.s("kind") {
         "ListActivity" => "list",
         "MessageActivity" => "message",
@@ -709,7 +715,7 @@ fn post_of(a: &Value, spoilers: bool, limit: usize) -> Post {
     }
 }
 
-fn topic_of(t: &Value) -> Topic {
+pub(super) fn topic_of(t: &Value) -> Topic {
     let m = t.at("media");
     let cover = super::browse::picture(m.s("cover"));
     let user = t.at("user");
@@ -818,13 +824,13 @@ fn person_img(p: &mut Person, url: &str, img: &Image) -> bool {
     }
 }
 
-fn people_model(rows: Vec<Person>) -> ModelRc<Person> {
+pub(super) fn people_model(rows: Vec<Person>) -> ModelRc<Person> {
     let m = Rc::new(VecModel::from(rows));
     images::watch_model(&m, person_img);
     ModelRc::from(m)
 }
 
-fn posts_model(rows: Vec<Post>) -> ModelRc<Post> {
+pub(super) fn posts_model(rows: Vec<Post>) -> ModelRc<Post> {
     let m = Rc::new(VecModel::from(rows));
     images::watch_model(&m, |p: &mut Post, url, img| {
         let mut hit = person_img(&mut p.who, url, img);
@@ -841,7 +847,7 @@ fn posts_model(rows: Vec<Post>) -> ModelRc<Post> {
     ModelRc::from(m)
 }
 
-fn topics_model(rows: Vec<Topic>) -> ModelRc<Topic> {
+pub(super) fn topics_model(rows: Vec<Topic>) -> ModelRc<Topic> {
     let m = Rc::new(VecModel::from(rows));
     images::watch_model(&m, |t: &mut Topic, url, img| {
         let mut hit = person_img(&mut t.who, url, img);
@@ -948,6 +954,11 @@ fn open_post(id: i64) {
 /// A thread, opened from somewhere else (Saved).
 pub fn open_thread(id: i64) {
     open_topic(id);
+}
+
+/// A post, opened from somewhere else (a profile).
+pub fn open_activity(id: i64) {
+    open_post(id);
 }
 
 fn open_topic(id: i64) {
@@ -1681,7 +1692,7 @@ fn open_note(id: i64) {
 
 /// A link in a post or a comment: the app's own pages, a post or a thread
 /// opened here, a video in the player, the rest in the browser.
-fn link(l: &str) {
+pub(super) fn link(l: &str) {
     if l == "spoilers:" {
         with(|s| s.spoilers = true);
         fill_reader();
