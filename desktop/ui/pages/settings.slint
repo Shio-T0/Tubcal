@@ -1546,108 +1546,14 @@ component FilmsPage inherits Column {
     Head {
         number: "07";
         title: "Films";
-        blurb: "Every film there is, from The Movie Database (TMDB). Tubcal asks TMDB itself, with your key; what you watch is kept on this computer.";
+        blurb: "Every film on Wikipedia and Wikidata. Tubcal reads them itself, with no key and no account; your lists and what you watch are kept on this computer.";
     }
     Group {
-        title: "YOUR TMDB KEY";
-        note: FilmPrefs.has-key ? "Kept on this computer only" : "";
-        Wide {
-            first: true;
-            label: FilmPrefs.has-key ? "Another key" : "The key";
-            hint: "Your account's Settings → API on themoviedb.org has it: the API Read Access Token (the long one) or the shorter API key. Either works.";
-            HorizontalLayout {
-                spacing: 10px;
-                Field {
-                    width: 360px;
-                    text <=> FilmPrefs.key-text;
-                    placeholder: FilmPrefs.has-key ? "Paste a new key to change it" : "eyJhbGciOiJIUzI1NiJ9…";
-                    secret: true;
-                    accepted(t) => { FilmPrefs.save-key(t); }
-                }
-                Button {
-                    text: "Use this key";
-                    kind: ButtonKind.primary;
-                    busy: FilmPrefs.key-state == "checking";
-                    clicked => { FilmPrefs.save-key(FilmPrefs.key-text); }
-                }
-            }
-        }
-        if !FilmPrefs.key-note.is-empty: Rectangle {
-            height: kn.preferred-height;
-            kn := HorizontalLayout {
-                padding-left: 22px;
-                padding-right: 22px;
-                padding-bottom: 16px;
-                spacing: 10px;
-                VerticalLayout {
-                    alignment: start;
-                    padding-top: 1px;
-                    if FilmPrefs.key-state == "checking": Icon { source: Icons.loader-circle; size: 15px; tint: Theme.ink-3; }
-                    if FilmPrefs.key-state == "good": Icon { source: Icons.check; size: 15px; tint: Theme.moss; }
-                    if FilmPrefs.key-state == "bad": Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
-                }
-                Text {
-                    text: FilmPrefs.key-note;
-                    color: FilmPrefs.key-state == "bad" ? Theme.shu : Theme.ink-2;
-                    font-size: Theme.t-small;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                }
-            }
-        }
-        Row {
-            label: "Get a key";
-            hint: "Free, for personal use. TMDB asks a few questions about what it's for.";
-            Button {
-                text: "Open themoviedb.org";
-                icon: Icons.external-link;
-                small: true;
-                kind: ButtonKind.outline;
-                clicked => { FilmPrefs.get-key(); }
-            }
-        }
-        if FilmPrefs.has-key: Row {
-            label: "Forget the key";
-            hint: "The Films room asks for one again. Your diary and places stay.";
-            Button {
-                text: "Forget it";
-                small: true;
-                kind: ButtonKind.quiet;
-                clicked => { FilmPrefs.forget-key(); }
-            }
-        }
-    }
-    if FilmPrefs.has-key: Group {
-        title: "YOUR TMDB ACCOUNT";
+        title: "YOUR LISTS";
         Row {
             first: true;
-            label: FilmPrefs.account == "signed-in" ? "Signed in as " + FilmPrefs.account-name : FilmPrefs.account == "waiting" ? "Waiting for TMDB" : "Not signed in";
-            hint: FilmPrefs.account-note != "" ? FilmPrefs.account-note
-                : FilmPrefs.account == "signed-in" ? "Your watchlist, ratings and favourites come from TMDB, and change there when you change them here."
-                : "Signing in brings your watchlist, ratings and favourites. Tubcal opens TMDB's page in your browser for you to approve it; your password never passes through Tubcal.";
-            if FilmPrefs.account == "": Button {
-                text: "Sign in";
-                small: true;
-                kind: ButtonKind.primary;
-                clicked => { FilmPrefs.sign-in(); }
-            }
-            if FilmPrefs.account == "waiting": Button {
-                text: "Cancel";
-                small: true;
-                kind: ButtonKind.quiet;
-                clicked => { FilmPrefs.cancel-sign-in(); }
-            }
-            if FilmPrefs.account == "signed-in": Button {
-                text: "Sign out";
-                small: true;
-                kind: ButtonKind.outline;
-                clicked => { FilmPrefs.sign-out(); }
-            }
-        }
-        Row {
             label: "Off the watchlist once watched";
-            hint: "A film you finish here, or mark as watched, comes off your TMDB watchlist.";
-            dim: FilmPrefs.account != "signed-in";
+            hint: "A film you finish here, or mark as watched, comes off your watchlist.";
             Switch {
                 on: FilmPrefs.off-watchlist;
                 toggled(v) => { FilmPrefs.set-off-watchlist(v); }
@@ -1667,7 +1573,7 @@ component FilmsPage inherits Column {
         }
         Wide {
             label: "Your folders";
-            hint: "Films you have as files. Each is matched to its film on TMDB by the title and year in its name, like \"Detour (1945).mkv\" or a folder \"Detour (1945)\".";
+            hint: "Films you have as files. Each is matched to its film on Wikipedia by the title and year in its name, like \"Detour (1945).mkv\" or a folder \"Detour (1945)\".";
             HorizontalLayout {
                 spacing: 10px;
                 Field {
@@ -1713,7 +1619,7 @@ component FilmsPage inherits Column {
         Row {
             first: true;
             label: "Country";
-            hint: "For the release calendar, certificates and where each film is streaming.";
+            hint: "For the release calendar, certificates, and where to look for a film streaming.";
             Select {
                 options: FilmPrefs.regions;
                 current: FilmPrefs.region;
@@ -1724,7 +1630,7 @@ component FilmsPage inherits Column {
         }
     }
     Text {
-        text: "This product uses the TMDB API but is not endorsed or certified by TMDB. Where each film streams comes from JustWatch, through TMDB.";
+        text: "Films, people and dates come from Wikidata (CC0) and English Wikipedia, whose words are under the Creative Commons Attribution-ShareAlike licence (CC BY-SA 4.0). Pictures come from Wikipedia and Wikimedia Commons, each under its own licence.";
         color: Theme.ink-4;
         font-size: Theme.t-tiny;
         wrap: word-wrap;
@@ -2316,7 +2222,7 @@ component Sections inherits Rectangle {
             number: "07";
             icon: Icons.film;
             rail: root.rail;
-            state: !FilmPrefs.has-key ? "No TMDB key yet" : (FilmPrefs.account == "signed-in" ? "TMDB account linked" : "TMDB key, no account") + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
+            state: "From Wikipedia" + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
         }
         Rectangle { height: 14px; }
         if !root.rail: HorizontalLayout {

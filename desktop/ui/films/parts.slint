@@ -168,7 +168,7 @@ export component Sleeve inherits Tap {
                 vertical-alignment: center;
             }
         }
-        if root.actions && (root.hovered || root.f.listed) && Films.signed-in: IconButton {
+        if root.actions && (root.hovered || root.f.listed): IconButton {
             x: parent.width - self.width - 6px;
             y: 6px;
             size: 30px;
@@ -303,13 +303,6 @@ export component StillCard inherits Tap {
                 overflow: elide;
                 horizontal-stretch: 1;
             }
-            if !root.f.vote.is-empty: Text {
-                text: root.f.vote;
-                color: Theme.ink-3;
-                font-family: Theme.display;
-                font-size: 14px;
-                vertical-alignment: center;
-            }
         }
         Caption { text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line)).to-uppercase(); }
         if !root.f.note.is-empty: Text {
@@ -439,12 +432,6 @@ export component FilmLine inherits Tap {
                     text: root.f.stars;
                     color: Theme.gold;
                     font-size: Theme.t-small;
-                }
-                if !root.f.vote.is-empty: Text {
-                    text: root.f.vote;
-                    color: Theme.ink-2;
-                    font-family: Theme.display;
-                    font-size: 15px;
                 }
             }
             HorizontalLayout {

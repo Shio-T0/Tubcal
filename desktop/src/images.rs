@@ -209,7 +209,16 @@ fn disk_path(url: &str) -> PathBuf {
 }
 
 /// Fetch (or read from disk), decode, crop YouTube's letterbox and size it.
+/// `wide:<address>` is that picture (a poster) made wide: set at full height
+/// on a dimmed blur of itself.
 fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
+    if let Some(inner) = url.strip_prefix("wide:") {
+        let px = load(inner, 1280).map_err(|_| url.to_string())?;
+        let src = image::RgbaImage::from_raw(px.width(), px.height(), px.as_bytes().to_vec()).ok_or_else(|| url.to_string())?;
+        let out = widen(&src, max);
+        let (w, h) = out.dimensions();
+        return Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(out.as_raw(), w, h));
+    }
     let path = disk_path(url);
     let fresh_on_disk = std::fs::metadata(&path)
         .ok()
@@ -219,7 +228,13 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     let bytes = if fresh_on_disk {
         std::fs::read(&path).map_err(|_| url.to_string())?
     } else {
-        let b = api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?;
+        // Wikimedia's pictures (the Films room's) are fetched by the app,
+        // identified as Tubcal, since those hosts slow down anyone who isn't
+        let b = if crate::films::wiki::is_picture_host(url) {
+            crate::films::wiki::picture(url).map_err(|_| url.to_string())?
+        } else {
+            api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?
+        };
         if let Some(dir) = path.parent() {
             if std::fs::create_dir_all(dir).is_ok() {
                 #[cfg(unix)]
@@ -227,7 +242,13 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
                 }
-                let _ = std::fs::write(&path, &b);
+                // written beside it, then moved into place: another load of
+                // the same picture never reads half of it
+                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let tmp = path.with_extension(format!("part{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+                if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                }
             }
         }
         b
@@ -253,6 +274,34 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     }
     let (w, h) = rgba.dimensions();
     Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h))
+}
+
+/// A tall picture on a 16:9 ground made of itself: stretched over the whole
+/// ground, blurred and dimmed, with the picture whole in the middle.
+fn widen(src: &image::RgbaImage, max: u32) -> image::RgbaImage {
+    use image::imageops::{self, FilterType};
+    let (sw, sh) = src.dimensions();
+    let h = sh.clamp(180, 720).min(max * 9 / 16);
+    let w = h * 16 / 9;
+    // the ground: cover the frame, then blur by going small and back
+    let cover = (w as f64 / sw as f64).max(h as f64 / sh as f64);
+    let (cw, ch) = (((sw as f64) * cover).ceil() as u32, ((sh as f64) * cover).ceil() as u32);
+    let big = imageops::resize(src, cw.max(1), ch.max(1), FilterType::Triangle);
+    let cropped = imageops::crop_imm(&big, (cw - w) / 2, (ch - h) / 2, w, h).to_image();
+    let small = imageops::resize(&cropped, (w / 24).max(4), (h / 24).max(3), FilterType::Triangle);
+    let mut ground = imageops::resize(&small, w, h, FilterType::CatmullRom);
+    for p in ground.pixels_mut() {
+        for c in 0..3 {
+            p.0[c] = (p.0[c] as f32 * 0.42) as u8;
+        }
+        p.0[3] = 255;
+    }
+    // the picture, its full height
+    let fit = h as f64 / sh as f64;
+    let (pw, ph) = (((sw as f64) * fit).round().max(1.0) as u32, h);
+    let pic = if (pw, ph) == (sw, sh) { src.clone() } else { imageops::resize(src, pw, ph, FilterType::CatmullRom) };
+    imageops::overlay(&mut ground, &pic, ((w - pw.min(w)) / 2) as i64, 0);
+    ground
 }
 
 /// An animated GIF is drawn still: as the frame with the most of the picture

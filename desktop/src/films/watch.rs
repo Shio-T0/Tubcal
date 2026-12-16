@@ -2,7 +2,7 @@
 //! line in the diary once you're past 80% of it. All of it stays on this
 //! computer (a private session keeps nothing; the player doesn't call in).
 
-use super::{ia, library, shape, store, tmdb};
+use super::{ia, library, shape, store, wiki};
 use crate::api::Get;
 use crate::{fmt, toast};
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
     if crate::local::private() {
         return;
     }
-    let Some(id) = item.at("extra").i("tmdb_id").filter(|i| *i > 0) else { return };
+    let Some(id) = item.at("extra").i("film_id").filter(|i| *i > 0) else { return };
     if dur <= 0.0 {
         return;
     }
@@ -98,7 +98,7 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
             d.places.insert(id, store::Place { pos, dur, at: now });
         }
     });
-    // what it is, for the diary and the side list, even if TMDB is away later
+    // what it is, for the diary and the side list, even when Wikipedia is away later
     let b = store::brief(id).unwrap_or_default();
     if b.title.is_empty() {
         store::remember(
@@ -106,6 +106,8 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
             store::Brief {
                 title: item.s("title").to_string(),
                 year: item.at("extra").s("year").to_string(),
+                wiki: item.at("extra").s("wiki").to_string(),
+                poster: item.s("thumbnail").to_string(),
                 runtime: (dur / 60.0).round() as i64,
                 ..Default::default()
             },
@@ -119,7 +121,7 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
         let title = item.s("title").to_string();
         toast::say(&format!("{title} is in your diary"));
         let off = store::read(|d| d.off_watchlist);
-        if off && tmdb::signed_in() && super::listed(id) {
+        if off && super::listed(id) {
             super::toggle_watchlist(id, Some(false));
         }
     }
@@ -129,6 +131,6 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
 
 /// An Internet Archive item's files (the metadata kept a week).
 pub fn archive_item(id: &str) -> Result<ia::Item, String> {
-    let v = tmdb::cached(&format!("ia:meta:{id}"), tmdb::WEEK, || ia::meta(id))?;
+    let v = wiki::cached(&format!("ia:meta:{id}"), wiki::WEEK, || ia::meta(id))?;
     Ok(ia::read_item(id, &v))
 }

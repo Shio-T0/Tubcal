@@ -5,7 +5,7 @@
 //! `user:<name>` (yours with no name), `saved`, `settings`, `settings:<section>`,
 //! `news`, `news-latest`, `feed:<id>`, `story:<id>`, `films`, `films-calendar`,
 //! `films-years`, `films-list` (`films-list:<shelf>`), `films-search`,
-//! `film:<tmdb id>`, `film-person:<id>`, `film-set:<kind>:<id>`. Moving between one room's own tabs
+//! `film:<Wikidata item number>`, `film-person:<id>`, `film-set:<kind>:<id>`. Moving between one room's own tabs
 //! replaces the place you're at (a tab isn't a destination); anything else is a
 //! step Back can undo, and Back puts you where you'd scrolled to.
 

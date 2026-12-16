@@ -11,7 +11,7 @@ import { Icons } from "../icons.slint";
 import { Choice, Nav, Stat } from "../data.slint";
 import { Tap, Icon, IconButton, Button, ButtonKind, CircleButton, Card, Rule, Loading, Trouble, Empty, Segmented, FocusRing, Kicker, Pill, Figures, Tabs, Ghost, Avatar } from "../widgets.slint";
 import { Measure, Page, WidePage } from "../room.slint";
-import { Film, FilmSource, CreditLine, FilmFact, FilmReview, WorkYear, Films, FilmView, FilmPersonView, SetView } from "../films/data.slint";
+import { Film, FilmSource, CreditLine, FilmFact, WorkYear, Films, FilmView, FilmPersonView, SetView } from "../films/data.slint";
 import { Frame, Caption, Mark, Reel, Sleeve, SleeveGrid, StillGrid, StillCard, FilmLine, Programme, Stars, FaceGrid, GhostSleeves } from "../films/parts.slint";
 
 // ── pieces ──────────────────────────────────────────────────────────────────
@@ -207,7 +207,7 @@ component Ticket inherits Card {
             spacing: 4px;
             Caption { text: "NOT FREE TO WATCH HERE"; }
             Text {
-                text: FilmView.providers.length > 0 ? "It's on " + FilmView.providers[0].name + (FilmView.providers.length > 1 ? " and elsewhere" : "") + ": see Watch." : "No service near you has it, as far as TMDB knows.";
+                text: "Where it might be streaming near you: see Watch.";
                 color: Theme.ink-2;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
@@ -252,11 +252,9 @@ component Ticket inherits Card {
             }
             Stars {
                 value: FilmView.rating;
-                active: FilmView.account;
                 size: 24px;
                 rated(v) => { FilmView.rate(v); }
             }
-            if !FilmView.account: Text { text: "Sign in to TMDB to rate it."; color: Theme.ink-4; font-size: Theme.t-tiny; }
         }
         HorizontalLayout {
             spacing: 6px;
@@ -266,7 +264,6 @@ component Ticket inherits Card {
                 small: true;
                 kind: ButtonKind.soft;
                 on: FilmView.listed;
-                active: FilmView.account;
                 clicked => { FilmView.toggle-list(); }
             }
             Button {
@@ -274,7 +271,6 @@ component Ticket inherits Card {
                 small: true;
                 kind: ButtonKind.soft;
                 on: FilmView.favourite;
-                active: FilmView.account;
                 clicked => { FilmView.toggle-favourite(); }
             }
             Button {
@@ -317,12 +313,6 @@ component Ticket inherits Card {
                 clicked => { FilmView.unmark-seen(); }
             }
         }
-        if !FilmView.film.vote.is-empty: Text {
-            text: "Rated " + FilmView.film.vote + " out of 10 on TMDB";
-            color: Theme.ink-4;
-            font-size: Theme.t-tiny;
-            wrap: word-wrap;
-        }
     }
 }
 
@@ -334,55 +324,58 @@ component WatchPart inherits VerticalLayout {
         Programme { title: "Here"; blurb: "Ways to watch it in Tubcal."; }
         if FilmView.sources-loading: Loading { label: "Asking the Internet Archive and your folders"; }
         if !FilmView.sources-loading && FilmView.sources.length == 0: Text {
-            text: "It isn't free to watch here: it isn't in your folders, and the Internet Archive has no copy free to show. It has no trailer on TMDB either.";
+            text: FilmView.not-here;
             color: Theme.ink-3;
             wrap: word-wrap;
         }
         for s[i] in FilmView.sources: SourceLine { s: s; first: i == 0; best: s.key == FilmView.best; }
     }
-    if FilmView.providers.length > 0 || !FilmView.providers-note.is-empty: VerticalLayout {
-        Programme { title: "Elsewhere"; blurb: FilmView.providers-note; link: FilmView.providers-link.is-empty ? "" : "On TMDB"; link-clicked => { FilmView.open-link(FilmView.providers-link); } }
-        FlexboxLayout {
-            spacing-horizontal: 10px;
-            spacing-vertical: 10px;
-            for p in FilmView.providers: Rectangle {
-                width: pl.preferred-width;
-                height: 52px;
-                border-radius: 4px;
-                background: Theme.panel;
-                border-width: 1px;
-                border-color: Theme.rule;
-                pl := HorizontalLayout {
-                    padding-left: p.logo.width > 0 ? 8px : 16px;
-                    padding-right: 16px;
-                    spacing: 12px;
-                    // the service's logo, when TMDB has one
-                    if p.logo.width > 0: VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 6px;
-                            clip: true;
-                            background: Theme.sunken;
-                            Image { source: p.logo; width: parent.width; height: parent.height; image-fit: cover; }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 1px;
-                        Text { text: p.name; color: Theme.ink; font-size: Theme.t-small; font-weight: 500; }
-                        Caption { text: p.how.to-uppercase(); font-size: 9px; }
-                    }
-                }
-            }
-        }
-        if FilmView.providers.length > 0: Text {
-            text: "Where to watch is JustWatch's, through TMDB.";
-            color: Theme.ink-4;
-            font-size: Theme.t-tiny;
+    if !FilmView.elsewhere.is-empty: VerticalLayout {
+        Programme { title: "Elsewhere"; blurb: "JustWatch lists the services that stream, rent or sell it where you are."; }
+        HorizontalLayout {
+            alignment: start;
+            Button { text: "Look it up on JustWatch"; icon: Icons.external-link; kind: ButtonKind.soft; clicked => { FilmView.open-link(FilmView.elsewhere); } }
         }
     }
+}
+
+// Where the page's words come from, under each part that quotes Wikipedia.
+component SourceNote inherits Text {
+    text: FilmView.source-note;
+    color: Theme.ink-4;
+    font-size: Theme.t-tiny;
+    wrap: word-wrap;
+}
+
+// The article's own words, set as a programme's long note.
+component Prose inherits Text {
+    color: Theme.ink-2;
+    font-size: Theme.t-lead;
+    wrap: word-wrap;
+}
+
+component StoryPart inherits VerticalLayout {
+    spacing: Theme.s5;
+    if !FilmView.story.is-empty: Caption { text: "THE WHOLE STORY, ENDING INCLUDED"; }
+    if !FilmView.story.is-empty: Prose { text: FilmView.story; }
+    if FilmView.story.is-empty: Text { text: "Its Wikipedia article doesn't tell the story."; color: Theme.ink-3; }
+    if !FilmView.story.is-empty: SourceNote { }
+}
+
+component ReceptionPart inherits VerticalLayout {
+    spacing: Theme.s6;
+    if FilmView.scores.length > 0: VerticalLayout {
+        spacing: 8px;
+        Kicker { text: "WHAT THE CRITICS' SITES SAY"; strong: true; }
+        for f in FilmView.scores: HorizontalLayout {
+            spacing: 18px;
+            Text { width: 260px; text: f.label; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+            Text { text: f.value; color: Theme.ink; font-family: Theme.display; font-size: 18px; }
+        }
+    }
+    if !FilmView.reception.is-empty: Prose { text: FilmView.reception; }
+    if FilmView.reception.is-empty && FilmView.scores.length == 0: Text { text: "Its Wikipedia article says nothing of how it was received."; color: Theme.ink-3; }
+    if !FilmView.reception.is-empty: SourceNote { }
 }
 
 component CreditsPart inherits VerticalLayout {
@@ -399,17 +392,18 @@ component LikePart inherits VerticalLayout {
     if FilmView.set-films.length > 0: VerticalLayout {
         Programme {
             title: FilmView.set-name;
-            blurb: "Part " + FilmView.set-at + " of " + FilmView.set-films.length + ".";
-            link: "The collection";
-            link-clicked => { Films.go-to("film-set:collection:" + FilmView.set-id); }
+            blurb: FilmView.set-at > 0 ? "Part " + FilmView.set-at + " of " + FilmView.set-count + "." : FilmView.set-count + " films.";
+            link: "The series";
+            link-clicked => { Films.go-to("film-set:series:" + FilmView.set-id); }
         }
         SleeveGrid { items: FilmView.set-films; rows: 1; }
     }
     if FilmView.like.length > 0: VerticalLayout {
-        Programme { title: "Films like it"; blurb: "What people who liked it liked too, from TMDB."; }
+        Programme { title: "Films like it"; blurb: "Films that share its director, writers, cast, series or source, those sharing the most first, as Wikidata has them."; }
         SleeveGrid { items: FilmView.like; }
     }
-    if FilmView.like.length == 0 && FilmView.set-films.length == 0: Text { text: "TMDB knows of nothing like it yet."; color: Theme.ink-3; }
+    if FilmView.like-loading && FilmView.like.length == 0: Loading { label: "Asking Wikidata"; }
+    if !FilmView.like-loading && FilmView.like.length == 0 && FilmView.set-films.length == 0: Text { text: "Wikidata knows of nothing much like it."; color: Theme.ink-3; }
 }
 
 component DetailsPart inherits HorizontalLayout {
@@ -420,7 +414,7 @@ component DetailsPart inherits HorizontalLayout {
         Facts { facts: FilmView.facts; }
         if FilmView.releases.length > 0: VerticalLayout {
             spacing: 8px;
-            Kicker { text: "HOW IT CAME OUT HERE"; strong: true; }
+            Kicker { text: "HOW IT CAME OUT"; strong: true; }
             for r in FilmView.releases: HorizontalLayout {
                 spacing: 18px;
                 Text { width: 150px; text: r.label; color: Theme.ink-2; font-size: Theme.t-small; }
@@ -441,7 +435,7 @@ component DetailsPart inherits HorizontalLayout {
                 for k in FilmView.keywords: kt := Tap {
                     height: 28px;
                     width: kw.preferred-width + 22px;
-                    clicked => { Films.go-to("film-set:keyword:" + k.key); }
+                    clicked => { Films.go-to("film-set:about:" + k.key); }
                     Rectangle {
                         border-radius: 2px;
                         border-width: 1px;
@@ -499,40 +493,11 @@ component PicturesPart inherits VerticalLayout {
             }
         }
     }
-    if FilmView.stills.length == 0 && FilmView.posters.length == 0: Text { text: "TMDB has no pictures of it."; color: Theme.ink-3; }
-}
-
-component ReviewsPart inherits VerticalLayout {
-    spacing: Theme.s5;
-    if !FilmView.reviews-note.is-empty: Text { text: FilmView.reviews-note; color: Theme.ink-3; font-size: Theme.t-small; }
-    for r in FilmView.reviews: Rectangle {
-        height: rl.preferred-height;
-        border-radius: 4px;
-        background: Theme.panel;
-        border-width: 1px;
-        border-color: Theme.rule;
-        rl := VerticalLayout {
-            padding: 22px;
-            spacing: 10px;
-            HorizontalLayout {
-                spacing: 12px;
-                Text { text: r.author; color: Theme.ink; font-family: Theme.display; font-size: 18px; }
-                if !r.stars.is-empty: Text { text: r.stars; color: Theme.gold; vertical-alignment: center; }
-                Rectangle { horizontal-stretch: 1; }
-                Text { text: r.when; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
-            }
-            Text {
-                text: r.text;
-                color: Theme.ink-2;
-                wrap: word-wrap;
-                max-lines: 12;
-                overflow: elide;
-            }
-            HorizontalLayout {
-                alignment: start;
-                Button { text: "The whole review"; small: true; kind: ButtonKind.quiet; icon: Icons.external-link; clicked => { FilmView.open-link(r.url); } }
-            }
-        }
+    if FilmView.stills.length == 0 && FilmView.posters.length == 0: Text { text: "Its Wikipedia article has no pictures."; color: Theme.ink-3; }
+    if FilmView.stills.length > 0 || FilmView.posters.length > 0: Text {
+        text: "From its Wikipedia article. Each picture's licence is on its own page there.";
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
     }
 }
 
@@ -544,7 +509,7 @@ export component FilmPage inherits WidePage {
         Rectangle { height: root.top; }
         if FilmView.loading && FilmView.film.title.is-empty: VerticalLayout {
             Screen { gutter: root.gutter; }
-            Loading { label: "Reading TMDB"; }
+            Loading { label: "Reading Wikipedia"; }
         }
         if !FilmView.error.is-empty: HorizontalLayout {
             padding-left: root.gutter;
@@ -594,21 +559,8 @@ export component FilmPage inherits WidePage {
                         color: Theme.ink-3;
                         wrap: word-wrap;
                     }
-                    if !FilmView.tagline.is-empty: HorizontalLayout {
-                        padding-top: 6px;
-                        spacing: 14px;
-                        Rectangle { width: 2px; background: Theme.rule-strong; }
-                        Text {
-                            text: FilmView.tagline;
-                            font-family: Theme.display;
-                            font-size: 19px;
-                            color: Theme.ink-2;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
-                        }
-                    }
                     Text {
-                        text: FilmView.overview.is-empty ? "TMDB has no summary of it yet." : FilmView.overview;
+                        text: FilmView.overview.is-empty ? (FilmView.loading ? "" : "English Wikipedia has no article on it yet.") : FilmView.overview;
                         color: Theme.ink-2;
                         font-size: Theme.t-lead;
                         wrap: word-wrap;
@@ -624,11 +576,12 @@ export component FilmPage inherits WidePage {
                     Tabs {
                         options: [
                             { key: "watch", label: "Watch" },
+                            { key: "story", label: "Story" },
                             { key: "credits", label: "Credits" },
                             { key: "like", label: "Like it" },
                             { key: "details", label: "Details" },
                             { key: "pictures", label: "Pictures" },
-                            { key: "reviews", label: "Reviews", note: FilmView.reviews.length > 0 ? FilmView.reviews.length : "" },
+                            { key: "reception", label: "Reception" },
                         ];
                         current: FilmView.tab;
                         picked(k) => { FilmView.tab = k; }
@@ -645,7 +598,8 @@ export component FilmPage inherits WidePage {
                 if FilmView.tab == "like": LikePart { }
                 if FilmView.tab == "details": DetailsPart { }
                 if FilmView.tab == "pictures": PicturesPart { }
-                if FilmView.tab == "reviews": ReviewsPart { }
+                if FilmView.tab == "story": StoryPart { }
+                if FilmView.tab == "reception": ReceptionPart { }
             }
         }
     }
@@ -654,7 +608,7 @@ export component FilmPage inherits WidePage {
 // ── someone ─────────────────────────────────────────────────────────────────
 
 export component FilmPersonPage inherits Page {
-    if FilmPersonView.loading && FilmPersonView.name.is-empty: Loading { label: "Reading TMDB"; }
+    if FilmPersonView.loading && FilmPersonView.name.is-empty: Loading { label: "Reading Wikipedia"; }
     if !FilmPersonView.error.is-empty: Trouble { message: FilmPersonView.error; }
     if !FilmPersonView.name.is-empty: HorizontalLayout {
         spacing: Theme.s7;
@@ -684,7 +638,7 @@ export component FilmPersonPage inherits Page {
             HorizontalLayout {
                 if Nav.can-back: IconButton { icon: Icons.arrow-left; label: "Back"; clicked => { Nav.back(); } }
                 Rectangle { horizontal-stretch: 1; }
-                Button { text: "On TMDB"; small: true; kind: ButtonKind.quiet; icon: Icons.external-link; clicked => { FilmPersonView.open-web(); } }
+                Button { text: "On Wikipedia"; small: true; kind: ButtonKind.quiet; icon: Icons.external-link; clicked => { FilmPersonView.open-web(); } }
             }
             Caption { text: FilmPersonView.known-for.to-uppercase(); }
             Text { text: FilmPersonView.name; font-family: Theme.display; font-size: 50px; color: Theme.ink; wrap: word-wrap; }
@@ -748,7 +702,7 @@ export component FilmPersonPage inherits Page {
     }
 }
 
-// ── a collection, a studio, a keyword, a kind ───────────────────────────────
+// ── a series, a studio, a kind, a subject ───────────────────────────────────
 
 export component SetPage inherits WidePage {
     in property <length> top;
@@ -761,7 +715,7 @@ export component SetPage inherits WidePage {
     VerticalLayout {
         spacing: 0;
         Rectangle { height: root.top; }
-        if SetView.loading && SetView.name.is-empty: Loading { label: "Reading TMDB"; }
+        if SetView.loading && SetView.name.is-empty: Loading { label: "Reading Wikidata"; }
         if !SetView.error.is-empty: HorizontalLayout {
             padding-left: root.gutter;
             padding-right: root.gutter;
@@ -809,7 +763,7 @@ export component SetPage inherits WidePage {
             }
             if !SetView.ordered: HorizontalLayout {
                 Segmented {
-                    options: [{ key: "popular", label: "Most watched" }, { key: "rated", label: "Best rated" }, { key: "new", label: "Newest" }, { key: "old", label: "Oldest" }];
+                    options: [{ key: "known", label: "Best known" }, { key: "random", label: "Lucky dip" }];
                     current: SetView.sort;
                     picked(k) => { SetView.set-sort(k); }
                 }

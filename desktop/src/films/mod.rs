@@ -1,52 +1,53 @@
-//! Films: any film on TMDB, your TMDB account's lists, and the films that play
-//! here: those the Internet Archive streams freely and the files in your own
-//! folders, plus trailers through the YouTube player.
+//! Films: any film on Wikipedia and Wikidata, your lists, and the films that
+//! play here: those the Internet Archive streams freely and the files in your
+//! own folders, plus trailers through the YouTube player.
 //!
-//! Like the News room, this room doesn't go through the Tubcal server: TMDB
-//! (`tmdb`), the Internet Archive (`ia`) and your folders (`library`) are read
-//! by the app itself, and what you've watched is kept on this computer
-//! (`store`). The server is asked only for what every room shares: pictures
+//! Like the News room, this room doesn't go through the Tubcal server:
+//! Wikipedia and Wikidata (`wiki`, `lookup`), the Internet Archive (`ia`) and
+//! your folders (`library`) are read by the app itself, and what you've
+//! watched and your lists are kept on this computer (`store`). No key and no
+//! account. The server is asked only for what every room shares: pictures
 //! (through its guarded `/api/img`) and Saved.
+//!
+//! A film is its Wikidata item (`film:163038` is Q163038).
 //!
 //! Routes: `films` (tonight), `films-calendar`, `films-years`, `films-list`
 //! (`films-list:<shelf>`), `films-search`, `film:<id>`, `film-person:<id>`,
-//! `film-set:<collection|company|keyword|genre>:<id>`.
+//! `film-set:<series|company|genre|about>:<id>`.
 
 pub mod ia;
 pub mod library;
 mod lists;
+pub mod lookup;
 mod people;
 pub mod prefs;
 pub mod shape;
 pub mod store;
 mod title;
-pub mod tmdb;
 pub mod watch;
+pub mod wiki;
 
 use crate::api::Get;
 use crate::images::{self, Size};
 use crate::{Films, fmt, nav, pool, toast, ui};
 use chrono::Datelike;
 use serde_json::{Value, json};
-use shape::Film as F;
+use shape::{Facts, Film as F};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-/// Pictures at the sizes the pages use; one address per use, so a picture
-/// that arrives fills every row that shows it.
-pub fn poster_url(path: &str) -> String {
-    tmdb::image(path, "w342")
-}
-pub fn still_url(path: &str) -> String {
-    tmdb::image(path, "w780")
-}
-pub fn big_url(path: &str) -> String {
-    tmdb::image(path, "w1280")
-}
-pub fn face_url(path: &str) -> String {
-    tmdb::image(path, "w185")
+/// The picture a film shows wide: a still of it, or its poster set on a
+/// blur of itself (`images` makes that from the address).
+pub fn still_of(f: &F) -> String {
+    if !f.still.is_empty() {
+        f.still.clone()
+    } else if !f.poster.is_empty() {
+        format!("wide:{}", f.poster)
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Default)]
@@ -54,26 +55,21 @@ pub(crate) struct Data {
     pub ready: bool,
     /// Every film seen in any list, by id.
     pub known: HashMap<i64, F>,
-    /// Your TMDB lists, as TMDB orders them (newest first).
-    pub watchlist: Vec<F>,
-    pub rated: Vec<F>,
-    pub favourites: Vec<F>,
-    pub lists_loaded: bool,
-    pub lists_error: String,
+    /// A film's few facts (its length, who directed it, its kinds).
+    pub facts: HashMap<i64, Facts>,
     /// What plays here: a film's Archive item ("" = looked, none).
     pub archive: HashMap<i64, String>,
     // tonight
     pub features: Vec<F>,
     pub free: Vec<F>,
     pub free_asked: bool,
-    pub cinemas: Vec<F>,
-    pub chart: Vec<F>,
+    pub lately: Vec<F>,
+    pub lately_here: bool,
+    pub chart: Vec<(F, i64)>,
     pub tonight_at: i64,
-    /// A film's runtime and makers, from its details.
-    pub runtimes: HashMap<i64, i64>,
-    pub makers: HashMap<i64, String>,
-    /// Who it stars: the first names in the cast.
+    /// Who it stars, and the start of its article, for tonight's films.
     pub leads: HashMap<i64, Vec<String>>,
+    pub intros: HashMap<i64, String>,
 }
 
 thread_local! {
@@ -105,14 +101,9 @@ pub(crate) fn region() -> String {
     lang.split('.').next().and_then(|l| l.split('_').nth(1)).filter(|c| c.len() == 2).map(str::to_uppercase).unwrap_or_else(|| "US".into())
 }
 
-pub(crate) fn keys_from_store() {
-    let a = store::account();
-    tmdb::set_keys(tmdb::Keys {
-        token: a.token.clone(),
-        session: a.session.clone(),
-        account: a.account,
-        language: store::read(|d| d.language.clone()),
-    });
+/// Where you are, as a Wikidata item (0: a country not listed).
+pub(crate) fn region_item() -> i64 {
+    prefs::region_item(&region()).unwrap_or(0)
 }
 
 // ── rows ────────────────────────────────────────────────────────────────────
@@ -128,59 +119,83 @@ pub(crate) fn plays(id: i64) -> bool {
 }
 
 pub(crate) fn listed(id: i64) -> bool {
-    with(|d| d.watchlist.iter().any(|f| f.id == id))
+    store::listed(id)
 }
 
 pub(crate) fn my_rating(id: i64) -> f64 {
-    with(|d| d.rated.iter().find(|f| f.id == id).map(|f| f.mine).unwrap_or(0.0))
+    store::rating(id)
 }
 
 pub(crate) fn minutes_of(id: i64) -> i64 {
-    with(|d| d.runtimes.get(&id).copied()).or_else(|| store::brief(id).map(|b| b.runtime).filter(|m| *m > 0)).unwrap_or(0)
+    with(|d| d.facts.get(&id).map(|f| f.minutes).filter(|m| *m > 0).or_else(|| d.known.get(&id).map(|f| f.minutes).filter(|m| *m > 0)))
+        .or_else(|| store::brief(id).map(|b| b.runtime).filter(|m| *m > 0))
+        .unwrap_or(0)
+}
+
+/// Who directed it, as far as is known yet.
+pub(crate) fn maker_of(id: i64) -> String {
+    with(|d| {
+        d.facts
+            .get(&id)
+            .map(|f| shape::names(&f.directors.iter().take(2).cloned().collect::<Vec<_>>()))
+            .filter(|m| !m.is_empty())
+            .or_else(|| d.known.get(&id).map(|f| f.maker.clone()).filter(|m| !m.is_empty()))
+    })
+    .or_else(|| store::brief(id).map(|b| b.director).filter(|s| !s.is_empty()))
+    .unwrap_or_default()
+}
+
+pub(crate) fn year_of(f: &F) -> String {
+    if !f.year.is_empty() {
+        return f.year.clone();
+    }
+    with(|d| d.facts.get(&f.id).map(|x| x.year.clone())).filter(|y| !y.is_empty()).or_else(|| store::brief(f.id).map(|b| b.year)).unwrap_or_default()
 }
 
 pub(crate) fn progress_of(id: i64) -> f64 {
     match store::place(id) {
-        Some(p) if p.dur > 0.0 && p.pos / p.dur < store_complete() => (p.pos / p.dur).clamp(0.0, 1.0),
+        Some(p) if p.dur > 0.0 && p.pos / p.dur < 0.95 => (p.pos / p.dur).clamp(0.0, 1.0),
         _ => 0.0,
     }
 }
 
-fn store_complete() -> f64 {
-    0.95
-}
-
-/// The genres in words: "Comedy, Drama".
-pub(crate) fn genre_words(ids: &[i64], most: usize) -> String {
-    ids.iter().map(|g| shape::genre_name(*g)).filter(|s| !s.is_empty()).take(most).collect::<Vec<_>>().join(", ")
+/// Its kinds in words: "Comedy, Drama".
+pub(crate) fn genre_words(id: i64, own: &[String], most: usize) -> String {
+    let g: Vec<String> = if own.is_empty() { with(|d| d.facts.get(&id).map(|f| f.genres.clone()).unwrap_or_default()) } else { own.to_vec() };
+    let mut out: Vec<String> = Vec::new();
+    for x in g.iter().map(|x| shape::genre_word(x)).filter(|x| !x.is_empty()) {
+        if !out.contains(&x) {
+            out.push(x);
+        }
+    }
+    out.truncate(most);
+    out.join(", ")
 }
 
 /// A film as the pages draw it. `note` is the third line.
 pub(crate) fn row(f: &F, note: String) -> crate::Film {
     let id = f.id;
     let minutes = minutes_of(id);
-    let maker = with(|d| d.makers.get(&id).cloned()).or_else(|| store::brief(id).map(|b| b.director).filter(|s| !s.is_empty()));
-    let line = match (maker, minutes) {
-        (Some(m), mm) if mm > 0 => format!("{m} · {}", shape::runtime(mm)),
-        (Some(m), _) => m,
-        (None, mm) if mm > 0 => format!("{} · {}", genre_words(&f.genres, 1), shape::runtime(mm)).trim_start_matches(" · ").to_string(),
-        _ => genre_words(&f.genres, 2),
+    let maker = maker_of(id);
+    let line = match (maker.is_empty(), minutes) {
+        (false, mm) if mm > 0 => format!("{maker} · {}", shape::runtime(mm)),
+        (false, _) => maker,
+        (true, mm) if mm > 0 => format!("{} · {}", genre_words(id, &f.genres, 1), shape::runtime(mm)).trim_start_matches(" · ").to_string(),
+        _ => genre_words(id, &f.genres, 2),
     };
-    let poster = poster_url(&f.poster);
-    let still = still_url(&f.still);
-    let mine = if f.mine > 0.0 { f.mine } else { my_rating(id) };
+    let poster = f.poster.clone();
+    let still = still_of(f);
     crate::Film {
         id: id as i32,
         title: f.title.clone().into(),
-        year: f.year.clone().into(),
+        year: year_of(f).into(),
         line: line.into(),
         note: note.into(),
         poster: images::get(&poster, Size::Thumb),
         poster_url: poster.into(),
         still: images::get(&still, Size::Large),
         still_url: still.into(),
-        vote: shape::vote(f.vote, f.votes).into(),
-        stars: shape::stars(mine).into(),
+        stars: shape::stars(if f.mine > 0.0 { f.mine } else { my_rating(id) }).into(),
         watched: store::watched(id),
         listed: listed(id),
         plays: plays(id),
@@ -191,7 +206,7 @@ pub(crate) fn row(f: &F, note: String) -> crate::Film {
     }
 }
 
-fn apply_picture(row: &mut crate::Film, url: &str, img: &Image) -> bool {
+pub(crate) fn apply_picture(row: &mut crate::Film, url: &str, img: &Image) -> bool {
     let mut hit = false;
     if row.poster_url == url {
         row.poster = img.clone();
@@ -222,14 +237,12 @@ pub(crate) fn model_rc(rows: Vec<crate::Film>) -> Rc<VecModel<crate::Film>> {
     m
 }
 
-/// Films from TMDB answers, with a note each.
+/// Films as rows, with a note each.
 pub(crate) fn rows_of(films: &[F], note: impl Fn(&F) -> String) -> Vec<crate::Film> {
     films.iter().map(|f| row(f, note(f))).collect()
 }
 
-/// Something about you changed (watched, a rating, your watchlist, a file):
-/// every list on screen shows it.
-/// Details came in: every film on screen gets its maker and length on its line.
+/// Facts came in: every film on screen gets its maker, length and year.
 pub(crate) fn relines() {
     MODELS.with(|ms| {
         for w in ms.borrow().iter() {
@@ -237,11 +250,17 @@ pub(crate) fn relines() {
             for i in 0..m.row_count() {
                 let Some(mut r) = m.row_data(i) else { continue };
                 let id = r.id as i64;
+                if id <= 0 || !r.route.is_empty() {
+                    continue;
+                }
                 let Some(x) = with(|d| d.known.get(&id).cloned()) else { continue };
                 let fresh = row(&x, String::new());
-                if r.line != fresh.line || r.minutes != fresh.minutes {
+                if r.line != fresh.line || r.minutes != fresh.minutes || (r.year.is_empty() && !fresh.year.is_empty()) {
                     r.line = fresh.line;
                     r.minutes = fresh.minutes;
+                    if r.year.is_empty() {
+                        r.year = fresh.year;
+                    }
                     m.set_row_data(i, r);
                 }
             }
@@ -249,6 +268,8 @@ pub(crate) fn relines() {
     });
 }
 
+/// Something about you changed (watched, a rating, your watchlist, a file):
+/// every list on screen shows it.
 pub(crate) fn marks_changed() {
     MODELS.with(|ms| {
         for w in ms.borrow().iter() {
@@ -256,17 +277,17 @@ pub(crate) fn marks_changed() {
             for i in 0..m.row_count() {
                 let Some(mut r) = m.row_data(i) else { continue };
                 let id = r.id as i64;
+                if !r.route.is_empty() {
+                    continue;
+                }
                 let (watched, listed, plays, progress) = (store::watched(id), listed(id), plays(id), progress_of(id) as f32);
-                let mine = my_rating(id);
-                let stars: slint::SharedString = shape::stars(mine).into();
-                if r.watched != watched || r.listed != listed || r.plays != plays || (r.progress - progress).abs() > 0.001 || (mine > 0.0 && r.stars != stars) {
+                let stars: slint::SharedString = shape::stars(my_rating(id)).into();
+                if r.watched != watched || r.listed != listed || r.plays != plays || (r.progress - progress).abs() > 0.001 || r.stars != stars {
                     r.watched = watched;
                     r.listed = listed;
                     r.plays = plays;
                     r.progress = progress;
-                    if mine > 0.0 {
-                        r.stars = stars;
-                    }
+                    r.stars = stars;
                     m.set_row_data(i, r);
                 }
             }
@@ -275,18 +296,50 @@ pub(crate) fn marks_changed() {
     side();
 }
 
+/// Films seen in a list, kept to draw them elsewhere (what's known of each
+/// is merged: a list without posters doesn't take one away).
 pub(crate) fn remember_films(films: &[F]) {
     with(|d| {
         for f in films {
-            d.known.entry(f.id).or_insert_with(|| f.clone());
+            match d.known.get_mut(&f.id) {
+                Some(k) => {
+                    for (mine, theirs) in [(&mut k.poster, &f.poster), (&mut k.still, &f.still), (&mut k.year, &f.year), (&mut k.wiki, &f.wiki), (&mut k.maker, &f.maker), (&mut k.date, &f.date)] {
+                        if mine.is_empty() && !theirs.is_empty() {
+                            *mine = theirs.clone();
+                        }
+                    }
+                    if k.overview.len() < f.overview.len() {
+                        k.overview = f.overview.clone();
+                    }
+                    if k.minutes == 0 {
+                        k.minutes = f.minutes;
+                    }
+                }
+                None => {
+                    d.known.insert(f.id, f.clone());
+                }
+            }
         }
     });
+}
+
+/// What's kept about a film for the diary and the lists, from what's known.
+pub(crate) fn brief_of(f: &F) -> store::Brief {
+    store::Brief {
+        title: f.title.clone(),
+        year: year_of(f),
+        poster: f.poster.clone(),
+        still: f.still.clone(),
+        runtime: minutes_of(f.id),
+        director: maker_of(f.id),
+        genres: f.genres.clone(),
+        wiki: f.wiki.clone(),
+    }
 }
 
 // ── starting ────────────────────────────────────────────────────────────────
 
 pub fn init() {
-    keys_from_store();
     let f = fl();
     f.on_refresh(refresh);
     f.on_open(|id| nav::go(&format!("film:{id}")));
@@ -319,16 +372,13 @@ pub fn init() {
     prefs::init();
     let f = fl();
     f.set_clock(chrono::Local::now().format("%H:%M").to_string().into());
-    f.set_state(if tmdb::has_key() { "ready" } else { "nokey" }.into());
+    f.set_state("ready".into());
 }
 
-/// The server answers: read your account and your folders.
+/// The server answers: read your folders.
 pub fn start() {
     with(|d| d.ready = true);
     side();
-    if tmdb::has_key() {
-        load_account(false);
-    }
     let any_folders = store::read(|d| !d.folders.is_empty());
     if any_folders {
         scan_folders(false);
@@ -344,30 +394,7 @@ pub fn minute() {
     }
 }
 
-/// A key was saved or taken away.
-pub fn key_changed() {
-    keys_from_store();
-    let f = fl();
-    f.set_state(if tmdb::has_key() { "ready" } else { "nokey" }.into());
-    tmdb::expire("");
-    with(|d| {
-        d.free_asked = false;
-        d.tonight_at = 0;
-    });
-    if tmdb::has_key() {
-        load_account(true);
-        let any = store::read(|d| !d.folders.is_empty());
-        if any {
-            scan_folders(false);
-        }
-    }
-}
-
 pub fn show(route: &str, again: bool) {
-    if !tmdb::has_key() {
-        fl().set_state("nokey".into());
-        return;
-    }
     fl().set_state("ready".into());
     let (page, rest) = route.split_once(':').unwrap_or((route, ""));
     match page {
@@ -390,13 +417,12 @@ pub fn show(route: &str, again: bool) {
 }
 
 pub fn refresh() {
-    tmdb::expire("");
+    wiki::expire("");
     with(|d| {
         d.tonight_at = 0;
         d.free_asked = false;
     });
     fl().set_refreshing(true);
-    load_account(true);
     let any = store::read(|d| !d.folders.is_empty());
     if any {
         scan_folders(false);
@@ -406,124 +432,30 @@ pub fn refresh() {
     slint::Timer::single_shot(std::time::Duration::from_millis(1500), || fl().set_refreshing(false));
 }
 
-// ── your account ────────────────────────────────────────────────────────────
-
-/// Your face and name, and your three lists.
-pub(crate) fn load_account(force: bool) {
-    let f = fl();
-    if !tmdb::signed_in() {
-        f.set_signed_in(false);
-        with(|d| {
-            d.watchlist.clear();
-            d.rated.clear();
-            d.favourites.clear();
-            d.lists_loaded = true;
-        });
-        return;
-    }
-    let a = store::account();
-    f.set_signed_in(true);
-    f.set_username((if a.name.is_empty() { a.username.clone() } else { a.name.clone() }).into());
-    if !a.avatar.is_empty() {
-        let url = a.avatar.clone();
-        images::when(&url, Size::Face, |img| fl().set_face(img));
-    }
-    if with(|d| d.lists_loaded) && !force {
-        return;
-    }
-    let account = a.account;
-    pool::bg(
-        move || -> Result<(Vec<F>, Vec<F>, Vec<F>), String> {
-            let all = |what: &str| -> Result<Vec<F>, String> {
-                let mut out = Vec::new();
-                for page in 1..=12 {
-                    let p = page.to_string();
-                    let v = tmdb::mine(&format!("/account/{account}/{what}/movies"), &[("page", &p), ("sort_by", "created_at.desc")])?;
-                    out.extend(shape::films(&v));
-                    let (at, total) = shape::pages(&v);
-                    if at >= total {
-                        break;
-                    }
-                }
-                Ok(out)
-            };
-            Ok((all("watchlist")?, all("rated")?, all("favorite")?))
-        },
-        |res| match res {
-            Ok((w, r, fav)) => {
-                remember_films(&w);
-                remember_films(&r);
-                remember_films(&fav);
-                // a rating means you've seen it
-                with(|d| {
-                    d.watchlist = w;
-                    d.rated = r;
-                    d.favourites = fav;
-                    d.lists_loaded = true;
-                    d.lists_error.clear();
-                });
-                marks_changed();
-                lists::account_changed();
-                if nav::current() == "films" {
-                    tonight(true);
-                }
-            }
-            Err(e) => {
-                with(|d| {
-                    d.lists_loaded = true;
-                    d.lists_error = e.clone();
-                });
-                lists::account_changed();
-            }
-        },
-    );
-}
+// ── your lists ──────────────────────────────────────────────────────────────
 
 /// On or off your watchlist. `on`: None flips it.
 pub(crate) fn toggle_watchlist(id: i64, on: Option<bool>) {
-    if !tmdb::signed_in() {
-        toast::offer("Sign in to TMDB to keep a watchlist", "Settings", || nav::go("settings:films"));
-        return;
-    }
     let was = listed(id);
     let now = on.unwrap_or(!was);
-    if was == now {
+    if was == now || id <= 0 {
         return;
     }
-    let film = with(|d| d.known.get(&id).cloned()).unwrap_or(F { id, ..Default::default() });
-    with(|d| {
-        if now {
-            d.watchlist.insert(0, film.clone());
-        } else {
-            d.watchlist.retain(|f| f.id != id);
-        }
-    });
+    let f = known_or_brief(id);
+    store::remember(id, brief_of(&f));
+    store::set_listed("watchlist", id, now, fmt::now());
     marks_changed();
     title::marks_changed(id);
-    let account = store::account().account;
-    pool::bg(
-        move || tmdb::send("POST", &format!("/account/{account}/watchlist"), &json!({ "media_type": "movie", "media_id": id, "watchlist": now })),
-        move |res| match res {
-            Ok(_) => {
-                if on.is_none() {
-                    toast::say(if now { "On your watchlist" } else { "Off your watchlist" });
-                }
-                lists::account_changed();
-            }
-            Err(e) => {
-                with(|d| {
-                    if now {
-                        d.watchlist.retain(|f| f.id != id);
-                    } else {
-                        d.watchlist.insert(0, film);
-                    }
-                });
-                marks_changed();
-                title::marks_changed(id);
-                toast::bad(&e);
-            }
-        },
-    );
+    lists::lists_changed();
+    if on.is_none() {
+        let undo = move || {
+            store::set_listed("watchlist", id, was, fmt::now());
+            marks_changed();
+            title::marks_changed(id);
+            lists::lists_changed();
+        };
+        toast::offer(if now { "On your watchlist" } else { "Off your watchlist" }, "Undo", undo);
+    }
 }
 
 // ── your folders ────────────────────────────────────────────────────────────
@@ -533,34 +465,24 @@ pub(crate) fn scan_folders(say: bool) {
     pool::bg(library::scan, move |(n, unknown)| {
         prefs::scanning(false);
         prefs::folders_shown();
-        // the films found need their details, for their posters and lengths
+        // the films found need their facts, for their lengths
         let ids: Vec<i64> = store::read(|d| {
-            let mut v: Vec<i64> = d.files.iter().map(|f| f.id).filter(|id| *id > 0 && !d.briefs.contains_key(id)).collect();
+            let mut v: Vec<i64> = d.files.iter().map(|f| f.id).filter(|id| *id > 0).collect();
+            v.sort_unstable();
             v.dedup();
             v
         });
-        if !ids.is_empty() {
-            pool::bg(
-                move || {
-                    for id in ids {
-                        if let Ok(v) = tmdb::get(&format!("/movie/{id}"), &[("append_to_response", "credits")], tmdb::WEEK) {
-                            store::remember(id, library::brief_of(&v));
-                        }
-                    }
-                },
-                |_| {
-                    marks_changed();
-                    lists::folder_changed();
-                },
-            );
-        }
+        details_for(ids, || {
+            marks_changed();
+            lists::folder_changed();
+        });
         marks_changed();
         lists::folder_changed();
         if say {
             toast::say(&match (n, unknown) {
                 (0, _) => "No films in those folders".to_string(),
                 (n, 0) => format!("{} found", films_word(n)),
-                (n, u) => format!("{n} films found; TMDB couldn't place {u}"),
+                (n, u) => format!("{n} films found; Wikipedia couldn't place {u}"),
             });
         }
     });
@@ -580,7 +502,7 @@ pub(crate) fn side() {
         })
         .collect();
     let title = if rows.is_empty() { "YOUR WATCHLIST" } else { "UP NEXT" };
-    let w: Vec<F> = with(|d| d.watchlist.iter().filter(|f| !store::watched(f.id)).take(12).cloned().collect());
+    let w: Vec<F> = lists::watchlist_films().into_iter().filter(|f| !store::watched(f.id)).take(12).collect();
     for f in &w {
         if !rows.iter().any(|r| r.id as i64 == f.id) {
             rows.push(row(f, String::new()));
@@ -615,23 +537,39 @@ fn tonight(again: bool) {
         f.set_tonight_loading(true);
     }
     f.set_error("".into());
-    let reg = region();
+    lay_tonight();
+    let country = prefs::region_item(&region());
     pool::bg(
-        move || -> Result<(Vec<F>, Vec<F>), String> {
-            let cinemas = shape::films(&tmdb::get("/movie/now_playing", &[("region", &reg)], tmdb::DAY)?);
-            let chart = shape::films(&tmdb::get("/trending/movie/week", &[], tmdb::HOUR * 6)?);
-            Ok((cinemas, chart))
+        move || -> Result<(Vec<(F, i64)>, Vec<F>, bool), String> {
+            let chart = lookup::most_read()?;
+            // what came out these four weeks: here, else anywhere
+            let today = chrono::Local::now().date_naive();
+            let from = today - chrono::Duration::days(28);
+            let mut here = country.is_some();
+            let mut lately = match country {
+                Some(c) => lookup::coming(from, today, Some(c)).unwrap_or_default(),
+                None => Vec::new(),
+            };
+            if lately.len() < 4 {
+                here = false;
+                lately = lookup::coming(from, today, None).unwrap_or_default();
+            }
+            let mut lately: Vec<F> = lately.into_iter().map(|(_, f)| f).filter(|f| !f.poster.is_empty()).collect();
+            lately.sort_by(|a, b| b.fame.cmp(&a.fame));
+            lately.truncate(14);
+            Ok((chart, lately, here))
         },
         |res| {
             let f = fl();
             f.set_tonight_loading(false);
             match res {
-                Ok((cinemas, chart)) => {
-                    remember_films(&cinemas);
-                    remember_films(&chart);
+                Ok((chart, lately, here)) => {
+                    remember_films(&chart.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
+                    remember_films(&lately);
                     with(|d| {
-                        d.cinemas = cinemas;
                         d.chart = chart;
+                        d.lately = lately;
+                        d.lately_here = here;
                     });
                     lay_tonight();
                 }
@@ -649,41 +587,31 @@ fn tonight(again: bool) {
 pub(crate) fn lay_tonight() {
     let f = fl();
     // tonight's film: from your watchlist when there is one (not seen yet),
-    // else what's free here, else the week's most looked at
-    let mut pool_of: Vec<F> = with(|d| d.watchlist.iter().filter(|x| !store::watched(x.id) && !x.still.is_empty()).cloned().collect());
+    // else what's free here, else the week's most read
+    let watchlist = lists::watchlist_films();
+    let mut pool_of: Vec<F> = watchlist.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect();
     let from_list = !pool_of.is_empty();
     if pool_of.is_empty() {
-        pool_of = with(|d| d.free.iter().filter(|x| !store::watched(x.id) && !x.still.is_empty()).cloned().collect());
+        pool_of = with(|d| d.free.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect());
     }
     if pool_of.is_empty() {
-        pool_of = with(|d| d.chart.iter().filter(|x| !x.still.is_empty()).cloned().collect());
+        pool_of = with(|d| d.chart.iter().map(|x| x.0.clone()).filter(|x| !x.poster.is_empty()).take(10).collect());
     }
     pool_of.sort_by_key(|x| day_hash(x.id));
     pool_of.truncate(5);
     let ids: Vec<i64> = pool_of.iter().map(|x| x.id).collect();
+    let same = with(|d| d.features.iter().map(|x| x.id).collect::<Vec<_>>()) == ids && f.get_features().row_count() == ids.len();
     with(|d| d.features = pool_of.clone());
-    let rows: Vec<crate::Film> = pool_of
-        .iter()
-        .map(|x| {
-            let mut r = row(x, String::new());
-            let big = big_url(&x.still);
-            r.still = images::get(&big, Size::Large);
-            r.still_url = big.into();
-            r
-        })
-        .collect();
-    f.set_features(model(rows));
-    if f.get_feature_at() as usize >= ids.len() {
-        f.set_feature_at(0);
+    if !same {
+        f.set_features(model(rows_of(&pool_of, |_| String::new())));
+        if f.get_feature_at() as usize >= ids.len() {
+            f.set_feature_at(0);
+        }
     }
     f.set_feature_why(if from_list { "From your watchlist" } else { "" }.into());
     feature_words();
-    // the details of tonight's films: who made them, how long they run
-    details_for(ids, || {
-        feature_words();
-        marks_changed();
-        relay_features();
-    });
+    // tonight's films in full: who's in them, the start of their articles
+    features_in_full(pool_of);
 
     // where you left off
     let going = lists::going_films();
@@ -700,19 +628,20 @@ pub(crate) fn lay_tonight() {
     ));
     let free = with(|d| d.free.clone());
     f.set_free(model(rows_of(&free, |_| String::new())));
-    let listed: Vec<F> = with(|d| d.watchlist.iter().filter(|x| !store::watched(x.id)).take(14).cloned().collect());
+    let listed: Vec<F> = watchlist.iter().filter(|x| !store::watched(x.id)).take(14).cloned().collect();
     f.set_listed(model(rows_of(&listed, |_| String::new())));
     let mut seen = HashSet::new();
     let folder: Vec<F> = store::read(|d| d.files.iter().filter(|x| x.id > 0 && seen.insert(x.id)).map(|x| x.id).take(14).collect::<Vec<_>>())
         .into_iter()
-        .map(|id| known_or_brief(id))
+        .map(known_or_brief)
         .collect();
     f.set_folder(model(rows_of(&folder, |_| "On this computer".into())));
     let this = this_year();
-    let cinemas = with(|d| d.cinemas.iter().take(14).cloned().collect::<Vec<_>>());
-    f.set_cinemas(model(rows_of(&cinemas, |x| if x.date.is_empty() { String::new() } else { format!("Out {}", shape::day(&x.date, this)) })));
-    let chart = with(|d| d.chart.iter().take(10).cloned().collect::<Vec<_>>());
-    let mut chart_rows = rows_of(&chart, |_| String::new());
+    let (lately, here) = with(|d| (d.lately.clone(), d.lately_here));
+    f.set_lately_title(if here { format!("Out lately in {}", prefs::region_name(&region())) } else { "Out lately".to_string() }.into());
+    f.set_lately(model(rows_of(&lately, |x| if x.date.is_empty() { String::new() } else { format!("Out {}", shape::day(&x.date, this)) })));
+    let chart: Vec<(F, i64)> = with(|d| d.chart.iter().take(10).cloned().collect());
+    let mut chart_rows: Vec<crate::Film> = chart.iter().map(|(x, n)| row(x, format!("{} readings", fmt::count(*n)))).collect();
     for (i, r) in chart_rows.iter_mut().enumerate() {
         r.rank = i as i32 + 1;
     }
@@ -720,30 +649,55 @@ pub(crate) fn lay_tonight() {
     f.set_chart(model(chart_rows));
     f.set_chart_more(model(more));
     side();
-    // and theirs, for the lines under them
-    let mut rest: Vec<i64> = going.iter().chain(&free).chain(&listed).chain(&chart).map(|x| x.id).collect();
+    // and the facts of the rest, for the lines under them
+    let mut rest: Vec<i64> = going.iter().chain(&free).chain(&listed).chain(&lately).chain(chart.iter().map(|x| &x.0)).chain(&folder).map(|x| x.id).collect();
     rest.sort_unstable();
     rest.dedup();
     details_for(rest, relines);
 }
 
-/// The feature rows again, with their lengths now known.
-fn relay_features() {
-    let f = fl();
-    let m = f.get_features();
-    for i in 0..m.row_count() {
-        if let Some(mut r) = m.row_data(i) {
-            let id = r.id as i64;
-            let minutes = minutes_of(id);
-            r.minutes = minutes as i32;
-            if let Some(x) = with(|d| d.known.get(&id).cloned()) {
-                let fresh = row(&x, String::new());
-                r.line = fresh.line;
-            }
-            m.set_row_data(i, r);
-        }
+/// Who tonight's films star and how their articles start (a record and an
+/// intro each, kept a day).
+fn features_in_full(films: Vec<F>) {
+    let want: Vec<F> = films.into_iter().filter(|x| with(|d| !d.leads.contains_key(&x.id))).collect();
+    if want.is_empty() {
+        return;
     }
-    feature_words();
+    pool::bg(
+        move || {
+            let titles: Vec<String> = want.iter().map(|f| f.wiki.clone()).filter(|t| !t.is_empty()).collect();
+            let intros = lookup::intros(&titles);
+            let mut out = Vec::new();
+            for f in &want {
+                let intro = intros.get(&f.wiki).cloned().unwrap_or_default();
+                let leads: Vec<String> = match lookup::record(f.id) {
+                    Ok(e) => {
+                        let ids: Vec<i64> = shape::items(&e, "P161").into_iter().take(16).collect();
+                        let names = lookup::labels(&ids);
+                        let mut cast: Vec<String> = ids.iter().filter_map(|i| names.get(i)).map(|l| l.name.clone()).filter(|n| !n.is_empty()).collect();
+                        // as its article bills them
+                        shape::by_mention(&mut cast, &intro, |n| n.as_str());
+                        cast.truncate(3);
+                        cast
+                    }
+                    Err(_) => Vec::new(),
+                };
+                out.push((f.id, leads, intro));
+            }
+            out
+        },
+        |got| {
+            with(|d| {
+                for (id, leads, intro) in got {
+                    d.leads.insert(id, leads);
+                    if !intro.is_empty() {
+                        d.intros.insert(id, intro);
+                    }
+                }
+            });
+            feature_words();
+        },
+    );
 }
 
 /// The words beside tonight's film, and the line over it.
@@ -759,10 +713,11 @@ fn feature_words() {
         let t = chrono::Local::now().date_naive().and_hms_opt(23, 59, 59).unwrap();
         chrono::TimeZone::from_local_datetime(&chrono::Local, &t).single().map(|x| x.timestamp()).unwrap_or(now)
     };
-    let fits = with(|d| d.watchlist.iter().filter(|x| !store::watched(x.id)).map(|x| x.id).collect::<Vec<_>>())
+    let fits = lists::watchlist_films()
         .into_iter()
-        .filter(|id| {
-            let m = minutes_of(*id);
+        .filter(|x| !store::watched(x.id))
+        .filter(|x| {
+            let m = minutes_of(x.id);
             m > 0 && now + m * 60 <= midnight
         })
         .count();
@@ -784,12 +739,16 @@ fn feature_words() {
         _ => minutes,
     };
     let ends = shape::ends_at(left, now);
-    if r.note != ends.as_str() {
+    let x = with(|d| d.features.get(at).cloned()).unwrap_or_default();
+    let fresh = row(&x, String::new());
+    if r.note != ends.as_str() || r.minutes != fresh.minutes || r.line != fresh.line {
         r.note = ends.into();
+        r.minutes = fresh.minutes;
+        r.line = fresh.line;
         m.set_row_data(at, r);
     }
-    let x = with(|d| d.features.get(at).cloned()).unwrap_or_default();
-    f.set_feature_overview(x.overview.clone().into());
+    let intro = with(|d| d.intros.get(&id).cloned()).unwrap_or_else(|| x.overview.clone());
+    f.set_feature_overview(first_paragraphs(&intro, 1).into());
     // the caps line names who made it; this one, who's in it
     let leads = with(|d| d.leads.get(&id).cloned()).unwrap_or_default();
     f.set_feature_credit(match leads.as_slice() {
@@ -803,37 +762,46 @@ fn feature_words() {
     } else if with(|d| d.archive.get(&id).is_some_and(|s| !s.is_empty())) {
         "Free to watch, from the Internet Archive.".to_string()
     } else {
-        "Open it to see where it's streaming.".to_string()
+        "Open it to see where it might be streaming.".to_string()
     };
     f.set_feature_where(where_.into());
 }
 
-/// Fetch films' details (a week's copy is fine) for their runtimes and
-/// directors, then `done`.
+/// The first `n` paragraphs of a text.
+pub(crate) fn first_paragraphs(text: &str, n: usize) -> String {
+    text.split("\n").map(str::trim).filter(|p| !p.is_empty()).take(n).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Fetch films' facts (a week's copy is fine) for their lengths, directors
+/// and years, then `done`.
 pub(crate) fn details_for(ids: Vec<i64>, done: impl FnOnce() + 'static) {
-    let want: Vec<i64> = ids.into_iter().filter(|id| with(|d| !d.runtimes.contains_key(id))).collect();
+    let want: Vec<i64> = ids.into_iter().filter(|id| *id > 0 && with(|d| !d.facts.contains_key(id))).collect();
     if want.is_empty() {
         done();
         return;
     }
     pool::bg(
-        move || {
-            want.into_iter()
-                .filter_map(|id| tmdb::get(&format!("/movie/{id}"), &[("append_to_response", "credits")], tmdb::WEEK).ok().map(|v| (id, v)))
-                .collect::<Vec<_>>()
-        },
+        move || lookup::facts(&want),
         move |got| {
-            for (id, v) in got {
-                store::remember(id, library::brief_of(&v));
-                let d = shape::details(&v);
-                let maker = shape::directors(&d.crew);
-                let leads = d.cast.iter().take(3).map(|p| p.name.clone()).collect();
-                with(|x| {
-                    x.runtimes.insert(id, d.runtime);
-                    x.makers.insert(id, maker);
-                    x.leads.insert(id, leads);
-                    x.known.entry(id).or_insert_with(|| d.film.clone());
-                });
+            with(|x| {
+                for (id, f) in got {
+                    if let Some(k) = x.known.get_mut(&id) {
+                        if k.year.is_empty() {
+                            k.year = f.year.clone();
+                        }
+                        if k.wiki.is_empty() {
+                            k.wiki = f.wiki.clone();
+                        }
+                    }
+                    x.facts.insert(id, f);
+                }
+            });
+            // what's kept of the films you've touched, for the diary
+            let touched: Vec<i64> = store::read(|d| d.watched.keys().chain(d.places.keys()).copied().chain(d.watchlist.iter().map(|m| m.id)).collect());
+            for id in touched {
+                if let Some(f) = with(|d| d.known.get(&id).cloned()) {
+                    store::remember(id, brief_of(&f));
+                }
             }
             done();
         },
@@ -845,11 +813,12 @@ pub(crate) fn known_or_brief(id: i64) -> F {
         return f;
     }
     let b = store::brief(id).unwrap_or_default();
-    F { id, title: b.title, year: b.year, poster: b.poster, still: b.still, ..Default::default() }
+    F { id, title: b.title, year: b.year, poster: b.poster, still: b.still, wiki: b.wiki, maker: b.director, minutes: b.runtime, genres: b.genres, ..Default::default() }
 }
 
 /// What's free to watch here: the Archive's most watched free films, each
-/// matched to its film on TMDB. Asked once a run (each match is kept a month).
+/// matched to its film (by Wikidata's link to the item, else by its title
+/// and year). Asked once a run (each match is kept a month).
 fn free_films() {
     if with(|d| d.free_asked) || !store::read(|d| d.archive) {
         return;
@@ -857,36 +826,67 @@ fn free_films() {
     with(|d| d.free_asked = true);
     fl().set_free_loading(true);
     let this = this_year();
+    let country = region_item();
     pool::bg(
         move || -> Vec<(F, String)> {
             let mut out = Vec::new();
-            let Ok(docs) = tmdb::cached("ia:popular:1", tmdb::WEEK, || {
+            let Ok(docs) = wiki::cached("ia:popular:1", wiki::WEEK, || {
                 ia::popular(1).map(|d| Value::Array(d.into_iter().map(|x| json!({"id": x.id, "title": x.title, "year": x.year, "minutes": x.minutes, "licence": x.licence})).collect()))
             }) else {
                 return out;
             };
-            for d in docs.as_array().cloned().unwrap_or_default() {
-                if out.len() >= 12 {
+            let docs: Vec<Value> = docs
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|d| {
+                    let year = d.i("year").unwrap_or(0);
+                    // a short isn't the feature-length film wanted here
+                    let minutes = d.f("minutes").unwrap_or(0.0);
+                    year > 0 && ia::free(d.s("licence"), year as i32, this) && !(minutes > 0.0 && minutes < 40.0)
+                })
+                .collect();
+            let tied = lookup::films_of_archive(&docs.iter().map(|d| d.s("id").to_string()).collect::<Vec<_>>());
+            let mut asked = 0;
+            let mut found: Vec<(F, String)> = Vec::new();
+            for d in docs {
+                if found.len() >= 24 {
                     break;
                 }
-                let (title, year) = (d.s("title").to_string(), d.i("year").unwrap_or(0));
-                if year == 0 || !ia::free(d.s("licence"), year as i32, this) {
+                let iid = d.s("id").to_string();
+                let film = match tied.get(&iid) {
+                    Some(id) => lookup::films_of_items(&[*id]).ok().and_then(|v| v.into_iter().next()),
+                    None if asked < 16 => {
+                        asked += 1;
+                        let key = format!("ia:place:{iid}");
+                        let (title, year) = (d.s("title").to_string(), d.i("year").unwrap_or(0) as i32);
+                        let v = wiki::cached(&key, wiki::MONTH, || {
+                            Ok(match lookup::place(&title, year)? {
+                                Some(f) => json!({ "id": f.id }),
+                                None => Value::Null,
+                            })
+                        })
+                        .unwrap_or(Value::Null);
+                        v.i("id").and_then(|id| lookup::films_of_items(&[id]).ok()).and_then(|v| v.into_iter().next())
+                    }
+                    None => None,
+                };
+                let Some(mut f) = film else { continue };
+                if f.poster.is_empty() || found.iter().any(|(x, _): &(F, String)| x.id == f.id) {
                     continue;
                 }
-                let y = year.to_string();
-                let Ok(v) = tmdb::get("/search/movie", &[("query", &title), ("year", &y)], tmdb::MONTH) else { continue };
-                let films = shape::films(&v);
-                let Some(f) = films.into_iter().find(|f| shape::same_title(&f.title, &title) || shape::same_title(&f.original, &title)) else { continue };
-                // a short isn't the feature-length film we'd want here
-                let minutes = d.f("minutes").unwrap_or(0.0);
-                if minutes > 0.0 && minutes < 40.0 {
-                    continue;
+                // the Archive knows how long its copy runs
+                if f.minutes == 0 {
+                    f.minutes = d.f("minutes").unwrap_or(0.0).round() as i64;
                 }
-                if f.still.is_empty() || out.iter().any(|(x, _): &(F, String)| x.id == f.id) {
-                    continue;
-                }
-                out.push((f, d.s("id").to_string()));
+                found.push((f, iid));
             }
+            // only the films Wikidata says may be shown freely: an upload's
+            // own "public domain" proves nothing
+            let ids: Vec<i64> = found.iter().map(|(f, _)| f.id).collect();
+            let Ok(free) = lookup::free_to_show(&ids, country, this) else { return out };
+            out.extend(found.into_iter().filter(|(f, _)| free.contains_key(&f.id)).take(12));
             out
         },
         |got| {
@@ -963,24 +963,30 @@ pub fn key(text: &str) -> bool {
 
 // ── Saved ───────────────────────────────────────────────────────────────────
 
+pub(crate) fn saved_id(id: i64) -> String {
+    format!("wikidata:film:Q{id}")
+}
+
 /// A film as Saved keeps it.
 pub(crate) fn saved_item(f: &F) -> Value {
-    // "1968 · George A. Romero" under its title (the year alone off the main thread)
-    let maker = with(|d| d.makers.get(&f.id).cloned()).filter(|m| !m.is_empty());
-    let source = match maker {
-        Some(m) if !f.year.is_empty() => format!("{} · {m}", f.year),
-        Some(m) => m,
-        None => f.year.clone(),
+    // "1968 · George A. Romero" under its title
+    let maker = maker_of(f.id);
+    let year = year_of(f);
+    let source = match (maker.is_empty(), year.is_empty()) {
+        (false, false) => format!("{year} · {maker}"),
+        (false, true) => maker,
+        _ => year.clone(),
     };
+    let url = if f.wiki.is_empty() { format!("https://www.wikidata.org/wiki/Q{}", f.id) } else { shape::article_url(&f.wiki) };
     json!({
-        "id": format!("tmdb:movie:{}", f.id),
-        "platform": "tmdb",
+        "id": saved_id(f.id),
+        "platform": "wikidata",
         "title": f.title,
-        "url": format!("https://www.themoviedb.org/movie/{}", f.id),
-        "thumbnail": poster_url(&f.poster),
+        "url": url,
+        "thumbnail": f.poster,
         "source": source,
         "published_at": 0,
-        "extra": { "kind": "film", "tmdb_id": f.id, "year": f.year, "description": f.overview, "still": still_url(&f.still) }
+        "extra": { "kind": "film", "film_id": f.id, "wiki": f.wiki, "year": year, "description": f.overview, "still": f.still }
     })
 }
 
@@ -988,12 +994,24 @@ pub fn saved_changed(id: &str) {
     title::saved_changed(id);
 }
 
-/// Saved opens a film here.
+/// Saved opens a film here (one saved when the room read TMDB is looked up
+/// by its TMDB number).
 pub fn open_saved(item: &Value) -> bool {
-    let id = item.at("extra").i("tmdb_id").or_else(|| item.s("id").strip_prefix("tmdb:movie:").and_then(|n| n.parse().ok()));
-    match id {
-        Some(id) if id > 0 => {
-            nav::go(&format!("film:{id}"));
+    let extra = item.at("extra");
+    if let Some(id) = extra.i("film_id").filter(|i| *i > 0).or_else(|| item.s("id").strip_prefix("wikidata:film:").map(shape::qid).filter(|i| *i > 0)) {
+        nav::go(&format!("film:{id}"));
+        return true;
+    }
+    let tmdb = extra.i("tmdb_id").or_else(|| item.s("id").strip_prefix("tmdb:movie:").and_then(|n| n.parse().ok()));
+    match tmdb {
+        Some(t) if t > 0 => {
+            pool::bg(
+                move || lookup::item_for_tmdb(t),
+                |res| match res {
+                    Some(id) => nav::go(&format!("film:{id}")),
+                    None => toast::bad("Wikidata doesn't know which film that is."),
+                },
+            );
             true
         }
         _ => false,

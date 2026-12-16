@@ -1,15 +1,13 @@
 //! Your own films: the video files in the folders you named in Settings → Films,
-//! each matched to its film on TMDB by the title and year in its name.
+//! each matched to its film on Wikipedia by the title and year in its name.
 //!
 //! The folders are walked off the interface thread, four levels down at most,
 //! leaving out hidden folders and anything too small to be a film (samples,
 //! extras). A file keeps its match for as long as it's there unchanged; a
-//! file TMDB couldn't place is asked about again only when it changes.
+//! file Wikipedia couldn't place is asked about again only when it changes.
 
 use super::shape::{is_film_file, name_of_file};
 use super::store::{self, Local};
-use super::tmdb;
-use crate::api::Get;
 use std::path::{Path, PathBuf};
 
 /// Smaller than this, it's a sample or an extra.
@@ -36,7 +34,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64, i64)>) {
 }
 
 /// Look through the folders: what's there now, with what was known of each
-/// file kept. Then ask TMDB about the new ones. Off the interface thread.
+/// file kept. Then ask Wikipedia about the new ones. Off the interface thread.
 /// Returns how many films it found, and how many it couldn't place.
 pub fn scan() -> (usize, usize) {
     let folders = store::read(|d| d.folders.clone());
@@ -70,34 +68,29 @@ pub fn scan() -> (usize, usize) {
         .collect();
     files.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     store::change(|d| d.files = files.clone());
-    if tmdb::has_key() {
-        for f in files.iter_mut().filter(|f| f.id == 0 && !f.unknown) {
-            match place(&f.title, f.year) {
-                Ok(Some(id)) => f.id = id,
-                Ok(None) => f.unknown = true,
-                Err(_) => {}
+    let mut placed = Vec::new();
+    for f in files.iter_mut().filter(|f| f.id == 0 && !f.unknown) {
+        match super::lookup::place(&f.title, f.year) {
+            Ok(Some(film)) => {
+                f.id = film.id;
+                placed.push(film);
             }
+            Ok(None) => f.unknown = true,
+            Err(_) => {}
         }
-        store::change(|d| d.files = files.clone());
+    }
+    store::change(|d| d.files = files.clone());
+    // what's known of each, for the lists while nothing else is
+    for film in placed {
+        if store::brief(film.id).is_none() {
+            store::remember(
+                film.id,
+                store::Brief { title: film.title.clone(), year: film.year.clone(), poster: film.poster.clone(), wiki: film.wiki.clone(), director: film.maker.clone(), ..Default::default() },
+            );
+        }
     }
     let unknown = files.iter().filter(|f| f.id == 0).count();
     (files.len(), unknown)
-}
-
-/// The film on TMDB a title and year name.
-fn place(title: &str, year: i32) -> Result<Option<i64>, String> {
-    if title.is_empty() {
-        return Ok(None);
-    }
-    let y = if year > 0 { year.to_string() } else { String::new() };
-    let v = tmdb::get("/search/movie", &[("query", title), ("year", &y), ("include_adult", "false")], tmdb::MONTH)?;
-    let mut films = super::shape::films(&v);
-    if films.is_empty() && year > 0 {
-        // the file's year may be a year off TMDB's
-        let v = tmdb::get("/search/movie", &[("query", title), ("include_adult", "false")], tmdb::MONTH)?;
-        films = super::shape::films(&v).into_iter().filter(|f| f.year.parse::<i32>().is_ok_and(|fy| (fy - year).abs() <= 1)).collect();
-    }
-    Ok(films.first().map(|f| f.id))
 }
 
 /// "~/Films" → the home folder's Films.
@@ -149,18 +142,4 @@ pub fn file_words(f: &Local) -> String {
     let ext = Path::new(&f.path).extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
     let gb = f.size as f64 / 1e9;
     if gb >= 1.0 { format!("{ext} · {gb:.1} GB") } else { format!("{ext} · {} MB", (f.size as f64 / 1e6).round()) }
-}
-
-/// A film TMDB knows of, for the briefs: what a details answer says.
-pub fn brief_of(v: &serde_json::Value) -> store::Brief {
-    let d = super::shape::details(v);
-    store::Brief {
-        title: if d.film.title.is_empty() { v.s("title").to_string() } else { d.film.title.clone() },
-        year: d.film.year.clone(),
-        poster: d.film.poster.clone(),
-        still: d.film.still.clone(),
-        runtime: d.runtime,
-        director: super::shape::directors(&d.crew),
-        genres: d.genres.iter().map(|g| g.1.clone()).collect(),
-    }
 }

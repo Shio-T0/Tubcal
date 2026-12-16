@@ -5,10 +5,10 @@
 //
 // Tonight is one film to watch this evening and when it would end if you
 // started it now, then what you left half-watched, what's free to watch here,
-// your watchlist, what's in cinemas, and the week's ten. The calendar is a
-// timetable of what comes out; the decades are a ruler down to single
-// years; your films are your TMDB lists, the diary of what you've watched
-// here, the files in your folders and your numbers.
+// your watchlist, what came out lately, and the week's most read on
+// Wikipedia. The calendar is a timetable of what comes out; the decades are
+// a ruler down to single years; your films are your lists, the diary of
+// what you've watched here, the files in your folders and your numbers.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -89,7 +89,7 @@ component RoomLine inherits Rectangle {
             Word { text: "Search"; on: Nav.page == "films-search"; clicked => { Nav.go("films-search"); } }
         }
         Rectangle { horizontal-stretch: 1; }
-        if Films.refreshing && !root.narrow: Breathing { label: "Reading TMDB"; }
+        if Films.refreshing && !root.narrow: Breathing { label: "Reading Wikipedia"; }
         if !root.narrow && !Films.refreshing: Text {
             text: Films.clock;
             font-family: Theme.display;
@@ -107,7 +107,7 @@ component RoomLine inherits Rectangle {
                     y: 0;
                     width: self.focused || !Films.query.is-empty ? 280px : root.narrow ? 44px : 200px;
                     hint-key: root.narrow ? "" : "/";
-                    placeholder: Films.find-kind == "people" ? "Search people" : Films.find-kind == "sets" ? "Search collections" : "Search films";
+                    placeholder: Films.find-kind == "people" ? "Search people" : Films.find-kind == "sets" ? "Search series" : "Search films";
                     text <=> Films.query;
                     animate width { duration: Theme.calm; easing: ease-out; }
                     accepted(t) => { Films.search(t); }
@@ -131,145 +131,6 @@ component RoomLine inherits Rectangle {
                 filled: false;
                 size: 36px;
                 clicked => { Films.refresh(); }
-            }
-        }
-        if Films.signed-in: VerticalLayout {
-            alignment: center;
-            me := Tap {
-                width: 36px;
-                height: 36px;
-                accessible-role: button;
-                accessible-label: "Your films";
-                clicked => { Nav.go("films-list"); }
-                Rectangle {
-                    border-radius: 18px;
-                    border-width: 2px;
-                    border-color: me.hovered ? Theme.ink-2 : transparent;
-                }
-                Avatar { x: 2px; y: 2px; source: Films.face; name: Films.username; size: 32px; }
-            }
-        }
-    }
-}
-
-// ── before there's a key ────────────────────────────────────────────────────
-
-component Step inherits HorizontalLayout {
-    in property <string> n;
-    in property <string> text;
-    spacing: 16px;
-    Text {
-        text: root.n;
-        font-family: Theme.display;
-        font-size: 28px;
-        color: Theme.ink-4;
-        width: 26px;
-        vertical-alignment: top;
-    }
-    Text {
-        text: root.text;
-        color: Theme.ink-2;
-        wrap: word-wrap;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-    }
-}
-
-component Setup inherits Page {
-    top: FilmTop.height + Theme.s7;
-    HorizontalLayout {
-        alignment: center;
-        VerticalLayout {
-            width: min(620px, root.width - 2 * Measure.side);
-            spacing: Theme.s5;
-            Kicker { text: "BEFORE THE FIRST FILM"; }
-            Text {
-                text: "Films come from TMDB";
-                font-family: Theme.display;
-                font-size: Theme.t-h1;
-                color: Theme.ink;
-            }
-            Text {
-                text: "Every film, person and studio here is read from The Movie Database (TMDB), with a key of your own. The key is free and takes a few minutes to get. Your TMDB account then keeps your watchlist, ratings and favourites.";
-                color: Theme.ink-2;
-                font-size: Theme.t-lead;
-                wrap: word-wrap;
-            }
-            VerticalLayout {
-                spacing: Theme.s4;
-                padding-top: Theme.s2;
-                Step { n: "1"; text: "Make an account at themoviedb.org, or sign in to yours."; }
-                Step { n: "2"; text: "In your account's Settings, open API and ask for a key for personal use."; }
-                Step { n: "3"; text: "Copy the API Read Access Token (the long one) and paste it here."; }
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: field.has-focus ? Theme.panel-2 : Theme.sunken;
-                    border-width: 1px;
-                    border-color: field.has-focus ? Theme.ink-3 : Theme.rule;
-                    if FilmPrefs.key-text.is-empty: Text {
-                        x: 18px;
-                        width: parent.width - 36px;
-                        text: "eyJhbGciOiJIUzI1NiJ9…";
-                        color: Theme.ink-4;
-                        vertical-alignment: center;
-                    }
-                    field := TextInput {
-                        x: 18px;
-                        width: parent.width - 36px;
-                        text <=> FilmPrefs.key-text;
-                        color: Theme.ink;
-                        single-line: true;
-                        vertical-alignment: center;
-                        input-type: password;
-                        accepted => { FilmPrefs.save-key(self.text); }
-                    }
-                }
-                Button {
-                    text: "Use this key";
-                    kind: ButtonKind.primary;
-                    busy: FilmPrefs.key-state == "checking";
-                    big: false;
-                    clicked => { FilmPrefs.save-key(FilmPrefs.key-text); }
-                }
-            }
-            if !FilmPrefs.key-note.is-empty: Text {
-                text: FilmPrefs.key-note;
-                color: FilmPrefs.key-state == "bad" ? Theme.shu : Theme.ink-3;
-                font-size: Theme.t-small;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                Button {
-                    text: "Open themoviedb.org";
-                    icon: Icons.external-link;
-                    kind: ButtonKind.soft;
-                    clicked => { FilmPrefs.get-key(); }
-                }
-                Button {
-                    text: "Settings → Films";
-                    kind: ButtonKind.quiet;
-                    clicked => { Films.setup(); }
-                }
-            }
-            Rule { }
-            Text {
-                text: "What plays here: films the Internet Archive streams freely (in the public domain or under an open licence), the films in folders of your own, and trailers. Every film's page also says where it's streaming.";
-                color: Theme.ink-3;
-                font-size: Theme.t-small;
-                wrap: word-wrap;
-            }
-            Text {
-                text: "This product uses the TMDB API but is not endorsed or certified by TMDB.";
-                color: Theme.ink-4;
-                font-size: Theme.t-tiny;
-                wrap: word-wrap;
             }
         }
     }
@@ -327,7 +188,7 @@ component Feature inherits VerticalLayout {
                 wrap: word-wrap;
             }
             Caption {
-                text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line) + (root.f.vote.is-empty ? "" : " · TMDB " + root.f.vote)).to-uppercase();
+                text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line)).to-uppercase();
                 font-size: 10.5px;
             }
             if !Films.feature-credit.is-empty: Text {
@@ -419,7 +280,7 @@ component Feature inherits VerticalLayout {
                         Text { text: "Open the film"; color: Theme.paper; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                         FocusRing { shown: ob.has-focus; radius: 20px; }
                     }
-                    if Films.signed-in: lb := Tap {
+                    lb := Tap {
                         width: 40px;
                         height: 40px;
                         clicked => { Films.toggle-list(root.f.id); }
@@ -469,12 +330,12 @@ component Tonight inherits Page {
         Programme { title: "In your folders"; blurb: "Films on this computer."; link: "All of them"; link-clicked => { Films.go-to("films-list:folder"); } }
         SleeveGrid { items: Films.folder; rows: 1; }
     }
-    if Films.cinemas.length > 0: VerticalLayout {
-        Programme { title: "In cinemas"; link: "The calendar"; link-clicked => { Nav.go("films-calendar"); } }
-        SleeveGrid { items: Films.cinemas; rows: 1; }
+    if Films.lately.length > 0: VerticalLayout {
+        Programme { title: Films.lately-title; link: "The calendar"; link-clicked => { Nav.go("films-calendar"); } }
+        SleeveGrid { items: Films.lately; rows: 1; }
     }
     if Films.chart.length > 0: VerticalLayout {
-        Programme { title: "The week's ten"; blurb: "What people looked at most on TMDB these seven days."; }
+        Programme { title: "The week's ten"; blurb: "The films whose Wikipedia articles were read most these seven days."; }
         // two columns when there's room for them, else one
         if root.width >= 1000px: HorizontalLayout {
             spacing: Theme.s6;
@@ -547,7 +408,7 @@ component Calendar inherits Page {
             alignment: center;
             horizontal-stretch: 0;
             Segmented {
-                options: [{ key: "cinema", label: "In cinemas" }, { key: "home", label: "At home" }];
+                options: [{ key: "here", label: Films.cal-here }, { key: "anywhere", label: "Anywhere" }];
                 current: Films.cal-kind;
                 picked(k) => { Films.set-cal-kind(k); }
             }
@@ -568,7 +429,7 @@ component Calendar inherits Page {
     if !Films.cal-loading && Films.days.length == 0 && Films.cal-error.is-empty: Empty {
         icon: Icons.calendar;
         title: "Nothing comes out these weeks";
-        body: "Nothing TMDB knows of, at least. Try the weeks after.";
+        body: "Nothing Wikidata knows of, at least. Try the weeks after.";
     }
     VerticalLayout {
         spacing: 0;
@@ -687,7 +548,7 @@ component Decades inherits Page {
     }
     HorizontalLayout {
         Segmented {
-            options: [{ key: "popular", label: "Most watched" }, { key: "rated", label: "Best rated" }, { key: "voted", label: "Most voted on" }];
+            options: [{ key: "known", label: "Best known" }, { key: "az", label: "A to Z" }, { key: "random", label: "Lucky dip" }];
             current: Films.year-sort;
             picked(k) => { Films.set-year-sort(k); }
         }
@@ -759,7 +620,7 @@ component Numbers inherits VerticalLayout {
             spacing: Theme.s6;
             if Films.by-genre.length > 0: Bars { title: "BY KIND"; bars: Films.by-genre; }
             if Films.by-maker.length > 0: Bars { title: "WHOSE FILMS"; bars: Films.by-maker; }
-            if Films.by-rating.length > 0: Bars { title: "YOUR RATINGS ON TMDB"; bars: Films.by-rating; }
+            if Films.by-rating.length > 0: Bars { title: "YOUR RATINGS"; bars: Films.by-rating; }
         }
     }
 }
@@ -792,7 +653,7 @@ component FileLine inherits Rectangle {
             spacing: 4px;
             horizontal-stretch: 1;
             Text { text: root.f.name; color: Theme.ink; overflow: elide; }
-            Caption { text: ("TMDB couldn't tell which film · " + root.f.note).to-uppercase(); }
+            Caption { text: ("Wikipedia couldn't tell which film · " + root.f.note).to-uppercase(); }
             Text { text: root.f.folder; color: Theme.ink-4; font-size: Theme.t-tiny; overflow: elide; }
         }
         VerticalLayout {
@@ -812,17 +673,13 @@ component YourFilms inherits Page {
     top: FilmTop.height + Theme.s6;
     HorizontalLayout {
         spacing: Theme.s5;
-        if Films.signed-in: VerticalLayout {
-            alignment: center;
-            Avatar { source: Films.face; name: Films.username; size: 64px; ring: true; }
-        }
         VerticalLayout {
             spacing: 4px;
             horizontal-stretch: 1;
             alignment: center;
             Text { text: "Your films"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
             Text {
-                text: Films.signed-in ? Films.username + " on TMDB · what you've watched is kept on this computer" : "Sign in to TMDB in Settings → Films for your watchlist, ratings and favourites. What you watch is kept here either way.";
+                text: "Your watchlist, ratings, favourites and diary are kept on this computer, and nowhere else.";
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
@@ -862,11 +719,10 @@ component YourFilms inherits Page {
                 { key: "title", label: "By title" },
                 { key: "year", label: "By year" },
                 { key: "short", label: "Shortest first" },
-                { key: "vote", label: "By TMDB's rating" },
             ];
             current: Films.shelf-sort;
             heading: "ORDER";
-            text: Films.shelf-sort == "title" ? "By title" : Films.shelf-sort == "year" ? "By year" : Films.shelf-sort == "short" ? "Shortest first" : Films.shelf-sort == "vote" ? "By TMDB's rating" : "Newest first";
+            text: Films.shelf-sort == "title" ? "By title" : Films.shelf-sort == "year" ? "By year" : Films.shelf-sort == "short" ? "Shortest first" : "Newest first";
             picked(k) => { Films.set-shelf-sort(k); }
         }
         if Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites": Segmented {
@@ -877,13 +733,11 @@ component YourFilms inherits Page {
     }
     if !Films.shelf-error.is-empty: Trouble { message: Films.shelf-error; action: "Try again"; act => { Films.set-shelf(Films.shelf); } }
     if Films.shelf-loading: GhostSleeves { }
-    // the TMDB lists
+    // your lists
     if !Films.shelf-loading && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites") && Films.shelf-films.length == 0 && Films.shelf-error.is-empty: Empty {
         icon: Films.shelf == "favourites" ? Icons.heart : Films.shelf == "rated" ? Icons.star : Icons.bookmark;
-        title: !Films.signed-in ? "Not signed in" : Films.shelf == "watchlist" ? "Nothing on your watchlist" : Films.shelf == "rated" ? "No ratings yet" : "No favourites yet";
-        body: !Films.signed-in ? "Your TMDB account keeps this list. Sign in in Settings → Films." : "Films you mark on their pages come here.";
-        action: !Films.signed-in ? "Sign in" : "";
-        act => { Films.setup(); }
+        title: Films.shelf == "watchlist" ? "Nothing on your watchlist" : Films.shelf == "rated" ? "No ratings yet" : "No favourites yet";
+        body: "Films you mark on their pages come here.";
     }
     if !Films.shelf-loading && Films.shelf-view == "sleeves" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): SleeveGrid { items: Films.shelf-films; }
     if !Films.shelf-loading && Films.shelf-view == "ledger" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): VerticalLayout {
@@ -959,7 +813,7 @@ component Search inherits Page {
             horizontal-stretch: 1;
             spacing: 4px;
             Text {
-                text: Films.query.is-empty ? (Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Collections") : "“" + Films.query + "”";
+                text: Films.query.is-empty ? (Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
                 font-family: Theme.display;
                 font-size: 40px;
                 color: Theme.ink;
@@ -971,7 +825,7 @@ component Search inherits Page {
             alignment: center;
             horizontal-stretch: 0;
             Segmented {
-                options: [{ key: "films", label: "Films" }, { key: "people", label: "People" }, { key: "sets", label: "Collections" }];
+                options: [{ key: "films", label: "Films" }, { key: "people", label: "People" }, { key: "sets", label: "Series" }];
                 current: Films.find-kind;
                 picked(k) => { Films.set-find-kind(k); }
             }
@@ -993,20 +847,16 @@ component Search inherits Page {
             spacing-horizontal: Theme.s3;
             spacing-vertical: Theme.s3;
             Segmented {
-                options: [{ key: "popular", label: "Most watched" }, { key: "rated", label: "Best rated" }, { key: "new", label: "Newest" }];
+                options: [{ key: "known", label: "Best known" }, { key: "random", label: "Lucky dip" }];
                 current: Films.find-sort;
                 picked(k) => { Films.set-find-sort(k); }
-            }
-            Segmented {
-                options: [{ key: "any", label: "Any length" }, { key: "short", label: "Under 1h 40m" }, { key: "long", label: "Over 2h 30m" }];
-                current: Films.find-length;
-                picked(k) => { Films.set-find-length(k); }
             }
             Select {
                 options: [
                     { key: "", label: "Any time" }, { key: "2020", label: "The 2020s" }, { key: "2010", label: "The 2010s" }, { key: "2000", label: "The 2000s" },
                     { key: "1990", label: "The 1990s" }, { key: "1980", label: "The 1980s" }, { key: "1970", label: "The 1970s" }, { key: "1960", label: "The 1960s" },
                     { key: "1950", label: "The 1950s" }, { key: "1940", label: "The 1940s" }, { key: "1930", label: "The 1930s" }, { key: "1920", label: "The 1920s" },
+                    { key: "1910", label: "The 1910s" }, { key: "1900", label: "The 1900s" },
                 ];
                 current: Films.find-from;
                 heading: "FROM";
@@ -1019,7 +869,7 @@ component Search inherits Page {
     if !Films.find-loading && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
         icon: Icons.search;
         title: "Nothing by that name";
-        body: Films.find-kind == "people" ? "TMDB found no one. Part of the name may find them, or the name as it's written where they're from." : Films.find-kind == "sets" ? "TMDB found no collection. Try the name of one of its films." : "TMDB found nothing. A shorter part of the title, or its original title, may find it.";
+        body: Films.find-kind == "people" ? "Wikipedia found no one in films by that name. Their full name may find them." : Films.find-kind == "sets" ? "Wikidata knows of no series by that name. Try the name of one of its films." : "Wikipedia found no film by that name. A shorter part of the title, or its original title, may find it.";
     }
     if Films.find-kind == "films": SleeveGrid { items: Films.found; }
     if Films.find-kind == "people": FaceGrid { items: Films.found-people; min-tile: 130px; }
@@ -1032,7 +882,6 @@ component Search inherits Page {
 export component FilmsRoom inherits Rectangle {
     property <length> gutter: max(Measure.side, (root.width - Measure.max) / 2);
     if Films.state == "": Loading { y: FilmTop.height + 40px; label: "Starting"; }
-    if Films.state == "nokey": Setup { }
     if Films.state == "ready" && Nav.page == "films": Tonight { }
     if Films.state == "ready" && Nav.page == "films-calendar": Calendar { }
     if Films.state == "ready" && Nav.page == "films-years": Decades { }

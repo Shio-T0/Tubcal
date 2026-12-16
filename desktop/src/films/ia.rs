@@ -1,10 +1,12 @@
 //! The Internet Archive: films that are free to watch, played straight from
 //! archive.org.
 //!
-//! Only films that are free to show are taken: those the Archive marks public
-//! domain or Creative Commons, and those released 96 or more years ago (US
-//! public domain). Anyone can upload to the Archive, so an item without either
-//! is left alone, however it's titled.
+//! Only films that are free to show are taken. Anyone can upload to the
+//! Archive and mark an upload public domain, so that mark alone counts for
+//! nothing: the film must also be public domain or under a Creative Commons
+//! licence by Wikidata's record, or out 96 or more years by Wikidata's date
+//! (`shape::free_words`), before the Archive is asked for it at all. Then an
+//! item must say so of itself too (`free`), with the film's year, not its own.
 
 use crate::api::Get;
 use super::shape::same_title;
@@ -55,22 +57,6 @@ pub struct Doc {
 pub fn free(licence: &str, year: i32, this_year: i32) -> bool {
     let l = licence.to_ascii_lowercase();
     l.contains("publicdomain") || l.contains("creativecommons.org/licenses/by") || l.contains("creativecommons.org/licenses/cc0") || (year > 1880 && year <= this_year - 96)
-}
-
-/// What the licence is, in words.
-pub fn licence_words(licence: &str, year: i32, this_year: i32) -> String {
-    let l = licence.to_ascii_lowercase();
-    if l.contains("publicdomain/zero") || l.contains("cc0") {
-        "Given to the public domain by its makers".into()
-    } else if l.contains("publicdomain") {
-        "In the public domain".into()
-    } else if l.contains("creativecommons") {
-        "Free under a Creative Commons licence".into()
-    } else if year > 1880 && year <= this_year - 96 {
-        format!("In the public domain: released in {year}")
-    } else {
-        String::new()
-    }
 }
 
 /// "1:31:44", "01:14:43", "108 min", "89 min.", "71min", "20:33" → minutes.
@@ -134,7 +120,7 @@ fn plain_words(s: &str) -> String {
     w.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Look for a film. `minutes` is its running time on TMDB (0: unknown).
+/// Look for a film. `minutes` is its running time (0: unknown).
 pub fn find(title: &str, year: i32, minutes: f64, this_year: i32) -> Result<Option<Doc>, String> {
     let words = plain_words(title);
     if words.is_empty() {
@@ -154,7 +140,8 @@ pub fn find(title: &str, year: i32, minutes: f64, this_year: i32) -> Result<Opti
 pub fn best(found: Vec<Doc>, title: &str, year: i32, minutes: f64, this_year: i32) -> Option<Doc> {
     found
         .into_iter()
-        .filter(|d| free(&d.licence, if d.year > 0 { d.year } else { year }, this_year))
+        // the film's year, not the year an upload gives itself
+        .filter(|d| free(&d.licence, if year > 0 { year } else { d.year }, this_year))
         .filter(|d| same_title(&d.title, title) || same_title(&strip_year(&d.title), title))
         .filter(|d| year == 0 || d.year == 0 || (d.year - year).abs() <= 1)
         .filter(|d| minutes <= 0.0 || d.minutes <= 0.0 || (d.minutes / minutes) > 0.7)
@@ -213,7 +200,6 @@ pub struct Sub {
 #[derive(Clone, Debug, Default)]
 pub struct Item {
     pub id: String,
-    pub year: i32,
     pub licence: String,
     pub rungs: Vec<Rung>,
     pub subs: Vec<Sub>,
@@ -241,7 +227,6 @@ pub fn read_item(id: &str, v: &Value) -> Item {
             _ => String::new(),
         }
     };
-    let year = first("year").get(..4).and_then(|y| y.parse().ok()).or_else(|| first("date").get(..4).and_then(|y| y.parse().ok())).unwrap_or(0);
     let files = v.list("files");
     // the videos, and how long the longest runs: anything far shorter is a
     // trailer or a clip, not the film
@@ -303,7 +288,6 @@ pub fn read_item(id: &str, v: &Value) -> Item {
         .collect();
     Item {
         id: id.to_string(),
-        year,
         licence: first("licenseurl"),
         rungs,
         subs,
@@ -410,7 +394,6 @@ mod tests {
         assert!(it.rungs[0].url.ends_with("/N_PS3.mp4"));
         assert_eq!(it.subs.len(), 1);
         assert!(it.subs[0].machine, "the Archive's speech-to-text track is never chosen for you");
-        assert_eq!(it.year, 1968);
         assert!(it.rungs[0].note().contains("GB"));
     }
 }

@@ -653,7 +653,7 @@ pub fn play(item: Value, start: Option<f64>) {
     }
     if kind == Kind::Film {
         // the line under the title leads back to the film's page
-        pl.set_channel_id(format!("film:{}", extra.i("tmdb_id").unwrap_or(0)).into());
+        pl.set_channel_id(format!("film:{}", extra.i("film_id").unwrap_or(0)).into());
         pl.set_cover(Default::default());
         images::when(item.s("thumbnail"), Size::Thumb, move |img| {
             if current_token() == token {

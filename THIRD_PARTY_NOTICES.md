@@ -185,12 +185,19 @@ whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
   The title page credits them in its theme menu.
 - Episode streams come from hianime.at and its ZokoAnime embed. Tubcal includes no
   code or content from them.
-- The desktop app's Films room reads every film, person, picture and review from
-  [The Movie Database (TMDB)](https://www.themoviedb.org), with a key the user gets
-  from TMDB. This product uses the TMDB API but is not endorsed or certified by
-  TMDB. Where a film streams comes from [JustWatch](https://www.justwatch.com),
-  through TMDB. The room says both on its first page and in Settings → Films.
+- The desktop app's Films room reads its films, people and dates from
+  [Wikidata](https://www.wikidata.org) (CC0) and its words from
+  [English Wikipedia](https://en.wikipedia.org), whose text is under the
+  [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+  licence. Posters and stills come from Wikipedia and
+  [Wikimedia Commons](https://commons.wikimedia.org), each under its own licence. The
+  week's ten come from Wikimedia's page-view counts. Each film's page links its
+  Wikipedia article; Settings → Films says where everything comes from. Tubcal
+  copies none of it into its files; it is read when the room asks for it. The room's
+  "Look it up on JustWatch" button only opens [JustWatch](https://www.justwatch.com)'s
+  search in the browser.
 - Free films in that room play from the [Internet Archive](https://archive.org):
-  only items it marks as in the public domain or under a Creative Commons licence,
-  and films released 96 or more years ago, which are in the public domain in the
-  United States. Tubcal includes none of them; it plays them from archive.org.
+  only films Wikidata records as in the public domain or under a Creative Commons
+  licence, or released 96 or more years ago (in the public domain in the United
+  States), and then only Archive items that mark themselves public domain or
+  Creative Commons too. Tubcal includes none of them; it plays them from archive.org.

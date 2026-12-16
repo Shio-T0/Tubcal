@@ -610,53 +610,77 @@ Python server for news. The server is used only for what every room shares: pict
 
 ## The desktop app's Films room (`desktop/src/films/`)
 
-Any film on TMDB, your TMDB account's lists, and the films that play here. It works
-like the Anime room (shelves, a title page, a person's page, play and resume, a
-diary) but looks like a film programme: stills in dark square frames, Gilda Display
-titles, small-caps captions, posters as sleeves, a ticket card on each film. Like
-News, its backend is Rust inside the app. The Python server is used only for
-pictures (`/api/img`), Saved (kind `film`, platform `tmdb`) and trailers (the
-YouTube player).
+Every film on Wikidata and English Wikipedia, your own lists, and the films that play
+here. No key and no account (TMDB was dropped on 2026-12-16: its key needs a form with
+personal details the user declined to give). It works like the Anime room (shelves, a
+title page, a person's page, play and resume, a diary) but looks like a film
+programme: stills in dark square frames, Gilda Display titles, small-caps captions,
+posters as sleeves, a ticket card on each film. Like News, its backend is Rust inside
+the app; the Python server is used only for Saved (kind `film`, platform `wikidata`,
+ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
+`lookup::item_for_tmdb`, Wikidata's P4947) and trailers (the YouTube player).
 - **Only legal sources.** Nothing is scraped from streaming sites (the user asked for
   a scraper frontend; that was declined). What plays:
-  - Internet Archive items marked public domain or CC, and films released 96 or more
-    years ago (`ia.rs`, `free()`);
+  - Internet Archive copies of films that Wikidata records as public domain (P6216,
+    with no country or the viewer's), under a Creative Commons licence (P275), or
+    out 96+ years by Wikidata's date (`shape::free_words`). The Archive is asked only
+    for those, and its item must mark itself free too (`ia::free`, with the film's
+    year). An upload's own "public domain" mark proves nothing: the Archive has
+    Alien marked so.
   - the user's own files (`library.rs`: the folders in Settings → Films, matched by
-    the title and year in the name);
-  - trailers.
-  For everything else the film page lists where it streams (TMDB's JustWatch data).
-- `tmdb.rs`: the user's own key (a Read Access Token as bearer, or a v3 `api_key`),
-  pasted in Settings → Films or on the room's first page. The account is a session
-  from an approved request token (browser). Answers are cached on disk
-  (`cache/films/`, `cached(key, ttl, …)`, stale copy when offline); writes
-  (watchlist, rating, favourite) are never cached. A debug build only takes
-  `TUBCAL_TMDB_BASE` to point at a stand-in.
-- `store.rs`: `state/films.json` holds the diary, resume places, folder matches and
-  the room's choices. It names films, so it never goes to the server.
-  `state/tmdb.json` (0600) holds the key and session.
+    the title and year in the name, `lookup::place`);
+  - trailers (Wikidata's P1651).
+  For everything else the Watch tab has a "Look it up on JustWatch" button (a search
+  in the browser; no JustWatch data).
+- `wiki.rs` is the only door to Wikimedia: Wikipedia's and Wikidata's APIs, the query
+  service (WDQS, SPARQL as a POST form), the page-view counts, and the pictures
+  (`picture()`; images.rs sends upload/thumb/commons.wikimedia.org addresses here,
+  not through `/api/img`, whose anonymous fetches got 429s). Every request says
+  `Tubcal/<version> (https://github.com/Shio-T0/Tubcal)`: Wikimedia gives an
+  unnamed program 10 requests a minute, a named one 200 (the repo as the contact
+  was the user's choice). Three at once, 300 ms apart (pictures: four, 100 ms), a
+  separate pause per service on 429/503 (Retry-After), and "search is too busy"
+  asked again after 2 s and 6 s. Answers are cached on disk (`cache/films/`,
+  `cached(key, ttl, …)`, stale copy when offline; `expire` on `r`).
+- `lookup.rs` asks the questions: Wikipedia's search (CirrusSearch: `incategory:`,
+  `haswbstatement:`, `hastemplate:"Infobox film"`) finds items, then a `VALUES`
+  SPARQL or `wbgetentities` (50 ids a call) fills in their facts. WDQS times out on
+  scans, so never ask it "all films with X" without a VALUES list or a selective
+  triple. Film types include anime films (Q20650540) and film projects, or Studio
+  Ghibli has 8 films. A series is its P179 members, else P8345 (franchise) with
+  enwiki articles. `shape.rs` turns records into `Film`/`Details` (pure, tested);
+  `shape::by_mention` orders the cast as the article's lead bills them.
+- Pages:
+  - `mod.rs`: Tonight (a feature with "start now, it ends at", where you left off,
+    free to watch, your watchlist, out lately here, the week's ten by Wikipedia
+    page views). A film with no still gets `wide:<poster>`: images.rs sets the
+    poster on a blurred copy of itself in a 16:9 frame;
+  - `lists.rs`: the calendar (two weeks, release dates Wikidata has, in your
+    country or anywhere: thin, as Wikidata is), the decades (best known = most
+    linked-to articles, A–Z, lucky dip), your films (watchlist, diary by month,
+    rated, favourites, numbers) and search (films, people, series);
+  - `title.rs`: a film's page (tabs Watch, Story, Credits, Like it, Details,
+    Pictures, Reception); the words are the article's (CC BY-SA, credited under it);
+  - `people.rs`: a person's page, and the set pages (`film-set:<series|company|
+    genre|about>:<Wikidata number>`);
+  - `prefs.rs`: Settings → Films (07; Keys and About are now 08 and 09).
+  - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
+- `store.rs`: `state/films.json` holds your lists (watchlist, favourites, ratings:
+  local only), the diary, resume places, folder matches and the room's choices. It
+  names films, so it never goes to the server. A file from 1.8.0 (TMDB ids) loses
+  its diary, places and matches once (`ids` marker).
 - `watch.rs`: a film plays in the app's mpv (`player::Kind::Film`). The Archive's
   sizes become quality rungs, each called by its usual tier (`tier_of`: a 304-line
   file is "360p"). Its machine-made `.asr.srt` subtitles are offered, never chosen.
-  Past 80% the film goes in the diary and, by choice, off the TMDB watchlist. A
-  private session (`TUBCAL_PRIVATE`) keeps nothing.
-- Pages:
-  - `mod.rs`: Tonight (a feature with "start now, it ends at", where you left off,
-    free to watch, the watchlist, in cinemas, the week's ten);
-  - `lists.rs`: the calendar (two weeks, in cinemas or at home), the decades (a
-    ruler of decades and years), your films (watchlist, diary by month, rated,
-    favourites, numbers, folders) and search (films, people, collections);
-  - `title.rs`: a film's page (tabs Watch, Credits, Like it, Details, Pictures,
-    Reviews);
-  - `people.rs`: a person's page, and the set pages (`film-set:<collection|company|
-    keyword|genre>:<id>`);
-  - `prefs.rs`: Settings → Films (07; Keys and About are now 08 and 09).
-  - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
+  Past 80% the film goes in the diary and, by choice, off your watchlist. A private
+  session (`TUBCAL_PRIVATE`) keeps nothing.
 - Models are built with `model()`/`model_rc()`, which watch for pictures and are
   re-noted by `relines()` as details arrive. A model of another row type that holds
   a `Film` (the diary's `DiaryLine`) needs its own `images::watch_model`.
 - Keys: 1–5 the pages, `/`, `r`, h/l (tonight's films, two weeks, a year); on a
   film: `p` play, `T` trailer (`t` stays the colours), `w` watchlist, `m` watched.
-- Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `tmdb.rs`).
+- Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `wiki.rs`);
+  the live ones (`lookup::live`, `lookup::live_calendar`) with `-- --ignored`.
 
 ## Tubcal for Windows (`desktop/windows/`)
 

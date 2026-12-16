@@ -1,11 +1,14 @@
-//! What the Films room keeps on this computer, in two files in the app's state
-//! folder:
-//! - `films.json`: what you've watched and when (the diary), how far you got
-//!   into each film, the films found in your folders, and the room's choices.
-//!   It names films, so it stays here: nothing of it goes to the server.
-//! - `tmdb.json`: your TMDB key and session, readable by you alone (0600).
+//! What the Films room keeps on this computer, in `films.json` in the app's
+//! state folder: what you've watched and when (the diary), how far you got
+//! into each film, your watchlist, ratings and favourites, the films found in
+//! your folders, and the room's choices. It names films, so it stays here:
+//! nothing of it goes to the server. It's written readable by you alone.
 //!
-//! Both sit behind one lock: the folder scan and the player's places are
+//! Films are their Wikidata items. A file from before (when the room read
+//! TMDB, whose numbers mean other films) keeps its folders and choices and
+//! lets the rest go.
+//!
+//! It sits behind one lock: the folder scan and the player's places are
 //! written off the interface thread too.
 
 use crate::local::state_dir;
@@ -23,7 +26,7 @@ pub struct Place {
 }
 
 /// What's remembered of a film you've touched, so the diary and the lists
-/// can be drawn without asking TMDB.
+/// can be drawn without asking Wikipedia.
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct Brief {
     pub title: String,
@@ -39,6 +42,19 @@ pub struct Brief {
     pub director: String,
     #[serde(default)]
     pub genres: Vec<String>,
+    /// Its article on English Wikipedia.
+    #[serde(default)]
+    pub wiki: String,
+}
+
+/// A film on one of your lists, and when it went on.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug)]
+pub struct Mark {
+    pub id: i64,
+    pub at: i64,
+    /// A rating, out of ten.
+    #[serde(default)]
+    pub value: f64,
 }
 
 /// A film file in one of your folders.
@@ -51,16 +67,19 @@ pub struct Local {
     pub title: String,
     #[serde(default)]
     pub year: i32,
-    /// The film it is on TMDB (0: not found, or not asked yet).
+    /// The film it is (0: not found, or not asked yet).
     #[serde(default)]
     pub id: i64,
-    /// TMDB was asked and found nothing.
+    /// Wikipedia was asked and found nothing.
     #[serde(default)]
     pub unknown: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Data {
+    /// "wikidata": the films below are Wikidata's items.
+    #[serde(default)]
+    pub ids: String,
     /// Film id → each time you finished it (unix seconds).
     #[serde(default)]
     pub watched: HashMap<i64, Vec<i64>>,
@@ -75,9 +94,16 @@ pub struct Data {
     /// Look on the Internet Archive for films free to watch.
     #[serde(default = "yes")]
     pub archive: bool,
-    /// A film you've watched comes off your TMDB watchlist.
+    /// A film you've watched comes off your watchlist.
     #[serde(default = "yes")]
     pub off_watchlist: bool,
+    /// Your lists, the newest first.
+    #[serde(default)]
+    pub watchlist: Vec<Mark>,
+    #[serde(default)]
+    pub favourites: Vec<Mark>,
+    #[serde(default)]
+    pub ratings: Vec<Mark>,
     #[serde(default)]
     pub region: String,
     #[serde(default)]
@@ -94,6 +120,7 @@ fn yes() -> bool {
 impl Default for Data {
     fn default() -> Self {
         Data {
+            ids: "wikidata".into(),
             watched: HashMap::new(),
             places: HashMap::new(),
             briefs: HashMap::new(),
@@ -101,6 +128,9 @@ impl Default for Data {
             files: Vec::new(),
             archive: true,
             off_watchlist: true,
+            watchlist: Vec::new(),
+            favourites: Vec::new(),
+            ratings: Vec::new(),
             region: String::new(),
             language: String::new(),
             view: HashMap::new(),
@@ -108,55 +138,29 @@ impl Default for Data {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
-pub struct Account {
-    #[serde(default)]
-    pub token: String,
-    #[serde(default)]
-    pub session: String,
-    #[serde(default)]
-    pub account: i64,
-    #[serde(default)]
-    pub username: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub avatar: String,
-}
-
-struct Both {
-    data: Data,
-    account: Account,
-}
-
-static S: Mutex<Option<Both>> = Mutex::new(None);
+static S: Mutex<Option<Data>> = Mutex::new(None);
 
 fn data_path() -> PathBuf {
     state_dir().join("films.json")
 }
 
-fn account_path() -> PathBuf {
-    state_dir().join("tmdb.json")
-}
-
-fn lock() -> MutexGuard<'static, Option<Both>> {
+fn lock() -> MutexGuard<'static, Option<Data>> {
     let mut g = S.lock().unwrap();
     if g.is_none() {
-        let data = std::fs::read(data_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let mut account: Account = std::fs::read(account_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        // a token handed over in a plain file (`tmdb-token`) is taken in once
-        if account.token.is_empty() {
-            let handed = state_dir().join("tmdb-token");
-            if let Ok(t) = std::fs::read_to_string(&handed) {
-                let t = t.trim().to_string();
-                if !t.is_empty() {
-                    account.token = t;
-                    write_private(&account_path(), &serde_json::to_vec_pretty(&account).unwrap_or_default());
-                    let _ = std::fs::remove_file(&handed);
-                }
+        let mut data: Data = std::fs::read(data_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if data.ids != "wikidata" {
+            // TMDB's numbers: what they name can't be carried over
+            data.ids = "wikidata".into();
+            data.watched.clear();
+            data.places.clear();
+            data.briefs.clear();
+            for f in &mut data.files {
+                f.id = 0;
+                f.unknown = false;
             }
+            save_data(&data);
         }
-        *g = Some(Both { data, account });
+        *g = Some(data);
     }
     g
 }
@@ -188,26 +192,50 @@ fn save_data(d: &Data) {
 /// Read, and perhaps change, what's kept; a change is written at once.
 pub fn read<R>(f: impl FnOnce(&Data) -> R) -> R {
     let g = lock();
-    f(&g.as_ref().unwrap().data)
+    f(g.as_ref().unwrap())
 }
 
 pub fn change<R>(f: impl FnOnce(&mut Data) -> R) -> R {
     let mut g = lock();
-    let both = g.as_mut().unwrap();
-    let r = f(&mut both.data);
-    save_data(&both.data);
+    let d = g.as_mut().unwrap();
+    let r = f(d);
+    save_data(d);
     r
 }
 
-pub fn account() -> Account {
-    lock().as_ref().unwrap().account.clone()
+// ── your lists ──────────────────────────────────────────────────────────────
+
+pub fn listed(id: i64) -> bool {
+    read(|d| d.watchlist.iter().any(|m| m.id == id))
 }
 
-pub fn set_account(f: impl FnOnce(&mut Account)) {
-    let mut g = lock();
-    let both = g.as_mut().unwrap();
-    f(&mut both.account);
-    write_private(&account_path(), &serde_json::to_vec_pretty(&both.account).unwrap_or_default());
+pub fn favourite(id: i64) -> bool {
+    read(|d| d.favourites.iter().any(|m| m.id == id))
+}
+
+pub fn rating(id: i64) -> f64 {
+    read(|d| d.ratings.iter().find(|m| m.id == id).map(|m| m.value).unwrap_or(0.0))
+}
+
+/// On or off a list (`list`: watchlist | favourites).
+pub fn set_listed(list: &str, id: i64, on: bool, at: i64) {
+    change(|d| {
+        let l = if list == "favourites" { &mut d.favourites } else { &mut d.watchlist };
+        l.retain(|m| m.id != id);
+        if on {
+            l.insert(0, Mark { id, at, value: 0.0 });
+        }
+    });
+}
+
+/// Your rating, out of ten (0 takes it off).
+pub fn rate(id: i64, value: f64, at: i64) {
+    change(|d| {
+        d.ratings.retain(|m| m.id != id);
+        if value > 0.0 {
+            d.ratings.insert(0, Mark { id, at, value });
+        }
+    });
 }
 
 // ── what you've watched ─────────────────────────────────────────────────────
@@ -266,7 +294,14 @@ pub fn remember(id: i64, b: Brief) {
         return;
     }
     let same = read(|d| {
-        d.briefs.get(&id).is_some_and(|o| o.title == b.title && o.poster == b.poster && o.runtime == b.runtime && o.director == b.director)
+        d.briefs.get(&id).is_some_and(|o| {
+            o.title == b.title
+                && (b.poster.is_empty() || o.poster == b.poster)
+                && (b.runtime == 0 || o.runtime == b.runtime)
+                && (b.director.is_empty() || o.director == b.director)
+                && (b.year.is_empty() || o.year == b.year)
+                && (b.wiki.is_empty() || o.wiki == b.wiki)
+        })
     });
     if !same {
         change(|d| {
@@ -289,6 +324,9 @@ pub fn remember(id: i64, b: Brief) {
             }
             if !b.genres.is_empty() {
                 e.genres = b.genres;
+            }
+            if !b.wiki.is_empty() {
+                e.wiki = b.wiki;
             }
         });
     }

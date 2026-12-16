@@ -3,7 +3,8 @@
 
 use super::shape::{self, Film as F};
 use super::watch::{self, Source};
-use super::{details_for, fl, known_or_brief, library, minutes_of, model, model_rc, region, remember_films, row, rows_of, store, this_year, tmdb, with};
+use super::wiki::{DAY, WEEK};
+use super::{details_for, fl, known_or_brief, library, lookup, minutes_of, model, model_rc, region, remember_films, row, rows_of, store, this_year, with};
 use crate::images::{self, Size};
 use crate::{Choice, DiaryLine, DiaryMonth, FilmBar, FilmDay, FilmPerson, FilmYear, FolderFile, Stat, fmt, nav, pool, ui};
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone};
@@ -18,20 +19,17 @@ struct Lists {
     cal_token: u64,
     // the decades
     year_key: String,
-    year_page: i64,
-    year_pages: i64,
+    year_next: Option<i64>,
     year_model: Option<Rc<VecModel<crate::Film>>>,
     year_token: u64,
     // search
     find_key: String,
-    find_page: i64,
-    find_pages: i64,
-    find_total: i64,
+    find_next: Option<i64>,
     found: Option<Rc<VecModel<crate::Film>>>,
     found_people: Option<Rc<VecModel<FilmPerson>>>,
     found_sets: Option<Rc<VecModel<crate::Film>>>,
     find_token: u64,
-    genres: Vec<i64>,
+    genres: Vec<String>,
 }
 
 thread_local! {
@@ -53,17 +51,19 @@ pub fn init() {
         let s = store::view(k);
         if s.is_empty() { d.to_string() } else { s }
     };
-    f.set_cal_kind(v("cal_kind", "cinema").into());
+    let cal = v("cal_kind", "here");
+    f.set_cal_kind(if cal == "anywhere" { "anywhere" } else { "here" }.into());
     f.set_decade(v("decade", "1960").parse().unwrap_or(1960));
     f.set_year(v("year", "0").parse().unwrap_or(0));
-    f.set_year_sort(v("year_sort", "popular").into());
+    let ys = v("year_sort", "known");
+    f.set_year_sort(if matches!(ys.as_str(), "known" | "az" | "random") { ys } else { "known".into() }.into());
     f.set_shelf(v("shelf", "watchlist").into());
     f.set_shelf_sort(v("shelf_sort", "added").into());
     f.set_shelf_view(v("shelf_view", "sleeves").into());
-    f.set_find_sort(v("find_sort", "popular").into());
-    f.set_find_length(v("find_length", "any").into());
+    let fs = v("find_sort", "known");
+    f.set_find_sort(if fs == "random" { "random" } else { "known" }.into());
     f.set_find_from(v("find_from", "").into());
-    lw(|l| l.genres = store::view("find_genres").split(',').filter_map(|g| g.parse().ok()).collect());
+    lw(|l| l.genres = store::view("find_genres").split(',').filter(|g| shape::GENRES.iter().any(|x| x.0 == *g)).map(String::from).collect());
 
     f.on_set_cal_kind(|k| {
         fl().set_cal_kind(k.clone());
@@ -90,9 +90,8 @@ pub fn init() {
         decades(false);
     });
     f.on_more_year(|| {
-        let (page, pages) = lw(|l| (l.year_page, l.year_pages));
-        if page < pages {
-            fetch_year(page + 1);
+        if let Some(next) = lw(|l| l.year_next) {
+            fetch_year(next);
         }
     });
     f.on_set_shelf(|k| set_shelf(&k));
@@ -111,14 +110,14 @@ pub fn init() {
         run_search();
     });
     f.on_toggle_genre(|g| {
-        let Ok(g) = g.parse::<i64>() else { return };
+        let g = g.to_string();
         let all = lw(|l| {
             if let Some(i) = l.genres.iter().position(|x| *x == g) {
                 l.genres.remove(i);
             } else {
                 l.genres.push(g);
             }
-            l.genres.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(",")
+            l.genres.join(",")
         });
         store::set_view("find_genres", &all);
         lay_genres();
@@ -129,20 +128,14 @@ pub fn init() {
         store::set_view("find_sort", &k);
         run_search();
     });
-    f.on_set_find_length(|k| {
-        fl().set_find_length(k.clone());
-        store::set_view("find_length", &k);
-        run_search();
-    });
     f.on_set_find_from(|k| {
         fl().set_find_from(k.clone());
         store::set_view("find_from", &k);
         run_search();
     });
     f.on_more_found(|| {
-        let (page, pages) = lw(|l| (l.find_page, l.find_pages));
-        if page < pages {
-            fetch_found(page + 1);
+        if let Some(next) = lw(|l| l.find_next) {
+            fetch_found(next);
         }
     });
     lay_shelves();
@@ -186,53 +179,17 @@ pub fn calendar(again: bool) {
     let from = monday + Duration::weeks(offset as i64 * 2);
     let to = from + Duration::days(13);
     let place = super::prefs::region_name(&reg);
+    let country = super::prefs::region_item(&reg);
+    f.set_cal_here(format!("In {place}").into());
+    let here = kind != "anywhere" && country.is_some();
     f.set_cal_label(
-        format!("{} · {} {}", span_words(from, to), if kind == "home" { "at home, to stream or buy, in" } else { "in cinemas in" }, place).into(),
+        if here { format!("{} · the days films come out in {place}, as Wikidata has them", span_words(from, to)) } else { format!("{} · the days films first come out, anywhere", span_words(from, to)) }.into(),
     );
     f.set_cal_loading(true);
     f.set_cal_error("".into());
     f.set_days(ModelRc::default());
-    let kinds: Vec<i64> = if kind == "home" { vec![4, 5] } else { vec![2, 3] };
     pool::bg(
-        move || -> Result<Vec<(NaiveDate, F)>, String> {
-            let (a, b) = (from.to_string(), to.to_string());
-            let types = kinds.iter().map(|k| k.to_string()).collect::<Vec<_>>().join("|");
-            let mut films = Vec::new();
-            for page in 1..=3 {
-                let p = page.to_string();
-                let v = tmdb::get(
-                    "/discover/movie",
-                    &[
-                        ("region", &reg),
-                        ("with_release_type", &types),
-                        ("release_date.gte", &a),
-                        ("release_date.lte", &b),
-                        ("sort_by", "popularity.desc"),
-                        ("include_adult", "false"),
-                        ("page", &p),
-                    ],
-                    tmdb::DAY,
-                )?;
-                films.extend(shape::films(&v).into_iter().filter(|f| !f.poster.is_empty() || !f.still.is_empty()));
-                let (at, total) = shape::pages(&v);
-                if at >= total {
-                    break;
-                }
-            }
-            let mut out = Vec::new();
-            for f in films {
-                // the day it comes out here, from its release dates
-                let dates = tmdb::get(&format!("/movie/{}/release_dates", f.id), &[], tmdb::WEEK).unwrap_or_default();
-                let day = match shape::regional_dates(&dates, &reg, &kinds) {
-                    Some(days) => days.into_iter().find(|d| *d >= from && *d <= to),
-                    None => NaiveDate::parse_from_str(&f.date, "%Y-%m-%d").ok().filter(|d| *d >= from && *d <= to),
-                };
-                if let Some(d) = day {
-                    out.push((d, f));
-                }
-            }
-            Ok(out)
-        },
+        move || lookup::coming(from, to, if here { country } else { None }),
         move |res| {
             if lw(|l| l.cal_token) != token {
                 return;
@@ -241,6 +198,7 @@ pub fn calendar(again: bool) {
             f.set_cal_loading(false);
             match res {
                 Ok(found) => {
+                    let found: Vec<(NaiveDate, F)> = found.into_iter().filter_map(|(d, f)| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok().map(|d| (d, f))).collect();
                     let films: Vec<F> = found.iter().map(|(_, f)| f.clone()).collect();
                     remember_films(&films);
                     let mut by_day: Vec<(NaiveDate, Vec<F>)> = Vec::new();
@@ -256,7 +214,8 @@ pub fn calendar(again: bool) {
                     let this = this_year();
                     let days: Vec<FilmDay> = by_day
                         .into_iter()
-                        .map(|(d, films)| {
+                        .map(|(d, mut films)| {
+                            films.sort_by(|a, b| b.fame.cmp(&a.fame));
                             let month = if d.month() != last_month {
                                 last_month = d.month();
                                 if d.year() == this { d.format("%B").to_string() } else { d.format("%B %Y").to_string() }
@@ -274,6 +233,8 @@ pub fn calendar(again: bool) {
                         })
                         .collect();
                     f.set_days(ModelRc::new(VecModel::from(days)));
+                    let ids: Vec<i64> = films.iter().map(|x| x.id).collect();
+                    details_for(ids, super::relines);
                 }
                 Err(e) => f.set_cal_error(e.into()),
             }
@@ -281,12 +242,21 @@ pub fn calendar(again: bool) {
     );
 }
 
+/// "the United Kingdom" → "The United Kingdom".
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
 // ── the decades ─────────────────────────────────────────────────────────────
 
 /// The year of each film you've watched.
 fn years_seen() -> Vec<i32> {
     let ids: Vec<i64> = store::read(|d| d.watched.keys().copied().collect());
-    ids.into_iter().filter_map(|id| known_or_brief(id).year.parse::<i32>().ok()).collect()
+    ids.into_iter().filter_map(|id| super::year_of(&known_or_brief(id)).parse::<i32>().ok()).collect()
 }
 
 fn lay_ruler() {
@@ -352,8 +322,7 @@ pub fn decades(again: bool) {
     let m = model_rc(Vec::new());
     lw(|l| {
         l.year_key = key;
-        l.year_page = 0;
-        l.year_pages = 1;
+        l.year_next = None;
         l.year_model = Some(m.clone());
     });
     f.set_year_films(ModelRc::from(m));
@@ -361,50 +330,36 @@ pub fn decades(again: bool) {
     let when = if year > 0 { year.to_string() } else { format!("the {decade}s") };
     f.set_year_line(
         match sort.as_str() {
-            "rated" => format!("The best rated films of {when}, by people on TMDB. Only films with enough votes to tell are here."),
-            "voted" => format!("The films of {when} the most people on TMDB gave a rating to."),
-            _ => format!("The films of {when} people look at most on TMDB, today."),
+            "az" => format!("The films of {when} on English Wikipedia, from A to Z."),
+            "random" => format!("Films of {when} picked at random, more as you go down."),
+            _ => format!("The films of {when} best known on English Wikipedia: those its other articles link to most."),
         }
         .into(),
     );
-    fetch_year(1);
+    fetch_year(0);
 }
 
-fn fetch_year(page: i64) {
+fn fetch_year(offset: i64) {
     let f = fl();
     let (decade, year, sort) = (f.get_decade(), f.get_year(), f.get_year_sort().to_string());
-    let (from, to) = if year > 0 { (year, year) } else { (decade, decade + 9) };
+    let (from, to) = if year > 0 { (year, year) } else { (decade, (decade + 9).min(this_year() + 1)) };
     let token = lw(|l| {
         l.year_token += 1;
         l.year_token
     });
     f.set_year_loading(true);
     pool::bg(
-        move || -> Result<(Vec<F>, i64, i64), String> {
-            let (a, b) = (format!("{from}-01-01"), format!("{to}-12-31"));
-            let p = page.to_string();
-            let mut params: Vec<(&str, &str)> = vec![
-                ("primary_release_date.gte", &a),
-                ("primary_release_date.lte", &b),
-                ("include_adult", "false"),
-                ("page", &p),
-            ];
-            // the old years have fewer votes to go by
-            let enough = if from < 1950 { "60" } else if from < 1980 { "150" } else { "300" };
-            match sort.as_str() {
-                "rated" => {
-                    params.push(("sort_by", "vote_average.desc"));
-                    params.push(("vote_count.gte", enough));
-                }
-                "voted" => params.push(("sort_by", "vote_count.desc")),
-                _ => {
-                    params.push(("sort_by", "popularity.desc"));
-                    params.push(("vote_count.gte", "10"));
-                }
-            }
-            let v = tmdb::get("/discover/movie", &params, tmdb::DAY)?;
-            let (at, pages) = shape::pages(&v);
-            Ok((shape::films(&v), at.max(page), pages.min(30)))
+        move || -> Result<(Vec<F>, Option<i64>), String> {
+            let (cats, asked) = lookup::year_categories(from..=to);
+            let how = match sort.as_str() {
+                "az" => "title_natural_asc",
+                "random" => "random",
+                _ => "incoming_links_desc",
+            };
+            let (films, next) = lookup::search(&format!("incategory:{cats}"), how, offset, 40, &asked, if sort == "random" { 1 } else { DAY })?;
+            // a lucky dip goes on as long as you like
+            let next = if sort == "random" { Some(offset + 40) } else { next };
+            Ok((films, next))
         },
         move |res| {
             if lw(|l| l.year_token) != token {
@@ -413,23 +368,26 @@ fn fetch_year(page: i64) {
             let f = fl();
             f.set_year_loading(false);
             match res {
-                Ok((films, at, pages)) => {
+                Ok((films, next)) => {
                     remember_films(&films);
                     let Some(m) = lw(|l| {
-                        l.year_page = at;
-                        l.year_pages = pages;
+                        l.year_next = next.filter(|n| *n < 10_000);
                         l.year_model.clone()
                     }) else {
                         return;
                     };
                     let start = m.row_count();
-                    for (i, film) in films.iter().enumerate() {
+                    let have: std::collections::HashSet<i32> = (0..start).filter_map(|i| m.row_data(i)).map(|r| r.id).collect();
+                    let mut n = start;
+                    for film in films.iter().filter(|x| !have.contains(&(x.id as i32))) {
                         let mut r = row(film, String::new());
-                        r.rank = (start + i + 1) as i32;
+                        n += 1;
+                        r.rank = if f.get_year_sort() == "known" { n as i32 } else { 0 };
                         m.push(r);
                     }
-                    f.set_year_more(at < pages);
+                    f.set_year_more(lw(|l| l.year_next.is_some()));
                     year_stats();
+                    details_for(films.iter().map(|x| x.id).collect(), super::relines);
                 }
                 Err(e) => crate::toast::bad(&e),
             }
@@ -442,22 +400,16 @@ fn year_stats() {
     let (decade, year) = (f.get_decade(), f.get_year());
     let (from, to) = if year > 0 { (year, year) } else { (decade, decade + 9) };
     let seen = years_seen().into_iter().filter(|y| *y >= from && *y <= to).count();
-    let listed = with(|d| d.watchlist.iter().filter(|x| x.year.parse::<i32>().is_ok_and(|y| y >= from && y <= to)).count());
-    let mut stats = vec![Stat { value: seen.to_string().into(), label: "you've watched".into() }];
-    if super::tmdb::signed_in() {
-        stats.push(Stat { value: listed.to_string().into(), label: "on your watchlist".into() });
-    }
+    let listed = watchlist_films().iter().filter(|x| super::year_of(x).parse::<i32>().is_ok_and(|y| y >= from && y <= to)).count();
+    let stats = vec![Stat { value: seen.to_string().into(), label: "you've watched".into() }, Stat { value: listed.to_string().into(), label: "on your watchlist".into() }];
     f.set_year_stats(ModelRc::new(VecModel::from(stats)));
 }
 
 // ── your films ──────────────────────────────────────────────────────────────
 
-pub fn shelf(again: bool) {
+pub fn shelf(_again: bool) {
     lay_shelves();
     lay_shelf();
-    if again {
-        super::load_account(true);
-    }
 }
 
 pub fn set_shelf(k: &str) {
@@ -467,8 +419,8 @@ pub fn set_shelf(k: &str) {
     lay_shelf();
 }
 
-/// Your account's lists came in, or changed.
-pub fn account_changed() {
+/// Your lists changed.
+pub fn lists_changed() {
     lay_shelves();
     if page() == "films-list" {
         lay_shelf();
@@ -487,7 +439,7 @@ pub fn folder_changed() {
 
 fn lay_shelves() {
     let f = fl();
-    let (w, r, fav) = with(|d| (d.watchlist.len(), d.rated.len(), d.favourites.len()));
+    let (w, r, fav) = store::read(|d| (d.watchlist.len(), d.ratings.len(), d.favourites.len()));
     let diary = store::read(|d| d.watched.values().map(Vec::len).sum::<usize>());
     let files = store::read(|d| d.files.len());
     let folders = store::read(|d| !d.folders.is_empty());
@@ -508,45 +460,59 @@ fn lay_shelves() {
     let marks: Vec<(i64, i64)> = store::read(|d| d.watched.iter().flat_map(|(id, ts)| ts.iter().map(move |t| (*id, *t))).collect());
     let this_year_n = marks.iter().filter(|(_, t)| *t >= year_start).count();
     let hours: i64 = marks.iter().filter(|(_, t)| *t >= year_start).map(|(id, _)| minutes_of(*id)).sum::<i64>() / 60;
-    let mut figures = vec![
+    let figures = vec![
         Stat { value: this_year_n.to_string().into(), label: format!("watched in {}", this_year()).into() },
         Stat { value: hours.to_string().into(), label: "hours of it".into() },
+        Stat { value: w.to_string().into(), label: "to watch".into() },
     ];
-    if tmdb::signed_in() {
-        figures.push(Stat { value: w.to_string().into(), label: "to watch".into() });
-    }
     f.set_figures(ModelRc::new(VecModel::from(figures)));
 }
 
 fn sorted(mut films: Vec<F>, sort: &str) -> Vec<F> {
     match sort {
         "title" => films.sort_by_key(|f| f.title.to_lowercase()),
-        "year" => films.sort_by(|a, b| a.date.cmp(&b.date)),
+        "year" => films.sort_by_key(super::year_of),
         "short" => films.sort_by_key(|f| match minutes_of(f.id) {
             0 => i64::MAX,
             m => m,
         }),
-        "vote" => films.sort_by(|a, b| b.vote.partial_cmp(&a.vote).unwrap_or(std::cmp::Ordering::Equal)),
         _ => {}
     }
     films
 }
 
+/// The films of one of your lists, newest first, as far as they're known.
+fn list_films(which: &str) -> Vec<F> {
+    let marks = store::read(|d| match which {
+        "rated" => d.ratings.clone(),
+        "favourites" => d.favourites.clone(),
+        _ => d.watchlist.clone(),
+    });
+    marks
+        .into_iter()
+        .map(|m| {
+            let mut f = known_or_brief(m.id);
+            f.mine = m.value;
+            if f.title.is_empty() {
+                f.title = "A film".into();
+            }
+            f
+        })
+        .collect()
+}
+
+pub fn watchlist_films() -> Vec<F> {
+    list_films("watchlist")
+}
+
 pub fn lay_shelf() {
     let f = fl();
     let shelf = f.get_shelf().to_string();
-    let (loaded, error) = with(|d| (d.lists_loaded, d.lists_error.clone()));
-    let listy = matches!(shelf.as_str(), "watchlist" | "rated" | "favourites");
-    f.set_shelf_loading(listy && tmdb::signed_in() && !loaded);
-    f.set_shelf_error(if listy { error.into() } else { "".into() });
+    f.set_shelf_loading(false);
+    f.set_shelf_error("".into());
     match shelf.as_str() {
         "watchlist" | "rated" | "favourites" => {
-            let films = with(|d| match shelf.as_str() {
-                "rated" => d.rated.clone(),
-                "favourites" => d.favourites.clone(),
-                _ => d.watchlist.clone(),
-            });
-            let films = sorted(films, &f.get_shelf_sort());
+            let films = sorted(list_films(&shelf), &f.get_shelf_sort());
             let minutes: i64 = films.iter().map(|x| minutes_of(x.id)).sum();
             let known = films.iter().filter(|x| minutes_of(x.id) > 0).count();
             let unseen = films.iter().filter(|x| !store::watched(x.id)).count();
@@ -567,7 +533,7 @@ pub fn lay_shelf() {
             let rated = shelf == "rated";
             f.set_shelf_films(model(rows_of(&films, |x| if rated && x.mine > 0.0 { format!("You: {}", shape::stars(x.mine)) } else { String::new() })));
             // their lengths and makers, for the lines and the order by length
-            let ids: Vec<i64> = films.iter().take(120).map(|x| x.id).collect();
+            let ids: Vec<i64> = films.iter().take(200).map(|x| x.id).collect();
             details_for(ids, move || {
                 if page() == "films-list" && fl().get_shelf() == shelf.as_str() {
                     lay_shelf_quietly();
@@ -581,16 +547,11 @@ pub fn lay_shelf() {
     }
 }
 
-/// The list again once the details came, without asking for them again.
+/// The list again once the facts came, without asking for them again.
 fn lay_shelf_quietly() {
     let f = fl();
     let shelf = f.get_shelf().to_string();
-    let films = with(|d| match shelf.as_str() {
-        "rated" => d.rated.clone(),
-        "favourites" => d.favourites.clone(),
-        _ => d.watchlist.clone(),
-    });
-    let films = sorted(films, &f.get_shelf_sort());
+    let films = sorted(list_films(&shelf), &f.get_shelf_sort());
     let rated = shelf == "rated";
     f.set_shelf_films(model(rows_of(&films, |x| if rated && x.mine > 0.0 { format!("You: {}", shape::stars(x.mine)) } else { String::new() })));
 }
@@ -650,15 +611,8 @@ fn lay_diary() {
     f.set_diary(ModelRc::new(VecModel::from(rows)));
     let n = all.len();
     f.set_shelf_line(if n > 0 { format!("{} watched on this computer, or marked as watched", super::films_word(n)) } else { String::new() }.into());
-    // films that only have a title so far: their details, once a run (asking
-    // only for those not read yet, since a film TMDB has no poster for would
-    // otherwise be asked for again and again)
-    let missing: Vec<i64> = all
-        .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| store::brief(*id).is_none_or(|b| b.poster.is_empty()) && with(|d| !d.runtimes.contains_key(id)))
-        .take(60)
-        .collect();
+    // films that only have a title so far: their facts, once a run
+    let missing: Vec<i64> = all.iter().map(|(id, _)| *id).filter(|id| with(|d| !d.facts.contains_key(id))).take(120).collect();
     if !missing.is_empty() {
         details_for(missing, || {
             if page() == "films-list" && fl().get_shelf() == "diary" {
@@ -698,7 +652,7 @@ fn lay_folder() {
         if n == 0 {
             String::new()
         } else if unknown > 0 {
-            format!("{} in your folders; TMDB couldn't tell which film {unknown} of them are", super::films_word(n))
+            format!("{} in your folders; Wikipedia couldn't tell which film {unknown} of them are", super::films_word(n))
         } else {
             format!("{} in your folders", super::films_word(n))
         }
@@ -744,7 +698,7 @@ fn lay_numbers() {
     unique.sort_unstable();
     unique.dedup();
     let minutes: i64 = all.iter().map(|(id, _)| minutes_of(*id)).sum();
-    let rated = with(|d| d.rated.clone());
+    let rated = list_films("rated");
     let mean = if rated.is_empty() { 0.0 } else { rated.iter().map(|x| x.mine).sum::<f64>() / rated.len() as f64 };
     let mut nums = vec![
         Stat { value: unique.len().to_string().into(), label: "films watched".into() },
@@ -762,14 +716,19 @@ fn lay_numbers() {
     let mut makers: HashMap<String, usize> = HashMap::new();
     for id in &unique {
         let b = store::brief(*id).unwrap_or_default();
-        let year = if b.year.is_empty() { known_or_brief(*id).year } else { b.year.clone() };
+        let year = if b.year.is_empty() { super::year_of(&known_or_brief(*id)) } else { b.year.clone() };
         if let Ok(y) = year.parse::<i32>() {
             *decades.entry(y / 10 * 10).or_default() += 1;
         }
-        for g in &b.genres {
-            *genres.entry(g.clone()).or_default() += 1;
+        let gs = if b.genres.is_empty() { with(|d| d.facts.get(id).map(|f| f.genres.clone()).unwrap_or_default()) } else { b.genres.clone() };
+        let mut counted = Vec::new();
+        for g in gs.iter().map(|g| shape::genre_word(g)).filter(|g| !g.is_empty()) {
+            if !counted.contains(&g) {
+                *genres.entry(g.clone()).or_default() += 1;
+                counted.push(g);
+            }
         }
-        let maker = with(|d| d.makers.get(id).cloned()).filter(|m| !m.is_empty()).unwrap_or(b.director);
+        let maker = super::maker_of(*id);
         if !maker.is_empty() {
             *makers.entry(maker).or_default() += 1;
         }
@@ -806,7 +765,7 @@ fn lay_numbers() {
         months.push((label, n, String::new()));
     }
     f.set_by_month(if all.is_empty() { ModelRc::default() } else { bars(months, 12, true) });
-    f.set_shelf_line(if all.is_empty() { "Nothing to count yet: the numbers come from your diary.".into() } else { "From your diary, and your ratings on TMDB.".into() });
+    f.set_shelf_line(if all.is_empty() { "Nothing to count yet: the numbers come from your diary.".into() } else { "From your diary and your ratings.".into() });
 }
 
 // ── search ──────────────────────────────────────────────────────────────────
@@ -815,7 +774,7 @@ fn lay_genres() {
     let chosen = lw(|l| l.genres.clone());
     let rows: Vec<Choice> = shape::GENRES
         .iter()
-        .map(|id| Choice { key: id.to_string().into(), label: shape::genre_name(*id).into(), note: if chosen.contains(id) { "on".into() } else { "".into() }, ..Default::default() })
+        .map(|(k, label, _)| Choice { key: (*k).into(), label: (*label).into(), note: if chosen.iter().any(|c| c == k) { "on".into() } else { "".into() }, ..Default::default() })
         .collect();
     fl().set_genres(ModelRc::new(VecModel::from(rows)));
 }
@@ -839,15 +798,7 @@ pub fn search(q: &str) {
 
 fn find_key() -> String {
     let f = fl();
-    format!(
-        "{}|{}|{}|{}|{}|{:?}",
-        f.get_query(),
-        f.get_find_kind(),
-        f.get_find_sort(),
-        f.get_find_length(),
-        f.get_find_from(),
-        lw(|l| l.genres.clone())
-    )
+    format!("{}|{}|{}|{}|{:?}", f.get_query(), f.get_find_kind(), f.get_find_sort(), f.get_find_from(), lw(|l| l.genres.clone()))
 }
 
 fn run_search() {
@@ -866,9 +817,7 @@ fn run_search() {
     let key = find_key();
     lw(|l| {
         l.find_key = key;
-        l.find_page = 0;
-        l.find_pages = 1;
-        l.find_total = 0;
+        l.find_next = None;
         l.found = Some(films.clone());
         l.found_people = Some(people.clone());
         l.found_sets = Some(sets.clone());
@@ -878,124 +827,67 @@ fn run_search() {
     f.set_found_sets(ModelRc::from(sets));
     f.set_find_more(false);
     let q = f.get_query().to_string();
-    if f.get_find_kind() == "sets" && q.is_empty() {
-        f.set_find_line("Type a name: a series of films, like Alien or Toy Story.".into());
+    let kind = f.get_find_kind().to_string();
+    if q.is_empty() && kind != "films" {
+        f.set_find_line(if kind == "sets" { "Type a name: a series of films, like Alien or Toy Story." } else { "Type a name: an actor, a director, a composer." }.into());
         f.set_find_loading(false);
         return;
     }
     f.set_find_line("".into());
-    fetch_found(1);
+    fetch_found(0);
 }
 
 enum Found {
     Films(Vec<F>),
-    People(Vec<shape::Person>, Vec<String>),
-    Sets(Vec<F>),
+    People(Vec<F>),
+    Sets(Vec<(i64, String, String)>, Vec<F>),
 }
 
-fn fetch_found(page: i64) {
+fn fetch_found(offset: i64) {
     let f = fl();
     let q = f.get_query().to_string();
     let kind = f.get_find_kind().to_string();
-    let (sort, length, from) = (f.get_find_sort().to_string(), f.get_find_length().to_string(), f.get_find_from().to_string());
+    let (sort, from) = (f.get_find_sort().to_string(), f.get_find_from().to_string());
     let genres = lw(|l| l.genres.clone());
     let token = lw(|l| {
         l.find_token += 1;
         l.find_token
     });
     f.set_find_loading(true);
-    let today = Local::now().date_naive().to_string();
     pool::bg(
-        move || -> Result<(Found, i64, i64, i64), String> {
-            let p = page.to_string();
-            let total = |v: &serde_json::Value| crate::api::Get::i(v, "total_results").unwrap_or(0);
+        move || -> Result<(Found, Option<i64>), String> {
             match kind.as_str() {
                 "people" => {
-                    let v = if q.is_empty() {
-                        tmdb::get("/person/popular", &[("page", &p)], tmdb::DAY)?
-                    } else {
-                        tmdb::get("/search/person", &[("query", &q), ("page", &p), ("include_adult", "false")], tmdb::DAY)?
-                    };
-                    let (at, pages) = shape::pages(&v);
-                    let results = crate::api::Get::list(&v, "results");
-                    let people: Vec<shape::Person> = results.iter().map(shape::person).filter(|p| p.id > 0).collect();
-                    let known: Vec<String> = results
-                        .iter()
-                        .map(|r| {
-                            crate::api::Get::list(r, "known_for")
-                                .iter()
-                                .filter_map(|k| {
-                                    let t = crate::api::Get::s(k, "title");
-                                    (!t.is_empty()).then(|| t.to_string())
-                                })
-                                .take(2)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .collect();
-                    Ok((Found::People(people, known), at, pages, total(&v)))
+                    let (people, next) = lookup::people_named(&q, offset)?;
+                    Ok((Found::People(people), next))
                 }
                 "sets" => {
-                    let v = tmdb::get("/search/collection", &[("query", &q), ("page", &p)], tmdb::DAY)?;
-                    let (at, pages) = shape::pages(&v);
-                    let sets: Vec<F> = crate::api::Get::list(&v, "results")
-                        .iter()
-                        .map(|r| F {
-                            id: crate::api::Get::i(r, "id").unwrap_or(0),
-                            title: crate::api::Get::s(r, "name").to_string(),
-                            poster: crate::api::Get::s(r, "poster_path").to_string(),
-                            still: crate::api::Get::s(r, "backdrop_path").to_string(),
-                            overview: crate::api::Get::s(r, "overview").to_string(),
-                            ..Default::default()
-                        })
-                        .filter(|s| s.id > 0)
-                        .collect();
-                    Ok((Found::Sets(sets), at, pages, total(&v)))
+                    let sets = lookup::series_named(&q)?;
+                    let titles: Vec<String> = sets.iter().map(|s| s.2.clone()).filter(|t| !t.is_empty()).collect();
+                    let pics = lookup::films_titled(&titles, false, WEEK).unwrap_or_default();
+                    Ok((Found::Sets(sets, pics), None))
                 }
                 _ if !q.is_empty() => {
-                    let v = tmdb::get("/search/movie", &[("query", &q), ("page", &p), ("include_adult", "false")], tmdb::DAY)?;
-                    let (at, pages) = shape::pages(&v);
-                    Ok((Found::Films(shape::films(&v)), at, pages, total(&v)))
+                    let (films, next) = lookup::films_named(&q, offset)?;
+                    Ok((Found::Films(films), next))
                 }
                 _ => {
-                    let g = genres.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(",");
-                    let mut params: Vec<(&str, String)> = vec![("page", p.clone()), ("include_adult", "false".into())];
-                    if !g.is_empty() {
-                        params.push(("with_genres", g));
-                    }
-                    match sort.as_str() {
-                        "rated" => {
-                            params.push(("sort_by", "vote_average.desc".into()));
-                            params.push(("vote_count.gte", "400".into()));
+                    // looking through: the kinds' words in the articles' first
+                    // lines, within a decade's films when one is chosen
+                    let mut terms: Vec<String> = genres.iter().filter_map(|g| shape::GENRES.iter().find(|x| x.0 == g)).map(|x| format!("\"{}\"", x.2)).collect();
+                    let mut asked = String::new();
+                    match from.parse::<i32>() {
+                        Ok(d) => {
+                            let (cats, a) = lookup::year_categories(d..=(d + 9).min(this_year() + 1));
+                            terms.insert(0, format!("incategory:{cats}"));
+                            asked = a;
                         }
-                        "new" => {
-                            params.push(("sort_by", "primary_release_date.desc".into()));
-                            params.push(("primary_release_date.lte", today.clone()));
-                            params.push(("vote_count.gte", "20".into()));
-                        }
-                        _ => {
-                            params.push(("sort_by", "popularity.desc".into()));
-                            params.push(("vote_count.gte", "20".into()));
-                        }
+                        Err(_) => terms.insert(0, "hastemplate:\"Infobox film\"".into()),
                     }
-                    match length.as_str() {
-                        "short" => params.push(("with_runtime.lte", "100".into())),
-                        "long" => params.push(("with_runtime.gte", "150".into())),
-                        _ => {}
-                    }
-                    if let Ok(d) = from.parse::<i32>() {
-                        params.push(("primary_release_date.gte", format!("{d}-01-01")));
-                        if sort != "new" {
-                            params.push(("primary_release_date.lte", format!("{}-12-31", d + 9)));
-                        } else {
-                            params.retain(|(k, _)| *k != "primary_release_date.lte");
-                            params.push(("primary_release_date.lte", format!("{}-12-31", d + 9).min(today.clone())));
-                        }
-                    }
-                    let refs: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    let v = tmdb::get("/discover/movie", &refs, tmdb::DAY)?;
-                    let (at, pages) = shape::pages(&v);
-                    Ok((Found::Films(shape::films(&v)), at, pages.min(30), total(&v)))
+                    let how = if sort == "random" { "random" } else { "incoming_links_desc" };
+                    let (films, next) = lookup::search(&terms.join(" "), how, offset, 40, &asked, if sort == "random" { 1 } else { DAY })?;
+                    let next = if sort == "random" { Some(offset + 40) } else { next };
+                    Ok((Found::Films(films), next))
                 }
             }
         },
@@ -1006,68 +898,80 @@ fn fetch_found(page: i64) {
             let f = fl();
             f.set_find_loading(false);
             match res {
-                Ok((found, at, pages, total)) => {
-                    lw(|l| {
-                        l.find_page = at;
-                        l.find_pages = pages;
-                        l.find_total = total;
-                    });
-                    f.set_find_more(at < pages);
+                Ok((found, next)) => {
+                    lw(|l| l.find_next = next.filter(|n| *n < 10_000));
+                    f.set_find_more(lw(|l| l.find_next.is_some()));
                     let kind = f.get_find_kind().to_string();
                     let q = f.get_query().to_string();
+                    let mut n = 0;
                     match found {
                         Found::Films(films) => {
                             remember_films(&films);
                             if let Some(m) = lw(|l| l.found.clone()) {
-                                for x in &films {
+                                let have: std::collections::HashSet<i32> = (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|r| r.id).collect();
+                                for x in films.iter().filter(|x| !have.contains(&(x.id as i32))) {
                                     m.push(row(x, String::new()));
                                 }
+                                n = m.row_count();
                             }
+                            details_for(films.iter().map(|x| x.id).collect(), super::relines);
                         }
-                        Found::People(people, known) => {
+                        Found::People(people) => {
                             if let Some(m) = lw(|l| l.found_people.clone()) {
-                                for (p, k) in people.iter().zip(known.iter()) {
-                                    let url = super::face_url(&p.face);
+                                for p in &people {
+                                    let url = p.poster.clone();
                                     m.push(FilmPerson {
                                         id: p.id as i32,
-                                        name: p.name.clone().into(),
-                                        role: if k.is_empty() { p.department.clone() } else { k.clone() }.into(),
+                                        name: p.title.clone().into(),
+                                        role: capital(&p.overview).into(),
                                         face: images::get(&url, Size::Face),
                                         face_url: url.into(),
+                                        wiki: p.wiki.clone().into(),
                                         seen: 0,
                                     });
                                 }
+                                n = m.row_count();
                             }
                         }
-                        Found::Sets(sets) => {
+                        Found::Sets(sets, pics) => {
                             if let Some(m) = lw(|l| l.found_sets.clone()) {
-                                for s in &sets {
-                                    let mut r = row(s, String::new());
-                                    r.line = "A collection".into();
-                                    r.route = format!("film-set:collection:{}", s.id).into();
-                                    r.vote = "".into();
+                                for (id, name, article) in &sets {
+                                    let pic = pics.iter().find(|p| p.wiki == *article || p.id == *id).cloned().unwrap_or_default();
+                                    let set = F { id: *id, title: name.clone(), poster: pic.poster.clone(), ..Default::default() };
+                                    let mut r = row(&set, String::new());
+                                    r.line = if pic.overview.is_empty() { "A series of films".into() } else { capital(&pic.overview).into() };
+                                    r.route = format!("film-set:series:{id}").into();
+                                    r.year = "".into();
                                     r.watched = false;
                                     r.listed = false;
                                     r.plays = false;
+                                    r.stars = "".into();
                                     m.push(r);
                                 }
+                                n = m.row_count();
                             }
                         }
                     }
                     let what = match kind.as_str() {
                         "people" => "people",
-                        "sets" => "collections",
+                        "sets" => "series",
                         _ => "films",
                     };
                     f.set_find_line(
-                        if q.is_empty() && kind == "people" {
-                            "Who people look up most on TMDB, today.".to_string()
-                        } else if q.is_empty() {
-                            format!("{} {what}, from TMDB's whole catalogue", fmt::grouped(total))
-                        } else if total == 0 {
+                        if n == 0 {
                             String::new()
+                        } else if q.is_empty() {
+                            let kinds: Vec<&str> = lw(|l| l.genres.clone()).iter().filter_map(|g| shape::GENRES.iter().find(|x| x.0 == g)).map(|x| x.1).collect();
+                            let from = f.get_find_from();
+                            let of = if kinds.is_empty() { "Films".to_string() } else { format!("{} films", kinds.join(" and ")) };
+                            let when = if from.is_empty() { String::new() } else { format!(" of the {from}s") };
+                            if f.get_find_sort() == "random" {
+                                format!("{of}{when}, picked at random from English Wikipedia's.")
+                            } else {
+                                format!("{of}{when}, the best known on English Wikipedia first.")
+                            }
                         } else {
-                            format!("{} {what} by that name", fmt::grouped(total))
+                            format!("{} on English Wikipedia that match these words", capital(&what))
                         }
                         .into(),
                     );
