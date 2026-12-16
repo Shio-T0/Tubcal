@@ -22,6 +22,7 @@ mod nav;
 mod news;
 mod player;
 mod pool;
+mod read;
 mod rich;
 mod saved;
 mod server;
@@ -67,6 +68,7 @@ fn start_server() {
                     settings::start();
                     news::start();
                     films::start();
+                    read::start();
                     ui().invoke_take_keys();
                     #[cfg(windows)]
                     update::start();
@@ -115,6 +117,7 @@ fn main() -> anyhow::Result<()> {
         tell_the_time();
         anime::minute();
         films::minute();
+        read::minute();
     });
 
     toast::init();
@@ -126,6 +129,7 @@ fn main() -> anyhow::Result<()> {
     saved::init();
     news::init();
     films::init();
+    read::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

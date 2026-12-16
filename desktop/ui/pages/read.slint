@@ -1,0 +1,457 @@
+// Read: manga, webtoons, light novels and web novels. The room opens on your
+// desk (where you stopped, what's new, your shelves by kind); Find looks
+// through the sites; Your list is your AniList list. A book's page reads like
+// a book's contents page.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Choice } from "../data.slint";
+import { Page, Band, BandShadow, Measure } from "../room.slint";
+import { Tap, Icon, Kicker, Pill, Button, ButtonKind, IconButton, Breathing, Trouble, Empty, SectionHead, SearchBox, Chip, Tabs, Rule, Keycap, GhostTiles } from "../widgets.slint";
+import { Read, ReadBook, ReadSource } from "../read/data.slint";
+import { SiteSeal, BookCover, BookGrid, GoingGrid, BookLine, ChapterLine, Through } from "../read/parts.slint";
+
+// ── the desk ────────────────────────────────────────────────────────────────
+
+component DeskView inherits Page {
+    if Read.going.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        SectionHead { title: "Where you stopped"; }
+        GoingGrid { items: Read.going; }
+    }
+    if Read.fresh.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        SectionHead { title: "New chapters"; note: Read.fresh.length; blurb: "Out since you last opened them."; }
+        BookGrid { items: Read.fresh; rows: 1; }
+    }
+    for s in Read.shelves: VerticalLayout {
+        spacing: Theme.s4;
+        SectionHead { title: s.title; note: s.note; }
+        BookGrid { items: s.books; }
+    }
+    if !Read.list-note.is-empty: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: start; padding-top: 2px; Icon { source: Icons.info; size: 15px; tint: Theme.ink-3; } }
+        Text { text: Read.list-note; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; }
+    }
+    if Read.going.length == 0 && Read.fresh.length == 0 && Read.shelves.length == 0 && !Read.busy: Empty {
+        icon: Icons.book-open;
+        title: "Nothing on your desk yet";
+        body: "Find something to read on MANGA Plus, WEBTOON, Royal Road, Archive of Our Own, Syosetu or Kakuyomu. A book you start stays here with your place in it." + (Read.linked ? "" : " Link AniList in Settings → Anime and your manga list appears here too.");
+        action: "Find something to read";
+        act => { Read.pick-view("find"); }
+    }
+    if Read.busy && Read.going.length == 0 && Read.shelves.length == 0: GhostTiles { count: 6; label: "Setting out your desk…"; }
+}
+
+// ── find ────────────────────────────────────────────────────────────────────
+
+component SourceTab inherits Tap {
+    in property <ReadSource> s;
+    in property <bool> on;
+    height: 34px;
+    width: lay.preferred-width;
+    clicked => { Read.pick-source(root.s.id); }
+    Rectangle {
+        border-radius: 17px;
+        background: root.on ? Theme.paper : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 0 : 1px;
+        border-color: Theme.rule-strong;
+        animate background { duration: Theme.quick; }
+    }
+    lay := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 14px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: seal.preferred-width;
+                height: 18px;
+                seal := Text {
+                    text: root.s.seal;
+                    font-family: Theme.display;
+                    font-size: 11px;
+                    color: root.on ? Theme.paper-ink-2 : Theme.ink-3;
+                }
+            }
+        }
+        Text {
+            text: root.s.name;
+            color: root.on ? Theme.paper-ink : Theme.ink-2;
+            font-size: Theme.t-small;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component FindView inherits Page {
+    property <int> focus-tick: Read.focus-search;
+    changed focus-tick => { box.focus-it(); }
+    VerticalLayout {
+        spacing: Theme.s4;
+        box := SearchBox {
+            big: true;
+            text <=> Read.query;
+            placeholder: "A title or an author, on every site";
+            hint-key: "/";
+            accepted(t) => { Read.search(t); }
+            escaped => { Read.clear-search(); }
+        }
+        if !Read.searching: HorizontalLayout {
+            spacing: 8px;
+            for s in Read.sources: SourceTab { s: s; on: s.id == Read.source; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if Read.searching: VerticalLayout {
+        spacing: Theme.s6;
+        if Read.found-busy && Read.results.length == 0: Breathing { label: "Looking on every site…"; }
+        for r in Read.results: VerticalLayout {
+            spacing: Theme.s3;
+            HorizontalLayout {
+                spacing: 10px;
+                Kicker { text: r.title.to-uppercase(); strong: true; vertical-alignment: center; }
+                Text { text: r.note; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            for b in r.books: BookLine { b: b; }
+        }
+        if !Read.found-busy && Read.results.length == 0: Empty {
+            icon: Icons.search;
+            title: "Nothing by that name";
+            body: "None of the sites found it. Japanese web novels are found best by their Japanese title.";
+        }
+        if !Read.hidden-note.is-empty: Text { text: Read.hidden-note; color: Theme.ink-4; font-size: Theme.t-tiny; }
+    }
+    if !Read.searching: VerticalLayout {
+        spacing: Theme.s4;
+        Text { text: Read.source-about; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        HorizontalLayout {
+            Rectangle {
+                width: tabs.preferred-width - 14px;
+                height: tabs.preferred-height;
+                tabs := Tabs {
+                    x: -14px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    options: Read.lists;
+                    current: Read.list;
+                    picked(k) => { Read.pick-list(k); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if Read.found-busy: Breathing { label: "Asking " + Read.source-name + "…"; }
+        }
+        if !Read.found-error.is-empty: Trouble { message: Read.found-error; action: "Try again"; act => { Read.pick-list(Read.list); } }
+        if Read.found.length > 0: BookGrid { items: Read.found; }
+        if Read.found-busy && Read.found.length == 0: GhostTiles { count: 6; }
+        if !Read.hidden-note.is-empty: Text { text: Read.hidden-note; color: Theme.ink-4; font-size: Theme.t-tiny; }
+    }
+}
+
+// ── your list ───────────────────────────────────────────────────────────────
+
+component ListView inherits Page {
+    if !Read.linked && !Read.list-busy: Empty {
+        icon: Icons.list;
+        title: "Your AniList list goes here";
+        body: "Link your AniList account in Settings → Anime. Your manga and novels are shown by shelf, and chapters you finish here move your progress on.";
+        action: "Link AniList";
+        act => { Read.link-account(); }
+    }
+    if Read.linked: VerticalLayout {
+        spacing: Theme.s5;
+        HorizontalLayout {
+            spacing: 8px;
+            for c in Read.list-shelves: Chip {
+                text: c.label;
+                count-text: c.note;
+                on: c.key == Read.shelf;
+                clicked => { Read.pick-shelf(c.key); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if !Read.listed-line.is-empty: Text { text: Read.listed-line; color: Theme.ink-3; font-size: Theme.t-small; }
+        if Read.listed.length > 0: BookGrid { items: Read.listed; }
+        if Read.listed.length == 0 && !Read.list-busy: Text { text: "Nothing on this shelf."; color: Theme.ink-3; }
+    }
+    if Read.list-busy && Read.listed.length == 0: GhostTiles { count: 6; label: "Asking AniList…"; }
+    if !Read.error.is-empty: Trouble { message: Read.error; action: "Try again"; act => { Read.refresh(); } }
+}
+
+export component ReadRoom inherits Rectangle {
+    band := Band {
+        y: 0;
+        width: parent.width;
+        kicker: "Read";
+        title: Read.view == "find" ? "Find something to read" : Read.view == "list" ? "Your list" : "Your desk";
+        line: Read.view == "desk" ? Read.desk-line : Read.view == "list" ? "Your manga and novels on AniList" : "Free to read, from the people who publish it";
+        views: Read.views;
+        current: Read.view;
+        busy: Read.busy ? "Looking for new chapters…" : "";
+        picked(k) => { Read.pick-view(k); }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.refresh-cw;
+                label: "Look again";
+                clicked => { Read.refresh(); }
+            }
+        }
+    }
+    Rectangle {
+        y: band.height;
+        height: parent.height - band.height;
+        if Read.view == "desk": DeskView { }
+        if Read.view == "find": FindView { }
+        if Read.view == "list": ListView { }
+        BandShadow { }
+    }
+}
+
+// ── a book's page ───────────────────────────────────────────────────────────
+
+component Tag inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+    width: t.preferred-width + 18px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    t := Text { text: root.text; color: Theme.ink-3; font-size: Theme.t-tiny; }
+}
+
+// Tags along a line, as many as fit.
+component Tags inherits Rectangle {
+    in property <[string]> tags;
+    height: 24px;
+    clip: true;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for t in root.tags: Tag { text: t; }
+    }
+}
+
+component ContentsHead inherits HorizontalLayout {
+    spacing: 12px;
+    Text {
+        text: "Contents";
+        font-family: Theme.display;
+        font-size: Theme.t-h2;
+        color: Theme.ink;
+        vertical-alignment: center;
+    }
+    Text {
+        text: Read.book.kind == "webtoon" ? (Read.chapter-count == 1 ? "1 episode" : "\{Read.chapter-count} episodes") : (Read.chapter-count == 1 ? "1 chapter" : "\{Read.chapter-count} chapters");
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    Button {
+        text: Read.newest-first ? "Newest first" : "Oldest first";
+        icon: Icons.list-ordered;
+        small: true;
+        kind: ButtonKind.quiet;
+        clicked => { Read.set-newest-first(!Read.newest-first); }
+    }
+    if Read.contents-pages > 1: HorizontalLayout {
+        spacing: 4px;
+        IconButton {
+            icon: Icons.chevron-left;
+            label: Read.book.kind == "webtoon" ? "Earlier episodes" : "Earlier chapters";
+            size: 30px;
+            icon-size: 15px;
+            active: Read.contents-page > 0;
+            tint: Read.contents-page > 0 ? Theme.ink-2 : Theme.ink-4;
+            clicked => { Read.contents-step(-1); }
+        }
+        Text {
+            text: "\{Read.contents-page + 1} of \{Read.contents-pages}";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: Icons.chevron-right;
+            label: Read.book.kind == "webtoon" ? "Later episodes" : "Later chapters";
+            size: 30px;
+            icon-size: 15px;
+            active: Read.contents-page < Read.contents-pages - 1;
+            tint: Read.contents-page < Read.contents-pages - 1 ? Theme.ink-2 : Theme.ink-4;
+            clicked => { Read.contents-step(1); }
+        }
+    }
+}
+
+export component BookPage inherits Page {
+    top: Theme.s7;
+    HorizontalLayout {
+        spacing: Theme.s7;
+        // the cover, and what you can do
+        VerticalLayout {
+            width: 220px;
+            spacing: Theme.s4;
+            alignment: start;
+            Rectangle {
+                height: 330px;
+                drop-shadow-blur: 22px;
+                drop-shadow-offset-y: 10px;
+                drop-shadow-color: Theme.shadow;
+                border-radius: 5px;
+                background: Theme.sunken;
+                BookCover { b: Read.book; radius: 5px; }
+            }
+            if Read.can-start: Button {
+                text: Read.start-label;
+                icon: Icons.book-open;
+                kind: ButtonKind.primary;
+                clicked => { Read.start(); }
+            }
+            if !Read.start-note.is-empty: Text {
+                text: Read.start-note;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+                if !Read.book.key.is-empty && !Read.book-url.is-empty: Button {
+                    text: Read.book.kept ? "On your desk" : "Keep on desk";
+                    icon: Read.book.kept ? Icons.check : Icons.plus;
+                    small: true;
+                    kind: ButtonKind.outline;
+                    on: Read.book.kept;
+                    clicked => { Read.toggle-keep(); }
+                }
+                IconButton {
+                    icon: Read.saved ? Icons.bookmark-fill : Icons.bookmark;
+                    label: Read.saved ? "Take off Saved" : "Save";
+                    on: Read.saved;
+                    clicked => { Read.toggle-save(); }
+                }
+                if !Read.book-url.is-empty: IconButton {
+                    icon: Icons.external-link;
+                    label: "Open on the site";
+                    clicked => { Read.open-site(); }
+                }
+            }
+        }
+        // what it is, and its contents
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 0;
+            HorizontalLayout {
+                spacing: 9px;
+                if !Read.book.seal.is-empty: SiteSeal { letters: Read.book.seal; size: 20px; }
+                Kicker {
+                    text: (Read.book.source.is-empty ? Read.book.kind-word : Read.book.source + "  ·  " + Read.book.kind-word).to-uppercase();
+                    strong: true;
+                    vertical-alignment: center;
+                }
+                if !Read.book-status.is-empty: Text { text: "· " + Read.book-status; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle { height: 14px; }
+            Text {
+                text: Read.book.title;
+                font-family: Theme.serif;
+                font-weight: 700;
+                font-size: Theme.t-h1;
+                color: Theme.ink;
+                wrap: word-wrap;
+            }
+            if !Read.book.native.is-empty && Read.book.native != Read.book.title: Text {
+                text: Read.book.native;
+                font-family: Theme.serif;
+                font-size: Theme.t-lead;
+                color: Theme.ink-3;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 10px; }
+            if !Read.book.author.is-empty: Text {
+                text: "by " + Read.book.author;
+                color: Theme.ink-2;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+            }
+            if !Read.book-stats.is-empty: Text {
+                text: Read.book-stats;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+            }
+            Rectangle { height: 18px; }
+            if Read.book-tags.length > 0: Tags { tags: Read.book-tags; }
+            Rectangle { height: 22px; }
+            if !Read.book-summary.is-empty: Text {
+                text: Read.book-summary;
+                font-family: Theme.serif;
+                font-size: Theme.t-lead;
+                color: Theme.ink-2;
+                wrap: word-wrap;
+            }
+            if !Read.book-note.is-empty: VerticalLayout {
+                padding-top: 18px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: start; padding-top: 2px; Icon { source: Icons.info; size: 15px; tint: Theme.ink-3; } }
+                    Text { text: Read.book-note; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+            // AniList
+            if !Read.anilist-line.is-empty: VerticalLayout {
+                padding-top: 18px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Icon { source: Read.anilist-state == "linked" ? Icons.check : Icons.list; size: 15px; tint: Read.anilist-state == "linked" ? Theme.moss : Theme.ink-3; } }
+                    Text { text: Read.anilist-line; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                    if Read.anilist-state == "linked": Button { text: "Not this one"; small: true; kind: ButtonKind.quiet; clicked => { Read.anilist-unlink(); } }
+                    if Read.anilist-state == "plan": Button { text: "Plan to read"; small: true; kind: ButtonKind.outline; clicked => { Read.anilist-plan(); } }
+                }
+            }
+            Rectangle { height: Theme.s6; }
+            if Read.book-state == "loading": Breathing { label: "Opening the book…"; }
+            if Read.book-state == "failed": Trouble { message: Read.book-error; action: Read.book-url.is-empty ? "" : "Open on the site"; act => { Read.open-site(); } }
+            // where an AniList title can be read
+            if Read.book-state == "ready" && Read.book-url.is-empty: VerticalLayout {
+                spacing: Theme.s3;
+                Text { text: "Where to read it"; font-family: Theme.display; font-size: Theme.t-h2; color: Theme.ink; }
+                if Read.elsewhere-busy: Breathing { label: "Looking on the sites…"; }
+                for b in Read.elsewhere: BookLine { b: b; }
+                if !Read.elsewhere-busy && Read.elsewhere.length == 0: Text {
+                    text: "None of the sites Tubcal reads has it under this title. Light novels are mostly sold as books; many began as web novels on Syosetu or Kakuyomu under another name.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            if Read.book-state == "ready" && !Read.book-url.is-empty: VerticalLayout {
+                spacing: 10px;
+                ContentsHead { }
+                Rule { }
+                if !Read.locked-note.is-empty: Text {
+                    text: Read.locked-note;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    for c[i] in Read.chapters: ChapterLine { c: c; first: i == 0; }
+                }
+                if Read.contents-pages > 1: HorizontalLayout {
+                    padding-top: 12px;
+                    alignment: center;
+                    spacing: 10px;
+                    Button { text: "Earlier"; icon: Icons.chevron-left; small: true; kind: ButtonKind.outline; visible: Read.contents-page > 0; clicked => { Read.contents-step(-1); } }
+                    Text { text: "\{Read.contents-page + 1} of \{Read.contents-pages}"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                    Button { text: "Later"; icon: Icons.chevron-right; small: true; kind: ButtonKind.outline; visible: Read.contents-page < Read.contents-pages - 1; clicked => { Read.contents-step(1); } }
+                }
+            }
+        }
+    }
+}

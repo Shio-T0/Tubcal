@@ -232,6 +232,9 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         // identified as Tubcal, since those hosts slow down anyone who isn't
         let b = if crate::films::wiki::is_picture_host(url) {
             crate::films::wiki::picture(url).map_err(|_| url.to_string())?
+        } else if crate::read::net::is_picture_host(url) {
+            // the Read room's covers: some sites want their own Referer
+            crate::read::net::picture(url).map_err(|_| url.to_string())?
         } else {
             api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?
         };

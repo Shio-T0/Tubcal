@@ -126,6 +126,7 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
             "s" => "saved",
             "n" => "news",
             "f" => "films",
+            "r" => "read",
             "," => "settings",
             _ => return false,
         };
@@ -149,8 +150,12 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
     if section == "films" && crate::films::key(text) {
         return true;
     }
+    if section == "read" && crate::read::key(text) {
+        return true;
+    }
     if section == "settings" {
-        if let Some(n) = text.parse::<usize>().ok().filter(|n| (1..=9).contains(n)) {
+        // 1–9, and 0 for the tenth
+        if let Some(n) = text.parse::<usize>().ok().filter(|n| (0..=9).contains(n)).map(|n| if n == 0 { 10 } else { n }) {
             crate::settings::open_nth(n);
             return true;
         }

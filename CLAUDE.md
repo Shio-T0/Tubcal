@@ -601,8 +601,8 @@ Python server for news. The server is used only for what every room shares: pict
   the room, so reading dims a story in place. One feed: its name isn't repeated on
   every line (`ONE_FEED`). Looks every `every` minutes while the app is open.
 - UI: `ui/pages/news.slint` (masthead with the 72-season calendar from `season.rs`,
-  front page, lists, the reader with its folded rail), Settings → News (`06`, Keys and
-  About moved to 07/08), the sidebar's FEEDS. Keys: j/k cursor (or next story in the
+  front page, lists, the reader with its folded rail), Settings → News (`06`), the
+  sidebar's FEEDS. Keys: j/k cursor (or next story in the
   reader), J/K part, Enter/o, m, s, A, u, r, 1/2, `g n`; reader: Space (then the next
   unread), o, c, y, l, +/−.
 - Tests: `cargo test --bin tubcal-desktop news::` (the live one: `news::live --
@@ -663,7 +663,7 @@ ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
     Pictures, Reception); the words are the article's (CC BY-SA, credited under it);
   - `people.rs`: a person's page, and the set pages (`film-set:<series|company|
     genre|about>:<Wikidata number>`);
-  - `prefs.rs`: Settings → Films (07; Keys and About are now 08 and 09).
+  - `prefs.rs`: Settings → Films (07).
   - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
 - `store.rs`: `state/films.json` holds your lists (watchlist, favourites, ratings:
   local only), the diary, resume places, folder matches and the room's choices. It
@@ -681,6 +681,70 @@ ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
   film: `p` play, `T` trailer (`t` stays the colours), `w` watchlist, `m` watched.
 - Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `wiki.rs`);
   the live ones (`lookup::live`, `lookup::live_calendar`) with `-- --ignored`.
+
+## The desktop app's Read room (`desktop/src/read/`)
+
+Manga, webtoons, light novels and web novels, read in the app. Like News and Films,
+its backend is Rust inside the app: it reads the sites itself. The Python server is
+used for pictures it has no door for (`/api/img`), Saved (kind `book`, platform
+`read`, ids `read:<book key>`) and AniList (`/api/anime/reading*`, `/anime/list`),
+since the token and AniList's 30-a-minute budget live there.
+- **Only legal, free sources** (the user's choice; no scanlation sites, as in Films):
+  MANGA Plus (Shueisha: the first chapters and the latest three of each title are
+  free; the rest need its paid membership), WEBTOON (Originals' free episodes, and
+  CANVAS), Royal Road, Archive of Our Own, Syosetu and Kakuyomu. Light novels proper
+  have no free source: they come in through AniList (NOVEL), and many began on Syosetu
+  or Kakuyomu, which "where to read it" searches.
+- `net.rs`: one ureq agent, https only, an honest User-Agent naming the repo, a pause
+  per host between requests (MANGA Plus 0.9 s, WEBTOON 0.7, Royal Road 1.2, AO3 5,
+  Syosetu and Kakuyomu 1; picture hosts unpaced), a host-wide pause on 429/503
+  (Retry-After; AO3's "bot servers overloaded" page becomes a sentence), and a disk
+  cache (`cache/read/`, `cached(key, ttl, …)`, stale copy when offline, 30 days).
+- One file per site (`mangaplus.rs` protobuf through `proto.rs`, a SESSION-TOKEN, pages
+  XOR-unscrambled with their key; `webtoon.rs` episode list page + the mobile JSON,
+  pictures want its Referer, episodes numbered in order since titles restart each
+  season; `royalroad.rs` `window.chapters`; `ao3.rs` the work's download page, one
+  request for every chapter; `narou.rs` the API + contents pages of 100;
+  `kakuyomu.rs` `__NEXT_DATA__`'s Apollo state). `source.rs` dispatches by key
+  (`mplus:`, `webtoon:` / `webtoon:c<no>` for CANVAS, `rr:`, `ao3:`, `narou:`,
+  `kakuyomu:`) and maps AniList's site links to keys (`key_of_url`).
+- `model.rs`: `Book`, `Chapter` (`locked`: listed but not free here), `Content` =
+  `Pages` or `Text` of `Block`s. `text.rs` turns a page into blocks (English through
+  News' `blocks.rs`; Japanese a block per line, blank lines kept, ruby as private-use
+  marks shown in brackets or left out by setting). Every character from a page is
+  escaped before it becomes Slint Markdown.
+- `store.rs`: `state/read.json` (0600): the books on your desk, your place in each
+  (chapter, page or fraction), the chapters read, the AniList entry matched (-1 = none).
+  It names what you read, so it never goes to the server. A private session keeps nothing.
+- `anilist.rs`: your MANGA/NOVEL lists (custom lists skipped), a title by id, search,
+  matching a site's book to an entry by its names (`best_match`; AniList's own site
+  links first), and `advance`: finishing a numbered chapter moves progress to it,
+  never back; Planning/Paused/Dropped become Current. Setting `sync` turns it off.
+- `pages.rs`: the reader's pictures, apart from `images.rs`: 36 decoded in memory,
+  files in `cache/read-pages/` for 14 days (a MANGA Plus page by its address without
+  the view token). A queued fetch for a chapter you've left is dropped (`chapter()`).
+- `mod.rs`: routes `read` (your desk: where you stopped, new chapters, shelves by
+  kind), `read-find` (a site's lists, or one search over every site), `read-list` (your
+  AniList list by shelf), `book:<key>` (a contents page, 100 chapters a page, opening
+  on your stretch; `book:anilist:<id>` for a title with no site: "where to read it"),
+  `reading:<key>:<chapter>` (the reader; chapter to chapter is `nav::replace`, so Back
+  goes to the contents). New chapters of the books on your desk are looked for every
+  `every` minutes.
+- The reader (`ui/pages/reader.slint`) covers the whole window, sidebar included. Its
+  bars hide 2.6 s after the mouse stops or a key is pressed. Pages: one or two side by
+  side (auto by the window's shape; the first page and wide pages alone), right to left
+  by default, click a half or the wheel to turn. A strip (webtoons): one column, only
+  the pictures within a few screens of the window are kept. Text: a column at 560/680/800
+  px, serif, Japanese without gaps between lines. Paper, sepia or night (auto follows
+  the app). A turn made while a chapter is still loading is ignored (it once marked the
+  chapter read and skipped it). The end card offers the next chapter on Space.
+- UI: `ui/pages/read.slint`, `ui/read/{data,parts}.slint`, Settings → Read (08; Keys
+  and About are now 09 and 10, `0` opens the tenth), the sidebar's READING. Keys: `g r`,
+  1–3, `/`, `r`; on a book Space/Enter reads on, `[ ]` the contents' pages, `s` save,
+  `o` the site; reading: Space, arrows (the book's way), j/k, d/u, `[ ]` chapters, `d`
+  spread, `R` direction, `+ -` text, `t` colour, `f` full screen, Esc.
+- Tests: `cargo test --bin tubcal-desktop read::` (the live ones, one per site, with
+  `-- --ignored`; AO3's can hit its rate limit).
 
 ## Tubcal for Windows (`desktop/windows/`)
 

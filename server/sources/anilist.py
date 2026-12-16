@@ -1165,12 +1165,197 @@ def user_lists(token):
     return items
 
 
+
+# ── reading (manga and novels) ───────────────────────────────────────────────
+#
+# The desktop app's Read room keeps your manga and novel list on AniList. These
+# are its three reads; writes go through save_list_entry like the anime's.
+
+_READ_MEDIA = """
+id
+idMal
+type
+format
+status
+title { romaji english native }
+synonyms
+coverImage { large extraLarge color }
+bannerImage
+chapters
+volumes
+genres
+averageScore
+popularity
+countryOfOrigin
+isAdult
+startDate { year month day }
+externalLinks { site url type language }
+"""
+
+
+def norm_read_media(m):
+    """AniList Media (a manga, a novel) → the flat shape the Read room reads."""
+    if not m:
+        return None
+    t = m.get("title") or {}
+    cover = m.get("coverImage") or {}
+    return {
+        "id": m.get("id"),
+        "id_mal": m.get("idMal"),
+        "format": m.get("format"),
+        "status": m.get("status"),
+        "title": t.get("english") or t.get("romaji") or t.get("native") or "Untitled",
+        "title_romaji": t.get("romaji"),
+        "title_native": t.get("native"),
+        "synonyms": [s for s in (m.get("synonyms") or []) if s],
+        "cover": cover.get("extraLarge") or cover.get("large"),
+        "color": cover.get("color"),
+        "banner": m.get("bannerImage"),
+        "description": m.get("description"),
+        "chapters": m.get("chapters"),
+        "volumes": m.get("volumes"),
+        "genres": m.get("genres") or [],
+        "score": m.get("averageScore"),
+        "popularity": m.get("popularity"),
+        "country": m.get("countryOfOrigin"),
+        "adult": bool(m.get("isAdult")),
+        "year": (m.get("startDate") or {}).get("year"),
+        "links": [
+            {"site": l.get("site"), "url": l.get("url"), "type": l.get("type"),
+             "language": l.get("language")}
+            for l in (m.get("externalLinks") or []) if l.get("url")
+        ],
+        "authors": [],
+        "entry": None,
+    }
+
+
+def _read_entry(e):
+    if not e:
+        return None
+    return {"id": e.get("id"), "status": e.get("status"), "progress": e.get("progress") or 0,
+            "volumes": e.get("progressVolumes") or 0, "score": e.get("score") or 0,
+            "updated_at": e.get("updatedAt"), "repeat": e.get("repeat") or 0}
+
+
+def reading_lists(token):
+    """The signed-in user's manga MediaListCollection (manga, one-shots and
+    novels alike: AniList keeps them on one list), grouped by list."""
+    vid = viewer(token)["id"]
+    query = (
+        "query ($userId:Int){ MediaListCollection(userId:$userId,type:MANGA){"
+        " lists { name isCustomList status entries {"
+        " id status score progress progressVolumes repeat updatedAt"
+        " media {" + _READ_MEDIA + "} } } } }"
+    )
+
+    def fetch():
+        d = _post(query, {"userId": vid}, token=token)
+        out = []
+        for lst in (d.get("MediaListCollection") or {}).get("lists", []):
+            if lst.get("isCustomList"):
+                continue  # the same entries again, under the user's own names
+            entries = []
+            for e in lst.get("entries", []):
+                m = norm_read_media(e.get("media"))
+                if not m:
+                    continue
+                m["entry"] = _read_entry(e)
+                entries.append(m)
+            out.append({"name": lst.get("name"), "status": lst.get("status"), "entries": entries})
+        return out
+
+    items, _ = cache.cached(f"anilist:reading:{vid}", config.TTL_ANILIST_LIST, fetch)
+    return items
+
+
+def reading_media(media_id, token=None):
+    """One manga or novel: its facts, who made it, where AniList says it's
+    published, what it was adapted from or into, and your list entry."""
+    query = (
+        "query ($id:Int){ Media(id:$id,type:MANGA){" + _READ_MEDIA
+        + " description(asHtml:false)"
+        " tags { name rank isMediaSpoiler }"
+        " staff(sort:[RELEVANCE,ID],perPage:6){ edges { role node { id name { full native } } } }"
+        " relations { edges { relationType node { id type format title { romaji english native }"
+        " coverImage { large } } } }"
+        " mediaListEntry { id status score progress progressVolumes repeat updatedAt }"
+        " } }"
+    )
+    key = f"anilist:media:{media_id}:read:{'auth' if token else 'anon'}:v1"
+
+    def fetch():
+        d = _post(query, {"id": media_id}, token=token)
+        m = d.get("Media")
+        out = norm_read_media(m)
+        if not out:
+            raise RuntimeError("AniList has no such title")
+        out["description"] = m.get("description")
+        out["tags"] = [t.get("name") for t in (m.get("tags") or [])
+                       if t.get("name") and not t.get("isMediaSpoiler") and (t.get("rank") or 0) >= 60][:12]
+        out["authors"] = [
+            {"name": ((e.get("node") or {}).get("name") or {}).get("full"), "role": e.get("role")}
+            for e in ((m.get("staff") or {}).get("edges") or [])
+            if ((e.get("node") or {}).get("name") or {}).get("full")
+        ]
+        out["relations"] = [
+            {"id": (e.get("node") or {}).get("id"), "relation": e.get("relationType"),
+             "type": (e.get("node") or {}).get("type"), "format": (e.get("node") or {}).get("format"),
+             "title": (((e.get("node") or {}).get("title") or {}).get("english")
+                       or ((e.get("node") or {}).get("title") or {}).get("romaji")),
+             "cover": ((e.get("node") or {}).get("coverImage") or {}).get("large")}
+            for e in ((m.get("relations") or {}).get("edges") or []) if (e.get("node") or {}).get("id")
+        ]
+        out["entry"] = _read_entry(m.get("mediaListEntry"))
+        return out
+
+    data, _ = cache.cached(key, config.TTL_ANILIST_MEDIA, fetch)
+    return data
+
+
+READ_FORMATS = ("MANGA", "NOVEL", "ONE_SHOT")
+
+
+def reading_search(q, fmt=None, page=1, per_page=20, token=None):
+    """Manga and novels by name (one format, or all three)."""
+    if fmt and fmt not in READ_FORMATS:
+        raise ValueError("format must be MANGA, NOVEL or ONE_SHOT")
+    args = ["type:MANGA", "search:$q", "sort:SEARCH_MATCH", "isAdult:false"]
+    decl = ["$q:String", "$page:Int", "$per:Int"]
+    variables = {"q": q, "page": page, "per": per_page}
+    if fmt:
+        args.append("format:$fmt")
+        decl.append("$fmt:MediaFormat")
+        variables["fmt"] = fmt
+    query = (
+        "query (" + ",".join(decl) + "){ Page(page:$page,perPage:$per){ pageInfo { hasNextPage }"
+        " media(" + ",".join(args) + "){" + _READ_MEDIA
+        + " mediaListEntry { id status score progress progressVolumes repeat updatedAt } } } }"
+    )
+    key = f"anilist:readsearch:{fmt or 'all'}:{page}:{per_page}:{'auth' if token else 'anon'}:" + q.strip().lower()
+
+    def fetch():
+        d = _post(query, variables, token=token)
+        pg = d.get("Page") or {}
+        items = []
+        for m in pg.get("media") or []:
+            out = norm_read_media(m)
+            if out:
+                out["entry"] = _read_entry(m.get("mediaListEntry"))
+                items.append(out)
+        return {"items": items, "has_next": bool((pg.get("pageInfo") or {}).get("hasNextPage"))}
+
+    data, _ = cache.cached(key, config.TTL_ANILIST_SEARCH, fetch)
+    return data
+
 # ── writes (mutations) ───────────────────────────────────────────────────────
 
 def _invalidate_user(token, media_id=None):
     """Drop the caches a write makes stale so the next read reflects it."""
     try:
-        cache.invalidate(f"anilist:lists:{viewer(token)['id']}")
+        vid = viewer(token)["id"]
+        cache.invalidate(f"anilist:lists:{vid}")
+        cache.invalidate(f"anilist:reading:{vid}")
     except Exception:
         pass
     if media_id is not None:
@@ -1208,7 +1393,8 @@ def advanced_score_list(scores, categories):
 
 def save_list_entry(token, media_id, *, status=None, progress=None, score=None,
                     repeat=None, notes=None, started_at=None, completed_at=None,
-                    private=None, hidden=None, custom_lists=None, advanced_scores=None):
+                    private=None, hidden=None, custom_lists=None, advanced_scores=None,
+                    progress_volumes=None):
     """Create/update the user's list entry for a media. Only sends the given fields.
 
     Returns the stored entry in the same normalized shape the detail page reads,
@@ -1233,6 +1419,9 @@ def save_list_entry(token, media_id, *, status=None, progress=None, score=None,
         decl.append("$status:MediaListStatus"); args.append("status:$status"); variables["status"] = status
     if progress is not None:
         decl.append("$progress:Int"); args.append("progress:$progress"); variables["progress"] = int(progress)
+    if progress_volumes is not None:
+        decl.append("$volumes:Int"); args.append("progressVolumes:$volumes")
+        variables["volumes"] = int(progress_volumes)
     if score is not None:
         decl.append("$score:Float"); args.append("score:$score"); variables["score"] = float(score)
     if repeat is not None:

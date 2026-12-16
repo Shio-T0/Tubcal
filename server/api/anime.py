@@ -250,7 +250,7 @@ def set_list():
         k: body[k]
         for k in ("status", "progress", "score", "repeat", "notes",
                   "started_at", "completed_at", "private", "hidden",
-                  "custom_lists", "advanced_scores")
+                  "custom_lists", "advanced_scores", "progress_volumes")
         if k in body
     }
     if not fields:
@@ -259,6 +259,30 @@ def set_list():
         return ok(anilist.save_list_entry(token, int(media_id), **fields))
     except Exception as e:
         return err(f"AniList update failed: {e}", 502)
+
+
+# ── reading: the desktop app's Read room keeps manga and novels on AniList ──
+
+@anime_bp.get("/reading")
+@authed("reading list")
+def reading(token):
+    return ok({"lists": anilist.reading_lists(token), "viewer": anilist.viewer(token)})
+
+
+@anime_bp.get("/reading/search")
+@guarded("search")
+def reading_search():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return err("q required")
+    fmt = (request.args.get("format") or "").upper() or None
+    return ok(anilist.reading_search(q, fmt, page=_page(), token=_token()))
+
+
+@anime_bp.get("/reading/<int:media_id>")
+@guarded("title")
+def reading_media(media_id):
+    return ok(anilist.reading_media(media_id, token=_token()))
 
 
 @anime_bp.delete("/list/<int:entry_id>")

@@ -6,6 +6,8 @@ import { Theme, ThemeChoice } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Choice, Nav, Prefs, Player, Videos, Anime, News, NewsFeed } from "../data.slint";
 import { FilmPrefs, Films } from "../films/data.slint";
+import { ReadPrefs, ReadSource } from "../read/data.slint";
+import { SiteSeal } from "../read/parts.slint";
 import { Seal } from "news.slint";
 import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
 
@@ -1689,9 +1691,158 @@ component Keys inherits Rectangle {
     KeyRow { x: parent.width / 2; width: parent.width / 2; keys: root.b; join: root.b-join; text: root.b-text; }
 }
 
-component KeysPage inherits Column {
+component ReadSettings inherits Column {
     Head {
         number: "08";
+        title: "Read";
+        blurb: "Manga, webtoons and novels from the publishers' and the authors' own sites. Tubcal reads them itself; your desk and where you stopped are kept on this computer.";
+    }
+    Group {
+        title: "MANGA";
+        Row {
+            first: true;
+            label: "Right to left";
+            hint: "The way a Japanese book turns. Off, pages go left to right, as most webcomics and Western books do.";
+            Switch {
+                on: ReadPrefs.rtl;
+                toggled(v) => { ReadPrefs.set-rtl(v); }
+            }
+        }
+        Row {
+            label: "Pages";
+            hint: "A wide page (a spread printed as one) is always shown alone, and so is the first.";
+            Select {
+                options: ReadPrefs.layout-options;
+                current: ReadPrefs.layout;
+                text: ReadPrefs.layout == "single" ? "One page at a time" : ReadPrefs.layout == "double" ? "Always two" : "Two when the window is wide";
+                picked(k) => { ReadPrefs.set-layout(k); }
+            }
+        }
+        Row {
+            label: "Webtoon width";
+            hint: "How wide a webtoon's strip is drawn. Never wider than the window.";
+            Segmented {
+                options: ReadPrefs.width-options;
+                current: ReadPrefs.webtoon-width;
+                picked(k) => { ReadPrefs.set-webtoon-width(k); }
+            }
+        }
+    }
+    Group {
+        title: "NOVELS";
+        Row {
+            first: true;
+            label: "Text size";
+            Segmented {
+                options: ReadPrefs.size-options;
+                current: "\{ReadPrefs.text-size}";
+                picked(k) => { ReadPrefs.set-text-size(k.to-float()); }
+            }
+        }
+        Row {
+            label: "Line length";
+            hint: "How wide the column of text is.";
+            Segmented {
+                options: ReadPrefs.measure-options;
+                current: "\{ReadPrefs.text-width}";
+                picked(k) => { ReadPrefs.set-text-width(k.to-float()); }
+            }
+        }
+        Row {
+            label: "A serif face";
+            hint: "Noto Serif, as a printed book. Off, the app's own sans.";
+            Switch {
+                on: ReadPrefs.serif;
+                toggled(v) => { ReadPrefs.set-serif(v); }
+            }
+        }
+        Row {
+            label: "Readings over kanji";
+            hint: "Japanese novels mark how some words are read (ruby). Tubcal can show the reading after the word, in brackets, or leave it out.";
+            Select {
+                options: ReadPrefs.ruby-options;
+                current: ReadPrefs.ruby;
+                text: ReadPrefs.ruby == "hide" ? "Left out" : "After the word";
+                picked(k) => { ReadPrefs.set-ruby(k); }
+            }
+        }
+    }
+    Group {
+        title: "THE PAGE";
+        Row {
+            first: true;
+            label: "Colour";
+            hint: "Like the app follows its day and evening colours. Sepia is warmer and softer than white.";
+            Segmented {
+                options: ReadPrefs.tone-options;
+                current: ReadPrefs.tone;
+                picked(k) => { ReadPrefs.set-tone(k); }
+            }
+        }
+    }
+    Group {
+        title: "ANILIST";
+        if ReadPrefs.linked != "linked": Row {
+            first: true;
+            label: "No AniList account linked";
+            hint: "With one, your manga and novel list shows in Read, and the chapters you finish move your progress there.";
+            Button {
+                text: "Link it in Anime";
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { ReadPrefs.link-account(); }
+            }
+        }
+        if ReadPrefs.linked == "linked": Row {
+            first: true;
+            label: "Move my progress on AniList";
+            hint: "When you finish a chapter here, your progress on AniList moves to it. It never goes back, and a title you planned or paused becomes one you're reading.";
+            Switch {
+                on: ReadPrefs.sync;
+                toggled(v) => { ReadPrefs.set-sync(v); }
+            }
+        }
+    }
+    Group {
+        title: "NEW CHAPTERS";
+        Row {
+            first: true;
+            label: "Look for new chapters";
+            hint: "Of the books on your desk, while Tubcal is open.";
+            Select {
+                options: ReadPrefs.every-options;
+                current: ReadPrefs.every;
+                text: ReadPrefs.every == "60" ? "Every hour" : ReadPrefs.every == "360" ? "Every six hours" : ReadPrefs.every == "1440" ? "Once a day" : ReadPrefs.every == "never" ? "Only when I ask" : "Every three hours";
+                picked(k) => { ReadPrefs.set-every(k); }
+            }
+        }
+    }
+    Group {
+        title: "THE SITES";
+        note: "Each is the publisher's own site or a site where authors post their own work. Tubcal asks each a few times a minute at most.";
+        for s[i] in ReadPrefs.sources: Row {
+            first: i == 0;
+            label: s.name;
+            hint: s.about;
+            Switch {
+                on: s.on;
+                toggled(v) => { ReadPrefs.set-source(s.id, v); }
+            }
+        }
+        Row {
+            label: "Works marked for adults";
+            hint: "AO3's Explicit works, and AniList's adult titles. Off, they're left out of lists and searches.";
+            Switch {
+                on: ReadPrefs.adult;
+                toggled(v) => { ReadPrefs.set-adult(v); }
+            }
+        }
+    }
+}
+
+component KeysPage inherits Column {
+    Head {
+        number: "09";
         title: "Keys";
         blurb: "Tubcal answers the keyboard as well as the mouse. While you type in a field, these keys type.";
     }
@@ -1719,7 +1870,8 @@ component KeysPage inherits Column {
             b: ["g", "f"]; b-text: "Films";
         }
         Keys {
-            a: ["g", "s"]; a-text: "Saved";
+            a: ["g", "r"]; a-text: "Read";
+            b: ["g", "s"]; b-text: "Saved";
         }
         Keys {
             a: ["1", "4"]; a-join: "–"; a-text: "The room's own pages";
@@ -1855,6 +2007,42 @@ component KeysPage inherits Column {
         }
     }
     Group {
+        title: "IN READ";
+        pad: 8px;
+        Keys {
+            a: ["1", "3"]; a-join: "–"; a-text: "Your desk, Find, your list";
+            b: ["/"]; b-text: "Search every site";
+        }
+        Keys {
+            a: ["Space"]; a-text: "On a book's page, read on";
+            b: ["[", "]"]; b-join: "/"; b-text: "The contents, a page back or on";
+        }
+    }
+    Group {
+        title: "WHILE YOU READ";
+        pad: 8px;
+        Keys {
+            a: ["Space"]; a-text: "A page on, or a screen down";
+            b: ["←", "→"]; b-join: "/"; b-text: "Pages, the way the book goes";
+        }
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "A little down, up";
+            b: ["[", "]"]; b-join: "/"; b-text: "The chapter before, after";
+        }
+        Keys {
+            a: ["d"]; a-text: "Two pages, or one";
+            b: ["R"]; b-text: "Right to left, or left to right";
+        }
+        Keys {
+            a: ["+", "-"]; a-join: "/"; a-text: "Text larger, smaller";
+            b: ["t"]; b-text: "Paper, sepia, night";
+        }
+        Keys {
+            a: ["f"]; a-text: "Full screen";
+            b: ["Esc"]; b-text: "Back to the contents";
+        }
+    }
+    Group {
         title: "IN THE ANIME, AND HERE";
         pad: 8px;
         Keys {
@@ -1892,7 +2080,7 @@ component Place inherits Row {
 
 component AboutPage inherits Column {
     Head {
-        number: "09";
+        number: "10";
         title: "About";
         blurb: "This copy of Tubcal, where it keeps your things, and its licence.";
     }
@@ -2224,6 +2412,14 @@ component Sections inherits Rectangle {
             rail: root.rail;
             state: "From Wikipedia" + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
         }
+        Section {
+            key: "read";
+            text: "Read";
+            number: "08";
+            icon: Icons.book-open;
+            rail: root.rail;
+            state: (ReadPrefs.rtl ? "Right to left" : "Left to right") + (ReadPrefs.linked == "linked" && ReadPrefs.sync ? " · AniList" : "");
+        }
         Rectangle { height: 14px; }
         if !root.rail: HorizontalLayout {
             padding-left: 24px;
@@ -2234,7 +2430,7 @@ component Sections inherits Rectangle {
         Section {
             key: "keys";
             text: "Keys";
-            number: "08";
+            number: "09";
             icon: Icons.keyboard;
             rail: root.rail;
             state: "What each key does";
@@ -2242,7 +2438,7 @@ component Sections inherits Rectangle {
         Section {
             key: "about";
             text: "About";
-            number: "09";
+            number: "10";
             icon: Icons.info;
             rail: root.rail;
             state: "Version " + Prefs.version;
@@ -2253,7 +2449,7 @@ component Sections inherits Rectangle {
             spacing: 6px;
             Keycap { text: "1"; }
             Text { text: "–"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
-            Keycap { text: "9"; }
+            Keycap { text: "0"; }
             Text { text: "a section"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
             Rectangle { width: 6px; }
             Keycap { text: "Esc"; }
@@ -2280,6 +2476,7 @@ export component SettingsRoom inherits Rectangle {
         if Prefs.reading.is-empty && Prefs.section == "anime": AnimePage { }
         if Prefs.reading.is-empty && Prefs.section == "news": NewsPage { }
         if Prefs.reading.is-empty && Prefs.section == "films": FilmsPage { }
+        if Prefs.reading.is-empty && Prefs.section == "read": ReadSettings { }
         if Prefs.reading.is-empty && Prefs.section == "keys": KeysPage { }
         if Prefs.reading.is-empty && Prefs.section == "about": AboutPage { }
     }

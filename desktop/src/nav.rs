@@ -5,7 +5,8 @@
 //! `user:<name>` (yours with no name), `saved`, `settings`, `settings:<section>`,
 //! `news`, `news-latest`, `feed:<id>`, `story:<id>`, `films`, `films-calendar`,
 //! `films-years`, `films-list` (`films-list:<shelf>`), `films-search`,
-//! `film:<Wikidata item number>`, `film-person:<id>`, `film-set:<kind>:<id>`. Moving between one room's own tabs
+//! `film:<Wikidata item number>`, `film-person:<id>`, `film-set:<kind>:<id>`, `read`,
+//! `read-find`, `read-list`, `book:<key>`, `reading:<key>:<chapter>`. Moving between one room's own tabs
 //! replaces the place you're at (a tab isn't a destination); anything else is a
 //! step Back can undo, and Back puts you where you'd scrolled to.
 
@@ -13,9 +14,9 @@ use crate::{Nav, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TABS: [&str; 19] = [
+const TABS: [&str; 22] = [
     "today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-browse", "anime-social", "settings", "news", "news-latest",
-    "films", "films-calendar", "films-years", "films-list", "films-search",
+    "films", "films-calendar", "films-years", "films-list", "films-search", "read", "read-find", "read-list",
 ];
 
 struct Entry {
@@ -37,6 +38,7 @@ fn section_of(page: &str) -> &'static str {
         "settings" => "settings",
         "news" | "news-latest" | "feed" | "story" => "news",
         "film" | "film-person" | "film-set" => "films",
+        "read" | "read-find" | "read-list" | "book" | "reading" => "read",
         p if p.starts_with("films") => "films",
         "title" | "character" | "person" | "studio" | "user" => "anime",
         p if p.starts_with("anime") => "anime",
@@ -110,6 +112,12 @@ fn show(route: &str, scroll: f32) {
     if section_of(page) != "news" && nav.get_section() == "news" {
         crate::news::left();
     }
+    if page != "reading" && nav.get_page() == "reading" {
+        crate::read::reader_left();
+    }
+    if section_of(page) != "read" && nav.get_section() == "read" {
+        crate::read::left();
+    }
     nav.set_page(page.into());
     nav.set_section(section_of(page).into());
     nav.set_can_back(STACK.with(|s| s.borrow().len() > 1));
@@ -130,6 +138,8 @@ fn dispatch(route: &str, again: bool) {
         crate::saved::show(again);
     } else if section_of(page_of(route)) == "news" {
         crate::news::show(route, again);
+    } else if section_of(page_of(route)) == "read" {
+        crate::read::show(route, again);
     } else if section_of(page_of(route)) == "films" {
         crate::films::show(route, again);
     } else if section_of(page_of(route)) == "anime" {

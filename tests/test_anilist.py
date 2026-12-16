@@ -685,3 +685,68 @@ def test_favourites_are_put_in_order_one_kind_at_a_time(monkeypatch):
     for bad in (("planet", [1]), ("anime", []), ("anime", [1, 1]), ("anime", [0])):
         with pytest.raises(ValueError):
             anilist.order_favourites("tok", *bad)
+
+
+# ── reading (the desktop app's Read room) ────────────────────────────────────
+
+_MANGA = {
+    "id": 105778, "idMal": 116778, "format": "MANGA", "status": "RELEASING",
+    "title": {"romaji": "Chainsaw Man", "english": None, "native": "チェンソーマン"},
+    "synonyms": ["CSM", ""], "coverImage": {"large": "l.jpg", "extraLarge": "xl.jpg", "color": "#e4a15d"},
+    "chapters": None, "volumes": None, "genres": ["Action"], "countryOfOrigin": "JP",
+    "isAdult": False, "startDate": {"year": 2018},
+    "externalLinks": [{"site": "MANGA Plus", "url": "https://mangaplus.shueisha.co.jp/titles/100037",
+                       "type": "STREAMING", "language": "English"}, {"site": "Nothing", "url": None}],
+}
+
+
+def test_reading_media_is_flat_and_keeps_where_to_read():
+    m = anilist.norm_read_media(_MANGA)
+    assert m["title"] == "Chainsaw Man" and m["title_native"] == "チェンソーマン"
+    assert m["cover"] == "xl.jpg" and m["synonyms"] == ["CSM"]
+    assert m["links"] == [{"site": "MANGA Plus", "url": "https://mangaplus.shueisha.co.jp/titles/100037",
+                           "type": "STREAMING", "language": "English"}]
+    assert anilist.norm_read_media(None) is None
+
+
+def test_reading_routes(client, monkeypatch):
+    from server.api import anime as anime_api
+    # the list is yours: no account, no list
+    assert client.get("/api/anime/reading").status_code == 401
+    assert client.get("/api/anime/reading/search").status_code == 400
+    assert client.get("/api/anime/reading/search?q=x&format=ANIME").status_code == 400
+    seen = {}
+
+    def fake_post(q, v=None, token=None):
+        seen["q"], seen["v"] = q, v
+        if "Page(" in q:
+            return {"Page": {"pageInfo": {"hasNextPage": True},
+                             "media": [dict(_MANGA, mediaListEntry={"id": 9, "status": "CURRENT", "progress": 12})]}}
+        return {"Media": dict(_MANGA, description="A devil.", tags=[{"name": "Gore", "rank": 90}],
+                              staff={"edges": [{"role": "Story & Art", "node": {"name": {"full": "Tatsuki Fujimoto"}}}]},
+                              relations={"edges": []}, mediaListEntry=None)}
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    monkeypatch.setattr(anime_api, "_token", lambda: None)
+    r = client.get("/api/anime/reading/search?q=chainsaw&format=manga").get_json()["data"]
+    assert r["has_next"] and r["items"][0]["entry"]["progress"] == 12
+    assert seen["v"]["fmt"] == "MANGA" and "type:MANGA" in seen["q"]
+    d = client.get("/api/anime/reading/105778").get_json()["data"]
+    assert d["authors"] == [{"name": "Tatsuki Fujimoto", "role": "Story & Art"}]
+    assert d["tags"] == ["Gore"] and d["entry"] is None
+
+
+def test_volumes_go_with_a_list_write(client, monkeypatch):
+    from server.api import anime as anime_api
+    monkeypatch.setattr(anime_api, "get_valid_token", lambda p: "tok")
+    monkeypatch.setattr(anilist, "viewer", lambda t: {"id": 1, "advanced_scoring": []})
+    seen = {}
+
+    def fake_post(q, v=None, token=None):
+        seen["q"], seen["v"] = q, v
+        return {"SaveMediaListEntry": {"id": 3, "status": "CURRENT", "progress": 40}}
+
+    monkeypatch.setattr(anilist, "_post", fake_post)
+    r = client.post("/api/anime/list", json={"media_id": 105778, "progress": 40, "progress_volumes": 4})
+    assert r.status_code == 200
+    assert seen["v"]["volumes"] == 4 and "progressVolumes:$volumes" in seen["q"]

@@ -71,9 +71,9 @@ fn with<T>(f: impl FnOnce(&mut Data) -> T) -> T {
 
 /// The kinds the web's Saved knows (saveable.js), and an anime episode, which
 /// the player here can keep.
-const KINDS: [&str; 27] = [
+const KINDS: [&str; 28] = [
     "video", "moment", "playlist", "ytchannel", "anime", "episode", "character", "staff", "studio", "thread", "story", "post", "subreddit", "repo",
-    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link", "film",
+    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link", "film", "book",
 ];
 
 fn kind_of(item: &Value) -> &'static str {
@@ -138,6 +138,7 @@ fn one_of(kind: &str) -> &'static str {
         "doc" => "Manual",
         "page" => "Page",
         "film" => "Film",
+        "book" => "Book",
         _ => "Link",
     }
 }
@@ -171,6 +172,7 @@ fn kicker_of(kind: &str) -> &'static str {
         "doc" => "A MANUAL",
         "page" => "A PAGE IN TUBCAL",
         "film" => "A FILM",
+        "book" => "A BOOK",
         _ => "A LINK",
     }
 }
@@ -206,7 +208,7 @@ fn shape_of(kind: &str, item: &Value) -> &'static str {
         return "letter";
     }
     match kind {
-        "anime" | "character" | "staff" | "film" => "poster",
+        "anime" | "character" | "staff" | "film" | "book" => "poster",
         "episode" => {
             if thumb == item.at("extra").s("cover") {
                 "poster"
@@ -927,6 +929,18 @@ fn entry(item: &Value) -> SavedEntry {
             facts.push(fact("Folder", item.s("source")));
         }
         "page" => open_label = "Open the page".into(),
+        "book" => {
+            open_label = "Open the book".into();
+            open_icon = "open";
+            facts.push(fact("Kind", match extra.s("book_kind") {
+                "manga" => "Manga",
+                "webtoon" => "Webtoon",
+                "novel" => "Light novel",
+                "webnovel" => "Web novel",
+                _ => "",
+            }.to_string()));
+            facts.push(fact("Site", extra.s("site").to_string()));
+        }
         "film" => {
             open_label = "Open the film".into();
             open_icon = "open";
@@ -1055,6 +1069,7 @@ fn open() {
         "thread" => crate::anime::open_thread(id),
         "article" if crate::news::open_saved(&item) => {}
         "film" if crate::films::open_saved(&item) => {}
+        "book" if crate::read::open_saved(&item) => {}
         "subreddit" => actions::open_web(&format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
         _ => match web_url(&item) {
             Some(u) => actions::open_web(&u),
