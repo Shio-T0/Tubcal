@@ -19,11 +19,16 @@ import { ReadRoom, BookPage } from "pages/read.slint";
 import { ReaderView } from "pages/reader.slint";
 import { Read } from "read/data.slint";
 import { BookCover } from "read/parts.slint";
+import { MailRoom, SourceSheet } from "pages/mail.slint";
+import { ComposeSheet } from "pages/compose.slint";
+import { Mail, Compose } from "mail/data.slint";
+import { BoxIcon } from "mail/parts.slint";
 
 export { Theme, ThemeChoice }
 export * from "data.slint";
 export { Film, FilmDay, FilmYear, FilmPerson, CreditLine, FilmFact, FilmSource, DiaryLine, DiaryMonth, FilmBar, WorkLine, WorkYear, FolderFile, Films, FilmView, FilmPersonView, SetView, FilmPrefs } from "films/data.slint";
 export { ReadBook, ReadChapter, ReadPage, ReadBlock, ReadShelf, ReadSource, Read, ReadPrefs } from "read/data.slint";
+export { MailBox, MailRow, MailFile, MailLetter, Recipient, Suggestion, MailAccountRow, Mail, Compose, MailPrefs } from "mail/data.slint";
 
 export global Side {
     in property <[Channel]> channels;
@@ -171,13 +176,20 @@ component Sidebar inherits Rectangle {
             clicked => { Nav.go("news"); }
         }
         Place {
+            text: "Mail";
+            icon: Icons.mail;
+            on: Nav.section == "mail";
+            note: Mail.unread > 0 ? "\{Mail.unread}" : "";
+            clicked => { Nav.go("mail"); }
+        }
+        Place {
             text: "Saved";
             icon: Icons.bookmark;
             on: Nav.section == "saved";
             clicked => { Nav.go("saved"); }
         }
         // your channels, for a quick jump
-        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Side.channels.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.channels.length > 0: VerticalLayout {
             padding-top: 22px;
             spacing: 2px;
             vertical-stretch: 1;
@@ -489,9 +501,124 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
-        if (Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0) || (Nav.section == "news" && News.feeds.length == 0) || (Nav.section == "films" && Films.side.length == 0) || (Nav.section == "read" && Read.side.length == 0): Rectangle { vertical-stretch: 1; }
+        // the boxes and your folders, in the mail
+        if Nav.section == "mail": VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead {
+                text: "MAILBOXES";
+                IconButton {
+                    icon: Icons.square-pen;
+                    label: "Write a mail (c)";
+                    size: 24px;
+                    icon-size: 14px;
+                    tint: Theme.ink-3;
+                    clicked => { Mail.compose(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    VerticalLayout {
+                        alignment: start;
+                        for b in Mail.boxes: bt := Tap {
+                            height: 34px;
+                            clicked => { Mail.go-box(b.key); }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                background: Mail.box == b.key ? Theme.panel : bt.hovered ? Theme.hover : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 11px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: BoxIcon.of(b.key); size: 16px; tint: Mail.box == b.key ? Theme.ink : Theme.ink-3; }
+                                }
+                                Text {
+                                    text: b.label;
+                                    color: Mail.box == b.key || bt.hovered ? Theme.ink : Theme.ink-2;
+                                    font-weight: Mail.box == b.key ? 600 : 400;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if b.count > 0 && b.loud: VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: b.count; tint: Theme.shu; fill: Theme.shu-soft; }
+                                }
+                                if b.count > 0 && !b.loud: Text {
+                                    text: b.count;
+                                    color: Theme.ink-4;
+                                    font-size: Theme.t-tiny;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        if Mail.folders.length > 0: Rectangle { height: 14px; }
+                        if Mail.folders.length > 0: SideHead { text: "FOLDERS"; }
+                        for f in Mail.folders: VerticalLayout {
+                            if !f.head.is-empty: HorizontalLayout {
+                                padding-left: 12px;
+                                height: 26px;
+                                Text {
+                                    text: f.head;
+                                    color: Theme.ink-4;
+                                    font-size: Theme.t-tiny;
+                                    vertical-alignment: bottom;
+                                    overflow: elide;
+                                }
+                            }
+                            if f.head.is-empty: ff := Tap {
+                                height: 32px;
+                                clicked => { Mail.go-box(f.key); }
+                                Rectangle {
+                                    border-radius: Theme.radius;
+                                    background: Mail.box == f.key ? Theme.panel : ff.hovered ? Theme.hover : transparent;
+                                }
+                                HorizontalLayout {
+                                    padding-left: 12px + f.depth * 14px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Icon { source: Icons.folder; size: 15px; tint: Theme.ink-4; }
+                                    }
+                                    Text {
+                                        text: f.label;
+                                        color: Mail.box == f.key || ff.hovered ? Theme.ink : Theme.ink-2;
+                                        font-weight: Mail.box == f.key ? 600 : 400;
+                                        font-size: Theme.t-small;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                    if f.count > 0: Text {
+                                        text: f.count;
+                                        color: Theme.ink-3;
+                                        font-size: Theme.t-tiny;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: 28px;
+                    background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+                }
+            }
+        }
+        if (Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0) || (Nav.section == "news" && News.feeds.length == 0) || (Nav.section == "films" && Films.side.length == 0) || (Nav.section == "read" && Read.side.length == 0): Rectangle { vertical-stretch: 1; }
         // a week of watching
-        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Side.week.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.week.length > 0: VerticalLayout {
             padding-top: 12px;
             padding-bottom: 12px;
             padding-left: 12px;
@@ -630,6 +757,9 @@ export component AppWindow inherits Window {
                 if Nav.page == "story": ReaderRoom { }
                 if Nav.section == "read" && Nav.page != "book" && Nav.page != "reading": ReadRoom { }
                 if Nav.page == "book": BookPage { }
+                if Nav.section == "mail": MailRoom { }
+                if Mail.source != "": SourceSheet { }
+                if Compose.open: ComposeSheet { }
             }
             if Player.active && !Player.expanded: Strip {
                 y: parent.height - self.height;

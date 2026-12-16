@@ -1,0 +1,747 @@
+// The composer: a sheet over the room. From, To (and Cc, Bcc) as chips with
+// the people you write to suggested, the subject, the words with a toolbar
+// that writes the formatting for you, a preview as the mail will arrive,
+// files and pictures, and Send (or later).
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice } from "../data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Pill, FocusRing, Scroller, Segmented, Select, Switch, ChoiceList, Keycap } from "../widgets.slint";
+import { Compose, Recipient } from "../mail/data.slint";
+import { MailPiece, FileTile } from "../mail/parts.slint";
+
+// A person in To, Cc or Bcc.
+component Person inherits Rectangle {
+    in property <Recipient> p;
+    callback remove();
+    height: 28px;
+    width: lay.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 14px;
+    background: root.p.ok ? Theme.sunken : Theme.shu-soft;
+    border-width: 1px;
+    border-color: root.p.ok ? Theme.rule : Theme.shu.transparentize(60%);
+    lay := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 3px;
+        spacing: 4px;
+        Text {
+            text: root.p.name;
+            color: root.p.ok ? Theme.ink : Theme.shu;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 240px;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.close;
+                label: "Take " + root.p.addr + " out";
+                size: 22px;
+                icon-size: 12px;
+                tint: Theme.ink-3;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// To, Cc or Bcc: the people chosen, and a field to type more into.
+component AddressField inherits Rectangle {
+    in property <string> label;
+    in property <string> field;
+    in property <[Recipient]> list;
+    out property <bool> focused: input.has-focus;
+    public function take-focus() { input.focus(); }
+    height: max(46px, row.preferred-height);
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    row := HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: root.label;
+            width: 54px;
+            height: 46px;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+        FlexboxLayout {
+            horizontal-stretch: 1;
+            padding-top: 9px;
+            padding-bottom: 9px;
+            spacing: 6px;
+            alignment: stretch;
+            for p[i] in root.list: Person {
+                p: p;
+                remove => { Compose.remove(root.field, i); }
+            }
+            Rectangle {
+                height: 28px;
+                min-width: 160px;
+                horizontal-stretch: 1;
+                if input.text.is-empty && root.list.length == 0 && !input.has-focus: Text {
+                    x: 2px;
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.field == "to" ? "Names or addresses" : "";
+                    color: Theme.ink-4;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                }
+                input := TextInput {
+                    x: 2px;
+                    width: parent.width - 2px;
+                    color: Theme.ink;
+                    font-size: Theme.t-body;
+                    vertical-alignment: center;
+                    single-line: true;
+                    selection-background-color: Theme.accent-soft;
+                    selection-foreground-color: Theme.ink;
+                    edited => {
+                        // focus given as the composer opened doesn't always
+                        // reach `changed has-focus`; typing here proves it
+                        Compose.focused = root.field;
+                        Compose.suggest-y = root.absolute-position.y + root.height;
+                        if (self.text.ends-with(",") || self.text.ends-with(";")) {
+                            if (Compose.take(root.field, self.text)) {
+                                self.text = "";
+                            }
+                        } else {
+                            Compose.typed(root.field, self.text);
+                        }
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            Compose.focused = root.field;
+                            Compose.suggest-y = root.absolute-position.y + root.height;
+                        } else if (Compose.focused == root.field) {
+                            Compose.focused = "";
+                        }
+                        if (!self.has-focus && !self.text.is-empty) {
+                            if (Compose.take(root.field, self.text)) {
+                                self.text = "";
+                            }
+                        }
+                    }
+                    key-pressed(e) => {
+                        if (e.text == Key.Return || (e.text == Key.Tab && !self.text.is-empty)) {
+                            if (Compose.suggestions.length > 0 && Compose.suggest-field == root.field && Compose.suggest-at >= 0) {
+                                Compose.pick-suggestion(Compose.suggest-at);
+                                self.text = "";
+                                return accept;
+                            }
+                            if (!self.text.is-empty && Compose.take(root.field, self.text)) {
+                                self.text = "";
+                                return accept;
+                            }
+                            return e.text == Key.Return ? accept : reject;
+                        }
+                        if (e.text == Key.Backspace && self.text.is-empty) {
+                            Compose.pop(root.field);
+                            return accept;
+                        }
+                        if (e.text == Key.DownArrow && Compose.suggestions.length > 0) {
+                            Compose.move-suggestion(1);
+                            return accept;
+                        }
+                        if (e.text == Key.UpArrow && Compose.suggestions.length > 0) {
+                            Compose.move-suggestion(-1);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+        }
+        @children
+    }
+}
+
+// A button of the toolbar.
+component Tool inherits Tap {
+    in property <image> icon;
+    in property <string> label;
+    callback act();
+    width: 32px;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.label;
+    clicked => { root.act(); }
+    changed hovered => {
+        Compose.hint = self.hovered ? root.label : Compose.hint == root.label ? "" : Compose.hint;
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.down ? Theme.press : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius; }
+    }
+    Icon { source: root.icon; size: 16px; tint: root.hovered ? Theme.ink : Theme.ink-2; }
+}
+
+component Gap inherits Rectangle {
+    width: 13px;
+    Rectangle { x: 6px; y: 9px; width: 1px; height: parent.height - 18px; background: Theme.rule; }
+}
+
+// The words: Markdown, which the toolbar writes for you.
+component Words inherits Rectangle {
+    public function take-focus() { input.focus(); }
+    out property <int> anchor: input.anchor-position-byte-offset;
+    out property <int> cursor: input.cursor-position-byte-offset;
+    property <int> tick: Compose.tick;
+    changed tick => {
+        input.set-selection-offsets(Compose.anchor, Compose.cursor);
+        input.focus();
+    }
+    fl := Flickable {
+        interactive: false;
+        content-height: max(self.height, input.preferred-height + 40px);
+        input := TextInput {
+            x: 28px;
+            y: 18px;
+            width: fl.width - 56px;
+            height: max(self.preferred-height, fl.height - 36px);
+            text <=> Compose.text;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: Theme.sans;
+            font-size: 15px;
+            color: Theme.ink;
+            selection-background-color: Theme.accent-soft;
+            selection-foreground-color: Theme.ink;
+            page-height: fl.height - 60px;
+            edited => { Compose.edited(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset); }
+            cursor-position-changed(p) => {
+                if (p.y + self.y + fl.content-y < 12px) {
+                    fl.content-y = min(0px, -(p.y + self.y - 12px));
+                } else if (p.y + self.y + 36px + fl.content-y > fl.height) {
+                    fl.content-y = max(fl.height - fl.content-height, -(p.y + self.y + 36px - fl.height));
+                }
+            }
+        }
+        if Compose.text == "": Text {
+            x: 30px;
+            y: 18px;
+            width: fl.width - 60px;
+            text: "Write here. **bold**, _italics_, > a quote, - a list: or use the buttons above.";
+            color: Theme.ink-4;
+            font-size: 15px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The mail as it will arrive.
+component Preview inherits Rectangle {
+    background: Theme.panel;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 28px;
+            padding-right: 20px;
+            height: 38px;
+            Kicker { text: Compose.plain ? "AS IT WILL ARRIVE · PLAIN TEXT" : "AS IT WILL ARRIVE"; vertical-alignment: center; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    padding-left: 28px;
+                    padding-right: 28px;
+                    padding-top: 6px;
+                    padding-bottom: 28px;
+                    spacing: 12px;
+                    for b in Compose.preview: MailPiece {
+                        b: b;
+                        body: 15px;
+                        measure: root.width - 56px;
+                        preview: true;
+                        link(u) => { Compose.preview-link(u); }
+                    }
+                    if Compose.preview.length == 0: Text {
+                        text: "Nothing written yet.";
+                        color: Theme.ink-4;
+                        font-size: Theme.t-small;
+                    }
+                }
+            }
+        }
+    }
+}
+
+global Later {
+    out property <[Choice]> options: [
+        { key: "tomorrow", label: "Tomorrow morning", note: "08:00" },
+        { key: "afternoon", label: Compose.afternoon, note: "13:00" },
+        { key: "monday", label: "Monday morning", note: "08:00" },
+    ];
+}
+
+export component ComposeSheet inherits Rectangle {
+    background: #00000059;
+    // the sheet keeps clicks to itself; outside it, nothing happens (no
+    // draft is lost to a stray click)
+    TouchArea { }
+    property <bool> both: Compose.view == "both";
+    property <length> w: min(root.width - 48px, root.both ? 1280px : 840px);
+    property <length> h: min(root.height - 40px, 900px);
+    property <int> focus-asked: Compose.focus-tick;
+    changed focus-asked => { root.place-cursor(); }
+    init => { root.place-cursor(); }
+    function place-cursor() {
+        if (Compose.focus-field == "to") {
+            to.take-focus();
+        } else if (Compose.view != "preview") {
+            words.take-focus();
+        }
+    }
+    sheet := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.w;
+        height: root.h;
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+        keys := FocusScope {
+            capture-key-pressed(e) => {
+                if (e.modifiers.control && !e.modifiers.alt) {
+                    if (e.text == Key.Return) { Compose.send(); return accept; }
+                    if (e.text == "b") { Compose.act("bold", words.anchor, words.cursor); return accept; }
+                    if (e.text == "i") { Compose.act("italic", words.anchor, words.cursor); return accept; }
+                    if (e.text == "k") { Compose.open-tray("link", words.anchor, words.cursor); return accept; }
+                    if (e.text == "z" && !e.modifiers.shift) { Compose.undo(); return accept; }
+                    if (e.text == "Z" || e.text == "y" || (e.text == "z" && e.modifiers.shift)) { Compose.redo(); return accept; }
+                    if (e.text == "s") { Compose.close(); return accept; }
+                }
+                reject
+            }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    if (Compose.tray != "") {
+                        Compose.tray = "";
+                    } else {
+                        Compose.close();
+                    }
+                    return accept;
+                }
+                reject
+            }
+            VerticalLayout {
+                // the top: what it is, how it's kept, close and throw away
+                HorizontalLayout {
+                    padding-left: 28px;
+                    padding-right: 14px;
+                    padding-top: 12px;
+                    height: 50px;
+                    spacing: 8px;
+                    Kicker { text: Compose.kicker; strong: true; vertical-alignment: center; }
+                    Text {
+                        text: Compose.status;
+                        color: Theme.ink-4;
+                        font-size: Theme.t-tiny;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        min-width: 0;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            options: [
+                                { key: "write", label: "Write" },
+                                { key: "both", label: "Side by side" },
+                                { key: "preview", label: "Preview" },
+                            ];
+                            current: Compose.view;
+                            picked(k) => { Compose.set-view(k); }
+                        }
+                    }
+                    Rectangle { width: 6px; }
+                    IconButton { icon: Icons.trash-2; label: "Throw the draft away"; clicked => { Compose.discard(); } }
+                    IconButton { icon: Icons.close; label: "Close, and keep it in Drafts (Esc)"; clicked => { Compose.close(); } }
+                }
+                // who it's from and to
+                VerticalLayout {
+                    padding-left: 28px;
+                    padding-right: 24px;
+                    if Compose.froms.length > 1: HorizontalLayout {
+                        height: 46px;
+                        spacing: 10px;
+                        Text { text: "From"; width: 54px; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Select {
+                                options: Compose.froms;
+                                current: Compose.from;
+                                text: Compose.from-label;
+                                heading: "SEND IT AS";
+                                picked(k) => { Compose.set-from(k); }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if Compose.froms.length > 1: Rectangle { height: 1px; background: Theme.rule; }
+                    to := AddressField {
+                        label: "To";
+                        field: "to";
+                        list: Compose.to;
+                        if !Compose.show-cc: Tap {
+                            width: 64px;
+                            height: 46px;
+                            clicked => { Compose.show-cc = true; }
+                            Text {
+                                text: "Cc  Bcc";
+                                color: parent.hovered ? Theme.ink : Theme.ink-3;
+                                font-size: Theme.t-small;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if Compose.show-cc: AddressField { label: "Cc"; field: "cc"; list: Compose.cc; }
+                    if Compose.show-cc: AddressField { label: "Bcc"; field: "bcc"; list: Compose.bcc; }
+                    Rectangle {
+                        height: 52px;
+                        if Compose.subject.is-empty: Text {
+                            x: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Subject";
+                            font-family: Theme.serif;
+                            font-size: 19px;
+                            color: Theme.ink-4;
+                            vertical-alignment: center;
+                        }
+                        subject := TextInput {
+                            x: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> Compose.subject;
+                            font-family: Theme.serif;
+                            font-size: 19px;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: Theme.accent-soft;
+                            selection-foreground-color: Theme.ink;
+                            edited => { Compose.subject-edited(self.text); }
+                            accepted => { words.take-focus(); }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                // the toolbar
+                HorizontalLayout {
+                    padding-left: 22px;
+                    padding-right: 18px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 2px;
+                    Tool { icon: Icons.bold; label: "Bold (Ctrl+B)"; act => { Compose.act("bold", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.italic; label: "Italics (Ctrl+I)"; act => { Compose.act("italic", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.strikethrough; label: "Struck through"; act => { Compose.act("strike", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.heading; label: "A heading"; act => { Compose.act("heading", words.anchor, words.cursor); } }
+                    Gap { }
+                    Tool { icon: Icons.list; label: "A list"; act => { Compose.act("list", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.list-ordered; label: "A numbered list"; act => { Compose.act("numbered", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.quote; label: "A quote"; act => { Compose.act("quote", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.code; label: "Code"; act => { Compose.act("code", words.anchor, words.cursor); } }
+                    Gap { }
+                    Tool { icon: Icons.link; label: "A link (Ctrl+K)"; act => { Compose.open-tray("link", words.anchor, words.cursor); } }
+                    Tool { icon: Icons.image; label: "A picture in the words"; act => { Compose.picture(); } }
+                    Tool { icon: Icons.paperclip; label: "Attach files"; act => { Compose.attach(); } }
+                    Gap { }
+                    Tool { icon: Icons.undo-2; label: "Undo (Ctrl+Z)"; act => { Compose.undo(); } }
+                    Tool { icon: Icons.redo-2; label: "Redo (Ctrl+Y)"; act => { Compose.redo(); } }
+                    Text {
+                        text: Compose.hint;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-tiny;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        min-width: 0;
+                    }
+                }
+                if Compose.tray == "link": Rectangle {
+                    height: 54px;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding-left: 28px;
+                        padding-right: 18px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 8px;
+                        Kicker { text: "LINK"; strong: true; vertical-alignment: center; }
+                        Rectangle {
+                            horizontal-stretch: 3;
+                            border-radius: Theme.radius-l;
+                            background: url.has-focus ? Theme.panel-2 : Theme.sunken;
+                            border-width: 1px;
+                            border-color: url.has-focus ? Theme.ink-3 : Theme.rule;
+                            url := TextInput {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                font-size: Theme.t-small;
+                                color: Theme.ink;
+                                vertical-alignment: center;
+                                single-line: true;
+                                init => { self.focus(); }
+                                accepted => { Compose.link(self.text, wds.text); }
+                            }
+                            if url.text.is-empty: Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: "https://… or an address";
+                                color: Theme.ink-4;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 2;
+                            border-radius: Theme.radius-l;
+                            background: wds.has-focus ? Theme.panel-2 : Theme.sunken;
+                            border-width: 1px;
+                            border-color: wds.has-focus ? Theme.ink-3 : Theme.rule;
+                            wds := TextInput {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                text: Compose.link-words;
+                                font-size: Theme.t-small;
+                                color: Theme.ink;
+                                vertical-alignment: center;
+                                single-line: true;
+                                accepted => { Compose.link(url.text, self.text); }
+                            }
+                            if wds.text.is-empty: Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: "The words (the address, if none)";
+                                color: Theme.ink-4;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Button { text: "Put it in"; small: true; kind: ButtonKind.soft; active: url.text != ""; clicked => { Compose.link(url.text, wds.text); } }
+                        IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 14px; clicked => { Compose.tray = ""; } }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                // the words, the preview, or both
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.panel-2;
+                    words := Words {
+                        x: 0;
+                        y: 0;
+                        width: Compose.view == "both" ? parent.width / 2 : Compose.view == "write" ? parent.width : 0px;
+                        height: parent.height;
+                        visible: Compose.view != "preview";
+                    }
+                    if Compose.view == "both": Rectangle { x: parent.width / 2; width: 1px; background: Theme.rule; }
+                    if Compose.view != "write": Preview {
+                        x: Compose.view == "both" ? parent.width / 2 + 1px : 0px;
+                        y: 0;
+                        width: Compose.view == "both" ? parent.width / 2 - 1px : parent.width;
+                        height: parent.height;
+                    }
+                }
+                // the mail it answers
+                if Compose.quoted: Rectangle {
+                    height: qlay.preferred-height;
+                    background: Theme.panel;
+                    Rectangle { height: 1px; background: Theme.rule; }
+                    qlay := VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 18px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            height: 30px;
+                            qt := Tap {
+                                horizontal-stretch: 1;
+                                clicked => { Compose.quote-open = !Compose.quote-open; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Icon { source: Compose.quote-open ? Icons.chevron-down : Icons.chevron-right; size: 14px; tint: Theme.ink-3; }
+                                    }
+                                    Text {
+                                        text: Compose.quote-intro;
+                                        color: qt.hovered ? Theme.ink-2 : Theme.ink-3;
+                                        font-size: Theme.t-small;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                        min-width: 0;
+                                    }
+                                }
+                            }
+                            Button { text: "Leave it out"; small: true; clicked => { Compose.drop-quote(); } }
+                        }
+                        if Compose.quote-open: Rectangle {
+                            height: min(180px, qtext.preferred-height + 8px);
+                            Scroller {
+                                width: parent.width;
+                                height: parent.height;
+                                VerticalLayout {
+                                    padding-left: 20px;
+                                    qtext := Text {
+                                        text: Compose.quote-text;
+                                        color: Theme.ink-3;
+                                        font-size: Theme.t-small;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // files
+                if Compose.files.length > 0: Rectangle {
+                    height: flay.preferred-height;
+                    background: Theme.panel;
+                    Rectangle { height: 1px; background: Theme.rule; }
+                    flay := VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 18px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 6px;
+                        FlexboxLayout {
+                            spacing: 8px;
+                            for f in Compose.files: FileTile {
+                                f: f;
+                                removable: true;
+                                remove => { Compose.remove-file(f.id); }
+                            }
+                        }
+                        if !Compose.size-note.is-empty: Text {
+                            text: Compose.size-note;
+                            color: Theme.ink-3;
+                            font-size: Theme.t-tiny;
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                // the foot: plain text, the signature, and Send
+                HorizontalLayout {
+                    padding-left: 28px;
+                    padding-right: 18px;
+                    height: 62px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Switch { on: Compose.plain; toggled(v) => { Compose.set-plain(v); } }
+                    }
+                    Text { text: "Plain text"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+                    if Compose.has-signature: Rectangle { width: 10px; }
+                    if Compose.has-signature: VerticalLayout {
+                        alignment: center;
+                        Switch { on: Compose.sign; toggled(v) => { Compose.set-sign(v); } }
+                    }
+                    if Compose.has-signature: Text { text: "Signature"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+                    Text {
+                        text: Compose.trouble;
+                        color: Theme.shu;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        min-width: 0;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            Button {
+                                text: "Later";
+                                icon: Icons.clock;
+                                clicked => { lp.show(); }
+                            }
+                            lp := PopupWindow {
+                                x: 0;
+                                y: -142px;
+                                width: 230px;
+                                ChoiceList {
+                                    width: 230px;
+                                    heading: "SEND IT";
+                                    options: Later.options;
+                                    picked(k) => {
+                                        lp.close();
+                                        Compose.send-at(k);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Send";
+                            icon: Icons.send;
+                            kind: ButtonKind.primary;
+                            busy: Compose.sending;
+                            clicked => { Compose.send(); }
+                        }
+                    }
+                }
+            }
+        }
+        // the people you write to, under the field you're typing in
+        if Compose.suggestions.length > 0 && Compose.focused != "" && Compose.suggest-field == Compose.focused: Rectangle {
+            x: 28px + 64px;
+            y: Compose.suggest-y - sheet.absolute-position.y + 2px;
+            width: 360px;
+            height: slay.preferred-height;
+            border-radius: Theme.radius-l;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #0000004d;
+            drop-shadow-offset-y: 6px;
+            slay := VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+                for s[i] in Compose.suggestions: Tap {
+                    height: 44px;
+                    clicked => { Compose.pick-suggestion(i); }
+                    Rectangle {
+                        border-radius: Theme.radius;
+                        background: i == Compose.suggest-at ? Theme.panel-2 : parent.hovered ? Theme.hover : transparent;
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            Text { text: s.name; color: Theme.ink; font-size: Theme.t-small; overflow: elide; min-width: 0; }
+                            Text { text: s.addr; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; min-width: 0; }
+                        }
+                        if !s.note.is-empty: Text { text: s.note; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}

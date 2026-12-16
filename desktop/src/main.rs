@@ -18,6 +18,7 @@ mod fmt;
 mod images;
 mod keys;
 mod local;
+mod mail;
 mod nav;
 mod news;
 mod player;
@@ -69,6 +70,7 @@ fn start_server() {
                     news::start();
                     films::start();
                     read::start();
+                    mail::start();
                     ui().invoke_take_keys();
                     #[cfg(windows)]
                     update::start();
@@ -118,6 +120,7 @@ fn main() -> anyhow::Result<()> {
         anime::minute();
         films::minute();
         read::minute();
+        mail::minute();
     });
 
     toast::init();
@@ -130,6 +133,7 @@ fn main() -> anyhow::Result<()> {
     news::init();
     films::init();
     read::init();
+    mail::init();
 
     let act = window.global::<Act>();
     act.on_play(|id| match store::item(&id) {

@@ -1027,7 +1027,7 @@ fn show_article(s: &store::Story, a: Article) {
     n.set_blocks(ModelRc::from(model));
 }
 
-fn block_row(b: &Block) -> NewsBlock {
+pub(crate) fn block_row(b: &Block) -> NewsBlock {
     let styled = |md: &str, plain: &str| slint::StyledText::from_markdown(md).unwrap_or_else(|_| slint::StyledText::from_plain_text(plain));
     match b {
         Block::Text { md, plain } => NewsBlock { kind: ss("text"), text: styled(md, plain), ..Default::default() },

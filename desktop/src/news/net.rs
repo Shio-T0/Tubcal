@@ -257,3 +257,14 @@ mod tests {
         assert!(web_address("feed.xml").is_none());
     }
 }
+
+/// A mail's one-click unsubscribe (RFC 8058): one POST to the address the
+/// mail named, only on the open internet. Returns the status.
+pub fn post_one_click(url: &str) -> Result<u16, String> {
+    let u = web_address(url).filter(|u| u.scheme() == "https").ok_or_else(|| "That unsubscribe address isn't a secure web address.".to_string())?;
+    match pages().post(u.as_str()).send_form([("List-Unsubscribe", "One-Click")]) {
+        Ok(r) => Ok(r.status().as_u16()),
+        Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => Err("That unsubscribe address isn't on the open internet.".into()),
+        Err(_) => Err("The sender's site didn't answer.".into()),
+    }
+}

@@ -10,7 +10,7 @@
 
 mod bio;
 mod browse;
-mod edit;
+pub(crate) mod edit;
 mod html;
 mod markup;
 mod md;

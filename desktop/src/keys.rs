@@ -26,6 +26,10 @@ pub fn handle(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         }
         return false;
     }
+    // the composer is open (over any room): its keys only
+    if ui().global::<crate::Compose>().get_open() {
+        return crate::mail::compose_key(text, ctrl);
+    }
     let pl = ui().global::<Player>();
     if pl.get_active() && pl.get_expanded() {
         return theatre(text, ctrl, shift);
@@ -127,6 +131,7 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
             "n" => "news",
             "f" => "films",
             "r" => "read",
+            "m" => "mail",
             "," => "settings",
             _ => return false,
         };
@@ -153,10 +158,17 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
     if section == "read" && crate::read::key(text) {
         return true;
     }
+    if section == "mail" && crate::mail::key(text, shift) {
+        return true;
+    }
     if section == "settings" {
-        // 1–9, and 0 for the tenth
+        // 1–9, 0 for the tenth and - for the eleventh
         if let Some(n) = text.parse::<usize>().ok().filter(|n| (0..=9).contains(n)).map(|n| if n == 0 { 10 } else { n }) {
             crate::settings::open_nth(n);
+            return true;
+        }
+        if text == "-" {
+            crate::settings::open_nth(11);
             return true;
         }
     }

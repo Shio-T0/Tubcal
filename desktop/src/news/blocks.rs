@@ -40,7 +40,7 @@ impl Block {
 
 /// Markdown's own characters, escaped. `=` too: a line of them would make the
 /// line above it a heading, which the reader doesn't draw.
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for c in s.chars() {
         if matches!(c, '\\' | '*' | '_' | '[' | ']' | '(' | ')' | '#' | '<' | '>' | '`' | '~' | '!' | '|' | '&' | '+' | '-' | '.' | '=' | '{' | '}' | ':' | '"' | '\'') {
@@ -51,7 +51,7 @@ fn esc(s: &str) -> String {
     out
 }
 
-fn link_target(url: &str) -> String {
+pub(crate) fn link_target(url: &str) -> String {
     url.chars()
         .map(|c| match c {
             ' ' => "%20".to_string(),
@@ -244,6 +244,73 @@ struct Walk {
     /// Inside a quote: paragraphs go to it.
     quote: Option<Vec<(String, String)>>,
     words: usize,
+    /// A mail's HTML, not a page's (see `from_mail`).
+    mail: Option<std::rc::Rc<MailOpts>>,
+    /// Where the earlier mail quoted under a reply starts.
+    fold_at: Option<usize>,
+}
+
+/// How a mail's HTML is read: pictures sent inside it (`cid:`) by the
+/// address the app draws them from.
+#[derive(Default)]
+pub struct MailOpts {
+    pub cids: std::collections::HashMap<String, String>,
+}
+
+/// A mail's own words hide some things from view (a preview line for the
+/// inbox, Outlook-only parts): they stay hidden.
+fn hidden_in_mail(node: &NodeRef) -> bool {
+    let Some(style) = node.attr("style") else { return node.has_attr("hidden") };
+    let s: String = style.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    s.contains("display:none") || s.contains("mso-hide:all") || s.contains("visibility:hidden") || (s.contains("max-height:0") && s.contains("overflow:hidden"))
+}
+
+/// Where a reply's mailer put the mail it answers: Gmail, Apple Mail and
+/// Thunderbird (`blockquote type=cite`), Outlook, Yahoo.
+fn starts_earlier_mail(node: &NodeRef, name: &str) -> bool {
+    let class = node.attr("class").map(|c| c.to_ascii_lowercase()).unwrap_or_default();
+    let id = node.attr("id").map(|c| c.to_ascii_lowercase()).unwrap_or_default();
+    class.split_whitespace().any(|c| c == "gmail_quote" || c == "yahoo_quoted" || c == "moz-cite-prefix" || c == "protonmail_quote")
+        || id == "divrplyfwdmsg"
+        || id == "appendonsend"
+        || (name == "blockquote" && node.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("cite")) && nothing_after(node))
+}
+
+/// No words after a node (in its parent, or the parent's): a quote someone
+/// answered between the lines isn't folded away.
+fn nothing_after(node: &NodeRef) -> bool {
+    let quiet = |n: &NodeRef| {
+        let mut next = n.next_sibling();
+        while let Some(x) = next {
+            if !x.text().trim().is_empty() {
+                return false;
+            }
+            next = x.next_sibling();
+        }
+        true
+    };
+    quiet(node) && node.parent().is_none_or(|p| quiet(&p))
+}
+
+/// A picture in a mail: one sent inside it, or one on the web (which the
+/// reader shows only when you let it).
+fn mail_picture(img: &NodeRef, opts: &MailOpts) -> Option<String> {
+    let small = |a: &str| img.attr(a).and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok()).is_some_and(|n| n < 40);
+    if small("width") || small("height") || hidden_in_mail(img) {
+        return None;
+    }
+    let src = img.attr("src")?.trim().to_string();
+    if let Some(cid) = src.strip_prefix("cid:").or_else(|| src.strip_prefix("CID:")) {
+        let cid = cid.trim().trim_matches(['<', '>']);
+        return opts.cids.get(cid).cloned();
+    }
+    let u = url::Url::parse(&src).ok()?;
+    matches!(u.scheme(), "http" | "https").then(|| u.to_string())
+}
+
+fn mail_link(href: &str) -> Option<String> {
+    let u = url::Url::parse(href.trim()).ok()?;
+    matches!(u.scheme(), "http" | "https" | "mailto").then(|| u.to_string())
 }
 
 const MAX_BLOCKS: usize = 900;
@@ -341,7 +408,11 @@ impl Walk {
     fn picture(&mut self, node: &NodeRef, caption: String) {
         let img = if node.node_name().as_deref() == Some("img") { Some(node.clone()) } else { sel(&node, "img").nodes().first().cloned() };
         let Some(img) = img else { return };
-        if let Some(url) = picture_of(&img, &self.base) {
+        let found = match &self.mail {
+            Some(opts) => mail_picture(&img, opts),
+            None => picture_of(&img, &self.base),
+        };
+        if let Some(url) = found {
             if !self.blocks.iter().any(|b| matches!(b, Block::Picture { url: u, .. } if *u == url)) {
                 self.add(Block::Picture { url, caption });
             }
@@ -366,6 +437,28 @@ impl Walk {
             return;
         }
         let name = node.node_name().map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+        if self.mail.is_some() {
+            if hidden_in_mail(node) {
+                return;
+            }
+            if self.fold_at.is_none() && self.quote.is_none() && starts_earlier_mail(node, &name) {
+                self.flush();
+                self.fold_at = Some(self.blocks.len());
+            }
+            // a mail's tables are mostly its layout: their cells are blocks
+            if matches!(name.as_str(), "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "caption") {
+                self.flush();
+                self.inline_blocks(node, style, depth);
+                self.flush();
+                return;
+            }
+            if name == "table" && !sel(&node, "th").exists() || name == "table" && sel(&node, "table").exists() {
+                self.flush();
+                self.inline_blocks(node, style, depth);
+                self.flush();
+                return;
+            }
+        }
         match name.as_str() {
             "script" | "style" | "noscript" | "template" | "svg" | "math" | "form" | "button" | "input" | "select" | "textarea" | "nav" | "canvas" | "audio" | "video" | "object" | "embed" | "head" | "title" | "meta" | "link" => {}
             "br" => self.line.brk(),
@@ -374,7 +467,10 @@ impl Walk {
             "s" | "del" | "strike" => self.inline(node, &Style { strike: true, ..style.clone() }, depth),
             "code" | "kbd" | "samp" | "tt" => self.line.push(&node.text(), &Style { code: true, ..style.clone() }),
             "a" => {
-                let target = node.attr("href").and_then(|h| super::feeds::absolute(&h, &self.base));
+                let target = match &self.mail {
+                    Some(_) => node.attr("href").and_then(|h| mail_link(&h)),
+                    None => node.attr("href").and_then(|h| super::feeds::absolute(&h, &self.base)),
+                };
                 let mut st = style.clone();
                 if target.is_some() && style.link.is_none() {
                     st.link = target;
@@ -535,7 +631,7 @@ impl Walk {
                     line.push(&child.text(), &Style::default());
                 } else if child.is_element() {
                     // the item's words, with their links and styles
-                    let mut w = Walk { base: self.base.clone(), blocks: Vec::new(), line: std::mem::take(&mut line), quote: None, words: 0 };
+                    let mut w = Walk { base: self.base.clone(), blocks: Vec::new(), line: std::mem::take(&mut line), quote: None, words: 0, mail: self.mail.clone(), fold_at: None };
                     if matches!(cname.as_str(), "p" | "div") {
                         w.inline(&child, &Style::default(), depth + 1);
                         w.line.push(" ", &Style::default());
@@ -561,7 +657,7 @@ impl Walk {
 
 /// The blocks of an article's HTML (a node of a page already parsed).
 pub fn from_node(root: &NodeRef, base: &str) -> Vec<Block> {
-    let mut w = Walk { base: base.to_string(), blocks: Vec::new(), line: Line::default(), quote: None, words: 0 };
+    let mut w = Walk { base: base.to_string(), blocks: Vec::new(), line: Line::default(), quote: None, words: 0, mail: None, fold_at: None };
     w.element(root, &Style::default(), 0);
     w.flush();
     tidy(w.blocks)
@@ -575,6 +671,24 @@ pub fn from_html(html: &str, base: &str) -> Vec<Block> {
         Some(n) => from_node(n, base),
         None => Vec::new(),
     }
+}
+
+/// The blocks of a mail's HTML, and apart from them the earlier mail a reply
+/// quotes (shown only when asked for).
+pub fn from_mail(html: &str, opts: MailOpts) -> (Vec<Block>, Vec<Block>) {
+    let doc = dom_query::Document::from(html);
+    let root = doc.select("body");
+    let root = if root.exists() { root } else { doc.select("html") };
+    let Some(n) = root.nodes().first().cloned() else { return (Vec::new(), Vec::new()) };
+    let mut w = Walk { base: String::new(), blocks: Vec::new(), line: Line::default(), quote: None, words: 0, mail: Some(std::rc::Rc::new(opts)), fold_at: None };
+    w.element(&n, &Style::default(), 0);
+    w.flush();
+    let mut all = w.blocks;
+    let earlier = match w.fold_at {
+        Some(at) if at < all.len() => all.split_off(at),
+        _ => Vec::new(),
+    };
+    (tidy(all), tidy(earlier))
 }
 
 /// No rule first or last, no two together, no heading at the very end, and
@@ -657,6 +771,24 @@ let y = 2;</pre><figure><img src="/p.jpg" width="900"><figcaption>A caption</fig
         assert!(matches!(&b[4], Block::Video { id } if id == "dQw4w9WgXcQ"));
         assert!(matches!(&b[5], Block::Head { level: 2, text } if text == "Heading"));
         assert_eq!(b.len(), 7);
+    }
+
+    #[test]
+    fn mail_layout_tables_hidden_bits_and_quotes() {
+        let mut opts = MailOpts::default();
+        opts.cids.insert("logo@x".into(), "mail-part:1/2".into());
+        let html = r#"<html><head><style>p{}</style></head><body>
+<span style="display: none; max-height:0">Preview text for the inbox</span>
+<table role="presentation"><tr><td><img src="cid:logo@x" width="200"></td></tr>
+<tr><td><p>Hello <a href="mailto:anna@example.org">Anna</a>,</p><p>See <a href="https://example.org/a">this</a>.</p></td><td><img src="https://track.example/p.gif" width="1" height="1"></td></tr></table>
+<div class="gmail_quote"><div>On Monday, Ben wrote:</div><blockquote type="cite"><p>Earlier words</p></blockquote></div></body></html>"#;
+        let (b, earlier) = from_mail(html, opts);
+        assert!(matches!(&b[0], Block::Picture { url, .. } if url == "mail-part:1/2"), "{b:?}");
+        assert!(matches!(&b[1], Block::Text { md, .. } if md.contains("[Anna](mailto:anna@example.org)")), "{b:?}");
+        assert!(matches!(&b[2], Block::Text { plain, .. } if plain == "See this."), "{b:?}");
+        assert_eq!(b.len(), 3, "{b:?}");
+        assert!(!b.iter().any(|x| matches!(x, Block::Text { plain, .. } if plain.contains("Preview"))));
+        assert!(earlier.iter().any(|x| matches!(x, Block::Quote { plain, .. } if plain == "Earlier words")), "{earlier:?}");
     }
 
     #[test]

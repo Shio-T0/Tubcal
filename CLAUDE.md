@@ -738,13 +738,72 @@ since the token and AniList's 30-a-minute budget live there.
   px, serif, Japanese without gaps between lines. Paper, sepia or night (auto follows
   the app). A turn made while a chapter is still loading is ignored (it once marked the
   chapter read and skipped it). The end card offers the next chapter on Space.
-- UI: `ui/pages/read.slint`, `ui/read/{data,parts}.slint`, Settings → Read (08; Keys
-  and About are now 09 and 10, `0` opens the tenth), the sidebar's READING. Keys: `g r`,
+- UI: `ui/pages/read.slint`, `ui/read/{data,parts}.slint`, Settings → Read (08; Mail
+  is 09, Keys and About 10 and 11: `0` opens the tenth, `-` the eleventh), the sidebar's READING. Keys: `g r`,
   1–3, `/`, `r`; on a book Space/Enter reads on, `[ ]` the contents' pages, `s` save,
   `o` the site; reading: Space, arrows (the book's way), j/k, d/u, `[ ]` chapters, `d`
   spread, `R` direction, `+ -` text, `t` colour, `f` full screen, Esc.
 - Tests: `cargo test --bin tubcal-desktop read::` (the live ones, one per site, with
   `-- --ignored`; AO3's can hit its rate limit).
+
+## The desktop app's Mail room (`desktop/src/mail/`)
+
+Your mail accounts, read and written in the app: Proton Mail (through Proton Mail
+Bridge on this computer), Gmail (an app password), Outlook and Hotmail (OAuth), and any
+IMAP server. Like News, Films and Read, its backend is Rust inside the app: it talks to
+the mail servers itself and never sends mail through the Python server, which is asked
+only for remote pictures you let a mail load (`/api/img`).
+- `account.rs`: `state/mail/accounts.json` (0600, folder 0700): kind, IMAP and SMTP
+  servers (`Security` tls/starttls/none; none only to a server on this computer),
+  login, aliases, signature, sent copy, certificate pins. Built-in presets by domain
+  (no ISPDB lookups). `secret.rs`: passwords and OAuth tokens apart from it (Windows
+  Credential Manager; Linux `secret-tool` when a Secret Service answers, else
+  `state/mail/secrets.json` 0600; Settings says which).
+- `net.rs`: TCP + rustls with webpki roots. Only a loopback server (Bridge's own
+  certificate) may be trusted by its SHA-256 once (`Trouble::Certificate{local}`;
+  Settings shows the fingerprint and "Trust this certificate"). `oauth.rs`: Microsoft
+  sign-in through the browser, PKCE, answered on `http://localhost:<port>`; the user
+  registers an app of their own once (Entra, personal accounts, platform "Mobile and
+  desktop" with `http://localhost`) and gives its client ID.
+- `store.rs`: `state/mail/mail.db` (SQLite, WAL, a connection per thread; FTS5
+  `search`, contentless): messages, bodies kept for Settings' window ("Keep a copy
+  of"), folders, contacts (the people you write to, for suggestions), senders (pile
+  and pictures choices), snoozes (local only), the outbox, local drafts.
+- `work.rs`: per account a look thread (folders every 6 h; syncs `imap::kept` folders:
+  role folders, your own folders except Gmail labels and Proton's `Labels/…`, which
+  are kept once opened lately), a hands thread (bodies, flags, moves, deletes,
+  appends) and a listener (IDLE on the inbox); one outbox thread for all accounts
+  (undo-send pause, send later, retries on network trouble, sent copy appended unless
+  the provider keeps one; `Event::Answered` marks the answered mail only once sent).
+- `parse.rs`: headers, conversations (References/In-Reply-To, else subject), piles by
+  the mail's own headers (`pile`: People, Newsletters = List-Id/List-Unsubscribe/bulk,
+  Notifications = Auto-Submitted/noreply; no AI), the words through News' `blocks.rs`
+  (`from_mail`: remote pictures held as `held` blocks, `cid:` pictures from the mail's
+  parts as `mail-part:<row>:<part>`, read by `images.rs` via `mail::picture_bytes`),
+  signatures and quoted mail folded, invitations (`.ics`).
+- `mod.rs`: the room (three panes; two below 980 px), boxes (inbox of every account
+  as one, starred, snoozed, drafts, sent, outbox, archive, spam, bin, your folders),
+  search over every folder but spam and the bin, actions with Undo, snooze (choices
+  worded by the clock), one-click unsubscribe (RFC 8058 POST through News'
+  public-only agent, else a mailto sent for you, else the browser), files (saved with
+  the file chooser; ones that can run code are saved, never opened), notices
+  (`notify-send`, not while you're in the room). `writer.rs` + `compose.rs`: the
+  composer (chips with suggestions, Markdown from the toolbar, Write / Side by side /
+  Preview, pictures inline, files, signature and plain-text switches, "attached"
+  without a file warns once, drafts kept locally as you type and on the server's
+  Drafts on close; a reply nothing was typed into isn't kept). `prefs.rs`: Settings →
+  Mail (09).
+- UI: `ui/pages/mail.slint`, `ui/pages/compose.slint`, `ui/mail/{data,parts}.slint`,
+  the sidebar's MAILBOXES and FOLDERS. Keys: `g m`; j/k, Enter, Esc, c, r, a, f, e,
+  #, !, s, U, z, v, x/X, /, 1–3 piles, R, Space, +/−, G; Ctrl+Enter sends.
+- Tests: `cargo test --bin tubcal-desktop mail::`. Live: a GreenMail container,
+  `docker run -d --rm --name tubcal-mailtest --network host -e GREENMAIL_OPTS='-Dgreenmail.setup.test.all
+  -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.users=me:secret@tubcal.test,anna:secret@tubcal.test
+  -Dgreenmail.users.login=email' greenmail/standalone:2.1.3` (SMTP 3025, IMAP 3143,
+  SMTPS 3465, IMAPS 3993 with a self-signed certificate for the trust flow; no
+  STARTTLS, no SPECIAL-USE), an `accounts.json` and `secrets.json` in a scratch
+  `XDG_STATE_HOME`, mail seeded with Python's smtplib/imaplib. Never test against a
+  real account.
 
 ## Tubcal for Windows (`desktop/windows/`)
 

@@ -14,9 +14,9 @@ use crate::{Nav, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
-const TABS: [&str; 22] = [
+const TABS: [&str; 23] = [
     "today", "latest", "live", "history", "search", "anime", "anime-week", "anime-season", "anime-list", "anime-browse", "anime-social", "settings", "news", "news-latest",
-    "films", "films-calendar", "films-years", "films-list", "films-search", "read", "read-find", "read-list",
+    "films", "films-calendar", "films-years", "films-list", "films-search", "read", "read-find", "read-list", "mail",
 ];
 
 struct Entry {
@@ -36,6 +36,7 @@ fn section_of(page: &str) -> &'static str {
     match page {
         "saved" => "saved",
         "settings" => "settings",
+        "mail" => "mail",
         "news" | "news-latest" | "feed" | "story" => "news",
         "film" | "film-person" | "film-set" => "films",
         "read" | "read-find" | "read-list" | "book" | "reading" => "read",
@@ -118,6 +119,9 @@ fn show(route: &str, scroll: f32) {
     if section_of(page) != "read" && nav.get_section() == "read" {
         crate::read::left();
     }
+    if section_of(page) != "mail" && nav.get_section() == "mail" {
+        crate::mail::left();
+    }
     nav.set_page(page.into());
     nav.set_section(section_of(page).into());
     nav.set_can_back(STACK.with(|s| s.borrow().len() > 1));
@@ -136,6 +140,8 @@ fn dispatch(route: &str, again: bool) {
         crate::settings::show(route);
     } else if page_of(route) == "saved" {
         crate::saved::show(again);
+    } else if section_of(page_of(route)) == "mail" {
+        crate::mail::show(route, again);
     } else if section_of(page_of(route)) == "news" {
         crate::news::show(route, again);
     } else if section_of(page_of(route)) == "read" {

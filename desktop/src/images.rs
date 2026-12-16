@@ -225,7 +225,11 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         .and_then(|m| m.modified().ok())
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age.as_secs() < DISK_DAYS * 86400);
-    let bytes = if fresh_on_disk {
+    let bytes = if crate::mail::is_local_picture(url) {
+        // a picture inside a mail, or one going into a mail: from this
+        // computer, and not kept again on disk
+        crate::mail::picture_bytes(url).ok_or_else(|| url.to_string())?
+    } else if fresh_on_disk {
         std::fs::read(&path).map_err(|_| url.to_string())?
     } else {
         // Wikimedia's pictures (the Films room's) are fetched by the app,

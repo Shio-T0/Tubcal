@@ -151,6 +151,17 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
   [AWS-LC](https://github.com/aws/aws-lc) (aws-lc-rs/aws-lc-sys: ISC, Apache-2.0,
   MIT and BSD-3-Clause parts, with code from OpenSSL and BoringSSL), with
   webpki-roots (Mozilla's root certificates, CDLA-Permissive-2.0).
+- For the Mail room, which talks to your mail servers itself:
+  [imap](https://github.com/jonhoo/rust-imap) and imap-proto (MIT or Apache-2.0);
+  [mail-parser](https://github.com/stalwartlabs/mail-parser) and
+  [mail-builder](https://github.com/stalwartlabs/mail-builder) (Apache-2.0 or MIT)
+  to read and write mail; [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark)
+  (MIT) for the composer's formatting; [rusqlite](https://github.com/rusqlite/rusqlite)
+  and libsqlite3-sys (MIT), which build in [SQLite](https://sqlite.org) (public
+  domain) for the copy of your mail kept on this computer and its search;
+  [rfd](https://github.com/PolyMeilie/rfd) (MIT) for the file chooser (through
+  the desktop portal on Linux: ashpd and zbus, MIT); base64 (MIT or Apache-2.0);
+  and the same rustls and webpki-roots as above.
 - On Windows also: [Velopack](https://velopack.io) (MIT), the installer and its
   updater; windows-sys (MIT or Apache-2.0); and, to build it, embed-resource (MIT).
 
