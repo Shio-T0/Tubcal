@@ -79,7 +79,6 @@ export struct ReadSource {
 export global Read {
     // the room as a whole
     in property <string> view: "desk";        // desk | find | list
-    in property <[Choice]> views;
     in property <bool> busy;
     in property <string> error;
     in property <int> fresh-count;            // books with new chapters, for the sidebar

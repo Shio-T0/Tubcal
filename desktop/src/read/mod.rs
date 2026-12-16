@@ -375,11 +375,6 @@ fn books_model(rows: Vec<ReadBook>) -> ModelRc<ReadBook> {
 
 pub fn init() {
     let g = r();
-    g.set_views(vm(vec![
-        Choice { key: ss("desk"), label: ss("Your desk"), ..Default::default() },
-        Choice { key: ss("find"), label: ss("Find"), ..Default::default() },
-        Choice { key: ss("list"), label: ss("Your list"), ..Default::default() },
-    ]));
     g.on_pick_view(|k| match k.as_str() {
         "find" => nav::go("read-find"),
         "list" => nav::go("read-list"),

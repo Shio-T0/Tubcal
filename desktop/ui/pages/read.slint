@@ -188,7 +188,11 @@ export component ReadRoom inherits Rectangle {
         kicker: "Read";
         title: Read.view == "find" ? "Find something to read" : Read.view == "list" ? "Your list" : "Your desk";
         line: Read.view == "desk" ? Read.desk-line : Read.view == "list" ? "Your manga and novels on AniList" : "Free to read, from the people who publish it";
-        views: Read.views;
+        views: [
+            { key: "desk", label: "Your desk", icon: Icons.library },
+            { key: "find", label: "Find", icon: Icons.compass },
+            { key: "list", label: "Your list", icon: Icons.list },
+        ];
         current: Read.view;
         busy: Read.busy ? "Looking for new chapters…" : "";
         picked(k) => { Read.pick-view(k); }

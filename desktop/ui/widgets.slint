@@ -714,7 +714,7 @@ export component Tabs inherits HorizontalLayout {
             x: tab.pad;
             width: self.preferred-width;
             spacing: root.big ? 10px : 7px;
-            if root.big: VerticalLayout {
+            if root.big && o.icon.width > 0: VerticalLayout {
                 alignment: center;
                 Icon {
                     source: o.icon;
