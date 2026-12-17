@@ -477,6 +477,14 @@ component PlaybackPage inherits Column {
                 picked(k) => { Prefs.set-quality(k.to-float()); }
             }
         }
+        Row {
+            label: "Light around the picture";
+            hint: "A soft light in the picture's own colours falls on the dark around it, and changes with the scene every few seconds.";
+            Switch {
+                on: Player.ambient;
+                toggled(v) => { Player.set-ambient(v); }
+            }
+        }
     }
     Group {
         title: "PRIVACY";
@@ -2525,6 +2533,9 @@ component KeysPage inherits Column {
         Keys {
             a: ["Esc"]; a-text: "To the corner";
             b: ["q"]; b-text: "Stop and close";
+        }
+        Keys {
+            a: ["s"]; a-text: "Skip an episode's opening or ending";
         }
     }
     Group {

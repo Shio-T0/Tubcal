@@ -16,10 +16,20 @@ pub struct GlRender {
     fbo: Option<glow::Framebuffer>,
     tex: Option<glow::Texture>,
     size: (u32, u32),
+    /// A small copy of the frame, for the light around the picture.
+    small: Option<(glow::Framebuffer, glow::Texture)>,
+    sample: Option<Vec<u8>>,
 }
 
 /// A frame is waiting; the interface thread asks for a repaint once.
 pub static FRAME_WAITING: AtomicBool = AtomicBool::new(false);
+
+/// The interface wants a small copy of the next frame drawn.
+pub static SAMPLE_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The small copy's size: SAMPLE_W×SAMPLE_H, RGBA, rows top down.
+pub const SAMPLE_W: u32 = 128;
+pub const SAMPLE_H: u32 = 72;
 
 type ProcLoader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 
@@ -62,7 +72,7 @@ impl GlRender {
             return Err(format!("mpv couldn't draw in this window ({e})"));
         }
         unsafe { sys::mpv_render_context_set_update_callback(ctx, Some(on_update), std::ptr::null_mut()) };
-        Ok(GlRender { gl, ctx, fbo: None, tex: None, size: (0, 0) })
+        Ok(GlRender { gl, ctx, fbo: None, tex: None, size: (0, 0), small: None, sample: None })
     }
 
     fn resize(&mut self, w: u32, h: u32) -> Option<std::num::NonZeroU32> {
@@ -161,6 +171,14 @@ impl GlRender {
                 sys::mpv_render_param { type_: sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
             ];
             sys::mpv_render_context_render(self.ctx, params.as_mut_ptr());
+            if frame && SAMPLE_WANTED.swap(false, Ordering::AcqRel) {
+                if self.small.is_none() {
+                    self.small = make_small(gl);
+                }
+                if let Some((small, _)) = self.small {
+                    self.sample = read_small(gl, fbo, small, w, h);
+                }
+            }
             gl.bind_framebuffer(glow::FRAMEBUFFER, std::num::NonZeroU32::new(prev_fbo as u32).map(glow::NativeFramebuffer));
             gl.viewport(vp[0], vp[1], vp[2], vp[3]);
             for (cap, on) in [
@@ -183,6 +201,11 @@ impl GlRender {
         fresh
     }
 
+    /// The small copy of a frame, once, when one was asked for and drawn.
+    pub fn take_sample(&mut self) -> Option<Vec<u8>> {
+        self.sample.take()
+    }
+
     pub fn swapped(&self) {
         unsafe { sys::mpv_render_context_report_swap(self.ctx) };
     }
@@ -198,6 +221,70 @@ impl Drop for GlRender {
             if let Some(f) = self.fbo.take() {
                 self.gl.delete_framebuffer(f);
             }
+            if let Some((f, t)) = self.small.take() {
+                self.gl.delete_framebuffer(f);
+                self.gl.delete_texture(t);
+            }
         }
+    }
+}
+
+/// The framebuffer the small copy is drawn into.
+unsafe fn make_small(gl: &glow::Context) -> Option<(glow::Framebuffer, glow::Texture)> {
+    unsafe {
+        let prev_tex = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+        let tex = gl.create_texture().ok()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            SAMPLE_W as i32,
+            SAMPLE_H as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(None),
+        );
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+        let fbo = gl.create_framebuffer().ok()?;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+        gl.bind_texture(glow::TEXTURE_2D, std::num::NonZeroU32::new(prev_tex as u32).map(glow::NativeTexture));
+        Some((fbo, tex))
+    }
+}
+
+/// Shrink the frame in `from` (w×h) into the small framebuffer and read it
+/// back: 37 KB, a few times a minute. The caller puts the bindings back.
+unsafe fn read_small(gl: &glow::Context, from: glow::Framebuffer, small: glow::Framebuffer, w: u32, h: u32) -> Option<Vec<u8>> {
+    unsafe {
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(from));
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(small));
+        gl.blit_framebuffer(
+            0,
+            0,
+            w as i32,
+            h as i32,
+            0,
+            0,
+            SAMPLE_W as i32,
+            SAMPLE_H as i32,
+            glow::COLOR_BUFFER_BIT,
+            glow::LINEAR,
+        );
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(small));
+        let mut px = vec![0u8; (SAMPLE_W * SAMPLE_H * 4) as usize];
+        gl.read_pixels(
+            0,
+            0,
+            SAMPLE_W as i32,
+            SAMPLE_H as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut px)),
+        );
+        (gl.get_error() == glow::NO_ERROR).then_some(px)
     }
 }

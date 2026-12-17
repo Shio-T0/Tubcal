@@ -176,24 +176,35 @@ pub fn tick(pos: f64, dur: f64) {
         (s.intro, s.outro, s.skipped, s.counted, s.item.clone())
     });
     let inside = |span: Option<(f64, f64)>| span.is_some_and(|(a, b)| pos >= a && pos < b - 1.0);
-    let label = if inside(intro) {
+    let (label, span, part) = if inside(intro) {
         if store::setting_b("anime_auto_skip") && !skipped {
             S.with(|s| s.borrow_mut().skipped = true);
             if let Some((_, b)) = intro {
                 player::seek_to(b);
             }
-            ""
+            ("", None, "")
         } else {
-            "Skip the opening"
+            ("Skip the opening", intro, "Opening")
         }
     } else if inside(outro) {
-        if player::has_next() { "Next episode" } else { "Skip the ending" }
+        (if player::has_next() { "Next episode" } else { "Skip the ending" }, outro, "Ending")
     } else {
-        ""
+        ("", None, "")
     };
     let g = w();
     if g.get_skip() != label {
         g.set_skip(label.into());
+    }
+    // how far through the opening or ending, and what's left of it
+    if let Some((a, b)) = span {
+        let through = ((pos - a) / (b - a)).clamp(0.0, 1.0) as f32;
+        if (g.get_skip_progress() - through).abs() > 0.002 {
+            g.set_skip_progress(through);
+        }
+        let note = format!("{part} · {} left", crate::fmt::length((b - pos).max(1.0)));
+        if g.get_skip_note() != note.as_str() {
+            g.set_skip_note(note.into());
+        }
     }
     // seen enough for AniList: your place moves on here too
     if !counted && dur > 0.0 && pos / dur >= COUNTED_AT {

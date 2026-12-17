@@ -151,6 +151,7 @@ component Controls inherits Rectangle {
         { key: "45", label: "In 45 minutes" }, { key: "60", label: "In an hour" },
     ];
     property <bool> remaining;
+    out property <bool> menu-open: sleep-menu.is-open || speed-menu.is-open || quality-menu.is-open || subs-menu.is-open;
     height: lay.preferred-height;
     sleep-menu := StageMenu {
         x: root.width - 240px;
@@ -391,11 +392,104 @@ component Controls inherits Rectangle {
     }
 }
 
+// "Skip the opening": large and plain to see, with how much of the opening
+// is left draining along its foot, and the key that does the same.
+component SkipCue inherits Tap {
+    property <bool> shown;
+    width: lay.preferred-width;
+    height: 58px;
+    accessible-role: button;
+    accessible-label: Watching.skip;
+    init => { self.shown = true; }
+    clicked => { Watching.skip-now(); }
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Theme.calm; easing: ease-out; }
+    body := Rectangle {
+        y: root.shown ? 0px : 10px;
+        animate y { duration: Theme.slow; easing: ease-out; }
+        border-radius: 12px;
+        background: root.down ? #d9d3c7 : root.hovered ? #f7f2e8 : Theme.stage-ink;
+        animate background { duration: Theme.quick; }
+        drop-shadow-blur: 26px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #000000a6;
+        clip: true;
+        // what's left of the opening, as a line that drains
+        Rectangle {
+            x: 0;
+            y: parent.height - 4px;
+            height: 4px;
+            width: parent.width * (1 - Watching.skip-progress);
+            background: #0e0f1047;
+            animate width { duration: 100ms; }
+        }
+        lay := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 14px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: Theme.stage;
+                    Icon { source: Icons.skip-forward; size: 15px; tint: Theme.stage-ink; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: Watching.skip;
+                    color: Theme.stage;
+                    font-size: 16px;
+                    font-weight: 700;
+                }
+                if Watching.skip-note != "": Text {
+                    text: Watching.skip-note;
+                    color: #0e0f10a6;
+                    font-size: Theme.t-tiny;
+                    font-weight: 500;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 5px;
+                    border-width: 1px;
+                    border-color: #0e0f1052;
+                    background: #0e0f100d;
+                    Text {
+                        text: "S";
+                        color: #0e0f10b3;
+                        font-size: Theme.t-small;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The picture itself, with whatever it's doing before it plays.
 export component Screen inherits Rectangle {
     in property <bool> controls: true;
+    // the pointer is on the controls, or one of their menus is open: they stay up
+    property <bool> hold: ctl.menu-open || (ta.has-hover && ta.mouse-y > ctl-area.y + ctl.y - 8px);
+    changed hold => { Player.over-controls = self.hold; }
     background: #000;
     clip: true;
+    // a move of the pointer anywhere over the picture, its controls included
+    function moved() {
+        if (root.controls) {
+            Player.pointer-moved(ta.absolute-position.x + ta.mouse-x, ta.absolute-position.y + ta.mouse-y);
+        }
+    }
     // the poster until the first frame, then the frame
     Image {
         source: Player.poster;
@@ -412,154 +506,163 @@ export component Screen inherits Rectangle {
         image-fit: contain;
         visible: Player.has-frame;
     }
-    // what it's doing
-    if !Player.has-frame && Player.error == "": VerticalLayout {
-        alignment: center;
-        spacing: 12px;
-        Breathing { label: Player.stage; tint: Theme.stage-ink-2; }
-    }
-    if Player.has-frame && Player.buffering && !Player.paused: Rectangle {
-        width: 64px;
-        height: 64px;
-        border-radius: 32px;
-        background: #00000080;
-        Breathing { tint: #ffffffcc; }
-    }
-    // pointer: click toggles, double-click goes full screen, movement shows controls
+    // The pointer: click toggles, double-click goes full screen. Everything on the
+    // picture sits inside this area, so it hears every move, even over a button:
+    // a move shows the controls and the pointer, and rest hides them again.
     ta := TouchArea {
-        mouse-cursor: Player.controls-shown || !root.controls ? MouseCursor.default : MouseCursor.none;
+        mouse-cursor: Player.cursor-shown || !root.controls ? MouseCursor.default : MouseCursor.none;
         clicked => {
             if (Player.has-frame) {
                 Player.toggle-pause();
             }
         }
         double-clicked => { Player.toggle-fullscreen(); }
-        moved => { Player.poke(); }
-        changed has-hover => { Player.poke(); }
-    }
-    if root.controls: Rectangle {
-        y: parent.height - self.height;
-        height: ctl.height + 60px;
-        opacity: Player.controls-shown || Player.paused ? 1 : 0;
-        animate opacity { duration: Theme.calm; }
-        Rectangle {
-            background: @linear-gradient(180deg, #00000000 0%, #000000b3 100%);
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                Player.take-keys();
+            }
         }
-        ctl := Controls {
-            y: parent.height - self.height;
-            width: parent.width;
-            compact: root.width < 720px;
+        changed mouse-x => { root.moved(); }
+        changed mouse-y => { root.moved(); }
+        changed has-hover => {
+            Player.pointer-in = self.has-hover;
+            if (self.has-hover) {
+                root.moved();
+            }
         }
-    }
-    // an episode's opening or ending, which you can step over
-    if Player.kind == "anime" && Watching.skip != "" && !Player.ended && Player.has-frame: Button {
-        width: self.preferred-width;
-        height: self.preferred-height;
-        x: parent.width - self.width - 24px;
-        y: parent.height - self.height - (root.controls ? 96px : 24px);
-        text: Watching.skip;
-        icon: Icons.skip-forward;
-        kind: ButtonKind.soft;
-        on-stage: true;
-        clicked => { Watching.skip-now(); }
-    }
-    // the next episode, after a breath
-    if Player.kind == "anime" && Player.ended && Watching.next-in > 0: Rectangle {
-        background: #000000b8;
-        TouchArea { }
-        VerticalLayout {
+        // what it's doing
+        if !Player.has-frame && Player.error == "": VerticalLayout {
             alignment: center;
-            spacing: 18px;
-            padding: 32px;
-            HorizontalLayout {
+            spacing: 12px;
+            Breathing { label: Player.stage; tint: Theme.stage-ink-2; }
+        }
+        if Player.has-frame && Player.buffering && !Player.paused: Rectangle {
+            width: 64px;
+            height: 64px;
+            border-radius: 32px;
+            background: #00000080;
+            Breathing { tint: #ffffffcc; }
+        }
+        ctl-area := Rectangle {
+            y: parent.height - self.height;
+            height: ctl.height + 60px;
+            opacity: root.controls && (Player.controls-shown || Player.paused) ? 1 : 0;
+            // faded out, they take no clicks and give the pointer no shape
+            visible: root.controls && self.opacity > 0.01;
+            animate opacity { duration: Theme.calm; }
+            Rectangle {
+                background: @linear-gradient(180deg, #00000000 0%, #000000b3 100%);
+            }
+            ctl := Controls {
+                y: parent.height - self.height;
+                width: parent.width;
+                compact: root.width < 720px;
+            }
+        }
+        // an episode's opening or ending, which you can step over; it stays put
+        // whether the controls are up or not
+        if Player.kind == "anime" && Watching.skip != "" && !Player.ended && Player.has-frame: SkipCue {
+            x: parent.width - self.width - 28px;
+            y: parent.height - self.height - (root.controls ? ctl.height + 22px : 28px);
+        }
+        // the next episode, after a breath
+        if Player.kind == "anime" && Player.ended && Watching.next-in > 0: Rectangle {
+            background: #000000b8;
+            TouchArea { }
+            VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    width: min(320px, root.width * 0.42);
-                    height: self.width * 9 / 16;
-                    border-radius: Theme.radius-l;
-                    clip: true;
-                    background: Theme.stage-raised;
-                    Image { source: Watching.next-still; width: parent.width; height: parent.height; image-fit: cover; }
-                    // the seconds left, as a bar along the bottom
+                spacing: 18px;
+                padding: 32px;
+                HorizontalLayout {
+                    alignment: center;
                     Rectangle {
-                        y: parent.height - 4px;
-                        height: 4px;
-                        x: 0;
-                        width: parent.width * Watching.next-in / 8;
-                        background: Theme.stage-ink;
-                        animate width { duration: 1s; }
+                        width: min(320px, root.width * 0.42);
+                        height: self.width * 9 / 16;
+                        border-radius: Theme.radius-l;
+                        clip: true;
+                        background: Theme.stage-raised;
+                        Image { source: Watching.next-still; width: parent.width; height: parent.height; image-fit: cover; }
+                        // the seconds left, as a bar along the bottom
+                        Rectangle {
+                            y: parent.height - 4px;
+                            height: 4px;
+                            x: 0;
+                            width: parent.width * Watching.next-in / 8;
+                            background: Theme.stage-ink;
+                            animate width { duration: 1s; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: Watching.next-label + " in " + Watching.next-in;
+                        color: Theme.stage-ink-2;
+                        font-size: Theme.t-small;
+                        horizontal-alignment: center;
+                        letter-spacing: 1px;
+                    }
+                    if Watching.next-title != "": Text {
+                        text: Watching.next-title;
+                        color: Theme.stage-ink;
+                        font-family: Theme.serif;
+                        font-size: 22px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Button {
+                        text: "Play it now";
+                        icon: Icons.play-fill;
+                        kind: ButtonKind.soft;
+                        on-stage: true;
+                        clicked => { Watching.next-now(); }
+                    }
+                    Button {
+                        text: "Stay here";
+                        kind: ButtonKind.quiet;
+                        on-stage: true;
+                        clicked => { Watching.stay(); }
                     }
                 }
             }
-            VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: Watching.next-label + " in " + Watching.next-in;
-                    color: Theme.stage-ink-2;
-                    font-size: Theme.t-small;
-                    horizontal-alignment: center;
-                    letter-spacing: 1px;
-                }
-                if Watching.next-title != "": Text {
-                    text: Watching.next-title;
-                    color: Theme.stage-ink;
-                    font-family: Theme.serif;
-                    font-size: 22px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
+        }
+        // last, so its buttons sit above the picture's click area and the controls
+        if Player.error != "": VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            padding: 40px;
+            HorizontalLayout {
+                alignment: center;
+                Icon { source: Icons.triangle-alert; tint: Theme.shu; size: 26px; }
+            }
+            Text {
+                text: Player.error;
+                color: Theme.stage-ink;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                font-size: Theme.t-body;
             }
             HorizontalLayout {
                 alignment: center;
-                spacing: 10px;
+                spacing: 8px;
                 Button {
-                    text: "Play it now";
-                    icon: Icons.play-fill;
+                    text: "Try again";
+                    icon: Icons.refresh-cw;
                     kind: ButtonKind.soft;
                     on-stage: true;
-                    clicked => { Watching.next-now(); }
+                    clicked => { Player.retry(); }
                 }
-                Button {
-                    text: "Stay here";
+                if Player.kind != "anime" && Player.kind != "film": Button {
+                    text: "Watch on YouTube";
+                    icon: Icons.external-link;
                     kind: ButtonKind.quiet;
                     on-stage: true;
-                    clicked => { Watching.stay(); }
+                    clicked => { Player.open-on-web(); }
                 }
-            }
-        }
-    }
-    // last, so its buttons sit above the picture's click area and the controls
-    if Player.error != "": VerticalLayout {
-        alignment: center;
-        spacing: 14px;
-        padding: 40px;
-        HorizontalLayout {
-            alignment: center;
-            Icon { source: Icons.triangle-alert; tint: Theme.shu; size: 26px; }
-        }
-        Text {
-            text: Player.error;
-            color: Theme.stage-ink;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-            font-size: Theme.t-body;
-        }
-        HorizontalLayout {
-            alignment: center;
-            spacing: 8px;
-            Button {
-                text: "Try again";
-                icon: Icons.refresh-cw;
-                kind: ButtonKind.soft;
-                on-stage: true;
-                clicked => { Player.retry(); }
-            }
-            if Player.kind != "anime" && Player.kind != "film": Button {
-                text: "Watch on YouTube";
-                icon: Icons.external-link;
-                kind: ButtonKind.quiet;
-                on-stage: true;
-                clicked => { Player.open-on-web(); }
             }
         }
     }
@@ -594,6 +697,8 @@ component StageScroll inherits Flickable {
     content-height: max(self.height, inner.preferred-height);
     inner := VerticalLayout {
         width: root.width;
+        // what's there sits at the top, rather than spread down the panel
+        alignment: start;
         @children
     }
 }
@@ -714,9 +819,127 @@ component EpisodeLine inherits Tap {
     }
 }
 
+// A small heading in the notes: what follows, in spaced capitals.
+component NoteKicker inherits Text {
+    color: Theme.stage-ink-3;
+    font-size: Theme.t-kicker;
+    font-weight: 600;
+    letter-spacing: Theme.kicker-spacing;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// An on/off pill drawn for the dark around the picture.
+component StagePill inherits Rectangle {
+    in property <bool> on;
+    in property <bool> hot;
+    width: 30px;
+    height: 16px;
+    border-radius: 8px;
+    background: root.on ? Theme.gold : root.hot ? #ffffff33 : #ffffff1f;
+    animate background { duration: Theme.calm; }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.on ? #17181b : Theme.stage-ink-2;
+        animate x { duration: Theme.calm; easing: ease-out; }
+    }
+}
+
+// One of the videos YouTube shows beside this one: play it now, or line it up.
+component RelatedLine inherits Tap {
+    in property <Video> v;
+    callback queue();
+    height: 84px;
+    property <string> line: root.v.live == 1 ? "Live now"
+        : root.v.views != "" && root.v.when != "" ? root.v.views + "  ·  " + root.v.when
+        : root.v.views + root.v.when;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.hovered ? #ffffff0d : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 12px;
+        Rectangle {
+            width: 128px;
+            border-radius: 6px;
+            clip: true;
+            background: Theme.stage-raised;
+            Image { source: root.v.thumb; width: parent.width; height: parent.height; image-fit: cover; }
+            if root.v.length != "" || root.v.live == 1: Rectangle {
+                x: parent.width - self.width - 5px;
+                y: parent.height - self.height - 5px;
+                width: badge.preferred-width + 10px;
+                height: 17px;
+                border-radius: 3px;
+                background: root.v.live == 1 ? #b3362c : #000000c4;
+                badge := Text {
+                    text: root.v.live == 1 ? "LIVE" : root.v.length;
+                    color: #f2efe8;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // how much of it you've seen
+            if root.v.progress > 0.01: Rectangle {
+                y: parent.height - 3px;
+                height: 3px;
+                background: #ffffff38;
+                Rectangle { x: 0; width: parent.width * min(1, root.v.progress); background: Theme.gold; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.v.title;
+                color: root.v.watched && !root.hovered ? Theme.stage-ink-2 : Theme.stage-ink;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+            Text { text: root.v.channel; color: Theme.stage-ink-2; font-size: Theme.t-tiny; overflow: elide; }
+            if root.line != "": Text { text: root.line; color: Theme.stage-ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+    }
+    // on the picture's corner, clear of the words; always there, so a press
+    // can't take it away mid-click, and shown while the row is under the pointer
+    Rectangle {
+        x: 6px + 128px - self.width - 4px;
+        y: 6px + 4px;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        background: #000000c4;
+        opacity: root.hovered || qb.hovered || qb.has-focus ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+        qb := StageButton {
+            icon: Icons.list-plus;
+            label: "Play next";
+            size: 28px;
+            icon-size: 15px;
+            clicked => { root.queue(); }
+        }
+    }
+}
+
 component Notes inherits Rectangle {
-    background: Theme.stage-panel;
+    // a YouTube video: Up next carries what YouTube shows beside it
+    property <bool> videos: Player.kind == "youtube" || Player.kind == "live";
+    // a little of the light around the picture comes through
+    background: #17181be0;
     border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: #ffffff0d;
     clip: true;
     VerticalLayout {
         HorizontalLayout {
@@ -855,14 +1078,25 @@ component Notes inherits Rectangle {
                 }
             }
             if Player.tab == "queue": StageScroll {
+                changed content-y => {
+                    if (root.videos && Player.related-more && !Player.related-loading && -self.content-y + self.height > self.content-height - 400px) {
+                        Player.more-related();
+                    }
+                }
                 VerticalLayout {
                     padding: 14px;
                     spacing: 2px;
-                    if Player.queue.length == 0: Text {
+                    if Player.queue.length == 0 && !root.videos: Text {
                         text: "Nothing lined up. “Play next” on any video adds it here, and it plays when this one ends.";
                         color: Theme.stage-ink-3;
                         font-size: Theme.t-small;
                         wrap: word-wrap;
+                    }
+                    if Player.queue.length > 0 && root.videos: HorizontalLayout {
+                        padding-left: 6px;
+                        padding-top: 2px;
+                        padding-bottom: 6px;
+                        NoteKicker { text: Player.queue.length > 1 ? "IN LINE  ·  \{Player.queue.length}" : "IN LINE"; }
                     }
                     for v[i] in Player.queue: Tap {
                         height: 74px;
@@ -900,6 +1134,136 @@ component Notes inherits Rectangle {
                             }
                         }
                     }
+                    // what YouTube shows beside this one
+                    if root.videos: HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 4px;
+                        padding-top: Player.queue.length > 0 ? 18px : 2px;
+                        padding-bottom: 6px;
+                        spacing: 10px;
+                        NoteKicker { text: "RELATED"; horizontal-stretch: 1; }
+                        ap := Tap {
+                            width: apl.preferred-width + 30px + 10px + 12px;
+                            height: 26px;
+                            accessible-role: checkbox;
+                            accessible-checked: Player.autoplay;
+                            accessible-label: "Autoplay";
+                            clicked => { Player.set-autoplay(!Player.autoplay); }
+                            Rectangle {
+                                border-radius: 13px;
+                                background: ap.hovered ? #ffffff0d : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 10px;
+                                apl := Text {
+                                    text: "Autoplay";
+                                    color: Player.autoplay || ap.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+                                    font-size: Theme.t-tiny;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    StagePill { on: Player.autoplay; hot: ap.hovered; }
+                                }
+                            }
+                        }
+                    }
+                    if root.videos && Player.autoplay && Player.queue.length == 0 && Player.next-title != "" && Player.kind == "youtube": HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        padding-bottom: 4px;
+                        Text {
+                            text: "When this ends, the first one here you haven't watched plays.";
+                            color: Theme.stage-ink-3;
+                            font-size: Theme.t-tiny;
+                            wrap: word-wrap;
+                        }
+                    }
+                    for v[i] in root.videos ? Player.related : []: RelatedLine {
+                        v: v;
+                        clicked => { Player.play-related(i); }
+                        queue => { Player.queue-related(i); }
+                    }
+                    if root.videos && Player.related-loading: Breathing {
+                        tint: Theme.stage-ink-3;
+                        label: Player.related.length == 0 ? "Finding related videos" : "";
+                    }
+                    if root.videos && !Player.related-loading && Player.related-note != "": HorizontalLayout {
+                        padding-left: 6px;
+                        padding-top: 6px;
+                        spacing: 12px;
+                        Text {
+                            text: Player.related-note;
+                            color: Theme.stage-ink-3;
+                            font-size: Theme.t-small;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        if Player.related.length == 0: again := Tap {
+                            width: againl.preferred-width + 22px;
+                            height: 28px;
+                            clicked => { Player.retry-related(); }
+                            Rectangle { border-radius: 14px; background: again.hovered ? #ffffff1f : #ffffff12; }
+                            againl := Text {
+                                text: "Try again";
+                                color: Theme.stage-ink;
+                                font-size: Theme.t-tiny;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // what plays when this ends, always in sight (the Up next tab lists them all)
+        if Player.queue.length > 0 && Player.tab != "queue": Rectangle { height: 1px; background: Theme.stage-rule; }
+        if Player.queue.length > 0 && Player.tab != "queue": foot := Tap {
+            height: 78px;
+            clicked => { Player.next(); }
+            Rectangle {
+                background: foot.hovered ? #ffffff0a : transparent;
+                animate background { duration: Theme.quick; }
+            }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 14px;
+                spacing: 14px;
+                Rectangle {
+                    width: 96px;
+                    border-radius: 5px;
+                    clip: true;
+                    background: Theme.stage-raised;
+                    Image { source: Player.queue[0].thumb; width: parent.width; height: parent.height; image-fit: cover; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: Player.queue.length > 1 ? "UP NEXT  ·  \{Player.queue.length} IN LINE" : "UP NEXT";
+                        color: Theme.stage-ink-3;
+                        font-size: Theme.t-kicker;
+                        font-weight: 600;
+                        letter-spacing: Theme.kicker-spacing;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Player.queue[0].title;
+                        color: foot.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+                        font-size: Theme.t-small;
+                        wrap: word-wrap;
+                        max-lines: 2;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.skip-forward; size: 15px; tint: foot.hovered ? Theme.stage-ink : Theme.stage-ink-3; }
                 }
             }
         }
@@ -908,17 +1272,198 @@ component Notes inherits Rectangle {
 
 // ── the theatre ─────────────────────────────────────────────────────────────
 
+// A small figure under the picture: what it is in spaced capitals, then the
+// value. Cells sit in a row, ruled apart.
+component LedgerCell inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> tint: Theme.stage-ink-2;
+    in property <bool> serif;
+    spacing: 5px;
+    alignment: center;
+    Text {
+        text: root.label;
+        color: Theme.stage-ink-3;
+        font-size: Theme.t-kicker;
+        font-weight: 600;
+        letter-spacing: Theme.kicker-spacing;
+        overflow: elide;
+    }
+    Text {
+        text: root.value;
+        color: root.tint;
+        font-size: root.serif ? 15px : Theme.t-small;
+        font-family: root.serif ? Theme.serif : Theme.sans;
+        overflow: elide;
+    }
+}
+
+component LedgerRule inherits Rectangle {
+    width: 1px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 30px;
+        background: Theme.stage-rule;
+    }
+}
+
+// What's on, under the picture: how far in, how long left and when it ends,
+// the chapter or episode, and what plays next.
+component Ledger inherits Rectangle {
+    property <bool> live: Player.kind == "live";
+    property <bool> has-part: Player.kind == "anime" ? Watching.line != "" : Player.chapter != "";
+    height: 50px;
+    // a hairline that fades out at both ends
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: @linear-gradient(90deg, #2a2b2f00 0%, Theme.stage-rule 18%, Theme.stage-rule 82%, #2a2b2f00 100%);
+    }
+    HorizontalLayout {
+        y: 1px;
+        height: parent.height - 1px;
+        padding-top: 4px;
+        spacing: 22px;
+        if root.live: LedgerCell {
+            label: "ON AIR";
+            value: "Live now";
+            tint: Theme.shu;
+        }
+        if !root.live: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "PLAYED";
+                    color: Theme.stage-ink-3;
+                    font-size: Theme.t-kicker;
+                    font-weight: 600;
+                    letter-spacing: Theme.kicker-spacing;
+                }
+                Rectangle { height: 5px; }
+                Text {
+                    text: Clock.hms(Player.position) + "  of  " + Clock.hms(Player.duration);
+                    color: Theme.stage-ink-2;
+                    font-size: Theme.t-small;
+                }
+                Rectangle { height: 6px; }
+                // how far along, a thread under the figure
+                Rectangle {
+                    height: 2px;
+                    border-radius: 1px;
+                    background: #ffffff14;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * min(1, Player.position / max(1, Player.duration));
+                        border-radius: 1px;
+                        background: Theme.stage-ink-3;
+                    }
+                }
+            }
+        }
+        if !root.live && Player.time-left != "": LedgerRule { }
+        if !root.live && Player.time-left != "": LedgerCell {
+            label: Player.speed != 1 ? "LEFT AT \{Player.speed}×" : "LEFT";
+            value: Player.time-left + "  ·  ends " + Player.ends-at;
+        }
+        if root.has-part: LedgerRule { }
+        if root.has-part: LedgerCell {
+            horizontal-stretch: 1;
+            label: Player.kind == "anime" ? "EPISODE" : "CHAPTER";
+            value: Player.kind == "anime" ? Watching.line : Player.chapter;
+            serif: true;
+        }
+        if !root.has-part: Rectangle { horizontal-stretch: 1; }
+        if Player.next-title != "": LedgerRule { }
+        if Player.next-title != "": next := Tap {
+            width: min(320px, nl.preferred-width + 36px);
+            clicked => { Player.next(); }
+            nl := LedgerCell {
+                width: parent.width - 36px;
+                label: "UP NEXT";
+                value: Player.next-title;
+                tint: next.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+            }
+            Rectangle {
+                x: parent.width - 18px;
+                width: 18px;
+                Icon {
+                    source: Icons.skip-forward;
+                    size: 14px;
+                    tint: next.hovered ? Theme.stage-ink : Theme.stage-ink-3;
+                }
+            }
+        }
+    }
+}
+
 export component Theatre inherits Rectangle {
     background: Theme.stage;
     property <length> notes-width: root.width > 1240px ? 400px : 0px;
     property <length> pad: Player.fullscreen ? 0px : 24px;
-    // the top bar
+    property <length> top-h: Player.fullscreen ? 0px : 56px;
+    // where the picture is, in the theatre
+    property <length> sx: area.x + screen.x;
+    property <length> sy: area.y + screen.y;
+    property <length> sw: screen.width;
+    property <length> sh: screen.height;
+    // how much wider and taller the light is than the picture (player/ambient.rs)
+    property <float> glow-wide: 96 / 48;
+    property <float> glow-tall: 51 / 27;
+    property <float> glow-strength: 0.78;
+    property <duration> glow-cross: Theme.still ? 0ms : 2400ms;
+
+    // the light around the picture, in its own colours; two layers cross over
+    if !Player.fullscreen && Player.ambient: Rectangle {
+        Image {
+            source: Player.glow-a;
+            x: root.sx + root.sw / 2 - self.width / 2;
+            y: root.sy + root.sh / 2 - self.height / 2;
+            width: root.sw * root.glow-wide;
+            height: root.sh * root.glow-tall;
+            image-fit: fill;
+            opacity: Player.glow-b-on ? 0 : root.glow-strength;
+            animate opacity { duration: root.glow-cross; easing: ease-in-out; }
+        }
+        Image {
+            source: Player.glow-b;
+            x: root.sx + root.sw / 2 - self.width / 2;
+            y: root.sy + root.sh / 2 - self.height / 2;
+            width: root.sw * root.glow-wide;
+            height: root.sh * root.glow-tall;
+            image-fit: fill;
+            opacity: Player.glow-b-on ? root.glow-strength : 0;
+            animate opacity { duration: root.glow-cross; easing: ease-in-out; }
+        }
+    }
+    // the room falls away into the dark at its edges, with a little grain
+    if !Player.fullscreen: Rectangle {
+        background: @radial-gradient(circle, #0e0f1000 0%, #0e0f1000 42%, #08090acc 100%);
+    }
+    if !Player.fullscreen: Image {
+        source: @image-url("textures/grain.png");
+        width: parent.width;
+        height: parent.height;
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: #ffffff;
+        opacity: 0.07;
+        accessible-role: none;
+    }
+    // a little shade along the top, so the line there reads over any light
+    if !Player.fullscreen: Rectangle {
+        y: 0;
+        height: 120px;
+        background: @linear-gradient(180deg, #0b0c0de6 0%, #0b0c0d99 45%, #0b0c0d00 100%);
+    }
+
+    // the line along the top: back to browsing, what's on, the clock, close
     if !Player.fullscreen: HorizontalLayout {
         y: 0;
-        height: 52px;
+        height: root.top-h;
         padding-left: 16px;
         padding-right: 16px;
-        spacing: 8px;
+        spacing: 14px;
         back := Tap {
             width: bl.preferred-width + 20px;
             clicked => { Player.minimize(); }
@@ -934,7 +1479,67 @@ export component Theatre inherits Rectangle {
                 Text { text: "Keep browsing"; color: Theme.stage-ink-2; font-size: Theme.t-small; vertical-alignment: center; }
             }
         }
-        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: 1px;
+            Rectangle { y: (parent.height - 16px) / 2; height: 16px; background: Theme.stage-rule; }
+        }
+        HorizontalLayout {
+            spacing: 9px;
+            horizontal-stretch: 1;
+            if Player.kind == "live" && Player.error == "": VerticalLayout {
+                alignment: center;
+                Dot { pulse: true; tint: Theme.shu; }
+            }
+            Text {
+                text: Player.error != "" ? "STOPPED"
+                    : Player.loading ? "LOADING"
+                    : Player.kind == "live" ? "ON AIR"
+                    : Player.ended ? "FINISHED"
+                    : Player.paused ? "PAUSED"
+                    : "NOW PLAYING";
+                color: Player.kind == "live" ? Theme.shu : Theme.stage-ink-2;
+                font-size: Theme.t-kicker;
+                font-weight: 600;
+                letter-spacing: Theme.kicker-spacing;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "·";
+                color: Theme.stage-ink-3;
+                font-size: Theme.t-kicker;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Player.kind == "anime" ? (Watching.show-title != "" ? Watching.show-title : "Anime")
+                    : Player.kind == "film" ? "Film"
+                    : Player.kind == "live" ? "YouTube, live"
+                    : "YouTube";
+                color: Theme.stage-ink-2;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        // the time, and when this ends
+        if Player.clock != "": HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: Player.clock;
+                color: Theme.stage-ink-2;
+                font-family: Theme.display;
+                font-size: 19px;
+                vertical-alignment: center;
+            }
+            if Player.ends-at != "": Text {
+                text: "ENDS " + Player.ends-at;
+                color: Theme.stage-ink-3;
+                font-size: Theme.t-kicker;
+                font-weight: 600;
+                letter-spacing: Theme.kicker-spacing;
+                vertical-alignment: center;
+            }
+        }
         StageButton {
             icon: Icons.close;
             label: "Stop and close";
@@ -944,10 +1549,10 @@ export component Theatre inherits Rectangle {
     // the picture, as large as fits beside the notes and above the words
     area := Rectangle {
         x: root.pad;
-        y: Player.fullscreen ? 0px : 52px;
+        y: root.top-h;
         width: root.width - 2 * root.pad - (Player.fullscreen || root.notes-width == 0 ? 0px : root.notes-width + 24px);
         height: root.height - self.y - root.pad;
-        property <length> info-h: Player.fullscreen ? 0px : 132px;
+        property <length> info-h: Player.fullscreen ? 0px : 196px;
         // never narrower than 16:9, so a portrait video is letterboxed in a stage
         // wide enough for the controls and the words under it
         property <float> shape: max(Player.aspect, 1.7778);
@@ -974,14 +1579,14 @@ export component Theatre inherits Rectangle {
         }
         if !Player.fullscreen: VerticalLayout {
             x: screen.x;
-            y: screen.height + 18px;
+            y: screen.height + 20px;
             width: screen.width;
             height: self.preferred-height;
             spacing: 12px;
             Text {
                 text: Player.title;
                 font-family: Theme.serif;
-                font-size: 21px;
+                font-size: 22px;
                 color: Theme.stage-ink;
                 wrap: word-wrap;
                 max-lines: 2;
@@ -1058,13 +1663,15 @@ export component Theatre inherits Rectangle {
                     clicked => { Player.open-on-web(); }
                 }
             }
+            Rectangle { height: 2px; }
+            Ledger { }
         }
     }
     if !Player.fullscreen && root.notes-width > 0: Notes {
         x: root.width - root.notes-width - root.pad;
-        y: 52px;
+        y: root.top-h;
         width: root.notes-width;
-        height: root.height - 52px - root.pad;
+        height: root.height - root.top-h - root.pad;
     }
 }
 

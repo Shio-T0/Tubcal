@@ -43,6 +43,16 @@ pub fn ago(t: i64) -> String {
     date(t)
 }
 
+/// Like `ago`, but in years past a year: for times only known roughly, such as
+/// YouTube's "9 years ago", where a date would claim more than is known.
+pub fn ago_rough(t: i64) -> String {
+    let d = now() - t;
+    if t > 0 && d >= 365 * 86400 {
+        return format!("{} ago", plural(((d as f64) / (365.25 * 86400.0)).round() as i64, "year"));
+    }
+    ago(t)
+}
+
 /// "in 2 hours", "tomorrow at 18:00".
 pub fn until(t: i64) -> String {
     let d = t - now();
@@ -258,4 +268,18 @@ pub fn day_start(days_back: i64) -> i64 {
 pub fn weekday_letter(days_back: i64) -> String {
     let d = Local::now().date_naive() - chrono::Duration::days(days_back);
     d.format("%a").to_string().chars().next().map(String::from).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rough_times_past_a_year_are_years() {
+        let year = 365.25 * 86400.0;
+        assert_eq!(ago_rough(now() - (9.0 * year) as i64), "9 years ago");
+        assert_eq!(ago_rough(now() - year as i64), "1 year ago");
+        assert_eq!(ago_rough(now() - 3 * 86400), "3 days ago");
+        assert_eq!(ago_rough(0), "");
+    }
 }

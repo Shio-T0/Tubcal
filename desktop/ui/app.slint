@@ -775,6 +775,8 @@ export component AppWindow inherits Window {
             }
             if Player.active && Player.expanded: Theatre {
                 opacity: 1;
+                // the player's keys go to the player, even if a field under it had them
+                init => { keys.focus(); }
             }
         }
         if AppState.toast-shown: Toast {

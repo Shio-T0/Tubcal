@@ -67,6 +67,14 @@ fn theatre(text: &str, ctrl: bool, _shift: bool) -> bool {
         }
         "z" => cycle_sleep(),
         "q" => player::close(),
+        // an episode's opening or ending, while the button offers it
+        "s" => {
+            let w = ui().global::<crate::Watching>();
+            if w.get_skip().is_empty() {
+                return false;
+            }
+            w.invoke_skip_now();
+        }
         t if t.len() == 1 && t.as_bytes()[0].is_ascii_digit() => {
             player::seek_percent((t.as_bytes()[0] - b'0') as f64 / 10.0);
         }

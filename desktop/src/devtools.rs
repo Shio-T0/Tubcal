@@ -79,8 +79,9 @@ fn run(line: &str) {
             }
         }
         // words into whatever has the focus, a letter at a time; "\n" is Enter
+        // and "\s" a space (lines are trimmed, so a bare space never arrives)
         "type" => {
-            for ch in arg.replace("\\n", "\n").chars() {
+            for ch in arg.replace("\\n", "\n").replace("\\s", " ").chars() {
                 let t: slint::SharedString = ch.to_string().into();
                 w.dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
                 w.dispatch_event(WindowEvent::KeyReleased { text: t });
@@ -94,6 +95,12 @@ fn run(line: &str) {
         "size" if nums.len() == 2 => w.set_size(slint::LogicalSize::new(nums[0], nums[1])),
         "move" if nums.len() == 2 => {
             w.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(nums[0], nums[1]) })
+        }
+        // the wheel at x y, by dy (negative scrolls down)
+        "wheel" if nums.len() == 3 => {
+            let position = slint::LogicalPosition::new(nums[0], nums[1]);
+            w.dispatch_event(WindowEvent::PointerMoved { position });
+            w.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: nums[2] });
         }
         "click" if nums.len() == 2 => {
             let position = slint::LogicalPosition::new(nums[0], nums[1]);

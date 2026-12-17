@@ -9,6 +9,7 @@
 //! its source lists (`ladder.rs`), and `steady.rs` watches for the picture
 //! stopping for data.
 
+mod ambient;
 pub mod ladder;
 pub mod mpv;
 pub mod render;
@@ -37,6 +38,12 @@ const CAP_FOR: Duration = Duration::from_secs(20 * 60);
 const WARM_LEFT: f64 = 240.0;
 /// A next episode looked up ahead is used for this long.
 const WARM_KEEPS: Duration = Duration::from_secs(10 * 60);
+/// The controls and the pointer rest after this long without a move.
+const REST_AFTER: Duration = Duration::from_millis(2600);
+/// How often the light around the picture follows the scene.
+const GLOW_EVERY: Duration = Duration::from_millis(2500);
+/// The most related videos kept for one video (a few slices of YouTube's column).
+const RELATED_MAX: usize = 100;
 
 static MPV: OnceLock<Arc<Mpv>> = OnceLock::new();
 
@@ -133,6 +140,20 @@ struct State {
     keep_sub: Option<String>,
     warm: Option<Warm>,
     warmed_for: String,
+    /// Where the pointer last was over the picture, in the window.
+    pointer: Option<(f32, f32)>,
+    last_glow: Option<Instant>,
+    /// What the clock line last said.
+    clock_for: String,
+    /// The videos YouTube shows beside the one playing, their rows, the video
+    /// they were asked for and the token for the next slice.
+    related: Vec<Value>,
+    related_rows: ModelRc<crate::Video>,
+    related_for: String,
+    related_next: Option<String>,
+    related_busy: bool,
+    /// Nothing lined up: the first related video you haven't seen plays next.
+    autoplay: bool,
 }
 
 thread_local! {
@@ -162,6 +183,15 @@ thread_local! {
         keep_sub: None,
         warm: None,
         warmed_for: String::new(),
+        pointer: None,
+        last_glow: None,
+        clock_for: String::new(),
+        related: Vec::new(),
+        related_rows: ModelRc::default(),
+        related_for: String::new(),
+        related_next: None,
+        related_busy: false,
+        autoplay: false,
     });
     static TICK: slint::Timer = slint::Timer::default();
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
@@ -224,6 +254,11 @@ pub fn init(window: &AppWindow) {
                 return;
             }
             let made = RENDER.with(|r| r.borrow_mut().as_mut().map(|r| r.draw(vw.round() as u32, vh.round() as u32)));
+            if let Some(px) = RENDER.with(|r| r.borrow_mut().as_mut().and_then(|r| r.take_sample())) {
+                if let Some(img) = ambient::glow(&px, render::SAMPLE_W as usize, render::SAMPLE_H as usize) {
+                    set_glow(img);
+                }
+            }
             if let Some(Some((tex, (tw, th)))) = made {
                 let img = unsafe {
                     slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(tex, (tw, th).into())
@@ -299,9 +334,42 @@ pub fn init(window: &AppWindow) {
         });
         show_queue();
     });
+    pl.on_play_related(|i| {
+        if let Some(item) = S.with(|s| s.borrow().related.get(i as usize).cloned()) {
+            play(item, None);
+        }
+    });
+    pl.on_queue_related(|i| {
+        if let Some(item) = S.with(|s| s.borrow().related.get(i as usize).cloned()) {
+            enqueue(item);
+        }
+    });
+    pl.on_more_related(|| load_related(true));
+    pl.on_retry_related(|| load_related(false));
+    let autoplay = crate::local::get("autoplay").as_bool().unwrap_or(false);
+    S.with(|s| s.borrow_mut().autoplay = autoplay);
+    pl.set_autoplay(autoplay);
+    pl.on_set_autoplay(|on| {
+        crate::local::set("autoplay", json!(on));
+        S.with(|s| s.borrow_mut().autoplay = on);
+        p().set_autoplay(on);
+        show_queue();
+    });
+    // a key: the controls come up, the pointer stays where it rests
     pl.on_poke(|| {
         S.with(|s| s.borrow_mut().last_poke = Instant::now());
         p().set_controls_shown(true);
+    });
+    pl.on_pointer_moved(|x, y| pointer_moved(x, y));
+    pl.on_take_keys(|| ui().invoke_take_keys());
+    pl.set_ambient(crate::local::get("ambient").as_bool().unwrap_or(true));
+    pl.on_set_ambient(|on| {
+        crate::local::set("ambient", json!(on));
+        let pl = p();
+        pl.set_ambient(on);
+        if on {
+            S.with(|s| s.borrow_mut().last_glow = None);
+        }
     });
     pl.set_comments(ModelRc::from(S.with(|s| s.borrow().comments.clone())));
 
@@ -505,11 +573,34 @@ fn tick() {
         }
     }
 
-    // controls rest after a while when the picture is playing
-    let rest = S.with(|s| s.borrow().last_poke.elapsed() > Duration::from_millis(2600));
-    if rest && pl.get_controls_shown() && !pl.get_paused() && pl.get_has_frame() {
-        pl.set_controls_shown(false);
+    // the controls and the pointer rest after a while when the picture is
+    // playing, unless the pointer is on the controls
+    let rest = S.with(|s| s.borrow().last_poke.elapsed() > REST_AFTER);
+    if rest && !pl.get_paused() && pl.get_has_frame() && !pl.get_over_controls() {
+        let mut changed = false;
+        if pl.get_controls_shown() {
+            pl.set_controls_shown(false);
+            changed = true;
+        }
+        if pl.get_cursor_shown() {
+            pl.set_cursor_shown(false);
+            changed = true;
+        }
+        if changed {
+            refresh_cursor();
+        }
     }
+
+    // the light around the picture follows the scene
+    if pl.get_ambient() && pl.get_expanded() && !pl.get_fullscreen() && pl.get_has_frame() && !pl.get_paused() {
+        let due = S.with(|s| s.borrow().last_glow.is_none_or(|t| t.elapsed() >= GLOW_EVERY));
+        if due {
+            S.with(|s| s.borrow_mut().last_glow = Some(Instant::now()));
+            render::SAMPLE_WANTED.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    clock_line();
 
     // the comments load when you first look at them
     let tab = pl.get_tab().to_string();
@@ -527,6 +618,16 @@ fn tick() {
         if need {
             load_comments("top", false);
         }
+    }
+    // the related videos: when you look at Up next, or ahead of time for autoplay
+    let want_related = S.with(|s| {
+        let s = s.borrow();
+        (s.last_tab == "queue" || s.autoplay)
+            && !s.related_busy
+            && s.playing.as_ref().is_some_and(|p| matches!(p.kind, Kind::Youtube | Kind::Live) && !p.vid.is_empty() && s.related_for != p.vid)
+    });
+    if want_related {
+        load_related(false);
     }
 
     sleep_tick();
@@ -584,6 +685,10 @@ pub fn play(item: Value, start: Option<f64>) {
         s.comments.set_vec(Vec::new());
         s.comments_for.clear();
         s.comments_next = None;
+        s.related.clear();
+        s.related_for.clear();
+        s.related_next = None;
+        s.related_busy = false;
         s.keep_sub = None;
         s.steady.reset(Instant::now());
         s.playing = Some(Playing {
@@ -601,6 +706,8 @@ pub fn play(item: Value, start: Option<f64>) {
     });
     let _ = m.command(&["stop"]);
     let pl = p();
+    // the player's keys go to the player, not to a field left focused under it
+    ui().invoke_take_keys();
     let extra = item.at("extra");
     let channel = if item.s("source").is_empty() { item.s("author") } else { item.s("source") };
     pl.set_active(true);
@@ -643,11 +750,26 @@ pub fn play(item: Value, start: Option<f64>) {
     pl.set_tags(ModelRc::default());
     pl.set_comments_note("".into());
     pl.set_comments_off(kind == Kind::Film);
+    let rows = store::videos(Vec::new());
+    S.with(|s| s.borrow_mut().related_rows = rows.clone());
+    pl.set_related(rows);
+    pl.set_related_loading(false);
+    pl.set_related_more(false);
+    pl.set_related_note("".into());
     pl.set_saved(store::is_saved(item.s("id")));
     pl.set_subscribed(store::sub_for(extra.s("channel_id")).is_some());
     pl.set_channel_note("".into());
     pl.set_channel_avatar(Default::default());
     pl.set_controls_shown(true);
+    pl.set_cursor_shown(true);
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.last_poke = Instant::now();
+        s.last_glow = None;
+        s.clock_for.clear();
+    });
+    pl.set_glow_a(Default::default());
+    pl.set_glow_b(Default::default());
     if pl.get_tab() == "comments" && (kind == Kind::Anime || kind == Kind::Film) {
         pl.set_tab("about".into());
     }
@@ -669,6 +791,12 @@ pub fn play(item: Value, start: Option<f64>) {
     let big = if kind == Kind::Film && !extra.s("still").is_empty() { extra.s("still") } else { item.s("thumbnail") }.to_string();
     images::when(&big, Size::Large, move |img| {
         if current_token() == token {
+            // until the first frames, the poster lights the room
+            if !p().get_has_frame() {
+                if let Some(g) = ambient::glow_of(&img) {
+                    set_glow(g);
+                }
+            }
             p().set_poster(img);
         }
     });
@@ -1306,8 +1434,9 @@ fn show_queue() {
     let (rows, next) = S.with(|s| {
         let s = s.borrow();
         let rows: Vec<crate::Video> = s.queue.iter().map(|i| store::video(i, None)).collect();
-        (rows, s.queue.first().map(|i| i.s("title").to_string()).unwrap_or_default())
+        (rows, s.queue.first().map(|i| i.s("title").to_string()))
     });
+    let next = next.or_else(|| autoplay_pick().map(|i| i.s("title").to_string())).unwrap_or_default();
     let pl = p();
     pl.set_queue(store::videos(rows));
     pl.set_next_title(next.into());
@@ -1352,11 +1481,26 @@ pub fn set_chapters(chs: Vec<(f64, String)>) {
     p().set_chapters(ModelRc::new(VecModel::from(model)));
 }
 
+/// With autoplay on and nothing lined up: the first related video you haven't
+/// watched, leaving out live streams (one would never end).
+fn autoplay_pick() -> Option<Value> {
+    S.with(|s| {
+        let s = s.borrow();
+        let p = s.playing.as_ref().filter(|p| s.autoplay && p.kind == Kind::Youtube)?;
+        let here = p.item.s("id");
+        s.related
+            .iter()
+            .find(|i| i.s("id") != here && !store::watched(i.s("id")) && i.at("extra").s("live_status").is_empty())
+            .cloned()
+    })
+}
+
 pub fn next() -> bool {
     let item = S.with(|s| {
         let mut s = s.borrow_mut();
         (!s.queue.is_empty()).then(|| s.queue.remove(0))
     });
+    let item = item.or_else(autoplay_pick);
     match item {
         Some(i) => {
             play(i, None);
@@ -1526,6 +1670,7 @@ pub fn close() {
     pl.set_active(false);
     pl.set_expanded(false);
     pl.set_has_frame(false);
+    give_pointer_back();
 }
 
 pub fn minimize() {
@@ -1534,6 +1679,7 @@ pub fn minimize() {
         toggle_fullscreen();
     }
     pl.set_expanded(false);
+    give_pointer_back();
 }
 
 pub fn toggle_fullscreen() {
@@ -1785,6 +1931,89 @@ fn set_comment_avatar(c: &mut Comment, url: &str, img: &slint::Image) -> bool {
     }
 }
 
+// ── related videos ──────────────────────────────────────────────────────────
+
+/// The videos YouTube shows beside this one, a slice at a time (`more`: the next).
+fn load_related(more: bool) {
+    let Some(vid) = S.with(|s| {
+        let s = s.borrow();
+        if s.related_busy {
+            return None;
+        }
+        s.playing.as_ref().filter(|p| matches!(p.kind, Kind::Youtube | Kind::Live) && !p.vid.is_empty()).map(|p| p.vid.clone())
+    }) else {
+        return;
+    };
+    let cont = if more { S.with(|s| s.borrow().related_next.clone()) } else { None };
+    if more && cont.is_none() {
+        return;
+    }
+    let token = current_token();
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.related_busy = true;
+        s.related_for = vid.clone();
+    });
+    let pl = p();
+    pl.set_related_loading(true);
+    pl.set_related_note("".into());
+    pool::bg(
+        move || {
+            let q: Vec<(&str, &str)> = cont.as_deref().map(|c| vec![("continuation", c)]).unwrap_or_default();
+            api().get_slow(&format!("/youtube/related/{}{}", seg(&vid), query(&q)), 30)
+        },
+        move |res| {
+            if current_token() != token {
+                return;
+            }
+            S.with(|s| s.borrow_mut().related_busy = false);
+            let pl = p();
+            pl.set_related_loading(false);
+            match res {
+                Ok(d) => {
+                    let next = d.get("continuation").and_then(Value::as_str).map(str::to_string);
+                    let (fresh, rows, more_left, none) = S.with(|s| {
+                        let mut s = s.borrow_mut();
+                        let room = RELATED_MAX.saturating_sub(s.related.len());
+                        let fresh: Vec<Value> = d
+                            .list("items")
+                            .iter()
+                            .filter(|i| !i.s("id").is_empty() && !s.related.iter().any(|h| h.s("id") == i.s("id")))
+                            .take(room)
+                            .cloned()
+                            .collect();
+                        s.related.extend(fresh.iter().cloned());
+                        s.related_next = if s.related.len() >= RELATED_MAX || fresh.is_empty() { None } else { next };
+                        (fresh, s.related_rows.clone(), s.related_next.is_some(), s.related.is_empty())
+                    });
+                    if let Some(m) = rows.as_any().downcast_ref::<VecModel<crate::Video>>() {
+                        for item in &fresh {
+                            let mut v = store::video(item, None);
+                            // YouTube says only "9 years ago"
+                            v.when = fmt::ago_rough(item.i("published_at").unwrap_or(0)).into();
+                            m.push(v);
+                        }
+                    }
+                    pl.set_related_more(more_left);
+                    if none {
+                        pl.set_related_note("YouTube shows nothing beside this one.".into());
+                    }
+                    // autoplay's pick may have arrived
+                    show_queue();
+                }
+                Err(e) => {
+                    eprintln!("tubcal: related videos: {e}");
+                    if more {
+                        pl.set_related_more(false);
+                    } else {
+                        pl.set_related_note("The related videos didn't load.".into());
+                    }
+                }
+            }
+        },
+    );
+}
+
 fn load_comments(sort: &str, more: bool) {
     let Some((vid, token)) = S.with(|s| s.borrow().playing.as_ref().map(|p| p.vid.clone())).map(|v| (v, current_token())) else {
         return;
@@ -2023,7 +2252,24 @@ pub fn probe() -> String {
     let g = |k: &str| m.get_str(k).unwrap_or_else(|| "-".into());
     let pl = p();
     format!(
-        "quality={} label={:?} options={} height={} sid={} hls-bitrate={} pos={} cache-end={} buffering={} path={}",
+        "related={} more={} loading={} note={:?} autoplay={} queue={} next={:?} title={:?} cursor={} controls={} over={} in={} paused={} glow-b={} clock={:?} ends={:?} left={:?} quality={} label={:?} options={} height={} sid={} hls-bitrate={} pos={} cache-end={} buffering={} path={}",
+        S.with(|s| s.borrow().related.len()),
+        pl.get_related_more(),
+        pl.get_related_loading(),
+        pl.get_related_note().as_str(),
+        pl.get_autoplay(),
+        pl.get_queue().row_count(),
+        pl.get_next_title().as_str(),
+        pl.get_title().as_str(),
+        pl.get_cursor_shown(),
+        pl.get_controls_shown(),
+        pl.get_over_controls(),
+        pl.get_pointer_in(),
+        pl.get_paused(),
+        pl.get_glow_b_on(),
+        pl.get_clock().as_str(),
+        pl.get_ends_at().as_str(),
+        pl.get_time_left().as_str(),
         pl.get_quality(),
         pl.get_quality_label().as_str(),
         pl.get_qualities().row_count(),
@@ -2047,5 +2293,116 @@ pub fn shutdown() {
         if dur > 0.0 && !crate::local::private() {
             let _ = api().post("/progress", &json!({ "item_id": id, "position": pos, "duration": dur }));
         }
+    }
+}
+
+// ── the pointer, the light, the clock ───────────────────────────────────────
+
+/// The pointer moved over the picture (window coordinates). A move of a pixel
+/// or two wakes the controls and the pointer; the same place again (the event
+/// `refresh_cursor` sends) does nothing.
+fn pointer_moved(x: f32, y: f32) {
+    let moved = S.with(|s| {
+        let mut s = s.borrow_mut();
+        let far = s.pointer.is_none_or(|(px, py)| (px - x).abs() + (py - y).abs() > 1.5);
+        s.pointer = Some((x, y));
+        if far {
+            s.last_poke = Instant::now();
+        }
+        far
+    });
+    if !moved {
+        return;
+    }
+    let pl = p();
+    let woke = !pl.get_controls_shown() || !pl.get_cursor_shown();
+    pl.set_controls_shown(true);
+    pl.set_cursor_shown(true);
+    if woke {
+        refresh_cursor();
+    }
+}
+
+/// The window sets the pointer's shape only when the pointer moves, so a
+/// pointer resting on the picture would keep showing (or stay hidden) until
+/// it's nudged. Send the window a move to the very place it rests, once the
+/// interface has caught up, so it takes the new shape now.
+fn refresh_cursor() {
+    let pl = p();
+    if !pl.get_pointer_in() || !pl.get_expanded() {
+        return;
+    }
+    let Some((x, y)) = S.with(|s| s.borrow().pointer) else { return };
+    slint::Timer::single_shot(Duration::from_millis(16), move || {
+        if p().get_pointer_in() {
+            ui().window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+        }
+    });
+}
+
+/// The picture went away under a pointer it had hidden: show the pointer
+/// again where it rests, without waiting for a move.
+fn give_pointer_back() {
+    let pl = p();
+    let hidden = !pl.get_cursor_shown();
+    pl.set_cursor_shown(true);
+    let was_in = pl.get_pointer_in();
+    pl.set_pointer_in(false);
+    pl.set_over_controls(false);
+    if !hidden || !was_in {
+        return;
+    }
+    let Some((x, y)) = S.with(|s| s.borrow().pointer) else { return };
+    slint::Timer::single_shot(Duration::from_millis(16), move || {
+        ui().window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+    });
+}
+
+/// A new light: it goes in the layer that's out, and the layers cross over.
+fn set_glow(img: slint::Image) {
+    let pl = p();
+    if pl.get_glow_b_on() {
+        pl.set_glow_a(img);
+        pl.set_glow_b_on(false);
+    } else {
+        pl.set_glow_b(img);
+        pl.set_glow_b_on(true);
+    }
+}
+
+/// The clock over the theatre, and when what's playing ends at this speed.
+fn clock_line() {
+    let pl = p();
+    if !pl.get_expanded() {
+        return;
+    }
+    let now = fmt::now();
+    let left = (pl.get_duration() - pl.get_position()) as f64 / pl.get_speed().max(0.1) as f64;
+    let live = pl.get_kind() == "live";
+    // the end moves with seeks and speed
+    let ends = if !live && pl.get_duration() > 1.0 && left > 0.0 { now + left.round() as i64 } else { 0 };
+    let clock = fmt::clock_at(now);
+    let (ends_at, left) = if ends > 0 { (fmt::clock_at(ends), short_left(left)) } else { (String::new(), String::new()) };
+    let key = format!("{clock}|{ends_at}|{left}");
+    if S.with(|s| s.borrow().clock_for == key) {
+        return;
+    }
+    S.with(|s| s.borrow_mut().clock_for = key);
+    pl.set_clock(clock.into());
+    pl.set_ends_at(ends_at.into());
+    pl.set_time_left(left.into());
+}
+
+/// "7 min", "1 h 4 min", "under a minute".
+fn short_left(secs: f64) -> String {
+    let m = (secs / 60.0).round() as i64;
+    if m < 1 {
+        "under a minute".into()
+    } else if m < 60 {
+        format!("{m} min")
+    } else if m % 60 == 0 {
+        format!("{} h", m / 60)
+    } else {
+        format!("{} h {} min", m / 60, m % 60)
     }
 }

@@ -341,6 +341,20 @@ export global Player {
     in property <string> next-title;
     in property <float> resume-at;
     in property <bool> controls-shown: true;
+    in property <bool> cursor-shown: true;     // the pointer, over the picture
+    in-out property <bool> pointer-in;         // the pointer is over the picture
+    in-out property <bool> over-controls;      // …on its controls: they stay up
+
+    // the light around the picture: two layers that cross over as the scene changes
+    in property <bool> ambient: true;
+    in property <image> glow-a;
+    in property <image> glow-b;
+    in property <bool> glow-b-on;
+
+    // the line over the theatre
+    in property <string> clock;                // "21:14"
+    in property <string> ends-at;              // "21:36", "" for live or unknown
+    in property <string> time-left;            // "7 min left"
 
     // the notes beside the picture
     in-out property <string> tab: "about";  // about | chapters | comments | queue
@@ -360,6 +374,12 @@ export global Player {
     in property <bool> comments-loading;
     in property <bool> comments-more;
     in property <bool> comments-off;
+    // the videos YouTube shows beside this one, under Up next
+    in property <[Video]> related;
+    in property <bool> related-loading;
+    in property <bool> related-more;
+    in property <string> related-note;   // why there are none ("Couldn't load…")
+    in property <bool> autoplay;         // nothing lined up: the first related plays next
 
     // where the picture is shown, so the host draws it at that size
     in-out property <length> view-width;
@@ -391,7 +411,15 @@ export global Player {
     callback toggle-save();
     callback play-queued(int);
     callback unqueue(int);
-    callback poke();                     // the mouse moved over the picture
+    callback play-related(int);
+    callback queue-related(int);
+    callback more-related();
+    callback retry-related();
+    callback set-autoplay(bool);
+    callback poke();                     // a key: the controls come up
+    callback pointer-moved(length, length);  // the pointer over the picture, in the window
+    callback take-keys();                // the player's keys go to the player
+    callback set-ambient(bool);
 }
 
 // ── the anime ────────────────────────────────────────────────────────────────
@@ -741,6 +769,8 @@ export global Watching {
     in property <[Choice]> audios;        // the languages a source has it in
     in property <string> audio;
     in property <string> skip;            // "Skip the opening", "Skip the ending", ""
+    in property <float> skip-progress;    // how far through the opening or ending, 0..1
+    in property <string> skip-note;       // "Opening · 1:12 left"
     in property <int> next-in;            // seconds until the next episode starts, 0 = none
     in property <string> next-label;      // "Episode 9"
     in property <string> next-title;
