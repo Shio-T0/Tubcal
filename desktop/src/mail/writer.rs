@@ -530,14 +530,30 @@ fn quote() {
     match q {
         Some(q) => {
             k.set_quoted(true);
-            k.set_quote_intro(ss(q.intro.lines().next().unwrap_or("")));
+            k.set_quote_forward(q.forward);
+            k.set_quote_intro(ss(quote_line(&q)));
             k.set_quote_text(ss(q.text.chars().take(4000).collect::<String>()));
         }
         None => {
             k.set_quoted(false);
+            k.set_quote_forward(false);
             k.set_quote_intro(ss(""));
             k.set_quote_text(ss(""));
         }
+    }
+}
+
+/// The line the folded mail shows: a reply's "On …, Anna wrote:"; for a
+/// forward, who it's from and when, out of its header.
+fn quote_line(q: &compose::Quoted) -> String {
+    if !q.forward {
+        return q.intro.lines().next().unwrap_or("").to_string();
+    }
+    let field = |name: &str| q.intro.lines().find_map(|l| l.strip_prefix(name)).map(str::trim).filter(|v| !v.is_empty());
+    match (field("From:"), field("Date:")) {
+        (Some(f), Some(d)) => format!("From {f} · {d}"),
+        (Some(f), None) => format!("From {f}"),
+        _ => q.intro.lines().find(|l| !l.trim().is_empty() && !l.starts_with("----")).unwrap_or("").to_string(),
     }
 }
 
@@ -940,4 +956,24 @@ fn send_at(when: &str) {
         return;
     }
     send(Some(t));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_line;
+    use crate::mail::compose::Quoted;
+
+    #[test]
+    fn the_folded_line_says_who_and_when() {
+        let reply = Quoted { intro: "On Monday, 14 December, Anna wrote:".into(), text: String::new(), forward: false };
+        assert_eq!(quote_line(&reply), "On Monday, 14 December, Anna wrote:");
+        let fwd = Quoted {
+            intro: "---------- Forwarded message ----------\nFrom: Ken <ken@example.com>\nDate: Thursday, 17 December 2026 at 13:40\nSubject: Photos\nTo: me".into(),
+            text: String::new(),
+            forward: true,
+        };
+        assert_eq!(quote_line(&fwd), "From Ken <ken@example.com> · Thursday, 17 December 2026 at 13:40");
+        let bare = Quoted { intro: "---------- Forwarded message ----------\nSubject: Photos".into(), text: String::new(), forward: true };
+        assert_eq!(quote_line(&bare), "Subject: Photos");
+    }
 }
