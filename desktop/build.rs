@@ -4,19 +4,31 @@ use std::path::PathBuf;
 fn main() {
     let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("ui/app.slint", config).expect("the interface didn't compile");
+    mpv();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows();
     }
 }
 
-/// Windows: the program's icon and details (Task Manager names a program by its
-/// description), and where libmpv's import library is: `TUBCAL_MPV_LIB_DIR`, which
-/// windows/bundle.py makes from the mpv build it ships.
-fn windows() {
+/// The libmpv a release ships with: `TUBCAL_MPV_LIB_DIR` holds what the app links
+/// against (bundle.py's `mpv` step: mpv.lib for Windows' DLL, the Mac's dylibs,
+/// linux/libmpv.sh's libmpv.so.2), and the app looks for the library in `lib/`
+/// beside itself (Windows finds the DLL beside the program anyway). Without it, the
+/// computer's own libmpv, as in any build from the repository.
+fn mpv() {
     println!("cargo:rerun-if-env-changed=TUBCAL_MPV_LIB_DIR");
-    if let Ok(dir) = env::var("TUBCAL_MPV_LIB_DIR") {
-        println!("cargo:rustc-link-search=native={dir}");
+    let Ok(dir) = env::var("TUBCAL_MPV_LIB_DIR") else { return };
+    println!("cargo:rustc-link-search=native={dir}");
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/lib"),
+        Ok("linux") => println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/lib"),
+        _ => {}
     }
+}
+
+/// Windows: the program's icon and details (Task Manager names a program by its
+/// description).
+fn windows() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let icon = root.join("windows").join("tubcal.ico");
     println!("cargo:rerun-if-changed={}", icon.display());

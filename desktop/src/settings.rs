@@ -79,7 +79,7 @@ fn mono_family() -> String {
 pub fn init() {
     let pr = p();
     pr.set_version(env!("CARGO_PKG_VERSION").into());
-    pr.set_windows(cfg!(windows));
+    pr.set_can_update(crate::update::installed());
     // the server's live alerts go out through notify-send
     pr.set_alerts_here(cfg!(target_os = "linux"));
     pr.set_mono_font(mono_family().into());
@@ -181,10 +181,7 @@ pub fn init() {
         local::set("updates", json!(on));
         p().set_updates(on);
     });
-    pr.on_check_updates(|| {
-        #[cfg(windows)]
-        crate::update::look_now();
-    });
+    pr.on_check_updates(crate::update::look_now);
     pr.on_open_folder(|which| open_folder(&which));
     pr.on_read(|which| read(&which));
     pr.on_close_reading(|| {
@@ -214,7 +211,7 @@ pub fn loaded(s: &Value) {
     show_sub(s.at("subtitle_style"));
 }
 
-/// Whether the Windows updater may look by itself.
+/// Whether the updater may look by itself.
 pub fn updates_on() -> bool {
     local::get("updates").as_bool() != Some(false)
 }

@@ -565,7 +565,8 @@ installs the release build already there, `--uninstall` takes it out. The entry 
 The installed copy is a copy: rebuilding doesn't change it. It finds its server the
 way any build does (`server.rs`: the `tubcal` launcher, else the checkout built into
 it, `TUBCAL_REPO`, or `~/.local/share/tubcal/app`). install.sh doesn't offer the
-desktop app yet.
+desktop app yet. The released AppImage (below) adds its own entry, "Tubcal"
+(`tubcal-appimage.desktop`), so a computer with both has two.
 
 ## The desktop app's News room (`desktop/src/news/`)
 
@@ -805,58 +806,107 @@ only for remote pictures you let a mail load (`/api/img`).
   `XDG_STATE_HOME`, mail seeded with Python's smtplib/imaplib. Never test against a
   real account.
 
-## Tubcal for Windows (`desktop/windows/`)
+## Tubcal desktop for Windows, macOS and Linux (`desktop/bundle.py`)
 
-Windows gets only the desktop app (`desktop/`: Rust + Slint, a client of the server
-like the TUI), with a server of its own, as a one-click per-user Velopack installer
-that updates itself. `.github/workflows/desktop-windows.yml` builds it on GitHub's
-`windows-latest` and publishes it.
-- **The install folder** (`bundle.py stage`; Velopack puts it in
-  `%LOCALAPPDATA%\Tubcal\current\`): `Tubcal.exe`, `libmpv-2.dll` (shinchiro's build;
-  `bundle.py mpv` makes `mpv.lib` from the DLL's export table, `TUBCAL_MPV_LIB_DIR`
-  for build.rs), `backend\` (main.py, the core's, the Screening Room's and the Anime's
-  server files per modules.ini, the web pages built with those two modules only so
-  Settings → Accounts can link AniList, and a `.env` with
-  `TUBCAL_MODULES=youtube,anime`), `python\` (python-build-standalone, the server's
-  packages installed by uv for win_amd64 from uv.lock's hashes), `bin\` (yt-dlp.exe,
-  a `yt-dlp.conf` that enables Node, node.exe). Every download is pinned by URL and
-  SHA-256 in `PINS`.
-- **The app runs that server** (`desktop/src/server.rs`, `win.rs`):
-  `python -X utf8 -E -s main.py` in `backend\` with `CREATE_NO_WINDOW` (its console
-  programs inherit the hidden console, so yt-dlp and Node flash nothing; never
-  pythonw), `TUBCAL_DATA_DIR=%APPDATA%\Tubcal\data` (server/config.py; the program
-  folder is replaced on every update), `bin\` first on PATH, in a job object with
-  KILL_ON_JOB_CLOSE so it ends with the app however the app ends. One Tubcal per user
-  (a named mutex; a second launch brings the first window forward), since the first to
-  close would take the server from the other. `yt-dlp -U` at most daily. The app's own
-  state is `%APPDATA%\Tubcal` (`desktop.json`, `desktop-server.log`), its picture cache
-  `%LOCALAPPDATA%\Tubcal\cache`. Segoe UI and Georgia stand in for Noto CJK. The C
-  runtime is static (`desktop/.cargo/config.toml`), so no VC++ redistributable.
+Windows, Macs with Apple Silicon and Linux (x86-64) get the desktop app (`desktop/`:
+Rust + Slint, a client of the server like the TUI) with a server of its own, each as
+a Velopack package that installs in one go and updates itself: `Tubcal-Setup.exe`
+(per-user installer), `Tubcal-Mac.pkg` (puts Tubcal.app in Applications) and
+`Tubcal-Linux.AppImage` (one file). `.github/workflows/desktop.yml` builds the three
+on GitHub's `windows-latest`, `macos-15` and `ubuntu-24.04` and publishes them as one
+release. Intel Macs and Linux on ARM aren't built (the user's choice, 2026-12-17).
+- **The install folder** (`bundle.py stage --os windows|macos|linux`, default this
+  system; every download is pinned by URL and SHA-256 in `PINS`): the app (`Tubcal.exe`
+  / `Tubcal` / `tubcal-desktop`), mpv, `backend/` (main.py, the core's, the Screening
+  Room's and the Anime's server files per modules.ini, the web pages built with those
+  two modules only so Settings → Accounts can link AniList, and a `.env` with
+  `TUBCAL_MODULES=youtube,anime`), `python/` (python-build-standalone, the server's
+  packages installed by uv for the target platform from uv.lock's hashes; Tcl/Tk,
+  tests and on macOS/Linux pip pruned), `bin/` (yt-dlp, a `yt-dlp.conf` that enables
+  Node, node, `yt-dlp.version`).
+  - mpv: Windows `libmpv-2.dll` (shinchiro's build; `bundle.py mpv` makes `mpv.lib`
+    from the DLL's export table). macOS `lib/*.dylib` from media-kit's
+    libmpv-darwin-build (mpv 0.36, LGPL, signed; `bundle.py mpv --os macos`). Linux
+    `lib/libmpv.so.2` built by `desktop/linux/libmpv.sh` (mpv 0.42 with FFmpeg,
+    libplacebo, libass, dav1d and Mbed TLS static inside; only common system
+    libraries dynamic, OpenGL only, software decoding). `TUBCAL_MPV_LIB_DIR` tells
+    build.rs where to link from; on macOS/Linux it also sets the rpath
+    (`@executable_path/lib`, `$ORIGIN/lib`).
+  - On macOS/Linux the folder is read-only once installed (inside the .app, a mounted
+    AppImage), so `stage` precompiles every `.py` (unchecked-hash `.pyc`) and the
+    server runs with `-B`; on macOS it ad-hoc signs any Mach-O file that isn't
+    signed (Apple Silicon runs nothing unsigned).
+- **Linux build** (`desktop/linux/build.sh`): the app and libmpv in a pinned
+  `manylinux_2_28` container (glibc 2.28, so about every distro from 2019 on). libmpv
+  takes ~15 min and is kept in `desktop/target/linux/mpv` until libmpv.sh changes; Rust
+  and the crates in `desktop/target/linux` too. `bundle.py check` fails a Linux folder
+  whose programs need a newer glibc or a library outside `LINUX_SYSTEM_LIBS`.
+- **The app runs that server** (`desktop/src/server.rs`): `python -X utf8 -E -s
+  main.py` in `backend/` (`-B`, `TUBCAL_AUTO_UPDATE=0` and `TUBCAL_PARENT=<pid>` on
+  macOS/Linux), `bin/` first on PATH, data in the app's state folder
+  (`TUBCAL_DATA_DIR`). It ends with the app however the app ends: on Windows a job
+  object with KILL_ON_JOB_CLOSE, elsewhere main.py's `_exit_with_parent` (stops the
+  server once its parent pid changes; `tests/test_exit_with_app.py`). On Linux an
+  installed `tubcal` launcher's server comes first (the same data as the web
+  interface). yt-dlp updates itself (`-U`) at most daily; on macOS/Linux from a
+  writable copy in the state folder (`yt-dlp/`, replaced when a newer one ships).
+  - State and cache: Windows `%APPDATA%\Tubcal` and `%LOCALAPPDATA%\Tubcal\cache`;
+    macOS `~/Library/Application Support/Tubcal` and `~/Library/Caches/Tubcal`
+    (`local.rs`); Linux the XDG folders. Fonts: Segoe UI and Georgia on Windows
+    (`win.rs`), Hiragino on macOS (`mac.rs`), Noto CJK if there (else fontconfig's
+    fallback) on Linux.
+  - Windows only: `CREATE_NO_WINDOW` (its console programs inherit the hidden
+    console, so yt-dlp and Node flash nothing; never pythonw); one Tubcal per user (a
+    named mutex; a second launch brings the first window forward); the C runtime is
+    static (`desktop/.cargo/config.toml`).
+  - Linux AppImage only (`appimage.rs`): the first start writes
+    `~/.local/share/applications/tubcal-appimage.desktop` + its icon, pointing at
+    `$APPIMAGE`, and rewrites it when the file moves; one the user deleted stays
+    deleted (local key `menu_entry`).
+  - macOS mail notices go through `osascript` (`mail/mod.rs`).
 - **Updates** (`desktop/src/update.rs`; the `velopack` crate is pinned to the
   workflow's `VPK_VERSION`): `VelopackApp::run()` comes first in `main` (install hooks,
   and a downloaded update not yet applied). 30 s after the server answers and every
-  6 h, `GithubSource` reads the ten newest releases for a `releases.win.json`,
+  6 h, `GithubSource` reads the ten newest releases for this channel's feed
+  (`releases.win.json`, `releases.osx-arm64.json`, `releases.linux-x64.json`),
   downloads a newer package and offers "Restart now"; otherwise it goes in silently
-  when the app closes (`wait_exit_then_apply_updates`). `TUBCAL_UPDATES=0` turns it
-  off. It is the app's only direct internet traffic.
+  when the app closes (`wait_exit_then_apply_updates`). On Linux that replaces the
+  AppImage file where it is. `TUBCAL_UPDATES=0` turns it off; `TUBCAL_UPDATE_FEED=
+  <folder>` reads a folder of packed releases instead of GitHub. A copy not installed
+  from a release (`update::installed()`) never looks, and Settings hides the switch.
+  It is the app's only direct internet traffic apart from News, Films, Read and Mail.
 - **Releasing:** raise `version` in `desktop/Cargo.toml`, commit and push, then
-  `desktop/windows/release.sh` (checks, tags `desktop-v<version>`, pushes the tag).
-  The workflow checks the tag against Cargo.toml, builds, runs `bundle.py check`
-  (starts the staged server, wants exactly youtube+anime, tries one real yt-dlp
-  resolve, which only warns) and `tests/test_peers_windows.py`, then `vpk pack` (after
-  `vpk download github`, for a delta) and `gh release create --latest=false`: "latest"
-  is the phone's (install.sh --phone reads releases/latest). Assets:
-  `Tubcal-Setup.exe`, `releases.win.json`, the full and delta nupkgs. Run by hand, it
-  only builds (the installer is the run's artifact). The installer isn't signed, so
-  SmartScreen asks once.
+  `desktop/release.sh` (checks, tags `desktop-v<version>`, pushes the tag). The
+  workflow checks the tag against Cargo.toml, builds the three, runs `bundle.py check`
+  on each (starts the staged server, wants exactly youtube+anime, tries one real
+  yt-dlp resolve, which only warns; on Linux/macOS also the libraries), on Windows
+  `tests/test_peers_windows.py`, on Linux `desktop/linux/smoke.sh` (the AppImage under
+  Xvfb: server, menu entry, the server going with the app), then `vpk pack` (after
+  `vpk download github --channel …`, for a delta). Once all three built, one `gh
+  release create --latest=false`: "latest" is the phone's (install.sh --phone reads
+  releases/latest). Assets: the three installers, the three feeds, the full and delta
+  nupkgs (Windows `Tubcal-<v>-full.nupkg`, the others `Tubcal-<v>-<channel>-full.nupkg`).
+  A push to a `desktop-ci/<anything>` branch builds and checks without publishing (the
+  run's artifacts). Nothing is signed: SmartScreen asks once on Windows, and the Mac's
+  .pkg needs System Settings → Privacy & Security → Open Anyway. The Mac needs macOS
+  13.5+ (Node 26's minimum).
 - `server/peers.py` checks the account on Windows too: GetExtendedTcpTable gives the
   client's PID, its token the SID; a process this account may not open is another
-  account's; a table without our own end is UNKNOWN (not checked).
-- A test build from Linux: `bundle.py mpv desktop/target/windows-mpv`, then
-  `TUBCAL_MPV_LIB_DIR=… cargo xwin build --release --target x86_64-pc-windows-msvc`
-  in `desktop/`, then `bundle.py stage` with a web build made by
-  `TUBCAL_MODULES=youtube,anime npx vite build --outDir <tmp>` (never over
-  frontend/dist, which the running server serves). `check` and `vpk` need Windows.
+  account's; a table without our own end is UNKNOWN (not checked). On macOS nothing
+  asks the kernel yet, so every connection is UNKNOWN (not checked).
+- Trying it from Linux:
+  - Linux: `desktop/linux/build.sh`, a web build made by `TUBCAL_MODULES=youtube,anime
+    npx vite build --outDir <tmp>` (never over frontend/dist, which the running server
+    serves), `bundle.py stage` + `check`, then `vpk pack` (a .NET SDK and
+    squashfs-tools; an Ubuntu container does) and `desktop/linux/smoke.sh <AppImage>`.
+    `desktop/linux/distros.sh <AppImage>` runs the smoke test on AlmaLinux 8, Debian
+    11, Ubuntu 22.04/24.04, Fedora, openSUSE Leap and Arch. Updates: pack two
+    versions and run the older with `TUBCAL_UPDATE_FEED=<the newer's folder>`.
+  - Windows: `bundle.py mpv desktop/target/windows-mpv --os windows`, then
+    `TUBCAL_MPV_LIB_DIR=… cargo xwin build --release --target x86_64-pc-windows-msvc`
+    in `desktop/`, then `bundle.py stage --os windows`. `check` and `vpk` need Windows.
+  - macOS: `bundle.py stage --os macos` with any file as `--exe` checks the downloads
+    and packages; building, `check` and `vpk` need a Mac (or the workflow).
 
 ## Commands
 

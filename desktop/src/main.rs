@@ -11,6 +11,8 @@ slint::include_modules!();
 mod actions;
 mod anime;
 mod api;
+#[cfg(target_os = "linux")]
+mod appimage;
 #[cfg(debug_assertions)]
 mod devtools;
 mod films;
@@ -18,6 +20,8 @@ mod fmt;
 mod images;
 mod keys;
 mod local;
+#[cfg(target_os = "macos")]
+mod mac;
 mod mail;
 mod nav;
 mod news;
@@ -30,7 +34,6 @@ mod server;
 mod settings;
 mod store;
 mod toast;
-#[cfg(windows)]
 mod update;
 mod videos;
 #[cfg(windows)]
@@ -72,7 +75,6 @@ fn start_server() {
                     read::start();
                     mail::start();
                     ui().invoke_take_keys();
-                    #[cfg(windows)]
                     update::start();
                 }
                 Err(e) => st.set_start_error(e.into()),
@@ -90,20 +92,24 @@ fn tell_the_time() {
 }
 
 fn main() -> anyhow::Result<()> {
+    // Windows' installer hooks (install, update, uninstall) run here and end the
+    // process; on every system, a downloaded update goes in here if closing didn't
+    // put it in
+    velopack::VelopackApp::build().run();
     #[cfg(windows)]
-    {
-        // the installer's hooks (install, update, uninstall) run here and end the
-        // process; a downloaded update goes in here if closing didn't put it in
-        velopack::VelopackApp::build().run();
-        if win::another_instance() {
-            return Ok(());
-        }
+    if win::another_instance() {
+        return Ok(());
     }
+    // a Linux AppImage: in the app menu, as an installer would put it
+    #[cfg(target_os = "linux")]
+    appimage::menu_entry();
     api::init(server::port());
     let window: &'static AppWindow = Box::leak(Box::new(AppWindow::new()?));
     UI.with(|u| u.set(Some(window)));
     #[cfg(windows)]
     win::fonts(window);
+    #[cfg(target_os = "macos")]
+    mac::fonts(window);
 
     let theme = window.global::<Theme>();
     theme.set_choice(match local::get("theme").as_str() {
@@ -183,7 +189,6 @@ fn main() -> anyhow::Result<()> {
     window.run()?;
     player::shutdown();
     server::stop();
-    #[cfg(windows)]
     update::on_exit();
     Ok(())
 }

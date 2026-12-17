@@ -1,0 +1,342 @@
+# Tubcal's desktop app (desktop/) with a server of its own, for Windows, Macs with
+# Apple Silicon and Linux (x86-64), each as something that installs in one go and
+# keeps itself up to date (Velopack): Tubcal-Setup.exe, Tubcal-Mac.pkg and
+# Tubcal-Linux.AppImage.
+#
+# A tag desktop-v<version> builds all three and, once all three have built,
+# publishes them as one GitHub release, which the installed copies update from
+# (each reads its own feed: releases.win.json, releases.osx-arm64.json,
+# releases.linux-x64.json). desktop/release.sh makes that tag. Releases are never
+# marked "latest": that one is the phone's (install.sh --phone reads
+# releases/latest).
+#
+# A push to a branch named desktop-ci/<anything> builds and checks all three the
+# same way without publishing, and keeps what it made as the run's artifacts.
+
+name: Tubcal desktop
+
+on:
+  push:
+    tags: ["desktop-v*"]
+    branches: ["desktop-ci/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+
+env:
+  VPK_VERSION: "1.2.161" # the same as velopack in desktop/Cargo.toml
+  CARGO_TERM_COLOR: never
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: desktop/Cargo.toml
+          sparse-checkout-cone-mode: false
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' desktop/Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "desktop-v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but desktop/Cargo.toml says $version."
+            exit 1
+          fi
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-windows-${{ hashFiles('desktop/Cargo.lock', 'desktop/bundle.py') }}
+          restore-keys: desktop-windows-
+
+      - name: mpv
+        run: python desktop/bundle.py mpv build/mpv
+
+      - name: The app
+        working-directory: desktop
+        run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
+
+      - name: The web pages (Settings, for linking accounts)
+        working-directory: frontend
+        run: |
+          npm ci
+          TUBCAL_MODULES=youtube,anime npm run build
+
+      - name: The folder it installs
+        run: >
+          python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop.exe
+          --mpv build/mpv --web frontend/dist --out build/stage
+
+      - name: Its server answers on Windows
+        run: python desktop/bundle.py check build/stage
+
+      - name: Only this account is answered, on Windows
+        run: uv run --frozen --no-default-groups --group dev pytest tests/test_peers_windows.py -q
+
+      - name: The installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          mkdir -p build/releases
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # the last release, so this one also carries a small update from it
+            vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --outputDir build/releases || echo "No earlier release to make an update from."
+          fi
+          # win10-x64: the installer turns away 32-bit and pre-10 Windows, which
+          # Node, Python 3.13 and the Rust build don't run on. The feed stays
+          # releases.win.json (the channel is win unless --channel says otherwise).
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal.exe \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/windows/tubcal.ico \
+            --runtime win10-x64 \
+            --splashImage desktop/windows/splash.png --noPortable --outputDir build/releases
+          ls -la build/releases
+          # the installer, under the name people download
+          shopt -s nullglob
+          setup=(build/releases/*-Setup.exe)
+          [ ${#setup[@]} = 1 ] || { echo "::error::vpk made ${#setup[@]} installers"; exit 1; }
+          mkdir -p build/publish
+          cp "${setup[0]}" build/publish/Tubcal-Setup.exe
+          # what installed copies update from: the feed, and this version's packages
+          cp build/releases/releases.win.json build/releases/*-"$VERSION"-full.nupkg build/publish/
+          for delta in build/releases/*-"$VERSION"-delta.nupkg; do cp "$delta" build/publish/; done
+          ls -la build/publish
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-windows-${{ env.VERSION }}
+          path: build/publish/
+          retention-days: 14
+
+  macos:
+    needs: version
+    runs-on: macos-15 # Apple Silicon
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-macos-${{ hashFiles('desktop/Cargo.lock', 'desktop/bundle.py') }}
+          restore-keys: desktop-macos-
+
+      - name: mpv
+        run: python desktop/bundle.py mpv build/mpv
+
+      - name: The app
+        working-directory: desktop
+        run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
+
+      - name: The web pages (Settings, for linking accounts)
+        working-directory: frontend
+        run: |
+          npm ci
+          TUBCAL_MODULES=youtube,anime npm run build
+
+      - name: The folder it installs
+        run: >
+          python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop
+          --mpv build/mpv --web frontend/dist --out build/stage
+
+      - name: Its server answers on a Mac
+        run: python desktop/bundle.py check build/stage
+
+      - name: The installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          mkdir -p build/releases
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --channel osx-arm64 --outputDir build/releases || echo "No earlier release to make an update from."
+          fi
+          # Velopack makes Tubcal.app from the folder (everything in Contents/MacOS,
+          # beside the app, where src/server.rs looks for the server) and a .pkg that
+          # installs it. Nothing is signed by an Apple developer ID (bundle.py gave
+          # each program the ad-hoc signature Apple Silicon wants), so macOS asks
+          # once before the .pkg opens.
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/macos/tubcal.icns \
+            --bundleId io.github.shio-t0.tubcal --runtime osx-arm64 --channel osx-arm64 \
+            --noPortable --outputDir build/releases
+          ls -la build/releases
+          shopt -s nullglob
+          setup=(build/releases/*-Setup.pkg)
+          [ ${#setup[@]} = 1 ] || { echo "::error::vpk made ${#setup[@]} installers"; exit 1; }
+          mkdir -p build/publish
+          cp "${setup[0]}" build/publish/Tubcal-Mac.pkg
+          cp build/releases/releases.osx-arm64.json build/releases/*-"$VERSION"-osx-arm64-full.nupkg build/publish/
+          for delta in build/releases/*-"$VERSION"-osx-arm64-delta.nupkg; do cp "$delta" build/publish/; done
+          ls -la build/publish
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-macos-${{ env.VERSION }}
+          path: build/publish/
+          retention-days: 14
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      # libmpv takes a quarter of an hour to build and changes only with
+      # linux/libmpv.sh; Rust, the crates and the build go in their own cache
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop/target/linux/mpv
+          key: desktop-linux-mpv-${{ hashFiles('desktop/linux/libmpv.sh') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            desktop/target/linux/rustup
+            desktop/target/linux/cargo
+            desktop/target/linux/target
+          key: desktop-linux-${{ hashFiles('desktop/Cargo.lock', 'desktop/linux/build.sh') }}
+          restore-keys: desktop-linux-
+
+      - name: The app and its mpv, for glibc 2.28
+        run: desktop/linux/build.sh
+
+      - name: The web pages (Settings, for linking accounts)
+        working-directory: frontend
+        run: |
+          npm ci
+          TUBCAL_MODULES=youtube,anime npm run build
+
+      - name: The folder it installs
+        run: >
+          python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop
+          --mpv desktop/target/linux/mpv --web frontend/dist --out build/stage
+
+      - name: Its server answers on Linux
+        run: python desktop/bundle.py check build/stage
+
+      - name: The AppImage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get install -y -qq squashfs-tools
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          mkdir -p build/releases
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --channel linux-x64 --outputDir build/releases || echo "No earlier release to make an update from."
+          fi
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe tubcal-desktop \
+            --packTitle Tubcal --packAuthors Tubcal --icon frontend/public/icon-512.png \
+            --categories "AudioVideo;Video;Player" --runtime linux-x64 --channel linux-x64 \
+            --outputDir build/releases
+          ls -la build/releases
+          shopt -s nullglob
+          image=(build/releases/*.AppImage)
+          [ ${#image[@]} = 1 ] || { echo "::error::vpk made ${#image[@]} AppImages"; exit 1; }
+          mkdir -p build/publish
+          cp "${image[0]}" build/publish/Tubcal-Linux.AppImage
+          cp build/releases/releases.linux-x64.json build/releases/*-"$VERSION"-linux-x64-full.nupkg build/publish/
+          for delta in build/releases/*-"$VERSION"-linux-x64-delta.nupkg; do cp "$delta" build/publish/; done
+          ls -la build/publish
+
+      - name: The AppImage opens, starts its server and goes with it
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libegl1 fuse3 >/dev/null
+          desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux-${{ env.VERSION }}
+          path: build/publish/
+          retention-days: 14
+
+  publish:
+    needs: [version, windows, macos, linux]
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the release
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*-${{ env.VERSION }}
+          path: build/publish
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/publish
+          ls -la
+          for f in Tubcal-Setup.exe Tubcal-Mac.pkg Tubcal-Linux.AppImage \
+                   releases.win.json releases.osx-arm64.json releases.linux-x64.json; do
+            [ -f "$f" ] || { echo "::error::$f is missing"; exit 1; }
+          done
+          cat > ../notes.md <<EOF
+          Tubcal's desktop app $VERSION, for Windows, Macs with Apple Silicon, and Linux. Installed copies update themselves.
+
+          **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
+
+          **Mac** (Apple Silicon, macOS 13.5 or later): download **Tubcal-Mac.pkg** and open it. It isn't signed by an Apple developer ID, so macOS refuses it the first time: open **System Settings → Privacy & Security**, choose **Open Anyway** beside the line about Tubcal-Mac.pkg, and open it again. The installer puts Tubcal in Applications.
+
+          **Linux** (x86-64; most distributions from 2019 on): download **Tubcal-Linux.AppImage**, keep it in a folder of yours (such as ~/Applications: updates replace the file), allow it to run as a program (\`chmod +x Tubcal-Linux.AppImage\`, or the file's Properties), and open it. Its first start adds Tubcal to your app menu. Sound comes through PulseAudio or PipeWire. If it doesn't open, your system may lack FUSE: run it with \`--appimage-extract-and-run\`.
+          EOF
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" \
+            --title "Tubcal desktop $VERSION" --notes-file ../notes.md --latest=false --verify-tag

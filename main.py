@@ -73,7 +73,29 @@ def _quiet_access_log():
         logging.getLogger("werkzeug").addFilter(_QuietAccessLog())
 
 
+def _exit_with_parent():
+    """TUBCAL_PARENT=<pid>: the desktop app started this server out of its own
+    folder (a Mac app, a Linux AppImage), and the server ends when the app has gone,
+    however it went; the AppImage's folder goes with the app. On Windows a job
+    object does this."""
+    parent = os.environ.get("TUBCAL_PARENT", "")
+    if os.name == "nt" or not parent.isdigit():
+        return
+    import signal
+    import threading
+    import time
+
+    def watch():
+        while os.getppid() == int(parent):
+            time.sleep(2)
+        logging.getLogger("tubcal").warning("the app that started this server has gone; stopping")
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
+
+
 def main():
+    _exit_with_parent()
     # Pull the latest anime-scraper fixes before anything imports it: allanime
     # changes its crypto every so often and the fix ships as an anipy-api
     # release. Best-effort — never blocks a normal (already-current) start.

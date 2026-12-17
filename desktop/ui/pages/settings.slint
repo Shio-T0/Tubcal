@@ -2772,12 +2772,12 @@ component AboutPage inherits Column {
             hint: Prefs.cache-dir + (Prefs.cache-note.is-empty ? "" : "\n" + Prefs.cache-note);
         }
     }
-    if Prefs.windows: Group {
+    if Prefs.can-update: Group {
         title: "UPDATES";
         Row {
             first: true;
             label: "Update by itself";
-            hint: "Every six hours Tubcal looks on GitHub for a new version and puts it in when you close it. It's the one thing this app fetches from the internet itself.";
+            hint: "Every six hours Tubcal looks on GitHub for a new version and puts it in when you close it.";
             Switch {
                 on: Prefs.updates;
                 toggled(v) => { Prefs.set-updates(v); }

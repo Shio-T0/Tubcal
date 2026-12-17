@@ -1,21 +1,25 @@
-//! Windows: new versions of Tubcal, from the repository's GitHub releases, through
-//! Velopack (the installer's own updater).
+//! New versions of Tubcal, from the repository's GitHub releases, through Velopack:
+//! the Windows installer's copy, the Mac's (installed from its .pkg) and the Linux
+//! AppImage. Each reads its own feed in a release (releases.win.json,
+//! releases.osx-arm64.json, releases.linux-x64.json: the channel it was packed for).
 //!
-//! This is the one thing the app fetches from the internet itself; everything else
-//! goes through the local server. Half a minute after the start, and every six
+//! Apart from the News, Films, Read and Mail rooms, this is the one thing the app
+//! fetches from the internet itself. Half a minute after the start, and every six
 //! hours after that, it reads GitHub's list of releases. When one is newer, its
 //! package downloads in the background and goes in when Tubcal closes, without a
 //! word (or at once, when you press Restart). If Tubcal stopped before that, the
-//! next start puts it in first. A copy that wasn't installed (run from cargo)
-//! never looks. TUBCAL_UPDATES=0 turns looking off, and so does the switch in
-//! Settings → About (which can still look once, when you press Look).
+//! next start puts it in first. A copy that didn't come from a release (one built
+//! from the repository) never looks. TUBCAL_UPDATES=0 turns looking off, and so does
+//! the switch in Settings → About (which can still look once, when you press Look).
+//! TUBCAL_UPDATE_FEED=<folder> reads a folder of packages instead of GitHub, to try
+//! an update before it's released.
 
 use crate::{Prefs, toast, ui};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use velopack::sources::GithubSource;
+use velopack::sources::{FileSource, GithubSource, UpdateSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
 
 const REPO: &str = "https://github.com/Shio-T0/Tubcal";
@@ -32,7 +36,16 @@ static LOOKING: AtomicBool = AtomicBool::new(false);
 static ASKED: AtomicBool = AtomicBool::new(false);
 
 fn manager() -> Option<UpdateManager> {
-    UpdateManager::new(GithubSource::new(REPO, None, false), None, None).ok()
+    let source: Box<dyn UpdateSource> = match std::env::var_os("TUBCAL_UPDATE_FEED") {
+        Some(dir) if !dir.is_empty() => Box::new(FileSource::new(dir)),
+        _ => Box::new(GithubSource::new(REPO, None, false)),
+    };
+    UpdateManager::new_boxed(source, None, None).ok()
+}
+
+/// Whether this copy came from a release, and so can update itself.
+pub fn installed() -> bool {
+    manager().is_some()
 }
 
 fn off_by_env() -> bool {
@@ -52,7 +65,7 @@ pub fn start() {
         return;
     }
     if manager().is_none() {
-        note("This copy wasn't installed with Tubcal's installer, so it can't update itself.", false);
+        note("This copy wasn't installed from Tubcal's releases, so it can't update itself.", false);
         return;
     }
     note(&format!("You have version {}.", env!("CARGO_PKG_VERSION")), false);

@@ -6,7 +6,8 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 /// On Windows this is %APPDATA%\Tubcal, which an uninstall leaves alone (the
-/// program itself lives in %LOCALAPPDATA%\Tubcal, which the installer owns).
+/// program itself lives in %LOCALAPPDATA%\Tubcal, which the installer owns). On a
+/// Mac it's ~/Library/Application Support/Tubcal.
 pub fn state_dir() -> PathBuf {
     if let Ok(d) = std::env::var("XDG_STATE_HOME") {
         if !d.is_empty() {
@@ -17,6 +18,9 @@ pub fn state_dir() -> PathBuf {
         if let Ok(d) = std::env::var("APPDATA") {
             return PathBuf::from(d).join("Tubcal");
         }
+    }
+    if cfg!(target_os = "macos") {
+        return home().join("Library/Application Support/Tubcal");
     }
     home().join(".local/state/tubcal")
 }
@@ -31,6 +35,9 @@ pub fn cache_dir() -> PathBuf {
         if let Ok(d) = std::env::var("LOCALAPPDATA") {
             return PathBuf::from(d).join("Tubcal").join("cache");
         }
+    }
+    if cfg!(target_os = "macos") {
+        return home().join("Library/Caches/Tubcal");
     }
     home().join(".cache/tubcal")
 }

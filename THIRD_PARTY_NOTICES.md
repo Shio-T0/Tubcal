@@ -162,33 +162,53 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
   [rfd](https://github.com/PolyMeilie/rfd) (MIT) for the file chooser (through
   the desktop portal on Linux: ashpd and zbus, MIT); base64 (MIT or Apache-2.0);
   and the same rustls and webpki-roots as above.
-- On Windows also: [Velopack](https://velopack.io) (MIT), the installer and its
-  updater; windows-sys (MIT or Apache-2.0); and, to build it, embed-resource (MIT).
+- [Velopack](https://velopack.io) (MIT): the Windows installer, the Mac's .pkg,
+  the Linux AppImage's runtime ([type2-runtime](https://github.com/AppImage/type2-runtime),
+  MIT, with libfuse, LGPL-2.1, and squashfuse, BSD-2-Clause, built in) and the
+  updater in each.
+- On Windows also: windows-sys (MIT or Apache-2.0); and, to build it,
+  embed-resource (MIT).
 
-### Tubcal for Windows
+### Tubcal for Windows, macOS and Linux
 
-The installer (built by `desktop/windows/bundle.py`, which pins each of these by
-version and SHA-256) ships the app together with a server of its own. Tubcal as a
+The installers (each folder made by `desktop/bundle.py`, which pins each of these by
+version and SHA-256) ship the app together with a server of its own. Tubcal as a
 whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
-- mpv's library, `libmpv-2.dll`, as built by
+- Windows: mpv's library, `libmpv-2.dll`, as built by
   [mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) (release
   20261210, mpv commit afd386480c). It has FFmpeg and the other libraries it uses
   built in, GPL parts included, so it is under the GPL. The source: mpv at
   https://github.com/mpv-player/mpv, and the build scripts with every library's
   version at that repository.
+- macOS: mpv's library and the libraries it uses (`lib/*.dylib` in the app), as
+  built by [libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build)
+  (release v0.7.3, "video-full"): mpv 0.36.0 and FFmpeg 6.0 built without their
+  GPL parts, so under the LGPL-2.1, with libass (ISC), FreeType (FreeType licence),
+  HarfBuzz (MIT), FriBidi (LGPL-2.1), libpng (libpng licence), Mbed TLS
+  (Apache-2.0), uchardet (MPL-1.1), libxml2 (MIT) and dav1d (BSD-2-Clause). The
+  sources and the build recipe with every version are at that repository.
+- Linux: mpv's library, `lib/libmpv.so.2`, built by `desktop/linux/libmpv.sh` from
+  [mpv](https://github.com/mpv-player/mpv) 0.42.0 (GPL-2.0-or-later) with
+  [FFmpeg](https://ffmpeg.org) 9.1 (LGPL-3.0, its decoders and demuxers only),
+  [libplacebo](https://code.videolan.org/videolan/libplacebo) 7.387.0 (LGPL-2.1, with
+  glad's generated loader), [libass](https://github.com/libass/libass) 0.17.5 (ISC),
+  [dav1d](https://code.videolan.org/videolan/dav1d) 1.5.5 (BSD-2-Clause) and
+  [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8 (Apache-2.0) built in. The
+  script names each source's address and hash.
 - Python 3.13.18 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
-  (release 20261211): the PSF License. `python\LICENSE.txt` in the install has it,
+  (release 20261211): the PSF License. `python\LICENSE.txt` (`python/lib/python3.13/LICENSE.txt`
+  on macOS and Linux) in the install has it,
   with the licences of the libraries Python bundles (OpenSSL, SQLite, libffi, zlib,
   bzip2, xz and others).
 - The server's Python packages, from PyPI as `uv.lock` pins them: Flask and its
   family, requests, feedparser, python-dotenv, rapidfuzz, and the Anime's anipy-api
   and weeb-cli (GPL-3.0, above) with what they need. Each package's licence is in
-  its `.dist-info` folder under `python\Lib\site-packages`.
+  its `.dist-info` folder under `python\Lib\site-packages` (`python/lib/python3.13/site-packages`).
 - [Node.js](https://nodejs.org) 26.15.0, for yt-dlp's YouTube challenges: MIT. Its
   licence, with those of what it bundles, is `bin\node-LICENSE.txt`.
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp): the Unlicense. Its Windows program
-  bundles Python and libraries whose licences are in THIRD_PARTY_LICENSES.txt in
-  each yt-dlp release. It updates itself once a day.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp): the Unlicense. Its programs for
+  Windows, macOS and Linux bundle Python and libraries whose licences are in
+  THIRD_PARTY_LICENSES.txt in each yt-dlp release. It updates itself once a day.
 
 ## Other services
 

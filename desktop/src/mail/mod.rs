@@ -2308,7 +2308,17 @@ fn send_notice(title: &str, body: &str) {
     let one_line = |t: &str| t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>();
     let (title, body) = (one_line(title), one_line(body));
     std::thread::spawn(move || {
-        let _ = std::process::Command::new("notify-send").args(["-a", "Tubcal", "-i", "mail-unread", "--", &title, &body]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let mut cmd = if cfg!(target_os = "macos") {
+            // the words go in as arguments, never into the script
+            let mut c = std::process::Command::new("osascript");
+            c.args(["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", "--", &title, &body]);
+            c
+        } else {
+            let mut c = std::process::Command::new("notify-send");
+            c.args(["-a", "Tubcal", "-i", "mail-unread", "--", &title, &body]);
+            c
+        };
+        let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     });
 }
 
