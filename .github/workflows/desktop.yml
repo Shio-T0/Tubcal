@@ -184,6 +184,10 @@ jobs:
       - name: Its server answers on a Mac
         run: python desktop/bundle.py check build/stage
 
+      # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
       - name: The installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -267,6 +271,10 @@ jobs:
       - name: Its server answers on Linux
         run: python desktop/bundle.py check build/stage
 
+      # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
       - name: The AppImage
         env:
           GH_TOKEN: ${{ github.token }}
