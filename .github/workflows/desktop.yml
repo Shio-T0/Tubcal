@@ -268,6 +268,13 @@ jobs:
           python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop
           --mpv desktop/target/linux/mpv --web frontend/dist --out build/stage
 
+      # what every desktop has and GitHub's server image doesn't: the sound
+      # libraries libmpv asks for, and a screen, OpenGL and FUSE for smoke.sh
+      - name: A desktop's libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpulse0 libasound2t64 xvfb libgl1-mesa-dri libegl1 fuse3 >/dev/null
+
       - name: Its server answers on Linux
         run: python desktop/bundle.py check build/stage
 
@@ -302,9 +309,7 @@ jobs:
           ls -la build/publish
 
       - name: The AppImage opens, starts its server and goes with it
-        run: |
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libegl1 fuse3 >/dev/null
-          desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage
+        run: desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
