@@ -646,6 +646,26 @@ def video_streams(video_id):
     }
 
 
+def related(video_id, continuation=None):
+    """The videos YouTube shows beside this one: `{items, continuation, has_more}`.
+
+    InnerTube's watch-next column first; when that can't be read, Invidious's
+    `recommendedVideos` for the first slice (it has no further slices)."""
+    from . import innertube, invidious
+
+    try:
+        return innertube.related(video_id, continuation)
+    except ValueError:
+        raise
+    except Exception:
+        if continuation:
+            raise
+        items = [i for i in invidious.recommended(video_id) if i["extra"].get("video_id") != video_id]
+        if not items:
+            raise
+        return {"items": items, "continuation": None, "has_more": False}
+
+
 def video_comments(video_id, sort="top", continuation=None):
     """A page of top-level comments for a video (Invidious), `top` or `new` first.
     Best-effort: empty on failure."""

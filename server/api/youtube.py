@@ -452,6 +452,18 @@ def youtube_video_info(video_id):
     return ok(meta)
 
 
+@youtube_bp.get("/youtube/related/<video_id>")
+def youtube_related(video_id):
+    """The videos YouTube shows beside this one (the desktop player's Up next)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        return err("not a video id")
+    continuation = (request.args.get("continuation") or "").strip() or None
+    try:
+        return ok(youtube.related(video_id, continuation))
+    except Exception as e:
+        return err(f"Related videos failed: {e}", 502)
+
+
 @youtube_bp.get("/youtube/comments/<video_id>")
 def youtube_comments(video_id):
     sort = (request.args.get("sort") or "top").strip()

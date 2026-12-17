@@ -15,6 +15,9 @@ fast path; Invidious stays behind it as a fallback (see `youtube.search`).
 Pagination is by continuation token rather than page number: each response
 carries exactly one `continuationItemRenderer` holding the token for the next
 slice.
+
+`related()` reads the same API's `next` endpoint, which the watch page uses for
+the column of videos beside the player.
 """
 
 import hashlib
@@ -24,6 +27,10 @@ import time
 from .. import cache, config, httpc
 
 _ENDPOINT = "https://www.youtube.com/youtubei/v1/search"
+_NEXT_ENDPOINT = "https://www.youtube.com/youtubei/v1/next"
+
+# A video id as YouTube writes them. Anything else in a response is dropped.
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 # The web client's own identity. InnerTube rejects a request with no client
 # context; the version only has to be plausible, not current.
@@ -47,9 +54,9 @@ def _context():
     }
 
 
-def _call(body):
+def _call(body, endpoint=_ENDPOINT):
     resp = httpc.post(
-        _ENDPOINT,
+        endpoint,
         json=body,
         timeout=15,
         # Search is an anonymous read and must stay that way: the shared session's
@@ -269,4 +276,190 @@ def search(query, continuation=None):
         "continuation": payload.get("continuation"),
         "has_more": bool(payload.get("continuation")),
         "stale": False,
+    }
+
+
+# ── related videos ───────────────────────────────────────────────────────────
+
+_SCALE = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+_SPOKEN_RE = re.compile(r"([\d.,]+)\s*(thousand|million|billion)?\s+views?")
+
+
+def _spoken_views(label):
+    """"23 million views" / "1,234 views" → a number; "No views" → 0. The page
+    writes the short form ("23M") and gives the spoken one for screen readers,
+    which is the easier to read back. A live "watching" count is not views."""
+    text = (label or "").lower()
+    if not text or "watching" in text:
+        return None
+    if text.startswith("no view"):
+        return 0
+    m = _SPOKEN_RE.search(text)
+    if not m:
+        return None
+    try:
+        n = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    return int(n * _SCALE.get(m.group(2) or "", 1))
+
+
+def _lockup(lv):
+    """One `lockupViewModel` (the watch page's related list since 2025) → the
+    app's item shape. Playlists, mixes and anything else that isn't one video
+    are dropped."""
+    if lv.get("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO":
+        return None
+    video_id = lv.get("contentId") or ""
+    if not _VIDEO_ID.fullmatch(video_id):
+        return None
+    md = (lv.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+    title = ((md.get("title") or {}).get("content") or "").strip()
+    if not title:
+        return None
+
+    rows = (((md.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows")) or []
+    parts = [
+        [p for p in (r.get("metadataParts") or []) if isinstance(p, dict)]
+        for r in rows
+        if isinstance(r, dict)
+    ]
+    author = ""
+    if parts and parts[0]:
+        author = ((parts[0][0].get("text") or {}).get("content") or "").strip()
+    views, published, watching = None, 0, False
+    for row in parts[1:]:
+        for p in row:
+            label = p.get("accessibilityLabel") or (p.get("text") or {}).get("content") or ""
+            if "watching" in label.lower():
+                watching = True
+            elif "view" in label.lower() and views is None:
+                views = _spoken_views(label)
+            elif "ago" in label and not published:
+                published = _published_epoch(label)
+
+    channel_id = None
+    for browse in _find_all(md, "browseEndpoint", []):
+        bid = (browse or {}).get("browseId") or ""
+        if bid.startswith("UC"):
+            channel_id = bid
+            break
+
+    length, live = None, watching
+    image = (lv.get("contentImage") or {}).get("thumbnailViewModel") or {}
+    for badge in _find_all(image.get("overlays") or [], "thumbnailBadgeViewModel", []):
+        text = (badge or {}).get("text") or ""
+        style = (badge or {}).get("badgeStyle") or ""
+        if "LIVE" in style or text.strip().upper() == "LIVE":
+            live = True
+        elif length is None:
+            length = _duration_secs(text)
+
+    item = {
+        "id": f"yt:{video_id}",
+        "platform": "youtube",
+        "title": title,
+        "url": f"https://www.youtube.com/watch?v={video_id}",
+        "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+        "author": author,
+        "source": author,
+        "published_at": published,
+        "score": views,
+        "comments_count": None,
+        "extra": {
+            "video_id": video_id,
+            "channel_id": channel_id,
+            "description": "",
+            "length_seconds": length,
+            "view_count": views,
+        },
+    }
+    if live:
+        item["extra"]["live_status"] = "is_live"
+    return item
+
+
+def _related_items(nodes):
+    """Videos out of a list of related-column entries, in order, with the token
+    for the next slice (the list's last entry, when there is more)."""
+    items, token = [], None
+    flat = []
+    for node in nodes or []:
+        # with the chips over the column ("All", "From …"), the list sits in a section
+        section = node.get("itemSectionRenderer") if isinstance(node, dict) else None
+        if isinstance(section, dict):
+            flat.extend(section.get("contents") or [])
+        else:
+            flat.append(node)
+    for node in flat:
+        if not isinstance(node, dict):
+            continue
+        if "lockupViewModel" in node:
+            n = _lockup(node["lockupViewModel"] or {})
+        elif "compactVideoRenderer" in node:
+            # the older shape, still served to some clients
+            n = _normalize(node["compactVideoRenderer"] or {})
+            if n and not _VIDEO_ID.fullmatch(n["extra"]["video_id"]):
+                n = None
+        else:
+            if "continuationItemRenderer" in node:
+                token = _next_token(node) or token
+            continue
+        if n:
+            items.append(n)
+    return items, token
+
+
+def _related_fetch(video_id, continuation):
+    if continuation:
+        data = _call({"context": _context(), "continuation": continuation}, _NEXT_ENDPOINT)
+        actions = _find_all(data.get("onResponseReceivedEndpoints") or [], "appendContinuationItemsAction", [])
+        if not actions:
+            raise RuntimeError("unreadable InnerTube related response")
+        nodes = []
+        for a in actions:
+            nodes.extend((a or {}).get("continuationItems") or [])
+    else:
+        data = _call({"context": _context(), "videoId": video_id}, _NEXT_ENDPOINT)
+        lists = _find_all(data, "secondaryResults", [])
+        nodes = []
+        for sr in lists:
+            # the column sometimes nests its list one level down
+            inner = (sr or {}).get("secondaryResults") or sr or {}
+            nodes.extend(inner.get("results") or [])
+        if not nodes:
+            if not _find_all(data, "twoColumnWatchNextResults", []):
+                raise RuntimeError("unreadable InnerTube related response")
+    items, token = _related_items(nodes)
+    seen, out = {video_id}, []
+    for it in items:
+        vid = it["extra"]["video_id"]
+        if vid not in seen:
+            seen.add(vid)
+            out.append(it)
+    return {"items": out, "continuation": token}
+
+
+def related(video_id, continuation=None):
+    """The videos YouTube shows beside this one, about 20 a slice.
+
+    Returns `{items, continuation, has_more}`; pass `continuation` back for the
+    next slice. Raises on failure so the caller can fall back."""
+    if not _VIDEO_ID.fullmatch(video_id or ""):
+        raise ValueError("not a video id")
+    if continuation:
+        key = "yt:it:related:cont:" + hashlib.sha1(continuation.encode()).hexdigest()[:16]
+    else:
+        key = f"yt:it:related:{video_id}"
+
+    def fetch():
+        payload = _related_fetch(video_id, continuation)
+        ttl = config.TTL_YT_RELATED if payload["items"] else config.TTL_YT_SEARCH_EMPTY
+        return payload, ttl
+
+    payload = cache.cached_dynamic(key, fetch)
+    return {
+        "items": payload["items"],
+        "continuation": payload.get("continuation"),
+        "has_more": bool(payload.get("continuation")),
     }

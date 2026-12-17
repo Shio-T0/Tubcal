@@ -89,6 +89,7 @@ TTL_YT_ACCOUNT_SUBS = 1800
 TTL_YT_DISCOVER = 900  # Invidious trending/popular — the "random video" pool
 TTL_YT_SEARCH = 900  # InnerTube search pages (query results move slowly)
 TTL_YT_SEARCH_EMPTY = 60  # a genuinely-empty page, kept brief in case it wasn't
+TTL_YT_RELATED = 6 * 3600  # the videos YouTube shows beside one (the player's Up next)
 # AniList (90 req/min cap → cache reads). Writes are user-initiated and not cached.
 TTL_ANILIST_SEARCH = 600
 TTL_ANILIST_BROWSE = 1800

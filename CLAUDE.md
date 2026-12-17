@@ -959,6 +959,12 @@ own `<db>.bak-<stamp>` copies beside the DB. Tests: `tests/test_snapshots.py`.
   instance to report the same emptiness — that cascade was the "signal lost —
   All Invidious instances failed" error. Thin result sets are topped up by
   `_fuzzy_augment` from cached subscription feeds. Tests: `tests/test_search.py`.
+  `youtube.related` (`GET /api/youtube/related/<id>?continuation=`, the desktop
+  player's Up next) reads the same API's `youtubei/v1/next`: the watch page's
+  column of `lockupViewModel`s (`innertube._lockup`; views from the spoken
+  "23 million views" label, ages only as "9 years ago"), ~20 a slice by
+  continuation, cached `TTL_YT_RELATED`; Invidious's `recommendedVideos` for the
+  first slice when it can't be read. Tests: `tests/test_related.py`.
   Quality ladder: YouTube's default player clients now expose at most one muxed
   rendition (progressive itag 18 / 360p) — every higher resolution ships only as
   *adaptive* DASH (separate avc1 video-only + AAC audio). So `_collect_streams`
