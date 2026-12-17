@@ -21,6 +21,8 @@ IMAGE=quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a7216614
 
 if [ "${1:-}" != --inside ]; then
   ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+  # made here, so desktop/target stays the user's (the container runs as root)
+  mkdir -p "$ROOT/desktop/target/linux"
   exec docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$ROOT:/src" -w /src \
     "$IMAGE" bash desktop/linux/build.sh --inside
 fi
