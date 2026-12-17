@@ -6,7 +6,7 @@
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Show, Episode, Airing, AirDay, Cast, Anime, Nav, Util, Face, Share, Stat } from "data.slint";
+import { Show, Episode, Airing, AirDay, Cast, Anime, Nav, Util, Face, Share, Stat, Pick, Choice } from "data.slint";
 import { Tap, Icon, IconButton, CircleButton, Card, FocusRing, Kicker, Pill, Dot, Rule, Avatar } from "widgets.slint";
 
 // A cover, upright, with a shade at its foot for whatever sits on it.
@@ -1204,6 +1204,204 @@ export component TextLink inherits Tap {
         background: root.tint;
         opacity: root.hovered ? 0.6 : 0;
         animate opacity { duration: Theme.quick; }
+    }
+}
+
+// A choice among a few: a small pill, filled while it's on, perhaps with how
+// many it would leave. A dim one would leave none.
+export component Pickable inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    in property <image> icon;
+    in property <string> count-text;
+    in property <bool> dim;
+    height: 28px;
+    width: lay.preferred-width;
+    active: !root.dim;
+    opacity: root.dim ? 0.45 : 1;
+    accessible-role: checkbox;
+    accessible-checked: root.on;
+    accessible-label: root.count-text.is-empty ? root.text : root.text + ", " + root.count-text;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.on ? Theme.paper : root.hovered && !root.dim ? Theme.hover : transparent;
+        border-width: 1px;
+        border-color: root.on ? Theme.paper : root.hovered && !root.dim ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    lay := HorizontalLayout {
+        padding-left: root.icon.width > 0 ? 9px : 12px;
+        padding-right: 12px;
+        spacing: 5px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 12px; tint: root.on ? Theme.paper-ink : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.paper-ink : Theme.ink-2;
+            font-size: 12.5px;
+            vertical-alignment: center;
+        }
+        if !root.count-text.is-empty: Text {
+            text: root.count-text;
+            color: root.on ? Theme.paper-ink.transparentize(35%) : Theme.ink-3;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Genres to narrow a list by: a button, and under it a panel of the genres
+// the list's titles have, each with how many titles would be left. The panel
+// stays open while you pick; a click anywhere else puts it away.
+export component GenrePicker inherits Rectangle {
+    in property <[Pick]> genres;         // note: how many would be left with it
+    in property <string> text: "Genres";
+    in property <bool> any;              // some are picked
+    in property <bool> to-left;          // the panel opens leftwards (for a button at the right)
+    callback pick(string);
+    callback clear();
+    property <length> panel-w: 400px;
+    width: btn.width;
+    height: 34px;
+    btn := Tap {
+        width: lay.preferred-width;
+        height: root.height;
+        active: root.genres.length > 0;
+        opacity: root.genres.length > 0 ? 1 : 0.5;
+        accessible-role: button;
+        accessible-label: root.any ? "Genres: " + root.text : "Pick genres";
+        clicked => { panel.show(); }
+        Rectangle {
+            border-radius: self.height / 2;
+            background: root.any ? Theme.paper : btn.hovered ? Theme.panel-2 : Theme.sunken;
+            border-width: 1px;
+            border-color: root.any ? Theme.paper : btn.hovered ? Theme.rule-strong : transparent;
+            animate background, border-color { duration: Theme.quick; }
+            FocusRing { shown: btn.has-focus; radius: parent.height / 2; }
+        }
+        lay := HorizontalLayout {
+            padding-left: 13px;
+            padding-right: 11px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.tag; size: 14px; tint: root.any ? Theme.paper-ink : Theme.ink-3; }
+            }
+            Text {
+                text: root.text;
+                color: root.any ? Theme.paper-ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: root.any ? 600 : 400;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.chevron-down; size: 14px; tint: root.any ? Theme.paper-ink : Theme.ink-3; }
+            }
+        }
+    }
+    panel := PopupWindow {
+        x: root.to-left ? root.width - root.panel-w : 0;
+        y: root.height + 6px;
+        width: root.panel-w;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            width: root.panel-w;
+            height: inside.preferred-height;
+            border-radius: Theme.radius-l;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.rule;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #0000004d;
+            drop-shadow-offset-y: 6px;
+            inside := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    Kicker { text: "GENRES"; horizontal-stretch: 1; }
+                    if root.any: TextLink {
+                        text: "Clear";
+                        tint: Theme.ink-2;
+                        clicked => { root.clear(); }
+                    }
+                }
+                FlexboxLayout {
+                    spacing-horizontal: 6px;
+                    spacing-vertical: 7px;
+                    for g in root.genres: Pickable {
+                        text: g.label;
+                        count-text: g.note;
+                        on: g.on;
+                        dim: !g.on && g.note == "0";
+                        clicked => { root.pick(g.key); }
+                    }
+                }
+                Text {
+                    text: "A title has to have every genre you pick.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// While a list is narrowed: how many are left, the other shelves that have
+// some (press one to go there, the same filters still on), and a way to
+// take the filters off.
+export component FilterLine inherits HorizontalLayout {
+    in property <string> count;          // "5 of 31 on Watching"
+    in property <[Choice]> elsewhere;    // key: the shelf; label: its name; note: how many
+    callback go(string);
+    callback clear();
+    spacing: 8px;
+    Text {
+        text: root.count;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    if root.elsewhere.length > 0: Text {
+        text: "·  Also";
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    for c[i] in root.elsewhere: HorizontalLayout {
+        spacing: 0;
+        horizontal-stretch: 0;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            TextLink {
+                text: c.note + " on " + c.label;
+                clicked => { root.go(c.key); }
+            }
+        }
+        if i < root.elsewhere.length - 1: Text {
+            text: ",";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        TextLink {
+            text: "Clear filters";
+            tint: Theme.ink-2;
+            clicked => { root.clear(); }
+        }
     }
 }
 

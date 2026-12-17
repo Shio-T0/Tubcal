@@ -173,6 +173,7 @@ fn busy(kind: &str, on: bool) {
     match kind {
         "character" => cv().set_fav_busy(on),
         "staff" => pv().set_fav_busy(on),
+        "anime" => super::title::fav_busy(on),
         _ => ui().global::<crate::StudioView>().set_fav_busy(on),
     }
 }

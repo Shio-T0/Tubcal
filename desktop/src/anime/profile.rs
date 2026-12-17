@@ -15,7 +15,7 @@ use super::bio::{self, Block};
 use super::{Ctx, shape, show_of, shows, ss};
 use crate::api::{Get, api, query, seg};
 use crate::images::{self, Size};
-use crate::{Apart, BioBlock, BioPart, Choice, Face, ListRow, Post, ProfileView, Remark, ReviewRow, Share, Show, Stat, WeekDay, fmt, nav, pool, toast, ui};
+use crate::{Apart, BioBlock, BioPart, Choice, Face, ListRow, Pick, Post, ProfileView, Remark, ReviewRow, Share, Show, Stat, WeekDay, fmt, nav, pool, toast, ui};
 use chrono::{Datelike, Local, TimeZone};
 use serde_json::{Value, json};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
@@ -49,6 +49,7 @@ struct Pr {
     shelf: String,
     sort: String,
     filter: String,
+    genres: Vec<String>, // a title has to have every one
     shown: usize,
     // what they've been doing
     posts: Vec<Value>,
@@ -138,9 +139,29 @@ pub fn init() {
     });
     p.on_set_list_filter(|f| {
         with(|s| {
-            s.filter = f.trim().to_lowercase();
+            s.filter = f.to_string();
             s.shown = ROWS_AT_ONCE;
         });
+        build_list();
+    });
+    p.on_pick_list_genre(|g| {
+        with(|s| {
+            if g.is_empty() {
+                s.genres.clear();
+            } else {
+                shape::toggle_genre(&mut s.genres, &g);
+            }
+            s.shown = ROWS_AT_ONCE;
+        });
+        build_list();
+    });
+    p.on_clear_list_filters(|| {
+        with(|s| {
+            s.filter.clear();
+            s.genres.clear();
+            s.shown = ROWS_AT_ONCE;
+        });
+        pv().set_list_filter("".into());
         build_list();
     });
     p.on_more_rows(|| {
@@ -294,6 +315,10 @@ fn clear(name: &str) {
     p.set_list_note("".into());
     p.set_list_error("".into());
     p.set_list_filter("".into());
+    p.set_list_genres(ModelRc::default());
+    p.set_list_genre_words("Genres".into());
+    p.set_list_narrowed(false);
+    p.set_list_elsewhere(ModelRc::default());
     p.set_posts(ModelRc::default());
     p.set_posts_more(false);
     p.set_posts_error("".into());
@@ -1038,8 +1063,9 @@ fn days_since(d: &str) -> Option<chrono::NaiveDate> {
 }
 
 fn build_list() {
-    let (rows, customs, shelf, sort, filter, shown, fmt_, loaded) =
-        with(|s| (s.rows.clone(), s.customs.clone(), s.shelf.clone(), s.sort.clone(), s.filter.clone(), s.shown, s.score_format.clone(), s.list_loaded));
+    let (rows, customs, shelf, sort, filter, picked, shown, fmt_, loaded) = with(|s| {
+        (s.rows.clone(), s.customs.clone(), s.shelf.clone(), s.sort.clone(), s.filter.clone(), s.genres.clone(), s.shown, s.score_format.clone(), s.list_loaded)
+    });
     let p = pv();
     if !loaded {
         return;
@@ -1061,17 +1087,38 @@ fn build_list() {
     p.set_list_shelf(shelf.clone().into());
     p.set_list_sort(sort.clone().into());
 
-    let mut pick: Vec<&Value> = rows
-        .iter()
-        .filter(|r| in_shelf(r, &shelf))
-        .filter(|r| {
-            if filter.is_empty() {
-                return true;
-            }
-            let m = r.at("media");
-            [m.s("title"), m.s("title_romaji"), m.s("title_native")].iter().any(|t| t.to_lowercase().contains(&filter))
-        })
+    let on_shelf: Vec<&Value> = rows.iter().filter(|r| in_shelf(r, &shelf)).collect();
+    // the genres the shelf's titles have, and how many each would leave
+    let titles: Vec<&Value> = on_shelf.iter().map(|r| r.at("media")).collect();
+    let genres: Vec<Pick> = shape::genre_counts(&titles, &filter, &picked)
+        .into_iter()
+        .map(|(g, n, on)| Pick { key: ss(&g), label: ss(&g), note: ss(n.to_string()), on, ..Default::default() })
         .collect();
+    p.set_list_genres(ModelRc::new(VecModel::from(genres)));
+    p.set_list_genre_words(ss(shape::genre_words(&picked)));
+    let mut pick: Vec<&Value> = on_shelf.iter().copied().filter(|r| shape::passes(r.at("media"), &filter, &picked)).collect();
+    // narrowed: how many are left here, and which shelves have others
+    let narrowed = !filter.trim().is_empty() || !picked.is_empty();
+    p.set_list_narrowed(narrowed);
+    let shelf_words = match shelf.strip_prefix("custom:") {
+        Some(name) => format!(" on {name}"),
+        None if shelf == "all" => if is_me() { " on your list".to_string() } else { " on their list".to_string() },
+        None => format!(" on {}", status_word(&shelf)),
+    };
+    p.set_list_count(ss(format!("{} of {}{shelf_words}", pick.len(), on_shelf.len())));
+    let elsewhere: Vec<Choice> = if narrowed && shelf != "all" {
+        SHELVES
+            .iter()
+            .filter(|st| **st != shelf)
+            .filter_map(|st| {
+                let n = rows.iter().filter(|r| r.s("status") == *st && shape::passes(r.at("media"), &filter, &picked)).count();
+                (n > 0).then(|| choice(st, status_word(st), n.to_string()))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    p.set_list_elsewhere(ModelRc::new(VecModel::from(elsewhere)));
     match sort.as_str() {
         "score" => pick.sort_by(|a, b| b.f("score_100").unwrap_or(0.0).total_cmp(&a.f("score_100").unwrap_or(0.0)).then(b.i("updated_at").cmp(&a.i("updated_at")))),
         "title" => pick.sort_by_key(|r| r.at("media").s("title").to_lowercase()),

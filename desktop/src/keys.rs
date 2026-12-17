@@ -196,6 +196,11 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         return true;
     }
     match text {
+        // on your list, / finds on the shelf; elsewhere in the room, on AniList
+        "/" if page == "anime-list" => {
+            let an = ui().global::<crate::Anime>();
+            an.set_focus_list_find(an.get_focus_list_find() + 1);
+        }
         "/" if in_anime => {
             let an = ui().global::<crate::Anime>();
             an.set_focus_search(an.get_focus_search() + 1);

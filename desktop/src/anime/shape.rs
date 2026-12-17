@@ -418,9 +418,118 @@ pub fn plain(html: &str) -> String {
     paras.join("\n\n")
 }
 
+// ── finding on a list ───────────────────────────────────────────────────────
+
+/// Words as finding compares them: lower case, and anything but a letter or a
+/// digit a space, so "re zero" finds "Re:Zero" and "frieren" finds "Sousou
+/// no Frieren".
+fn fold(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect()
+}
+
+/// Whether every word typed is in one of a title's names (or the whole of
+/// what's typed, with the spaces left out: "rezero").
+pub fn finds(typed: &str, names: &[&str]) -> bool {
+    let q = fold(typed);
+    let words: Vec<&str> = q.split_whitespace().collect();
+    if words.is_empty() {
+        return true;
+    }
+    let hay = names.iter().map(|n| fold(n)).collect::<Vec<_>>().join(" ");
+    if words.iter().all(|w| hay.contains(w)) {
+        return true;
+    }
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squash(&hay).contains(&squash(&q))
+}
+
+/// A title (a list entry's `media`) by what's typed and the genres picked:
+/// it has to have every one of them.
+pub fn passes(m: &Value, typed: &str, genres: &[String]) -> bool {
+    finds(typed, &[m.s("title"), m.s("title_romaji"), m.s("title_native")]) && genres.iter().all(|g| has_genre(m, g))
+}
+
+fn has_genre(m: &Value, g: &str) -> bool {
+    m.list("genres").iter().any(|x| x.as_str() == Some(g))
+}
+
+/// The genres a shelf's titles have, A to Z (the picked ones always among
+/// them), each with how many titles would be left with it picked too.
+pub fn genre_counts(shelf: &[&Value], typed: &str, picked: &[String]) -> Vec<(String, usize, bool)> {
+    let mut all: Vec<String> = picked.to_vec();
+    for m in shelf {
+        for g in m.list("genres").iter().filter_map(Value::as_str) {
+            if !all.iter().any(|x| x == g) {
+                all.push(g.to_string());
+            }
+        }
+    }
+    all.sort();
+    let left: Vec<&&Value> = shelf.iter().filter(|m| passes(m, typed, picked)).collect();
+    all.into_iter()
+        .map(|g| {
+            let on = picked.contains(&g);
+            let n = if on { left.len() } else { left.iter().filter(|m| has_genre(m, &g)).count() };
+            (g, n, on)
+        })
+        .collect()
+}
+
+/// The genres picked, as the button says them.
+pub fn genre_words(picked: &[String]) -> String {
+    match picked {
+        [] => "Genres".to_string(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} + {b}"),
+        [a, rest @ ..] => format!("{a} + {} more", rest.len()),
+    }
+}
+
+/// Pick a genre, or take it off again.
+pub fn toggle_genre(picked: &mut Vec<String>, g: &str) {
+    if let Some(i) = picked.iter().position(|x| x == g) {
+        picked.remove(i);
+    } else if !g.is_empty() {
+        picked.push(g.to_string());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finding_on_a_list() {
+        let names = ["Re:ZERO -Starting Life in Another World-", "Re:Zero kara Hajimeru Isekai Seikatsu", "Re:ゼロから始める異世界生活"];
+        assert!(finds("re zero", &names));
+        assert!(finds("rezero", &names));
+        assert!(finds("ZERO isekai", &names));
+        assert!(finds("ゼロ", &names));
+        assert!(finds("  ", &names));
+        assert!(!finds("frieren", &names));
+        assert!(finds("frieren", &["Frieren: Beyond Journey's End", "Sousou no Frieren"]));
+        assert!(finds("journeys end", &["Frieren: Beyond Journey's End"]));
+        assert!(!finds("journeys finale", &["Frieren: Beyond Journey's End"]));
+    }
+
+    #[test]
+    fn genres_on_a_shelf() {
+        let a = json!({ "title": "A", "genres": ["Comedy", "Romance"] });
+        let b = json!({ "title": "B", "genres": ["Action", "Comedy"] });
+        let c = json!({ "title": "C", "genres": ["Drama"] });
+        let shelf = vec![&a, &b, &c];
+        let none: Vec<String> = Vec::new();
+        let got = genre_counts(&shelf, "", &none);
+        assert_eq!(got.iter().map(|g| (g.0.as_str(), g.1)).collect::<Vec<_>>(), [("Action", 1), ("Comedy", 2), ("Drama", 1), ("Romance", 1)]);
+        let comedy = vec!["Comedy".to_string()];
+        let got = genre_counts(&shelf, "", &comedy);
+        assert_eq!(got.iter().map(|g| (g.0.as_str(), g.1, g.2)).collect::<Vec<_>>(), [("Action", 1, false), ("Comedy", 2, true), ("Drama", 0, false), ("Romance", 1, false)]);
+        assert!(passes(&a, "", &["Comedy".into(), "Romance".into()]));
+        assert!(!passes(&b, "", &["Comedy".into(), "Romance".into()]));
+        assert_eq!(genre_counts(&shelf, "a", &comedy).iter().find(|g| g.0 == "Comedy").map(|g| g.1), Some(1));
+        assert_eq!(genre_words(&[]), "Genres");
+        assert_eq!(genre_words(&["Comedy".into(), "Romance".into(), "Drama".into()]), "Comedy + 2 more");
+    }
 
     fn none(_: &str) -> Option<(f64, f64)> {
         None

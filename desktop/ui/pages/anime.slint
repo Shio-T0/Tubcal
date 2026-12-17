@@ -13,7 +13,7 @@ import { CharacterPage, PersonPage } from "people.slint";
 import { StudioPage } from "studio.slint";
 import { ProfilePage } from "profile.slint";
 import { SocialPage } from "social.slint";
-import { Cover, Tape, PosterGrid, EpisodeRow, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink } from "../anime.slint";
+import { Cover, Tape, PosterGrid, EpisodeRow, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink, HeartButton, GenrePicker, FilterLine } from "../anime.slint";
 
 // ── the bar across the top ──────────────────────────────────────────────────
 
@@ -981,7 +981,46 @@ component Season inherits VerticalLayout {
 
 // ── my list ─────────────────────────────────────────────────────────────────
 
+// How your scores spread, 1 to 10.
+component HowYouScore inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        Kicker { text: "HOW YOU SCORE"; horizontal-stretch: 1; }
+        Text { text: Anime.scores-note; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+    }
+    WeekChart { days: Anime.scores; bars: 52px; }
+}
+
+// How your list is ordered, and how it looks.
+component ListOrder inherits HorizontalLayout {
+    in property <bool> apart;            // on a line of its own: one at each end
+    spacing: Theme.s3;
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            options: [
+                { key: "recent", label: "Last touched" },
+                { key: "title", label: "Title" },
+                { key: "score", label: "Your score" },
+                { key: "year", label: "Year" },
+            ];
+            current: Anime.list-sort;
+            picked(k) => { Anime.set-list-sort(k); }
+        }
+    }
+    if root.apart: Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            options: [{ key: "posters", label: "Covers" }, { key: "rows", label: "Register" }];
+            current: Anime.list-view;
+            picked(k) => { Anime.set-list-view(k); }
+        }
+    }
+}
+
 component Library inherits VerticalLayout {
+    in property <length> span: 1100px;   // the width the page has
     spacing: Theme.s5;
     PageHead {
         title: "My list";
@@ -996,27 +1035,24 @@ component Library inherits VerticalLayout {
     }
     if Anime.connected && Anime.loading && Anime.shelves.length == 0: Loading { label: "Reading your list"; }
     // all told: what you've watched, and how you score
+    // with little room the scores go under the figures
     if Anime.ledger.length > 0: Card {
         height: ledger.preferred-height;
-        ledger := HorizontalLayout {
+        ledger := VerticalLayout {
             padding: Theme.s6;
-            spacing: Theme.s7;
-            VerticalLayout {
-                alignment: center;
-                spacing: Theme.s3;
-                horizontal-stretch: 1;
-                Kicker { text: "ALL TOLD"; }
-                Figures { stats: Anime.ledger; size: 32px; }
-            }
-            if Anime.scores.length > 0: VerticalLayout {
-                width: 300px;
-                spacing: 8px;
-                HorizontalLayout {
-                    Kicker { text: "HOW YOU SCORE"; horizontal-stretch: 1; }
-                    Text { text: Anime.scores-note; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+            spacing: Theme.s6;
+            HorizontalLayout {
+                spacing: Theme.s7;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.s3;
+                    horizontal-stretch: 1;
+                    Kicker { text: "ALL TOLD"; }
+                    Figures { stats: Anime.ledger; size: 32px; }
                 }
-                WeekChart { days: Anime.scores; bars: 52px; }
+                if root.span >= 1000px && Anime.scores.length > 0: HowYouScore { width: 300px; }
             }
+            if root.span < 1000px && Anime.scores.length > 0: HowYouScore { }
         }
     }
     if Anime.shelves.length > 0: VerticalLayout {
@@ -1031,41 +1067,44 @@ component Library inherits VerticalLayout {
                 clicked => { Anime.set-shelf(c.key); }
             }
         }
+        // narrowing it down on the left, its order and look on the right;
+        // with little room the order and look go on a line of their own
         HorizontalLayout {
             spacing: Theme.s3;
             SearchBox {
-                width: 280px;
+                width: 260px;
                 placeholder: "Find on this shelf";
+                hint-key: "/";
                 text <=> Anime.list-filter;
                 edited(t) => { Anime.set-list-filter(t); }
+                property <int> ask: Anime.focus-list-find;
+                changed ask => { self.focus-it(); }
+            }
+            GenrePicker {
+                genres: Anime.list-genres;
+                text: Anime.list-genre-words;
+                any: Anime.list-genre-words != "Genres";
+                pick(g) => { Anime.pick-list-genre(g); }
+                clear => { Anime.pick-list-genre(""); }
             }
             Rectangle { horizontal-stretch: 1; }
-            VerticalLayout {
-                alignment: center;
-                Segmented {
-                    options: [
-                        { key: "recent", label: "Last touched" },
-                        { key: "title", label: "Title" },
-                        { key: "score", label: "Your score" },
-                        { key: "year", label: "Year" },
-                    ];
-                    current: Anime.list-sort;
-                    picked(k) => { Anime.set-list-sort(k); }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                Segmented {
-                    options: [{ key: "posters", label: "Covers" }, { key: "rows", label: "Register" }];
-                    current: Anime.list-view;
-                    picked(k) => { Anime.set-list-view(k); }
-                }
-            }
+            if root.span >= 1080px: ListOrder { }
+        }
+        if root.span < 1080px: ListOrder { apart: true; }
+        if Anime.list-narrowed: FilterLine {
+            count: Anime.list-count;
+            elsewhere: Anime.list-elsewhere;
+            go(k) => { Anime.set-shelf(k); }
+            clear => { Anime.clear-list-filters(); }
         }
         Rule { }
     }
     if Anime.shelves.length > 0 && Anime.shelf-items.length == 0: Empty {
-        title: Anime.list-filter.is-empty ? "Nothing on this shelf" : "Nothing called that here";
+        icon: Icons.library;
+        title: !Anime.list-narrowed ? "Nothing on this shelf" : Anime.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : "Nothing on your list matches";
+        action: Anime.list-narrowed ? "Clear filters" : "";
+        action-icon: Icons.close;
+        act => { Anime.clear-list-filters(); }
     }
     if Anime.list-view == "posters": PosterGrid { items: Anime.shelf-items; badge: false; }
     if Anime.list-view == "rows" && Anime.shelf-items.length > 0: VerticalLayout {
@@ -1267,6 +1306,16 @@ component TitleHero inherits Rectangle {
                     menu := ShelfMenu {
                         x: 0;
                         y: shelf.height + 6px;
+                    }
+                }
+                // the heart waits for the full record: a list's copy doesn't say
+                if TitleView.signed-in && TitleView.fav-known: VerticalLayout {
+                    alignment: center;
+                    HeartButton {
+                        size: 44px;
+                        on: TitleView.favourite;
+                        busy: TitleView.fav-busy;
+                        clicked => { TitleView.toggle-favourite(); }
                     }
                 }
                 VerticalLayout {
@@ -1654,7 +1703,7 @@ export component AnimeRoom inherits Rectangle {
     }
     if Nav.page == "anime-list": Page {
         top: Bar.height + Theme.s6;
-        Library { }
+        Library { span: root.width - 2 * root.gutter; }
     }
     if Nav.page == "anime-browse": BrowsePage {
         top: Bar.height;

@@ -391,6 +391,7 @@ export component Empty inherits Rectangle {
     in property <string> title;
     in property <string> body;
     in property <string> action;
+    in property <image> action-icon: Icons.plus;
     in property <image> icon;
     callback act();
     height: lay.preferred-height;
@@ -437,7 +438,7 @@ export component Empty inherits Rectangle {
                 text: root.action;
                 kind: ButtonKind.primary;
                 caps: true;
-                icon: Icons.plus;
+                icon: root.action-icon;
                 clicked => { root.act(); }
             }
         }

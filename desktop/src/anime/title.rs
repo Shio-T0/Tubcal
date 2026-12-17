@@ -43,6 +43,19 @@ pub fn init() {
         store::remember(&shape::title_item(&m));
         crate::actions::toggle_save(&format!("anime:{id}"));
     });
+    t.on_toggle_favourite(|| {
+        let id = here();
+        super::people::favourite("anime", id, move |on, n| {
+            super::favourite_changed(id, on, n);
+            if here() == id {
+                let t = tv();
+                t.set_favourite(on);
+                if let Some(m) = super::media(id) {
+                    t.set_facts(ModelRc::new(VecModel::from(facts(&m))));
+                }
+            }
+        });
+    });
     t.on_set_status(|s| super::set_status(here(), &s));
     t.on_step(|by| super::bump_from_title(here(), by as i64));
     t.on_set_score(|marks| super::set_score(here(), marks));
@@ -95,6 +108,9 @@ pub fn open(id: i64, again: bool) {
         t.set_meta("".into());
         t.set_desc("".into());
         t.set_section("episodes".into());
+        t.set_fav_known(false);
+        t.set_favourite(false);
+        t.set_fav_busy(false);
     }
     tv().set_audio(super::audio_of(id).into());
     // what's known already, at once
@@ -181,6 +197,11 @@ fn fill(m: &Value) {
     t.set_description(crate::rich::styled(&escape_md(&desc)));
     t.set_saved(store::is_saved(&format!("anime:{id}")));
     t.set_web(format!("https://anilist.co/anime/{id}").into());
+    // only AniList's full record knows whether it's among your favourites
+    if let Some(on) = m.get("is_favourite").and_then(Value::as_bool) {
+        t.set_favourite(on);
+        t.set_fav_known(true);
+    }
     t.set_genres(ModelRc::new(VecModel::from(m.list("genres").iter().filter_map(|g| g.as_str().map(ss)).collect::<Vec<_>>())));
     let tags: Vec<_> = m.list("tags").iter().filter(|g| g.i("rank").unwrap_or(0) >= 60).take(8).map(|g| ss(g.s("name"))).collect();
     t.set_tags(ModelRc::new(VecModel::from(tags)));
@@ -266,6 +287,9 @@ fn facts(m: &Value) -> Vec<Stat> {
     }
     if let Some(p) = m.i("popularity").filter(|p| *p > 0) {
         add("On lists", fmt::grouped(p));
+    }
+    if let Some(f) = m.i("favourites").filter(|f| *f > 0) {
+        add("Favourites", format!("{} people", fmt::grouped(f)));
     }
     if !m.s("title_romaji").is_empty() && m.s("title_romaji") != m.s("title") {
         add("Romaji", m.s("title_romaji").to_string());
@@ -541,6 +565,10 @@ pub fn list_changed() {
         fill_record(&m);
         build_episodes();
     }
+}
+
+pub fn fav_busy(on: bool) {
+    tv().set_fav_busy(on);
 }
 
 pub fn busy(id: i64, on: bool) {

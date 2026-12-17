@@ -650,6 +650,15 @@ export global Anime {
     callback set-list-sort(string);
     callback set-list-view(string);
     callback set-list-filter(string);
+    // genres to narrow the shelf by, and where else on the list there are some
+    in property <[Pick]> list-genres;    // note: how many would be left with it
+    in property <string> list-genre-words: "Genres";
+    in property <bool> list-narrowed;    // words or genres are on
+    in property <string> list-count;     // "5 of 31 on Watching"
+    in property <[Choice]> list-elsewhere;   // key: a shelf; note: how many there
+    in-out property <int> focus-list-find;
+    callback pick-list-genre(string);
+    callback clear-list-filters();
 
     // the search box in the bar (it searches on the Browse page), and genres
     in-out property <string> query;
@@ -675,6 +684,10 @@ export global TitleView {
     in property <bool> saved;
     in property <string> web;            // its AniList page
     callback toggle-save();
+    in property <bool> favourite;        // among your favourites on AniList
+    in property <bool> fav-known;        // the full record said so (a list's copy doesn't)
+    in property <bool> fav-busy;
+    callback toggle-favourite();
 
     // your record of it
     in property <bool> signed-in: true;
@@ -1327,6 +1340,13 @@ export global ProfileView {
     callback set-list-sort(string);
     callback set-list-filter(string);
     callback more-rows();
+    in property <[Pick]> list-genres;
+    in property <string> list-genre-words: "Genres";
+    in property <bool> list-narrowed;
+    in property <string> list-count;
+    in property <[Choice]> list-elsewhere;
+    callback pick-list-genre(string);
+    callback clear-list-filters();
 
     // what they've been doing
     in property <[Choice]> kinds;

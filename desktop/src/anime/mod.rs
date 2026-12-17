@@ -24,7 +24,7 @@ pub mod watching;
 
 use crate::api::{Get, api, query};
 use crate::images::{self, Size};
-use crate::{AirDay, Airing, Anime, Cast, Choice, DayPart, Show, ShowRow, Stat, WeekDay, fmt, local, nav, pool, store, toast, ui};
+use crate::{AirDay, Airing, Anime, Cast, Choice, DayPart, Pick, Show, ShowRow, Stat, WeekDay, fmt, local, nav, pool, store, toast, ui};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde_json::{Value, json};
 use shape::{Ep, Watch};
@@ -70,6 +70,7 @@ struct Data {
     list_sort: String,
     list_view: String,
     list_filter: String,
+    list_genres: Vec<String>, // genres a title has to have, all of them
     trending: Vec<Value>,
     // what comes next after what you finished
     sequels: Vec<Value>,
@@ -161,11 +162,8 @@ pub fn init() {
         build_season();
     });
     an.on_set_shelf(|s| {
-        with(|d| {
-            d.shelf = s.to_string();
-            d.list_filter.clear();
-        });
-        a().set_list_filter("".into());
+        // the filters stay on: "Also 3 on Completed" goes there to see them
+        with(|d| d.shelf = s.to_string());
         remember_view();
         build_list();
         nav::scroll_by(-1e7);
@@ -182,6 +180,24 @@ pub fn init() {
     });
     an.on_set_list_filter(|f| {
         with(|d| d.list_filter = f.to_string());
+        build_list();
+    });
+    an.on_pick_list_genre(|g| {
+        with(|d| {
+            if g.is_empty() {
+                d.list_genres.clear();
+            } else {
+                shape::toggle_genre(&mut d.list_genres, &g);
+            }
+        });
+        build_list();
+    });
+    an.on_clear_list_filters(|| {
+        with(|d| {
+            d.list_filter.clear();
+            d.list_genres.clear();
+        });
+        a().set_list_filter("".into());
         build_list();
     });
     an.on_search(|q| browse::search(q.trim()));
@@ -1089,7 +1105,8 @@ fn build_season() {
 // ── your list ───────────────────────────────────────────────────────────────
 
 fn build_list() {
-    let (entries, shelf, sort, view, filter) = with(|d| (d.entries.clone(), d.shelf.clone(), d.list_sort.clone(), d.list_view.clone(), d.list_filter.to_lowercase()));
+    let (entries, shelf, sort, view, filter, picked) =
+        with(|d| (d.entries.clone(), d.shelf.clone(), d.list_sort.clone(), d.list_view.clone(), d.list_filter.clone(), d.list_genres.clone()));
     let an = a();
     an.set_shelf(shelf.clone().into());
     an.set_list_sort(sort.clone().into());
@@ -1101,13 +1118,33 @@ fn build_list() {
         .map(|(k, label)| Choice { key: ss(k), label: ss(label), note: ss(counts(k).to_string()), ..Default::default() })
         .collect();
     an.set_shelves(ModelRc::new(VecModel::from(if entries.is_empty() { Vec::new() } else { shelves })));
-    let mut rows: Vec<&Value> = entries.iter().filter(|e| e.s("status") == shelf).collect();
-    if !filter.is_empty() {
-        rows.retain(|e| {
-            let m = e.at("media");
-            m.s("title").to_lowercase().contains(&filter) || m.s("title_native").to_lowercase().contains(&filter) || m.s("title_romaji").to_lowercase().contains(&filter)
-        });
-    }
+    let on_shelf: Vec<&Value> = entries.iter().filter(|e| e.s("status") == shelf).collect();
+    // the genres the shelf's titles have, and how many each would leave
+    let titles: Vec<&Value> = on_shelf.iter().map(|e| e.at("media")).collect();
+    let genres: Vec<Pick> = shape::genre_counts(&titles, &filter, &picked)
+        .into_iter()
+        .map(|(g, n, on)| Pick { key: ss(&g), label: ss(&g), note: ss(n.to_string()), on, ..Default::default() })
+        .collect();
+    an.set_list_genres(ModelRc::new(VecModel::from(genres)));
+    an.set_list_genre_words(ss(shape::genre_words(&picked)));
+    let mut rows: Vec<&Value> = on_shelf.iter().copied().filter(|e| shape::passes(e.at("media"), &filter, &picked)).collect();
+    // narrowed: how many are left here, and which other shelves have some
+    let narrowed = !filter.trim().is_empty() || !picked.is_empty();
+    an.set_list_narrowed(narrowed);
+    an.set_list_count(ss(format!("{} of {} on {}", rows.len(), on_shelf.len(), shape::shelf_name(&shelf))));
+    let elsewhere: Vec<Choice> = if narrowed {
+        shape::SHELVES
+            .iter()
+            .filter(|(k, _)| *k != shelf)
+            .filter_map(|(k, label)| {
+                let n = entries.iter().filter(|e| e.s("status") == *k && shape::passes(e.at("media"), &filter, &picked)).count();
+                (n > 0).then(|| Choice { key: ss(k), label: ss(label), note: ss(n.to_string()), ..Default::default() })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    an.set_list_elsewhere(ModelRc::new(VecModel::from(elsewhere)));
     match sort.as_str() {
         "title" => rows.sort_by_key(|e| e.at("media").s("title").to_lowercase()),
         "score" => rows.sort_by(|a, b| b.f("score_100").unwrap_or(0.0).total_cmp(&a.f("score_100").unwrap_or(0.0))),
@@ -1701,6 +1738,18 @@ pub fn remember_media(m: &Value) {
     }
 }
 
+
+/// A title went in or out of your AniList favourites: the copy kept here says so.
+pub fn favourite_changed(id: i64, on: bool, count: i64) {
+    with(|d| {
+        for m in [d.details.get_mut(&id), d.known.get_mut(&id)].into_iter().flatten() {
+            m["is_favourite"] = json!(on);
+            if count > 0 {
+                m["favourites"] = json!(count);
+            }
+        }
+    });
+}
 
 pub fn detail_of(id: i64) -> Option<Value> {
     with(|d| d.details.get(&id).cloned())

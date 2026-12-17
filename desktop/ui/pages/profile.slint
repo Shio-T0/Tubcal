@@ -11,7 +11,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Nav, Act, Anime, Player, Prefs, ProfileView, BioPart, BioBlock, Stat, Share, WeekDay, Face, Choice, ListRow, Post, Person, Topic, ReviewRow, Remark, Apart, Show } from "../data.slint";
 import { Tap, Icon, Button, ButtonKind, CircleButton, Rule, Loading, Trouble, Empty, Kicker, Avatar, Grain, Pill, Chip, Segmented, SearchBox, Scroller, FocusRing } from "../widgets.slint";
-import { BarList, Divided, PosterGrid, FaceGrid, TextLink, Heading, Cover } from "../anime.slint";
+import { BarList, Divided, PosterGrid, FaceGrid, TextLink, Heading, Cover, GenrePicker, FilterLine } from "../anime.slint";
 import { Ringed } from "social.slint";
 import { BioView } from "../bio.slint";
 import { BioDesk, LookPart, ListsPart, NoticesPart, FavouritesEditPart } from "edit.slint";
@@ -727,9 +727,39 @@ component ListLine inherits Tap {
     }
 }
 
+// Finding on their list: genres, and words in a title's names.
+component ListFind inherits HorizontalLayout {
+    in property <bool> to-left;          // at the right edge: the genres open leftwards
+    spacing: 12px;
+    if !root.to-left: SearchBox {
+        width: 260px;
+        text <=> ProfileView.list-filter;
+        placeholder: "Find a title";
+        edited(t) => { ProfileView.set-list-filter(t); }
+        accepted(t) => { ProfileView.set-list-filter(t); }
+    }
+    GenrePicker {
+        genres: ProfileView.list-genres;
+        text: ProfileView.list-genre-words;
+        any: ProfileView.list-genre-words != "Genres";
+        to-left: root.to-left;
+        pick(g) => { ProfileView.pick-list-genre(g); }
+        clear => { ProfileView.pick-list-genre(""); }
+    }
+    if root.to-left: SearchBox {
+        width: 240px;
+        text <=> ProfileView.list-filter;
+        placeholder: "Find a title";
+        edited(t) => { ProfileView.set-list-filter(t); }
+        accepted(t) => { ProfileView.set-list-filter(t); }
+    }
+    if !root.to-left: Rectangle { horizontal-stretch: 1; }
+}
+
 component ListPart inherits VerticalLayout {
     in property <length> span;
     property <bool> wide: root.span >= 720px;
+    property <bool> roomy: root.span >= 800px;    // order and finding on one line
     spacing: Theme.s4;
     Head {
         title: ProfileView.me ? "Your list" : "Their list";
@@ -747,6 +777,8 @@ component ListPart inherits VerticalLayout {
             clicked => { ProfileView.set-list-shelf(c.key); }
         }
     }
+    // the order on the left, the finding on the right; with little room
+    // the finding goes on a line of its own
     if ProfileView.list-shelves.length > 0: HorizontalLayout {
         spacing: 12px;
         padding-top: 4px;
@@ -756,13 +788,14 @@ component ListPart inherits VerticalLayout {
             picked(k) => { ProfileView.set-list-sort(k); }
         }
         Rectangle { horizontal-stretch: 1; }
-        SearchBox {
-            width: min(260px, root.span * 0.35);
-            text <=> ProfileView.list-filter;
-            placeholder: "Find a title";
-            edited(t) => { ProfileView.set-list-filter(t); }
-            accepted(t) => { ProfileView.set-list-filter(t); }
-        }
+        if root.roomy: ListFind { to-left: true; }
+    }
+    if ProfileView.list-shelves.length > 0 && !root.roomy: ListFind { }
+    if ProfileView.list-narrowed: FilterLine {
+        count: ProfileView.list-count;
+        elsewhere: ProfileView.list-elsewhere;
+        go(k) => { ProfileView.set-list-shelf(k); }
+        clear => { ProfileView.clear-list-filters(); }
     }
     if ProfileView.rows.length > 0: VerticalLayout {
         spacing: 0;
@@ -795,8 +828,11 @@ component ListPart inherits VerticalLayout {
     }
     if !ProfileView.list-loading && ProfileView.list-error == "" && ProfileView.list-shelves.length > 0 && ProfileView.rows.length == 0: Empty {
         icon: Icons.list;
-        title: "Nothing here";
-        body: ProfileView.list-filter != "" ? "No title on this shelf has those words." : "This shelf is empty.";
+        title: !ProfileView.list-narrowed ? "Nothing here" : ProfileView.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : ProfileView.me ? "Nothing on your list matches" : "Nothing on their list matches";
+        body: ProfileView.list-narrowed ? "" : "This shelf is empty.";
+        action: ProfileView.list-narrowed ? "Clear filters" : "";
+        action-icon: Icons.close;
+        act => { ProfileView.clear-list-filters(); }
     }
 }
 

@@ -10,42 +10,7 @@ import { Icons } from "../icons.slint";
 import { Show, Choice, Nav, Anime, Browse, Drawer, Pick, Face, Studio } from "../data.slint";
 import { Tap, Icon, Button, ButtonKind, Rule, Loading, Trouble, Empty, Segmented, SearchBox, FocusRing, Kicker, Switch, Select, Tabs, Breathing, Scroller, Grain } from "../widgets.slint";
 import { Measure, Page, BandShadow } from "../room.slint";
-import { Cover, PosterGrid, Heading, FaceGrid, FaceTile, TextLink, Track } from "../anime.slint";
-
-// A choice in a drawer: a small pill, filled while it's on.
-component Pickable inherits Tap {
-    in property <string> text;
-    in property <bool> on;
-    in property <image> icon;
-    height: 28px;
-    width: lay.preferred-width;
-    accessible-role: checkbox;
-    accessible-checked: root.on;
-    accessible-label: root.text;
-    Rectangle {
-        border-radius: self.height / 2;
-        background: root.on ? Theme.paper : root.hovered ? Theme.hover : transparent;
-        border-width: 1px;
-        border-color: root.on ? Theme.paper : root.hovered ? Theme.rule-strong : Theme.rule;
-        animate background, border-color { duration: Theme.quick; }
-        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
-    }
-    lay := HorizontalLayout {
-        padding-left: root.icon.width > 0 ? 9px : 12px;
-        padding-right: 12px;
-        spacing: 5px;
-        if root.icon.width > 0: VerticalLayout {
-            alignment: center;
-            Icon { source: root.icon; size: 12px; tint: root.on ? Theme.paper-ink : Theme.ink-3; }
-        }
-        Text {
-            text: root.text;
-            color: root.on ? Theme.paper-ink : Theme.ink-2;
-            font-size: 12.5px;
-            vertical-alignment: center;
-        }
-    }
-}
+import { Cover, PosterGrid, Heading, FaceGrid, FaceTile, TextLink, Track, Pickable } from "../anime.slint";
 
 // A small round button that steps a year.
 component Step inherits Tap {
