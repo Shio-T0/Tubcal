@@ -240,8 +240,10 @@ jobs:
         with:
           node-version: lts/*
       # libmpv takes a quarter of an hour to build and changes only with
-      # linux/libmpv.sh; Rust, the crates and the build go in their own cache
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # linux/libmpv.sh, so it's kept even when a later step fails; Rust, the
+      # crates and the build go in their own cache
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mpv
         with:
           path: desktop/target/linux/mpv
           key: desktop-linux-mpv-${{ hashFiles('desktop/linux/libmpv.sh') }}
@@ -257,6 +259,12 @@ jobs:
       - name: The app and its mpv, for glibc 2.28
         run: desktop/linux/build.sh
 
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.mpv.outputs.cache-hit != 'true' && hashFiles('desktop/target/linux/mpv/.built-from') != ''
+        with:
+          path: desktop/target/linux/mpv
+          key: desktop-linux-mpv-${{ hashFiles('desktop/linux/libmpv.sh') }}
+
       - name: The web pages (Settings, for linking accounts)
         working-directory: frontend
         run: |
@@ -268,12 +276,16 @@ jobs:
           python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop
           --mpv desktop/target/linux/mpv --web frontend/dist --out build/stage
 
-      # what every desktop has and GitHub's server image doesn't: the sound
-      # libraries libmpv asks for, and a screen, OpenGL and FUSE for smoke.sh
+      # what every desktop has and GitHub's server image doesn't (the list
+      # linux/distros.sh gives a bare Ubuntu): the sound libraries libmpv asks for,
+      # what winit opens for X11, OpenGL, and a screen and FUSE for smoke.sh
       - name: A desktop's libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libpulse0 libasound2t64 xvfb libgl1-mesa-dri libegl1 fuse3 >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends libpulse0 libasound2t64 \
+            libfontconfig1 libfreetype6 libfribidi0 libharfbuzz0b libxkbcommon0 libxkbcommon-x11-0 \
+            libx11-xcb1 libxcursor1 libxi6 libxrandr2 libgl1 libegl1 libgl1-mesa-dri \
+            xvfb xauth fuse3 >/dev/null
 
       - name: Its server answers on Linux
         run: python desktop/bundle.py check build/stage
@@ -347,7 +359,7 @@ jobs:
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 
-          **Mac** (Apple Silicon, macOS 13.5 or later): download **Tubcal-Mac.pkg** and open it. It isn't signed by an Apple developer ID, so macOS refuses it the first time: open **System Settings → Privacy & Security**, choose **Open Anyway** beside the line about Tubcal-Mac.pkg, and open it again. The installer puts Tubcal in Applications.
+          **Mac** (Apple Silicon, macOS 13.5 or later): download **Tubcal-Mac.pkg** and open it. It isn't signed by an Apple developer ID, so macOS refuses it the first time: open **System Settings → Privacy & Security**, choose **Open Anyway** beside the line about Tubcal-Mac.pkg, and open it again. The installer puts Tubcal in Applications and opens it.
 
           **Linux** (x86-64; most distributions from 2019 on): download **Tubcal-Linux.AppImage**, keep it in a folder of yours (such as ~/Applications: updates replace the file), allow it to run as a program (\`chmod +x Tubcal-Linux.AppImage\`, or the file's Properties), and open it. Its first start adds Tubcal to your app menu. Sound comes through PulseAudio or PipeWire. If it doesn't open, your system may lack FUSE: run it with \`--appimage-extract-and-run\`.
           EOF
