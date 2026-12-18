@@ -900,7 +900,7 @@ release. Intel Macs and Linux on ARM aren't built (the user's choice, 2026-12-17
     serves), `bundle.py stage` + `check`, then `vpk pack` (a .NET SDK and
     squashfs-tools; an Ubuntu container does) and `desktop/linux/smoke.sh <AppImage>`.
     `desktop/linux/distros.sh <AppImage>` runs the smoke test on AlmaLinux 8, Debian
-    11, Ubuntu 22.04/24.04, Fedora, openSUSE Leap and Arch. Updates: pack two
+    12, Ubuntu 22.04/24.04, Fedora, openSUSE Leap and Arch. Updates: pack two
     versions and run the older with `TUBCAL_UPDATE_FEED=<the newer's folder>`.
   - Windows: `bundle.py mpv desktop/target/windows-mpv --os windows`, then
     `TUBCAL_MPV_LIB_DIR=… cargo xwin build --release --target x86_64-pc-windows-msvc`
