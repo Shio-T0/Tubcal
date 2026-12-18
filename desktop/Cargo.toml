@@ -1,0 +1,76 @@
+[package]
+name = "tubcal-desktop"
+version = "1.14.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Tubcal's desktop app: with an embedded Rust backend"
+publish = false
+
+[[bin]]
+name = "tubcal-desktop"
+path = "src/main.rs"
+
+[dependencies]
+tubcal-backend = { path = "backend" }
+anyhow = "1.0.105"
+base64 = "0.22"
+arboard = { version = "3.7.0", default-features = false }
+chrono = { version = "0.4.46", default-features = false, features = [
+  "clock",
+  "std",
+] }
+dom_query = "0.30.0"
+dom_smoothie = "0.20.0"
+encoding_rs = "0.8.44"
+feed-rs = "3.1.0"
+glow = "0.18.0"
+image = { version = "0.25.10", default-features = false, features = [
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+] }
+imap = { version = "3.0.0-alpha.15", default-features = false }
+imap-proto = "0.16"
+libmpv2-sys = "4.0.1"
+mail-builder = "0.4"
+mail-parser = "0.11"
+open = "5.4.5"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+slint = "1.19"
+ureq = { version = "3.6.0", default-features = false, features = ["json", "rustls", "gzip"] }
+url = "2.5.9"
+# new versions from the GitHub releases (vpk in .github/workflows/desktop.yml is
+# the same version): Windows' installer, the Mac's .pkg and the Linux AppImage
+velopack = "=1.2.161"
+webpki-roots = "1.0"
+
+# Linux and macOS: the C locale mpv wants.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+# Windows: one Tubcal at a time and the credential store.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3.0"
+slint-build = "1.19"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[workspace]
+members = ["backend"]

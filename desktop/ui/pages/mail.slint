@@ -1,0 +1,551 @@
+// The Mail room: the list of conversations in the middle (the inbox in three
+// piles), the open conversation on the right, the boxes in the app's
+// sidebar. Narrow, it's the list or the conversation. Also the composer and
+// the sheet with a mail as it came.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice, Nav } from "../data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Pill, FocusRing, Scroller, Tabs, Segmented, SearchBox, Select, Switch, ChoiceList, Breathing, Keycap, Grain } from "../widgets.slint";
+import { Mail, Compose, MailRow, MailLetter, Recipient } from "../mail/data.slint";
+import { Face, DayHead, RowLine, MailPiece, FileTile, MenuButton, LetterCard, Hue } from "../mail/parts.slint";
+
+// ── the band ────────────────────────────────────────────────────────────────
+
+// What to do to every conversation chosen.
+component Chosen inherits HorizontalLayout {
+    height: 40px;
+    spacing: 4px;
+    Text {
+        text: Mail.picked == 1 ? "1 chosen" : "\{Mail.picked} chosen";
+        color: Theme.ink;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Rectangle { width: 12px; }
+    IconButton { icon: Icons.archive; label: "Archive (e)"; clicked => { Mail.archive(); } }
+    IconButton { icon: Icons.trash-2; label: "Move to the bin (#)"; clicked => { Mail.bin(); } }
+    IconButton { icon: Icons.shield-alert; label: "Spam (!)"; clicked => { Mail.spam(); } }
+    IconButton { icon: Icons.mail-open; label: "Read or unread (U)"; clicked => { Mail.toggle-unread(); } }
+    IconButton { icon: Icons.star; label: "Star (s)"; clicked => { Mail.toggle-star(); } }
+    MenuButton {
+        icon: Icons.alarm-clock;
+        label: "Snooze (z)";
+        name: "snooze";
+        heading: "BACK IN THE INBOX";
+        options: Mail.snooze-options;
+        picked(k) => { Mail.snooze(k); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    Button { text: "Clear"; small: true; clicked => { Mail.clear-picked(); } }
+}
+
+component Head inherits Rectangle {
+    background: Theme.panel;
+    height: lay.preferred-height;
+    property <string> q: Mail.query;
+    changed q => { sb.text = q; }
+    property <int> wants-search: Mail.focus-search;
+    changed wants-search => { sb.focus-it(); }
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    lay := VerticalLayout {
+        padding-left: 28px;
+        padding-right: 22px;
+        padding-top: 20px;
+        HorizontalLayout {
+            spacing: 12px;
+            padding-bottom: 14px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Mail.title;
+                    font-family: Theme.display;
+                    font-size: 30px;
+                    color: Theme.ink;
+                    overflow: elide;
+                    min-width: 0;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Mail.busy.is-empty ? Mail.line : Mail.busy;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                        min-width: 0;
+                    }
+                }
+            }
+            if Mail.accounts.length > 0: VerticalLayout {
+                alignment: center;
+                Select {
+                    options: Mail.accounts;
+                    current: Mail.account;
+                    text: Mail.account-label;
+                    heading: "SHOW";
+                    picked(k) => { Mail.pick-account(k); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                sb := SearchBox {
+                    width: root.width < 900px ? 180px : 260px;
+                    placeholder: "Search mail";
+                    hint-key: "/";
+                    edited(t) => { Mail.search(t); }
+                    accepted(t) => { Mail.search(t); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.refresh-cw;
+                    label: "Look for new mail";
+                    clicked => { Mail.refresh(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Write";
+                    icon: Icons.square-pen;
+                    kind: ButtonKind.primary;
+                    clicked => { Mail.compose(); }
+                }
+            }
+        }
+        // the piles, or what to do to the ones chosen
+        if Mail.picked > 0: Chosen { }
+        if Mail.picked == 0 && Mail.piled: Tabs {
+            options: Mail.piles;
+            current: Mail.pile;
+            picked(k) => { Mail.pick-pile(k); }
+        }
+        if Mail.picked == 0 && !Mail.piled && (Mail.box == "trash" || Mail.box == "junk") && Mail.rows.length > 0: HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+            Text {
+                text: Mail.box == "trash" ? "Mail in the bin stays until you empty it, or the server clears it." : "Spam stays until you empty it, or the server clears it.";
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button { text: Mail.box == "trash" ? "Empty the bin" : "Empty spam"; small: true; kind: ButtonKind.danger; clicked => { Mail.empty-folder(); } }
+            }
+        }
+        if Mail.picked == 0 && !Mail.piled && !((Mail.box == "trash" || Mail.box == "junk") && Mail.rows.length > 0): Rectangle { height: 6px; }
+    }
+}
+
+// ── the list ────────────────────────────────────────────────────────────────
+
+component List inherits Rectangle {
+    background: Theme.bg;
+    property <int> top: Mail.list-tick;
+    changed top => { sc.viewport-y = 0; }
+    property <int> show: Mail.cursor-tick;
+    changed show => {
+        // the cursor's row in sight, with a little room
+        if (Mail.cursor-y * 1px < -sc.viewport-y + 8px) {
+            sc.viewport-y = min(0px, -(Mail.cursor-y * 1px - 48px));
+        } else if (Mail.cursor-y * 1px + 84px > -sc.viewport-y + sc.visible-height - 8px) {
+            sc.viewport-y = max(sc.visible-height - sc.viewport-height, -(Mail.cursor-y * 1px + 84px + 48px - sc.visible-height));
+        }
+    }
+    sc := Scroller {
+        width: parent.width;
+        height: parent.height;
+        near-end => {
+            if (Mail.more) {
+                Mail.more-rows();
+            }
+        }
+        VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 96px;
+            for r[i] in Mail.rows: VerticalLayout {
+                if !r.day.is-empty: DayHead { text: r.day; }
+                RowLine {
+                    r: r;
+                    index: i;
+                    here: i == Mail.cursor;
+                    open: r.key == Mail.open;
+                    choosing: Mail.picked > 0;
+                }
+            }
+            if Mail.more: HorizontalLayout {
+                alignment: center;
+                padding: 18px;
+                Button { text: "More"; small: true; clicked => { Mail.more-rows(); } }
+            }
+        }
+    }
+    if Mail.rows.length == 0 && Mail.ready: VerticalLayout {
+        alignment: center;
+        padding: 40px;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: Mail.no-accounts ? Icons.at-sign : Mail.query.is-empty ? Icons.inbox : Icons.search; size: 30px; tint: Theme.ink-4; }
+        }
+        Text {
+            text: Mail.empty;
+            color: Theme.ink-2;
+            font-family: Theme.serif;
+            font-size: Theme.t-h3;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if !Mail.empty-line.is-empty: Text {
+            text: Mail.empty-line;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if Mail.no-accounts: HorizontalLayout {
+            alignment: center;
+            padding-top: 8px;
+            Button { text: "Add an account"; kind: ButtonKind.primary; clicked => { Mail.open-settings(); } }
+        }
+    }
+}
+
+// ── the open conversation ───────────────────────────────────────────────────
+
+global More {
+    out property <[Choice]> sizes: [
+        { key: "size:0", label: "Smaller words" },
+        { key: "size:1", label: "Usual size" },
+        { key: "size:2", label: "Larger words" },
+    ];
+}
+
+component Actions inherits HorizontalLayout {
+    spacing: 2px;
+    if !Mail.outgoing && !Mail.in-junk: IconButton { icon: Icons.archive; label: "Archive (e)"; clicked => { Mail.archive(); } }
+    if !Mail.outgoing && Mail.in-junk: Button { text: "Not spam"; small: true; icon: Icons.inbox; clicked => { Mail.spam(); } }
+    if !Mail.outgoing && Mail.in-bin: Button { text: "Back to the inbox"; small: true; icon: Icons.archive-restore; clicked => { Mail.restore(); } }
+    if !Mail.outgoing: IconButton { icon: Icons.trash-2; label: Mail.in-bin ? "Delete for good" : "Move to the bin (#)"; clicked => { Mail.bin(); } }
+    if !Mail.outgoing && !Mail.in-junk: IconButton { icon: Icons.shield-alert; label: "Spam (!)"; clicked => { Mail.spam(); } }
+    if !Mail.outgoing: IconButton { icon: Mail.conv-unread ? Icons.mail-open : Icons.mail; label: Mail.conv-unread ? "Mark read" : "Mark unread (U)"; clicked => { Mail.toggle-unread(); } }
+    if !Mail.outgoing: IconButton { icon: Mail.starred ? Icons.star-fill : Icons.star; tint: Mail.starred ? Theme.gold : Theme.ink-2; label: "Star (s)"; clicked => { Mail.toggle-star(); } }
+    if !Mail.outgoing: MenuButton {
+        icon: Icons.alarm-clock;
+        label: "Snooze (z)";
+        name: "snooze";
+        heading: "BACK IN THE INBOX";
+        // the times are worked out from the clock (Rust); a snoozed one can
+        // also come back now
+        options: Mail.snoozed.is-empty ? Mail.snooze-options : Mail.snooze-options-off;
+        picked(k) => { Mail.snooze(k); }
+    }
+    if !Mail.outgoing && Mail.places.length > 0: MenuButton {
+        icon: Icons.folder-input;
+        label: "Move to a folder (v)";
+        name: "move";
+        heading: "MOVE TO";
+        options: Mail.places;
+        picked(k) => { Mail.move(k); }
+    }
+    if !Mail.outgoing && Mail.conv-pile >= 0: MenuButton {
+        icon: Icons.layers;
+        label: "Which pile this sender's mail goes to";
+        name: "pile";
+        heading: "THIS SENDER'S MAIL GOES TO";
+        current: Mail.conv-pile == 0 ? "0" : Mail.conv-pile == 1 ? "1" : "2";
+        options: [
+            { key: "0", label: "People" },
+            { key: "1", label: "Newsletters" },
+            { key: "2", label: "Notifications" },
+        ];
+        picked(k) => { Mail.set-pile(k.to-float()); }
+    }
+    MenuButton {
+        icon: Icons.a-large-small;
+        label: "Size of the words (+ and -)";
+        name: "size";
+        heading: "WORDS";
+        current: "size:" + Mail.text-size;
+        options: More.sizes;
+        picked(k) => { Mail.set-text-size(k == "size:0" ? 0 : k == "size:2" ? 2 : 1); }
+    }
+    if !Mail.two-panes: IconButton { icon: Icons.close; label: "Close (Esc)"; clicked => { Mail.close-open(); } }
+}
+
+component Reader inherits Rectangle {
+    background: Theme.bg;
+    property <length> body: Hue.body(Mail.text-size);
+    property <length> measure: min(root.width - 64px, 820px);
+    property <int> top: Mail.reader-tick;
+    changed top => { sc.viewport-y = 0; }
+    property <int> nudge: Mail.reader-nudge;
+    changed nudge => {
+        sc.viewport-y = max(min(0px, sc.visible-height - sc.viewport-height), min(0px, sc.viewport-y - Mail.reader-by * 1px));
+    }
+    if Mail.open == "": VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: Icons.mail-open; size: 34px; tint: Theme.ink-4; }
+        }
+        Text {
+            text: Mail.rows.length == 0 ? "" : "Nothing open";
+            color: Theme.ink-3;
+            font-family: Theme.serif;
+            font-size: Theme.t-h3;
+            horizontal-alignment: center;
+        }
+        if Mail.rows.length > 0: HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Keycap { text: "j"; }
+            Keycap { text: "k"; }
+            Text { text: "move"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 10px; }
+            Keycap { text: "Enter"; }
+            Text { text: "open"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 10px; }
+            Keycap { text: "c"; }
+            Text { text: "write"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+        }
+    }
+    sc := Scroller {
+        width: parent.width;
+        height: parent.height;
+        visible: Mail.open != "";
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 18px;
+            padding-bottom: 120px;
+            VerticalLayout {
+                width: root.measure;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 36px;
+                    if Mail.two-panes: Button {
+                        text: "Back to " + Mail.title;
+                        icon: Icons.arrow-left;
+                        small: true;
+                        clicked => { Mail.close-open(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if !Mail.outgoing: Actions { }
+                    if Mail.outgoing: HorizontalLayout {
+                        spacing: 8px;
+                        Button { text: "Don't send it"; small: true; kind: ButtonKind.danger; clicked => { Mail.bin(); } }
+                        Button { text: "Change it"; small: true; icon: Icons.square-pen; clicked => { Mail.edit-draft(); } }
+                        Button { text: "Send now"; small: true; kind: ButtonKind.primary; icon: Icons.send; clicked => { Mail.send-now(); } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    padding-left: 4px;
+                    padding-bottom: 8px;
+                    Text {
+                        text: Mail.subject;
+                        font-family: Theme.serif;
+                        font-size: Theme.t-h2;
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: Mail.conv-line;
+                            color: Theme.ink-3;
+                            font-size: Theme.t-small;
+                            overflow: elide;
+                            min-width: 0;
+                        }
+                        if !Mail.snoozed.is-empty: VerticalLayout {
+                            alignment: center;
+                            Pill { text: Mail.snoozed; tint: Theme.mist; fill: Theme.mist-soft; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if !Mail.unsubscribe.is-empty: ut := Tap {
+                            width: un.preferred-width;
+                            clicked => { Mail.unsubscribe-now(); }
+                            un := HorizontalLayout {
+                                spacing: 5px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: Icons.mail-x; size: 13px; tint: ut.hovered ? Theme.ink : Theme.ink-3; }
+                                }
+                                Text {
+                                    text: Mail.unsubscribe;
+                                    color: ut.hovered ? Theme.ink : Theme.ink-3;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                for l in Mail.letters: LetterCard {
+                    l: l;
+                    body: root.body;
+                    measure: root.measure;
+                }
+                // the way to answer, at the foot
+                if !Mail.outgoing && Mail.letters.length > 0: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    Tap {
+                        height: 52px;
+                        clicked => { Mail.reply(-1, "one"); }
+                        Rectangle {
+                            border-radius: Theme.radius-xl;
+                            background: parent.hovered ? Theme.panel-2 : Theme.panel;
+                            border-width: 1px;
+                            border-color: parent.hovered ? Theme.rule-strong : Theme.rule;
+                            animate background { duration: Theme.quick; }
+                        }
+                        HorizontalLayout {
+                            padding-left: 22px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: Icons.reply; size: 16px; tint: Theme.ink-3; }
+                            }
+                            Text {
+                                text: "Reply";
+                                color: Theme.ink-3;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Keycap { text: "r"; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Button { text: "Reply to all"; icon: Icons.reply-all; small: true; clicked => { Mail.reply(-1, "all"); } }
+                        Button { text: "Forward"; icon: Icons.forward; small: true; clicked => { Mail.reply(-1, "forward"); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── the room ────────────────────────────────────────────────────────────────
+
+export component MailRoom inherits Rectangle {
+    property <bool> narrow: root.width < 980px;
+    init => { Mail.two-panes = root.narrow; }
+    changed narrow => { Mail.two-panes = root.narrow; }
+    property <length> list-w: root.narrow ? root.width : clamp(root.width * 0.38, 360px, 480px);
+    VerticalLayout {
+        Head { }
+        if !Mail.trouble.is-empty: Rectangle {
+            height: 40px;
+            background: Theme.shu-soft;
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 18px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.unplug; size: 15px; tint: Theme.shu; }
+                }
+                Text {
+                    text: Mail.trouble;
+                    color: Theme.ink;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button { text: "Settings"; small: true; clicked => { Mail.open-settings(); } }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if !root.narrow || Mail.open == "": List {
+                x: 0;
+                y: 0;
+                width: root.list-w;
+                height: parent.height;
+            }
+            if !root.narrow: Rectangle {
+                x: root.list-w;
+                width: 1px;
+                background: Theme.rule;
+            }
+            if !root.narrow || Mail.open != "": Reader {
+                x: root.narrow ? 0px : root.list-w + 1px;
+                y: 0;
+                width: root.narrow ? parent.width : parent.width - root.list-w - 1px;
+                height: parent.height;
+            }
+        }
+    }
+}
+
+// ── a mail as it came ───────────────────────────────────────────────────────
+
+export component SourceSheet inherits Rectangle {
+    background: #00000066;
+    TouchArea { clicked => { Mail.close-source(); } }
+    Rectangle {
+        x: 40px;
+        y: 32px;
+        width: parent.width - 80px;
+        height: parent.height - 64px;
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 8px;
+                Kicker { text: Mail.source-title.to-uppercase(); strong: true; horizontal-stretch: 1; vertical-alignment: center; }
+                Button { text: "Copy"; icon: Icons.copy; small: true; clicked => { Mail.copy(Mail.source); } }
+                IconButton { icon: Icons.close; label: "Close (Esc)"; clicked => { Mail.close-source(); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius;
+                background: Theme.sunken;
+                Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    VerticalLayout {
+                        padding: 16px;
+                        Text {
+                            text: Mail.source;
+                            font-family: "JetBrains Mono";
+                            font-size: 12px;
+                            color: Theme.ink-2;
+                            wrap: char-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

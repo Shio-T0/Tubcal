@@ -1,0 +1,845 @@
+// The people of the anime room.
+//
+// A character hangs like a scroll in an alcove: their facts on a placard to
+// one side, the picture mounted in the middle with their name hung down
+// beside it, what's written about them on the other side. Under it, every
+// title they're in along a line in the order they came out, with the voice
+// they had in each.
+//
+// A voice actor (or anyone else on a staff) gets a portrait in a ring and a
+// spine of years down the page, their parts hung off each year.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Act, Anime, CharacterView, PersonView, Appearance, Role, RoleYear, Face, Show } from "../data.slint";
+import { Tap, Icon, Button, ButtonKind, Rule, Loading, Trouble, Segmented, FocusRing, Kicker, CircleButton, BackLink, Avatar, Tabs, Figures, Grain, Select } from "../widgets.slint";
+import { Page } from "../room.slint";
+import { Cover, Tag, Track, Portrait, Placard, HeartButton, TextLink, Bar, Heading, FaceGrid } from "../anime.slint";
+
+// Save, heart, and the page on AniList: the same three on every page about
+// someone.
+export component Keep inherits HorizontalLayout {
+    in property <bool> saved;
+    in property <bool> favourite;
+    in property <bool> busy;
+    in property <string> web;
+    callback save();
+    callback heart();
+    spacing: 10px;
+    alignment: start;
+    HeartButton {
+        size: 40px;
+        on: root.favourite;
+        busy: root.busy;
+        clicked => { root.heart(); }
+    }
+    CircleButton {
+        size: 40px;
+        filled: false;
+        icon: root.saved ? Icons.bookmark-fill : Icons.bookmark;
+        label: root.saved ? "Saved" : "Save";
+        clicked => { root.save(); }
+    }
+    if !root.web.is-empty: CircleButton {
+        size: 40px;
+        filled: false;
+        icon: Icons.external-link;
+        label: "Open on AniList";
+        clicked => { Act.open-web(root.web); }
+    }
+}
+
+// ── a character ─────────────────────────────────────────────────────────────
+
+// The hanging scroll: a rod and its cord at the top, the mount with its
+// darker bands, the picture, a heavier rod at the foot.
+component Scroll inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <color> tint;            // the bands take a little of it
+    property <length> pic-w: root.width - 64px;
+    property <length> pic-h: root.pic-w * 1.4;
+    height: 30px + 8px + 72px + root.pic-h + 86px + 10px;
+    // the cord it hangs by
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 31px;
+        viewbox-width: root.width / 1px;
+        viewbox-height: 31;
+        commands: "M " + (root.width / 1px * 0.28) + " 31 L " + (root.width / 1px * 0.5) + " 2 L " + (root.width / 1px * 0.72) + " 31";
+        stroke: Theme.ink-4;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+    Rectangle {
+        x: (root.width - 5px) / 2;
+        y: 0;
+        width: 5px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.ink-3;
+    }
+    // the mount
+    Rectangle {
+        y: 30px + 4px;
+        height: parent.height - 30px - 9px;
+        background: Theme.panel-2;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+        // the bands above and below the picture, in a little of the colour
+        for i in 2: Rectangle {
+            y: i == 0 ? 0px : parent.height - 58px;
+            height: i == 0 ? 46px : 58px;
+            background: Theme.panel;
+            Rectangle { background: root.tint; opacity: 0.16; }
+            Rectangle { y: i == 0 ? parent.height - 1px : 0px; height: 1px; background: Theme.rule-strong; }
+        }
+        // two narrow strips hanging from the top band
+        for i in 2: Rectangle {
+            x: i == 0 ? parent.width * 0.34 - 4px : parent.width * 0.66 - 4px;
+            y: 0;
+            width: 8px;
+            height: 64px;
+            background: Theme.rule-strong;
+            opacity: 0.55;
+        }
+        // the picture's own frame
+        Rectangle {
+            x: 32px - 5px;
+            y: 72px - 5px;
+            width: root.pic-w + 10px;
+            height: root.pic-h + 10px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.rule;
+        }
+        Portrait {
+            x: 32px;
+            y: 72px;
+            width: root.pic-w;
+            height: root.pic-h;
+            radius: 0px;
+            source: root.source;
+            name: root.name;
+        }
+        Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    }
+    // the rods
+    Rectangle {
+        x: -10px;
+        y: 30px;
+        width: parent.width + 20px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.ink-3;
+    }
+    Rectangle {
+        x: -16px;
+        y: parent.height - 10px;
+        width: parent.width + 32px;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.ink-3;
+        for i in 2: Rectangle {
+            x: i == 0 ? 0px : parent.width - 14px;
+            width: 14px;
+            border-radius: 5px;
+            background: Theme.ink-2;
+        }
+    }
+}
+
+// A title along the line of the ones a character is in.
+// Where the line of appearances runs, under the seasons.
+global Line {
+    out property <length> at: 33px;
+}
+
+component Stop inherits Tap {
+    in property <Appearance> a;
+    property <length> cover-h: root.width * 1.5;
+    height: 48px + root.cover-h + 14px + 40px + 18px + 40px;
+    accessible-role: button;
+    accessible-label: root.a.show.title;
+    clicked => { Anime.open(root.a.show.id); }
+    // when it came out, over the line, and its stop on it
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 24px;
+        spacing: 7px;
+        Text {
+            text: root.a.season;
+            font-family: Theme.display;
+            font-size: 18px;
+            color: Theme.ink;
+            vertical-alignment: bottom;
+        }
+        Text {
+            text: root.a.after;
+            font-size: Theme.t-small;
+            color: Theme.ink-3;
+            vertical-alignment: bottom;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: Line.at - 4px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: root.a.main ? Theme.ink-2 : Theme.bg;
+        border-width: 1px;
+        border-color: Theme.ink-3;
+    }
+    Cover {
+        y: 48px;
+        height: root.cover-h;
+        source: root.a.show.cover;
+        hovered: root.hovered;
+        radius: Theme.radius-l;
+        shade: root.a.show.status != "";
+        if root.a.show.status != "": Tag {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            icon: root.a.show.status == "COMPLETED" ? Icons.check : Icons.bookmark-fill;
+            text: root.a.show.shelf;
+        }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    VerticalLayout {
+        y: 48px + root.cover-h + 12px;
+        height: self.preferred-height;
+        spacing: 4px;
+        Text {
+            text: root.a.show.title;
+            color: Theme.ink;
+            font-size: 13.5px;
+            font-weight: 500;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            height: 42px;
+            vertical-alignment: top;
+        }
+        Kicker {
+            text: root.a.role.to-uppercase();
+            font-size: 9.5px;
+            color: root.a.main ? Theme.ink-2 : Theme.ink-4;
+        }
+        if root.a.voice.id > 0: voice := Tap {
+            height: 34px;
+            accessible-role: button;
+            accessible-label: "The voice: " + root.a.voice.name;
+            clicked => { Nav.go("person:" + root.a.voice.id); }
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                Avatar { source: root.a.voice.image; name: root.a.voice.name; size: 26px; }
+                Text {
+                    text: root.a.voice.name;
+                    color: voice.hovered ? Theme.ink : Theme.ink-2;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+// Their facts, and the ways to keep them.
+component Facts inherits VerticalLayout {
+    spacing: Theme.s5;
+    alignment: start;
+    padding-top: 38px;
+    Kicker { text: "CHARACTER"; }
+    if CharacterView.vitals.length > 0: VerticalLayout {
+        Rule { }
+        Placard { rows: CharacterView.vitals; }
+        Rule { }
+    }
+    if !CharacterView.aliases.is-empty: Text {
+        text: CharacterView.aliases;
+        color: Theme.ink-2;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+    if CharacterView.spoilers && !CharacterView.hidden-aliases.is-empty: Text {
+        text: "Later also called " + CharacterView.hidden-aliases;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+    Keep {
+        saved: CharacterView.saved;
+        favourite: CharacterView.favourite;
+        busy: CharacterView.fav-busy;
+        web: CharacterView.web;
+        save => { CharacterView.toggle-save(); }
+        heart => { CharacterView.toggle-favourite(); }
+    }
+    if !CharacterView.loved.is-empty: Text {
+        text: CharacterView.loved;
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        wrap: word-wrap;
+    }
+}
+
+// What's written about them.
+component About inherits VerticalLayout {
+    spacing: Theme.s4;
+    alignment: start;
+    padding-top: 38px;
+    if !CharacterView.known-for.is-empty: VerticalLayout {
+        spacing: 6px;
+        Kicker { text: "BEST KNOWN FROM"; }
+        known := Tap {
+            height: kt.preferred-height;
+            accessible-role: button;
+            accessible-label: CharacterView.known-for;
+            clicked => { Anime.open(CharacterView.known-for-id); }
+            kt := Text {
+                y: 0;
+                width: parent.width;
+                text: CharacterView.known-for;
+                font-family: Theme.display;
+                font-size: 24px;
+                color: known.hovered ? Theme.ink-2 : Theme.ink;
+                wrap: word-wrap;
+                animate color { duration: Theme.quick; }
+            }
+        }
+    }
+    Rule { }
+    if !CharacterView.bio-empty: StyledText {
+        text: CharacterView.bio;
+        default-color: Theme.ink-2;
+        default-font-size: 14.5px;
+        link-color: Theme.ink;
+        link-clicked(l) => { CharacterView.link(l); }
+    }
+    if CharacterView.bio-empty && !CharacterView.loading: Text {
+        text: "Nobody has written about them on AniList yet.";
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+    }
+    if CharacterView.has-spoilers: HorizontalLayout {
+        alignment: start;
+        padding-top: Theme.s2;
+        Button {
+            text: CharacterView.spoilers ? "Hide what gives the story away" : "Show what gives the story away";
+            icon: CharacterView.spoilers ? Icons.eye-off : Icons.eye;
+            kind: ButtonKind.outline;
+            small: true;
+            clicked => { CharacterView.toggle-spoilers(); }
+        }
+    }
+}
+
+// The scroll, the name under it, the name hung beside it.
+component Hanging inherits Rectangle {
+    width: 300px + 44px;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        x: 0;
+        width: 300px;
+        spacing: Theme.s4;
+        Scroll { source: CharacterView.image; name: CharacterView.name; tint: CharacterView.tint; }
+        VerticalLayout {
+            padding-top: Theme.s3;
+            spacing: 4px;
+            Text {
+                text: CharacterView.name;
+                font-family: Theme.display;
+                font-size: 32px;
+                color: Theme.ink;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if !CharacterView.native.is-empty: Text {
+                text: CharacterView.native;
+                font-family: Theme.serif;
+                font-size: 16px;
+                color: Theme.ink-3;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    if !CharacterView.native-tall.is-empty: Text {
+        x: 300px + 24px;
+        y: 30px + 40px + 72px;
+        width: 20px;
+        text: CharacterView.native-tall;
+        font-family: Theme.serif;
+        font-size: 15px;
+        color: Theme.ink-4;
+        horizontal-alignment: center;
+    }
+}
+
+// The alcove: facts, the scroll, and what's written, side by side; on a
+// narrow window what's written goes under the other two.
+component Alcove inherits VerticalLayout {
+    in property <bool> wide;
+    spacing: Theme.s6;
+    HorizontalLayout {
+        spacing: Theme.s7;
+        if root.wide: Facts { width: 220px; }
+        Hanging { }
+        if root.wide: About { horizontal-stretch: 1; }
+        if !root.wide: Facts { horizontal-stretch: 1; }
+    }
+    if !root.wide: About { padding-top: 0px; }
+}
+
+component Appears inherits VerticalLayout {
+    property <length> stop-w: 150px;
+    property <length> gap: 30px;
+    spacing: 18px;
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: "Appears in";
+            font-family: Theme.display;
+            font-size: 26px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        Text {
+            text: CharacterView.seen-note;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if CharacterView.languages.length > 1: VerticalLayout {
+            alignment: center;
+            Select {
+                options: CharacterView.languages;
+                current: CharacterView.language;
+                heading: "The voices in";
+                text: "Voices in " + CharacterView.language;
+                picked(k) => { CharacterView.set-language(k); }
+            }
+        }
+    }
+    Track {
+        count: CharacterView.appearances.length;
+        item-w: root.stop-w;
+        gap: root.gap;
+        height: 48px + root.stop-w * 1.5 + 14px + 40px + 18px + 40px;
+        // the line the seasons stand on
+        Rectangle {
+            x: 4px;
+            y: Line.at;
+            width: max(0px, CharacterView.appearances.length * (root.stop-w + root.gap) - root.gap);
+            height: 1px;
+            background: Theme.rule-strong;
+        }
+        for a[i] in CharacterView.appearances: Stop {
+            a: a;
+            x: i * (root.stop-w + root.gap);
+            width: root.stop-w;
+        }
+    }
+}
+
+export component CharacterPage inherits Page {
+    top: Bar.height + Theme.s5;
+    // a soft light in the colour of what they're best known from
+    Rectangle {
+        height: 0px;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: -260px;
+            width: 1100px;
+            height: 1100px;
+            background: @radial-gradient(circle, CharacterView.tint.transparentize(80%) 0%, CharacterView.tint.transparentize(100%) 62%);
+        }
+    }
+    BackLink { }
+    if CharacterView.error != "": Trouble { message: CharacterView.error; }
+    if CharacterView.loading && CharacterView.name.is-empty: Loading { label: "Reading about them"; }
+    if !CharacterView.name.is-empty: Alcove { wide: root.width > 1180px; }
+    if CharacterView.appearances.length > 0: VerticalLayout {
+        padding-top: Theme.s5;
+        Appears { }
+    }
+    if CharacterView.voices.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        Heading { title: "Their voices"; note: "Everyone who has spoken for them, in every language"; }
+        FaceGrid { items: CharacterView.voices; round: true; min-tile: 104px; }
+    }
+}
+
+// ── a person ────────────────────────────────────────────────────────────────
+
+// Their picture in a ring, two hairlines around it.
+component Ringed inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    width: 180px;
+    height: 180px;
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.rule;
+    }
+    Rectangle {
+        x: 7px;
+        y: 7px;
+        width: parent.width - 14px;
+        height: parent.height - 14px;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+    }
+    Portrait {
+        x: 15px;
+        y: 15px;
+        width: parent.width - 30px;
+        height: parent.height - 30px;
+        round: true;
+        source: root.source;
+        name: root.name;
+    }
+}
+
+// A part they played: the character, and the title, smaller, beside it.
+component RoleCard inherits Tap {
+    in property <Role> r;
+    height: 92px;
+    accessible-role: button;
+    accessible-label: root.r.character.name + ", " + root.r.show.title;
+    clicked => {
+        if (root.r.character.id > 0) {
+            Nav.go("character:" + root.r.character.id);
+        } else {
+            Anime.open(root.r.show.id);
+        }
+    }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background, border-color { duration: Theme.calm; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Portrait {
+            width: 54px;
+            source: root.r.character.image;
+            name: root.r.character.name;
+            radius: Theme.radius;
+            hovered: root.hovered;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.r.character.name;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Kicker {
+                text: root.r.role.to-uppercase();
+                font-size: 9.5px;
+                color: root.r.main ? Theme.ink-2 : Theme.ink-4;
+            }
+            Text {
+                text: root.r.show.title;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        show := Tap {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: root.r.show.title;
+            clicked => { Anime.open(root.r.show.id); }
+            Cover {
+                source: root.r.show.cover;
+                hovered: show.hovered;
+                radius: 4px;
+            }
+        }
+    }
+}
+
+component RoleGrid inherits Rectangle {
+    in property <[Role]> items;
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((self.width + self.gap) / (250px + self.gap)));
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.rows * 92px + (root.rows - 1) * root.gap);
+    for r[i] in root.items: RoleCard {
+        r: r;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * (92px + root.gap);
+        width: root.each;
+    }
+}
+
+// A year on the spine, and the parts hung from it.
+component YearOnSpine inherits HorizontalLayout {
+    in property <RoleYear> yr;
+    in property <bool> last;
+    spacing: 0;
+    Rectangle {
+        width: 132px;
+        // the spine, through the year's dot
+        Rectangle {
+            x: 108px;
+            y: 0;
+            width: 1px;
+            height: root.last ? 18px : parent.height;
+            background: Theme.rule-strong;
+        }
+        Rectangle {
+            x: 104px;
+            y: 12px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.ink-2;
+        }
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 94px;
+            height: self.preferred-height;
+            spacing: 2px;
+            Text {
+                text: root.yr.year;
+                font-family: Theme.display;
+                font-size: 24px;
+                color: Theme.ink;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.yr.note;
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        padding-bottom: Theme.s6;
+        padding-top: 4px;
+        RoleGrid { items: root.yr.roles; }
+    }
+}
+
+// Their other work, a line each.
+component CreditLine inherits Tap {
+    in property <Role> r;
+    height: 74px;
+    accessible-role: button;
+    accessible-label: root.r.show.title;
+    clicked => { Anime.open(root.r.show.id); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 14px;
+        Cover { width: 40px; source: root.r.show.cover; hovered: root.hovered; radius: 4px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: root.r.show.title; color: Theme.ink; font-size: Theme.t-small; font-weight: 500; overflow: elide; }
+            Text { text: root.r.role; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+        Text {
+            text: root.r.show.line;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component CreditGrid inherits Rectangle {
+    in property <[Role]> items;
+    property <length> gap: 36px;
+    property <int> columns: self.width > 720px ? 2 : 1;
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.rows * 74px);
+    for r[i] in root.items: CreditLine {
+        r: r;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * 74px;
+        width: root.each;
+    }
+}
+
+component PersonHead inherits HorizontalLayout {
+    spacing: Theme.s6;
+    Ringed { source: PersonView.image; name: PersonView.name; }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        horizontal-stretch: 1;
+        Kicker { text: PersonView.kicker; }
+        Text {
+            text: PersonView.name;
+            font-family: Theme.display;
+            font-size: 46px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+        if !PersonView.native.is-empty: Text {
+            text: PersonView.native;
+            font-family: Theme.serif;
+            font-size: 18px;
+            color: Theme.ink-3;
+        }
+        if !PersonView.facts.is-empty: Text {
+            text: PersonView.facts;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            padding-top: 10px;
+            Keep {
+                saved: PersonView.saved;
+                favourite: PersonView.favourite;
+                busy: PersonView.fav-busy;
+                web: PersonView.web;
+                save => { PersonView.toggle-save(); }
+                heart => { PersonView.toggle-favourite(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+// What's known of them: what's written, their facts, the hearts.
+component PersonAbout inherits VerticalLayout {
+    spacing: Theme.s5;
+    alignment: start;
+    if !PersonView.bio-empty: StyledText {
+        text: PersonView.bio;
+        default-color: Theme.ink-2;
+        default-font-size: Theme.t-small;
+        link-color: Theme.ink;
+        link-clicked(l) => { PersonView.link(l); }
+    }
+    if PersonView.vitals.length > 0: VerticalLayout {
+        Rule { }
+        Placard { rows: PersonView.vitals; }
+        Rule { }
+    }
+    if !PersonView.loved.is-empty: HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Icon { source: Icons.heart; size: 13px; tint: Theme.ink-4; }
+        }
+        Text {
+            text: PersonView.loved;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Their parts, a year at a time, and their other work.
+component PersonParts inherits VerticalLayout {
+    spacing: Theme.s5;
+    alignment: start;
+    if PersonView.has-roles: HorizontalLayout {
+        spacing: Theme.s4;
+        Text {
+            text: "Their parts";
+            font-family: Theme.display;
+            font-size: 26px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Tabs {
+            options: PersonView.filters;
+            current: PersonView.filter;
+            picked(k) => { PersonView.set-filter(k); }
+        }
+    }
+    if PersonView.has-roles && PersonView.years.length == 0: Text {
+        text: PersonView.filter == "seen" ? "None of their parts are in anything you've seen yet." : "No parts like that.";
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+    }
+    VerticalLayout {
+        spacing: 0;
+        for y[i] in PersonView.years: YearOnSpine {
+            yr: y;
+            last: i == PersonView.years.length - 1;
+        }
+    }
+    if PersonView.credits.length > 0: VerticalLayout {
+        spacing: Theme.s3;
+        Heading { title: PersonView.has-roles ? "Other work" : "Their work"; note: "Songs, direction, writing and the rest"; }
+        Rule { }
+        CreditGrid { items: PersonView.credits; }
+    }
+}
+
+export component PersonPage inherits Page {
+    top: Bar.height + Theme.s5;
+    BackLink { }
+    if PersonView.error != "": Trouble { message: PersonView.error; }
+    if PersonView.loading && PersonView.name.is-empty: Loading { label: "Reading about them"; }
+    if !PersonView.name.is-empty: PersonHead { }
+    if PersonView.figures.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        Rule { }
+        Figures { stats: PersonView.figures; size: 28px; }
+        Rule { }
+    }
+    if !PersonView.name.is-empty && root.width > 1100px: HorizontalLayout {
+        spacing: Theme.s7;
+        padding-top: Theme.s3;
+        PersonAbout { width: 290px; }
+        PersonParts { horizontal-stretch: 1; }
+    }
+    if !PersonView.name.is-empty && root.width <= 1100px: VerticalLayout {
+        spacing: Theme.s6;
+        PersonAbout { }
+        PersonParts { }
+    }
+}

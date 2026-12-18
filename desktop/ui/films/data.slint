@@ -1,0 +1,361 @@
+// The Films room's shapes, and what its pages ask the host to do. The host
+// (src/films) keeps the truth: Wikipedia's and Wikidata's answers, and your
+// lists and what you've watched, on this computer.
+
+import { Choice, Stat } from "../data.slint";
+
+// A film wherever it's listed.
+export struct Film {
+    id: int,
+    title: string,
+    year: string,
+    line: string,           // the second line: who made it, how long, or its kinds
+    note: string,           // a quieter third: "ends at 22:41", "out 12 January", "48 min left"
+    poster: image,
+    poster-url: string,
+    still: image,
+    still-url: string,
+    stars: string,          // your rating as stars: "★★★½"
+    watched: bool,
+    listed: bool,           // on your watchlist
+    plays: bool,            // it plays here (the Internet Archive, or a file of yours)
+    progress: float,        // how far into it you got, 0..1
+    rank: int,              // its place in a ranked list, 0 when none
+    minutes: int,
+    route: string,          // not a film but a set of them ("film-set:series:10"): opens that
+}
+
+// A day in the release calendar.
+export struct FilmDay {
+    day: string,            // "14"
+    weekday: string,        // "Thursday"
+    month: string,          // "January", only on a month's first day shown
+    today: bool,
+    past: bool,
+    films: [Film],
+}
+
+// A decade on the ruler, or a year of the decade chosen.
+export struct FilmYear {
+    year: int,
+    label: string,          // "1950s", "1957"
+    short: string,          // "’50s", "’57", for a narrow ruler
+    seen: int,              // films from then you've watched
+    share: float,           // of the busiest, 0..1
+}
+
+// Someone in the credits.
+export struct FilmPerson {
+    id: int,
+    name: string,
+    role: string,
+    face: image,
+    face-url: string,
+    wiki: string,           // their article on English Wikipedia
+    seen: int,              // their films you've watched
+}
+
+// A line of the end credits: a role, and who did it.
+export struct CreditLine {
+    role: string,
+    people: [FilmPerson],
+}
+
+// A fact on a film's page; a link, when it leads somewhere ("film-set:company:41").
+export struct FilmFact {
+    label: string,
+    value: string,
+    link: string,
+}
+
+// A way to watch it here.
+export struct FilmSource {
+    key: string,            // archive:<item> | file:<n> | trailer:<youtube id>
+    kind: string,           // archive | file | trailer
+    title: string,
+    note: string,
+    sizes: [Choice],        // the sizes it plays at (the Internet Archive's)
+    size: string,           // the one it'll play at
+}
+
+// A night in the diary.
+export struct DiaryLine {
+    film: Film,
+    day: string,            // "14"
+    weekday: string,        // "Sun"
+    again: bool,            // you'd seen it before
+}
+
+export struct DiaryMonth {
+    label: string,          // "December 2026"
+    note: string,           // "6 films · 11 h"
+    lines: [DiaryLine],
+}
+
+// A bar in your numbers.
+export struct FilmBar {
+    label: string,
+    value: string,
+    share: float,
+    link: string,
+}
+
+// A year of someone's work.
+export struct WorkLine {
+    film: Film,
+    role: string,
+}
+
+export struct WorkYear {
+    year: string,
+    lines: [WorkLine],
+}
+
+// A file of yours that's a film.
+export struct FolderFile {
+    index: int,
+    name: string,           // the file's name
+    folder: string,
+    note: string,           // "MKV · 8.4 GB"
+    film: Film,             // id 0: Wikipedia couldn't tell which film
+}
+
+export global Films {
+    // the room as a whole
+    in property <string> state;           // "" (starting) | ready
+    in property <bool> refreshing;
+    in property <string> error;
+    in property <string> clock;           // "20:14"
+    in-out property <string> query;
+    in-out property <int> focus-search;
+    in property <[Film]> side;            // the sidebar: where you left off, then your watchlist
+    in property <string> side-title;
+    callback refresh();
+    callback open(int);                   // a film's page
+    callback play(int);                   // a film, from its best source here
+    callback toggle-list(int);            // on and off your watchlist
+    callback search(string);
+    callback go-to(string);               // a route ("person:12", "set:company:41")
+    callback setup();                     // Settings → Films
+
+    // tonight
+    in property <[Film]> features;
+    in-out property <int> feature-at;
+    in property <string> feature-credit;  // "Directed by Billy Wilder"
+    in property <string> feature-why;     // "On your watchlist since March"
+    in property <string> feature-overview;
+    in property <string> feature-where;   // "Free from the Internet Archive"
+    in property <string> tonight-line;
+    in property <bool> tonight-loading;
+    in property <[Film]> going;           // where you left off
+    in property <[Film]> free;            // free to watch here
+    in property <[Film]> lately;          // out these four weeks
+    in property <string> lately-title;    // "Out lately in Japan"
+    in property <[Film]> chart;           // the week's ten: the first five
+    in property <[Film]> chart-more;      // and the other five
+    in property <[Film]> folder;          // from your folders
+    in property <[Film]> listed;          // from your watchlist
+    in property <bool> free-loading;
+    callback step-feature(int);
+
+    // the calendar
+    in property <[FilmDay]> days;
+    in property <string> cal-kind: "here";     // here | anywhere
+    in property <string> cal-here: "Where you are";
+    in property <string> cal-label;
+    in property <bool> cal-loading;
+    in property <string> cal-error;
+    in property <int> cal-offset;         // weeks from now
+    callback set-cal-kind(string);
+    callback cal-step(int);
+
+    // the decades
+    in property <[FilmYear]> decades;
+    in property <[FilmYear]> years;
+    in property <int> decade: 1960;
+    in property <int> year;               // 0: the decade as a whole
+    in property <[Film]> year-films;
+    in property <string> year-sort: "known";     // known | az | random
+    in property <string> year-line;
+    in property <[Stat]> year-stats;
+    in property <bool> year-loading;
+    in property <bool> year-more;
+    callback pick-decade(int);
+    callback pick-year(int);
+    callback set-year-sort(string);
+    callback more-year();
+
+    // your films
+    in property <string> shelf: "watchlist";      // watchlist | diary | rated | favourites | folder | numbers
+    in property <[Choice]> shelves;
+    in property <[Film]> shelf-films;
+    in property <[DiaryMonth]> diary;
+    in property <[FolderFile]> files;
+    in property <string> shelf-line;
+    in property <bool> shelf-loading;
+    in property <string> shelf-error;
+    in property <string> shelf-sort: "added";
+    in property <string> shelf-view: "sleeves";  // sleeves | ledger
+    in property <[Stat]> figures;
+    in property <[Stat]> numbers;
+    in property <[FilmBar]> by-decade;
+    in property <[FilmBar]> by-genre;
+    in property <[FilmBar]> by-maker;
+    in property <[FilmBar]> by-rating;
+    in property <[FilmBar]> by-month;
+    callback set-shelf(string);
+    callback set-shelf-sort(string);
+    callback set-shelf-view(string);
+    callback play-file(int);
+
+    // search
+    in property <string> find-kind: "films";     // films | people | sets
+    in property <[Film]> found;
+    in property <[FilmPerson]> found-people;
+    in property <[Film]> found-sets;      // series of films
+    in property <bool> find-loading;
+    in property <bool> find-more;
+    in property <string> find-line;
+    in property <[Choice]> genres;        // note "on" when chosen
+    in property <string> find-sort: "known";     // known | random
+    in property <string> find-from;       // a decade, "" any
+    callback set-find-kind(string);
+    callback toggle-genre(string);
+    callback set-find-sort(string);
+    callback set-find-from(string);
+    callback more-found();
+}
+
+// A film's own page.
+export global FilmView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <Film> film;
+    in property <string> original;
+    in property <string> kicker;          // "1960 · COMEDY, DRAMA · PG"
+    in property <string> credit;          // "Directed by Billy Wilder"
+    in property <string> starring;        // "With Jack Lemmon, Shirley MacLaine and Fred MacMurray"
+    in property <string> overview;
+    in property <string> runtime;         // "2h 5m"
+    in property <string> ends;            // "ends at 22:19"
+    in property <float> place;            // where you stopped, 0..1
+    in property <string> place-note;      // "Stopped at 48:10 · 1h 17m left"
+    in property <image> still;
+    in-out property <string> tab: "watch";       // watch | story | credits | like | details | pictures | reception
+
+    // you and it
+    in property <bool> listed;
+    in property <bool> favourite;
+    in property <int> rating;             // 0..10, your rating in whole points
+    in property <string> seen-note;       // "Watched 3 March 2025 · twice"
+    in property <bool> seen;
+    in property <bool> saved;             // on Saved
+    in property <bool> busy;
+
+    // where to watch it
+    in property <[FilmSource]> sources;
+    in property <string> best;            // the source Play plays
+    in property <string> play-label;      // "Play" | "Resume" | "Play again"
+    in property <string> play-note;       // "Free from the Internet Archive · 480p"
+    in property <bool> sources-loading;
+    in property <string> not-here;        // why nothing plays here, when nothing does
+    in property <string> elsewhere;       // JustWatch's search for it, where you are
+
+    // the rest
+    in property <[CreditLine]> credits;
+    in property <[FilmPerson]> cast;
+    in property <[Film]> like;
+    in property <bool> like-loading;
+    in property <[Film]> set-films;       // the series it belongs to
+    in property <string> set-name;
+    in property <int> set-id;
+    in property <int> set-at;             // its place in the series, 1..n
+    in property <int> set-count;
+    in property <[FilmFact]> facts;
+    in property <[Choice]> keywords;
+    in property <[FilmFact]> links;
+    in property <[Film]> stills;          // pictures: still-url only
+    in property <[Film]> posters;
+    in property <[Choice]> releases;      // label: where, note: when
+    in property <string> story;           // the article's plot
+    in property <string> reception;       // the article's reception
+    in property <[FilmFact]> scores;      // critics' sites: label the site, value the score
+    in property <string> source-note;     // where the words come from, and their licence
+    in property <string> article-link;
+
+    callback play(string);                // a source's key ("" = the best)
+    callback pick-size(string, string);   // a source, and a size
+    callback toggle-list();
+    callback toggle-favourite();
+    callback rate(int);                   // 0 takes the rating off
+    callback mark-seen();
+    callback unmark-seen();
+    callback toggle-save();
+    callback trailer();
+    callback open-link(string);           // a fact's link or an address
+    callback copy-link();
+}
+
+// Someone's page.
+export global FilmPersonView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <image> face;
+    in property <string> known-for;       // "Directing"
+    in property <string> life;            // "Born 22 June 1906 in Sucha, Austria-Hungary · died 27 March 2002"
+    in property <string> bio;
+    in property <bool> bio-long;
+    in-out property <bool> bio-open;
+    in property <[Stat]> figures;
+    in property <[Film]> known;
+    in property <[Choice]> departments;
+    in property <string> department;
+    in property <[WorkYear]> work;
+    in property <string> work-line;
+    callback set-department(string);
+    callback open-web();
+}
+
+// A series, a studio, a kind of film, films about something: films that belong together.
+export global SetView {
+    in property <string> key;             // series:<id> | company:<id> | genre:<id> | about:<id>
+    in property <string> kind;            // "A SERIES", "A STUDIO"
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> line;
+    in property <string> overview;
+    in property <image> still;
+    in property <image> logo;
+    in property <bool> ordered;           // a series: its films in order
+    in property <[Stat]> figures;
+    in property <[Film]> films;
+    in property <bool> more;
+    in property <bool> loading-more;
+    in property <string> sort: "known";   // known | random
+    callback set-sort(string);
+    callback more-films();
+    callback play-all();
+}
+
+// Settings → Films.
+export global FilmPrefs {
+    in property <[string]> folders;
+    in-out property <string> folder-text;
+    in property <string> folder-note;
+    in property <bool> scanning;
+    in property <bool> archive: true;
+    in property <bool> off-watchlist: true;
+    in property <string> region;
+    in property <string> region-label;
+    in property <[Choice]> regions;
+    callback add-folder(string);
+    callback remove-folder(int);
+    callback scan();
+    callback set-archive(bool);
+    callback set-off-watchlist(bool);
+    callback set-region(string);
+}

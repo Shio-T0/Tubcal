@@ -1,0 +1,363 @@
+//! Pictures fetched by the backend are cached on disk for a week, sized off the
+//! interface thread, and kept in memory while they're likely to be shown again.
+//!
+//! A row in a model carries its picture's address; when the picture arrives,
+//! every live model that shows it gets it (`watch_model`), and one-off places
+//! (the player's poster, a page's header) ask with `when`.
+
+use crate::api::{api, query};
+use crate::local::cache_dir;
+use sha2::{Digest, Sha256};
+use slint::{Image, Model, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+
+const MEMORY: usize = 900;
+const DISK_DAYS: u64 = 7;
+
+#[derive(Clone, Copy)]
+pub enum Size {
+    Face,   // avatars: 160 px
+    Thumb,  // tiles: 480 px wide
+    Large,  // the big picture on Today: 1280 px
+}
+
+impl Size {
+    fn max(self) -> u32 {
+        match self {
+            Size::Face => 160,
+            Size::Thumb => 480,
+            Size::Large => 1280,
+        }
+    }
+}
+
+type Target = Box<dyn Fn(&str, &Image) -> bool>;
+
+thread_local! {
+    static MEM: RefCell<(HashMap<String, Image>, VecDeque<String>)> = RefCell::new((HashMap::new(), VecDeque::new()));
+    static PENDING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    // pictures that couldn't be had, and when: asked again after a while,
+    // since most failures pass (a slow host, too many at once)
+    static FAILED: RefCell<HashMap<String, std::time::Instant>> = RefCell::new(HashMap::new());
+    static TARGETS: RefCell<Vec<Target>> = RefCell::new(Vec::new());
+}
+
+fn remember(url: &str, img: &Image) {
+    MEM.with(|m| {
+        let (map, order) = &mut *m.borrow_mut();
+        if map.insert(url.to_string(), img.clone()).is_none() {
+            order.push_back(url.to_string());
+        }
+        while order.len() > MEMORY {
+            if let Some(old) = order.pop_front() {
+                map.remove(&old);
+            }
+        }
+    });
+}
+
+pub fn cached(url: &str) -> Option<Image> {
+    MEM.with(|m| m.borrow().0.get(url).cloned())
+}
+
+/// The picture at `url` if it's here; otherwise it's fetched and an empty image
+/// stands in until it arrives.
+pub fn get(url: &str, size: Size) -> Image {
+    if url.is_empty() {
+        return Image::default();
+    }
+    if let Some(img) = cached(url) {
+        return img;
+    }
+    fetch(url, size, None);
+    Image::default()
+}
+
+/// Call `f` with the picture once it's here (now, if it already is).
+pub fn when(url: &str, size: Size, f: impl Fn(Image) + 'static) {
+    if url.is_empty() {
+        return;
+    }
+    if let Some(img) = cached(url) {
+        f(img);
+        return;
+    }
+    let want = url.to_string();
+    TARGETS.with(|t| {
+        t.borrow_mut().push(Box::new(move |u, img| {
+            if u == want {
+                f(img.clone());
+                false
+            } else {
+                true
+            }
+        }))
+    });
+    fetch(url, size, None);
+}
+
+/// Like `when`, but `fallback` runs if the picture can't be had (a video
+/// without a full-size still answers with a tiny placeholder).
+pub fn when_or(url: &str, size: Size, f: impl Fn(Image) + 'static, fallback: impl FnOnce() + 'static) {
+    if let Some(img) = cached(url) {
+        f(img);
+        return;
+    }
+    if failed(url) {
+        fallback();
+        return;
+    }
+    let want = url.to_string();
+    TARGETS.with(|t| {
+        t.borrow_mut().push(Box::new(move |u, img| {
+            if u == want {
+                f(img.clone());
+                false
+            } else {
+                true
+            }
+        }))
+    });
+    fetch(url, size, Some(Box::new(fallback)));
+}
+
+/// Keep a model's pictures filled in as they arrive. `apply` sets the picture
+/// on a row that shows `url` and says whether it did.
+pub fn watch_model<T: Clone + 'static>(model: &Rc<VecModel<T>>, apply: fn(&mut T, &str, &Image) -> bool) {
+    let weak: Weak<VecModel<T>> = Rc::downgrade(model);
+    TARGETS.with(|t| {
+        t.borrow_mut().push(Box::new(move |url, img| {
+            let Some(m) = weak.upgrade() else { return false };
+            for i in 0..m.row_count() {
+                if let Some(mut row) = m.row_data(i) {
+                    if apply(&mut row, url, img) {
+                        m.set_row_data(i, row);
+                    }
+                }
+            }
+            true
+        }))
+    });
+}
+
+fn arrived(url: &str, img: Image) {
+    remember(url, &img);
+    PENDING.with(|p| p.borrow_mut().remove(url));
+    // targets may add targets while they run: take the list out first
+    let targets = TARGETS.with(|t| std::mem::take(&mut *t.borrow_mut()));
+    let kept: Vec<Target> = targets.into_iter().filter(|t| t(url, &img)).collect();
+    TARGETS.with(|t| {
+        let mut t = t.borrow_mut();
+        let added = std::mem::take(&mut *t);
+        *t = kept;
+        t.extend(added);
+    });
+}
+
+/// It couldn't be had a moment ago.
+fn failed(url: &str) -> bool {
+    FAILED.with(|f| f.borrow().get(url).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(120)))
+}
+
+fn fetch(url: &str, size: Size, fallback: Option<Box<dyn FnOnce()>>) {
+    if failed(url) {
+        if let Some(fb) = fallback {
+            fb();
+        }
+        return;
+    }
+    if let Some(fb) = fallback {
+        FALLBACKS.with(|f| f.borrow_mut().insert(url.to_string(), fb));
+    }
+    let fresh = PENDING.with(|p| p.borrow_mut().insert(url.to_string()));
+    if !fresh {
+        return;
+    }
+    let owned = url.to_string();
+    let max = size.max();
+    crate::pool::picture(
+        move || load(&owned, max).map(|px| (owned.clone(), px)).map_err(|_| owned),
+        move |res| match res {
+            Ok((url, px)) => {
+                FALLBACKS.with(|f| f.borrow_mut().remove(&url));
+                arrived(&url, Image::from_rgba8(px));
+            }
+            Err(url) => {
+                PENDING.with(|p| p.borrow_mut().remove(&url));
+                FAILED.with(|f| f.borrow_mut().insert(url.clone(), std::time::Instant::now()));
+                if let Some(fb) = FALLBACKS.with(|f| f.borrow_mut().remove(&url)) {
+                    fb();
+                }
+            }
+        },
+    );
+}
+
+thread_local! {
+    static FALLBACKS: RefCell<HashMap<String, Box<dyn FnOnce()>>> = RefCell::new(HashMap::new());
+}
+
+fn disk_path(url: &str) -> PathBuf {
+    let mut h = Sha256::new();
+    h.update(url.as_bytes());
+    let name: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    cache_dir().join("desktop-img").join(name)
+}
+
+/// Fetch (or read from disk), decode, crop YouTube's letterbox and size it.
+/// `wide:<address>` is that picture (a poster) made wide: set at full height
+/// on a dimmed blur of itself.
+fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
+    if let Some(inner) = url.strip_prefix("wide:") {
+        let px = load(inner, 1280).map_err(|_| url.to_string())?;
+        let src = image::RgbaImage::from_raw(px.width(), px.height(), px.as_bytes().to_vec()).ok_or_else(|| url.to_string())?;
+        let out = widen(&src, max);
+        let (w, h) = out.dimensions();
+        return Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(out.as_raw(), w, h));
+    }
+    let path = disk_path(url);
+    let fresh_on_disk = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < DISK_DAYS * 86400);
+    let bytes = if crate::mail::is_local_picture(url) {
+        // a picture inside a mail, or one going into a mail: from this
+        // computer, and not kept again on disk
+        crate::mail::picture_bytes(url).ok_or_else(|| url.to_string())?
+    } else if fresh_on_disk {
+        std::fs::read(&path).map_err(|_| url.to_string())?
+    } else {
+        // Wikimedia's pictures (the Films room's) are fetched by the app,
+        // identified as Tubcal, since those hosts slow down anyone who isn't
+        let b = if crate::films::wiki::is_picture_host(url) {
+            crate::films::wiki::picture(url).map_err(|_| url.to_string())?
+        } else if crate::read::net::is_picture_host(url) {
+            // the Read room's covers: some sites want their own Referer
+            crate::read::net::picture(url).map_err(|_| url.to_string())?
+        } else {
+            api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?
+        };
+        if let Some(dir) = path.parent() {
+            if std::fs::create_dir_all(dir).is_ok() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+                }
+                // written beside it, then moved into place: another load of
+                // the same picture never reads half of it
+                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let tmp = path.with_extension(format!("part{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+                if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
+        }
+        b
+    };
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format().map_err(|_| url.to_string())?
+        .into_dimensions().map_err(|_| url.to_string())?;
+    if width > 16384 || height > 16384 || u64::from(width) * u64::from(height) > 32_000_000 {
+        return Err(url.to_string());
+    }
+    let mut rgba = match fullest_frame(&bytes) {
+        Some(frame) => frame,
+        None => image::load_from_memory(&bytes).map_err(|_| url.to_string())?.to_rgba8(),
+    };
+    let (w, h) = rgba.dimensions();
+    // a missing full-size still is a 120 px grey placeholder, not an error
+    if url.contains("maxresdefault") && w <= 120 {
+        return Err(url.to_string());
+    }
+    // YouTube's 4:3 stills carry black bars around a 16:9 picture
+    if url.contains("ytimg.com") && w * 3 == h * 4 {
+        let nh = w * 9 / 16;
+        rgba = image::imageops::crop_imm(&rgba, 0, (h - nh) / 2, w, nh).to_image();
+    }
+    let (w, h) = rgba.dimensions();
+    if w > max {
+        let nh = ((h as f64) * (max as f64) / (w as f64)).round().max(1.0) as u32;
+        rgba = image::imageops::thumbnail(&rgba, max, nh);
+    }
+    let (w, h) = rgba.dimensions();
+    Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h))
+}
+
+/// A tall picture on a 16:9 ground made of itself: stretched over the whole
+/// ground, blurred and dimmed, with the picture whole in the middle.
+fn widen(src: &image::RgbaImage, max: u32) -> image::RgbaImage {
+    use image::imageops::{self, FilterType};
+    let (sw, sh) = src.dimensions();
+    let h = sh.clamp(180, 720).min(max * 9 / 16);
+    let w = h * 16 / 9;
+    // the ground: cover the frame, then blur by going small and back
+    let cover = (w as f64 / sw as f64).max(h as f64 / sh as f64);
+    let (cw, ch) = (((sw as f64) * cover).ceil() as u32, ((sh as f64) * cover).ceil() as u32);
+    let big = imageops::resize(src, cw.max(1), ch.max(1), FilterType::Triangle);
+    let cropped = imageops::crop_imm(&big, (cw - w) / 2, (ch - h) / 2, w, h).to_image();
+    let small = imageops::resize(&cropped, (w / 24).max(4), (h / 24).max(3), FilterType::Triangle);
+    let mut ground = imageops::resize(&small, w, h, FilterType::CatmullRom);
+    for p in ground.pixels_mut() {
+        for c in 0..3 {
+            p.0[c] = (p.0[c] as f32 * 0.42) as u8;
+        }
+        p.0[3] = 255;
+    }
+    // the picture, its full height
+    let fit = h as f64 / sh as f64;
+    let (pw, ph) = (((sw as f64) * fit).round().max(1.0) as u32, h);
+    let pic = if (pw, ph) == (sw, sh) { src.clone() } else { imageops::resize(src, pw, ph, FilterType::CatmullRom) };
+    imageops::overlay(&mut ground, &pic, ((w - pw.min(w)) / 2) as i64, 0);
+    ground
+}
+
+/// An animated GIF is drawn still: as the frame with the most of the picture
+/// in it, since many start empty and draw themselves in. None for anything
+/// that isn't a GIF of several frames.
+fn fullest_frame(bytes: &[u8]) -> Option<image::RgbaImage> {
+    use image::AnimationDecoder;
+    if !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?.into_frames();
+    let mut best: Option<(usize, image::RgbaImage)> = None;
+    let mut count = 0;
+    for frame in frames.take(90) {
+        let buffer = frame.ok()?.into_buffer();
+        count += 1;
+        let seen = buffer.pixels().filter(|p| p.0[3] > 16).count();
+        if best.as_ref().is_none_or(|(most, _)| seen > *most) {
+            best = Some((seen, buffer));
+        }
+    }
+    best.filter(|_| count > 1).map(|(_, b)| b)
+}
+
+/// Where pictures are kept between runs.
+pub fn disk_dir() -> std::path::PathBuf {
+    cache_dir().join("desktop-img")
+}
+
+/// Drop week-old pictures from the disk cache (at start, off the interface thread).
+pub fn prune_disk() {
+    std::thread::spawn(|| {
+        let dir = cache_dir().join("desktop-img");
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        for e in entries.flatten() {
+            let old = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() > DISK_DAYS * 86400);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    });
+}

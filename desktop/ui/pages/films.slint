@@ -1,0 +1,897 @@
+// The Films room, set out like a cinema's printed programme: a line of words
+// across the top for its pages, then each page laid as a programme sets
+// things: a still in a dark frame, the title in the serif, the facts in
+// small capitals, a rule under each part's heading.
+//
+// Tonight is one film to watch this evening and when it would end if you
+// started it now, then what you left half-watched, what's free to watch here,
+// your watchlist, what came out lately, and the week's most read on
+// Wikipedia. The calendar is a timetable of what comes out; the decades are
+// a ruler down to single years; your films are your lists, the diary of
+// what you've watched here, the files in your folders and your numbers.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice, Nav, Stat } from "../data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, CircleButton, Avatar, Rule, Loading, Trouble, Empty, Segmented, SearchBox, FocusRing, Kicker, Pill, Figures, Figure, Breathing, Tabs, Select, Grain, Keycap } from "../widgets.slint";
+import { Measure, Page } from "../room.slint";
+import { Film, FilmDay, FilmYear, DiaryMonth, FilmBar, FolderFile, Films, FilmPrefs } from "../films/data.slint";
+import { Frame, Caption, Mark, Reel, Sleeve, SleeveGrid, StillGrid, StillCard, FilmLine, Programme, FaceGrid, GhostSleeves } from "../films/parts.slint";
+import { FilmPage, FilmPersonPage, SetPage } from "film.slint";
+
+export global FilmTop {
+    out property <length> height: 66px;
+}
+
+// ── the line across the top ─────────────────────────────────────────────────
+
+component Word inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    width: wt.preferred-width + 4px;
+    height: FilmTop.height;
+    wt := Text {
+        x: 2px;
+        text: root.text.to-uppercase();
+        color: root.on ? Theme.ink : root.hovered ? Theme.ink-2 : Theme.ink-3;
+        font-size: 11.5px;
+        font-weight: root.on ? 700 : 600;
+        letter-spacing: 1.8px;
+        vertical-alignment: center;
+        animate color { duration: Theme.quick; }
+    }
+    Rectangle {
+        x: 2px;
+        y: parent.height / 2 + 13px;
+        width: root.on ? wt.preferred-width : 0px;
+        height: 1px;
+        background: Theme.ink;
+        animate width { duration: Theme.calm; easing: ease-out; }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+component RoomLine inherits Rectangle {
+    in property <length> gutter;
+    property <bool> narrow: root.width < 1120px;
+    property <int> focus-tick: Films.focus-search;
+    changed focus-tick => { search.focus-it(); }
+    property <string> page: Nav.page;
+    changed page => {
+        if (root.page != "films-search") {
+            search.blur-it();
+        }
+    }
+    height: FilmTop.height;
+    background: Theme.bg;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: 26px;
+        if !root.narrow: Text {
+            text: "Films";
+            font-family: Theme.display;
+            font-size: 27px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        if !root.narrow: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 22px; height: 1px; background: Theme.rule-strong; }
+        }
+        HorizontalLayout {
+            spacing: 22px;
+            Word { text: "Tonight"; on: Nav.page == "films"; clicked => { Nav.go("films"); } }
+            Word { text: "Calendar"; on: Nav.page == "films-calendar"; clicked => { Nav.go("films-calendar"); } }
+            Word { text: "Decades"; on: Nav.page == "films-years"; clicked => { Nav.go("films-years"); } }
+            Word { text: "Your films"; on: Nav.page == "films-list"; clicked => { Nav.go("films-list"); } }
+            Word { text: "Search"; on: Nav.page == "films-search"; clicked => { Nav.go("films-search"); } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Films.refreshing && !root.narrow: Breathing { label: "Reading Wikipedia"; }
+        if !root.narrow && !Films.refreshing: Text {
+            text: Films.clock;
+            font-family: Theme.display;
+            font-size: 17px;
+            color: Theme.ink-3;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: search.width;
+                height: search.height;
+                search := SearchBox {
+                    x: 0;
+                    y: 0;
+                    width: self.focused || !Films.query.is-empty ? 280px : root.narrow ? 44px : 200px;
+                    hint-key: root.narrow ? "" : "/";
+                    placeholder: Films.find-kind == "people" ? "Search people" : Films.find-kind == "sets" ? "Search series" : "Search films";
+                    text <=> Films.query;
+                    animate width { duration: Theme.calm; easing: ease-out; }
+                    accepted(t) => { Films.search(t); }
+                    edited(t) => {
+                        if (t.is-empty) {
+                            Films.search("");
+                        }
+                    }
+                }
+                if root.narrow && !search.focused && Films.query.is-empty: TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { search.focus-it(); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            CircleButton {
+                icon: Icons.refresh-cw;
+                label: "Read it all again";
+                filled: false;
+                size: 36px;
+                clicked => { Films.refresh(); }
+            }
+        }
+    }
+}
+
+// ── tonight ─────────────────────────────────────────────────────────────────
+
+// The film for tonight: its still across the measure, then a programme note
+// beside a ticket that says when it would end if you started now.
+component Feature inherits VerticalLayout {
+    property <int> count: Films.features.length;
+    property <int> at: root.count > 0 ? mod(Films.feature-at, root.count) : 0;
+    property <Film> f: Films.features[root.at];
+    spacing: Theme.s5;
+    HorizontalLayout {
+        spacing: 12px;
+        Caption { text: (Films.tonight-line).to-uppercase(); horizontal-stretch: 1; vertical-alignment: center; }
+        if root.count > 1: HorizontalLayout {
+            spacing: 8px;
+            horizontal-stretch: 0;
+            Text {
+                text: (root.at + 1) + " of " + root.count;
+                color: Theme.ink-3;
+                font-family: Theme.display;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+            CircleButton { icon: Icons.arrow-left; label: "The one before"; filled: false; size: 32px; clicked => { Films.step-feature(-1); } }
+            CircleButton { icon: Icons.arrow-right; label: "Another"; filled: false; size: 32px; clicked => { Films.step-feature(1); } }
+        }
+    }
+    // the still, wide as a cinema's screen
+    Rectangle {
+        height: floor(self.width / 2.39 / 1px) * 1px;
+        st := Tap {
+            clicked => { Films.open(root.f.id); }
+            for g[i] in Films.features: Frame {
+                source: g.still;
+                hovered: st.hovered && i == root.at;
+                opacity: i == root.at ? 1 : 0;
+                animate opacity { duration: 600ms; easing: ease-in-out; }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s6;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            Text {
+                text: root.f.title;
+                font-family: Theme.display;
+                font-size: 44px;
+                color: Theme.ink;
+                wrap: word-wrap;
+            }
+            Caption {
+                text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line)).to-uppercase();
+                font-size: 10.5px;
+            }
+            if !Films.feature-credit.is-empty: Text {
+                text: Films.feature-credit;
+                color: Theme.ink-2;
+                font-family: Theme.display;
+                font-size: 18px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: Films.feature-overview;
+                color: Theme.ink-2;
+                font-size: Theme.t-lead;
+                wrap: word-wrap;
+                max-lines: 4;
+                overflow: elide;
+            }
+            if !Films.feature-why.is-empty: Text {
+                text: Films.feature-why;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+            }
+        }
+        // the ticket
+        Rectangle {
+            width: 300px;
+            height: tk.preferred-height;
+            border-radius: 3px;
+            background: Theme.paper;
+            tk := VerticalLayout {
+                padding: 22px;
+                spacing: 8px;
+                Text {
+                    text: root.f.minutes > 0 ? "START NOW, AND IT ENDS AT" : "HOW LONG IT RUNS";
+                    color: Theme.paper-ink-2;
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 1.6px;
+                }
+                Text {
+                    text: root.f.note.is-empty ? "—" : root.f.note;
+                    font-family: Theme.display;
+                    font-size: 46px;
+                    color: Theme.paper-ink;
+                }
+                Rectangle {
+                    height: 3px;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * min(1, root.f.minutes / 240);
+                        border-radius: 1.5px;
+                        background: Theme.paper-rule;
+                        Rectangle { x: 0; width: parent.width * root.f.progress; border-radius: 1.5px; background: Theme.paper-ink; }
+                    }
+                }
+                Text {
+                    text: Films.feature-where;
+                    color: Theme.paper-ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: 10px;
+                    spacing: 8px;
+                    if root.f.plays: pb := Tap {
+                        height: 40px;
+                        horizontal-stretch: 1;
+                        clicked => { Films.play(root.f.id); }
+                        Rectangle {
+                            border-radius: 20px;
+                            background: pb.hovered ? Theme.paper-ink.mix(Theme.paper, 85%) : Theme.paper-ink;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.play-fill; size: 15px; tint: Theme.paper; } }
+                            Text { text: root.f.progress > 0 ? "Resume" : "Play"; color: Theme.paper; font-weight: 600; vertical-alignment: center; }
+                        }
+                        FocusRing { shown: pb.has-focus; radius: 20px; }
+                    }
+                    if !root.f.plays: ob := Tap {
+                        height: 40px;
+                        horizontal-stretch: 1;
+                        clicked => { Films.open(root.f.id); }
+                        Rectangle {
+                            border-radius: 20px;
+                            background: ob.hovered ? Theme.paper-ink.mix(Theme.paper, 85%) : Theme.paper-ink;
+                        }
+                        Text { text: "Open the film"; color: Theme.paper; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        FocusRing { shown: ob.has-focus; radius: 20px; }
+                    }
+                    lb := Tap {
+                        width: 40px;
+                        height: 40px;
+                        clicked => { Films.toggle-list(root.f.id); }
+                        Rectangle {
+                            border-radius: 20px;
+                            border-width: 1px;
+                            border-color: lb.hovered ? Theme.paper-ink-2 : Theme.paper-rule;
+                        }
+                        Icon {
+                            source: root.f.listed ? Icons.bookmark-fill : Icons.bookmark-plus;
+                            size: 16px;
+                            tint: Theme.paper-ink;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Tonight inherits Page {
+    top: FilmTop.height + Theme.s6;
+    if Films.tonight-loading && Films.features.length == 0: VerticalLayout {
+        spacing: Theme.s5;
+        Rectangle { height: floor(self.width / 2.39 / 1px) * 1px; Frame { } }
+        GhostSleeves { }
+    }
+    if !Films.error.is-empty: Trouble { message: Films.error; action: "Try again"; act => { Films.refresh(); } }
+    if Films.features.length > 0: Feature { }
+    if Films.going.length > 0: VerticalLayout {
+        Programme { title: "Where you left off"; blurb: "Films you started and didn't finish, newest first."; }
+        for f[i] in Films.going: FilmLine { f: f; first: i == 0; play: true; }
+    }
+    if Films.free.length > 0 || Films.free-loading: VerticalLayout {
+        Programme {
+            title: "Free to watch here";
+            blurb: "From the Internet Archive: films in the public domain or under an open licence, played straight from archive.org.";
+        }
+        if Films.free.length == 0: Loading { label: "Looking through the Archive"; }
+        StillGrid { items: Films.free; rows: 2; min-tile: 250px; }
+    }
+    if Films.listed.length > 0: VerticalLayout {
+        Programme { title: "From your watchlist"; link: "All of it"; link-clicked => { Nav.go("films-list"); } }
+        SleeveGrid { items: Films.listed; rows: 1; }
+    }
+    if Films.folder.length > 0: VerticalLayout {
+        Programme { title: "In your folders"; blurb: "Films on this computer."; link: "All of them"; link-clicked => { Films.go-to("films-list:folder"); } }
+        SleeveGrid { items: Films.folder; rows: 1; }
+    }
+    if Films.lately.length > 0: VerticalLayout {
+        Programme { title: Films.lately-title; link: "The calendar"; link-clicked => { Nav.go("films-calendar"); } }
+        SleeveGrid { items: Films.lately; rows: 1; }
+    }
+    if Films.chart.length > 0: VerticalLayout {
+        Programme { title: "The week's ten"; blurb: "The films whose Wikipedia articles were read most these seven days."; }
+        // two columns when there's room for them, else one
+        if root.width >= 1000px: HorizontalLayout {
+            spacing: Theme.s6;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                for f[i] in Films.chart: FilmLine { f: f; first: i == 0; lead: f.rank; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                for f[i] in Films.chart-more: FilmLine { f: f; first: i == 0; lead: f.rank; }
+            }
+        }
+        if root.width < 1000px: VerticalLayout {
+            for f[i] in Films.chart: FilmLine { f: f; first: i == 0; lead: f.rank; }
+            for f[i] in Films.chart-more: FilmLine { f: f; lead: f.rank; }
+        }
+    }
+}
+
+// ── the calendar ────────────────────────────────────────────────────────────
+
+component Day inherits HorizontalLayout {
+    in property <FilmDay> d;
+    in property <bool> first;
+    spacing: Theme.s6;
+    padding-top: Theme.s5;
+    padding-bottom: Theme.s3;
+    VerticalLayout {
+        width: 104px;
+        alignment: start;
+        spacing: 2px;
+        if !root.d.month.is-empty: Caption { text: root.d.month.to-uppercase(); color: Theme.ink-2; }
+        Text {
+            text: root.d.day;
+            font-family: Theme.display;
+            font-size: 44px;
+            color: root.d.past ? Theme.ink-3 : Theme.ink;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Caption { text: root.d.weekday.to-uppercase(); }
+            if root.d.today: VerticalLayout {
+                alignment: center;
+                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.shu; }
+            }
+        }
+    }
+    StillGrid {
+        horizontal-stretch: 1;
+        items: root.d.films;
+        min-tile: 210px;
+        opacity: root.d.past ? 0.72 : 1;
+    }
+}
+
+component Calendar inherits Page {
+    top: FilmTop.height + Theme.s6;
+    HorizontalLayout {
+        spacing: Theme.s4;
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: "Calendar"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
+            Text { text: Films.cal-label; color: Theme.ink-3; font-size: Theme.t-small; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Segmented {
+                options: [{ key: "here", label: Films.cal-here }, { key: "anywhere", label: "Anywhere" }];
+                current: Films.cal-kind;
+                picked(k) => { Films.set-cal-kind(k); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            HorizontalLayout {
+                spacing: 6px;
+                CircleButton { icon: Icons.arrow-left; label: "Weeks before"; filled: false; size: 34px; clicked => { Films.cal-step(-1); } }
+                Button { text: "This week"; small: true; kind: ButtonKind.quiet; active: Films.cal-offset != 0; clicked => { Films.cal-step(0); } }
+                CircleButton { icon: Icons.arrow-right; label: "Weeks after"; filled: false; size: 34px; clicked => { Films.cal-step(1); } }
+            }
+        }
+    }
+    if !Films.cal-error.is-empty: Trouble { message: Films.cal-error; action: "Try again"; act => { Films.refresh(); } }
+    if Films.cal-loading && Films.days.length == 0: Loading { label: "Reading the release dates"; }
+    if !Films.cal-loading && Films.days.length == 0 && Films.cal-error.is-empty: Empty {
+        icon: Icons.calendar;
+        title: "Nothing comes out these weeks";
+        body: "Nothing Wikidata knows of, at least. Try the weeks after.";
+    }
+    VerticalLayout {
+        spacing: 0;
+        for d[i] in Films.days: VerticalLayout {
+            if i > 0: Rule { }
+            Day { d: d; first: i == 0; }
+        }
+    }
+}
+
+// ── the decades ─────────────────────────────────────────────────────────────
+
+component Notch inherits Tap {
+    in property <FilmYear> yr;
+    in property <bool> on;
+    in property <bool> big;
+    in property <bool> short;
+    height: root.big ? 78px : 56px;
+    Rectangle {
+        border-radius: 3px;
+        background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 1px : 0px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+    }
+    // a tick on the ruler
+    Rectangle { x: 0; y: 0; width: 1px; height: root.big ? 14px : 8px; background: Theme.rule-strong; }
+    VerticalLayout {
+        padding-left: root.short ? 6px : 10px;
+        padding-right: root.short ? 4px : 8px;
+        padding-top: root.big ? 18px : 12px;
+        spacing: 6px;
+        Text {
+            // the short form when the ruler is narrow ("’50s")
+            text: root.short ? root.yr.short : root.yr.label;
+            overflow: elide;
+            font-family: Theme.display;
+            font-size: root.big ? (root.short ? 17px : 19px) : 15px;
+            color: root.on ? Theme.ink : root.hovered ? Theme.ink-2 : Theme.ink-3;
+        }
+        Rectangle {
+            height: 3px;
+            Rectangle {
+                x: 0;
+                width: root.yr.seen > 0 ? max(3px, parent.width * root.yr.share) : 0px;
+                border-radius: 1.5px;
+                background: Theme.moss;
+            }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: 3px; }
+}
+
+component Decades inherits Page {
+    top: FilmTop.height + Theme.s6;
+    near-end => {
+        if (Films.year-more && !Films.year-loading) {
+            Films.more-year();
+        }
+    }
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: "Decades"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
+        Text { text: "A hundred and twenty years of films, a decade or a year at a time. The green under each is how many of them you've seen."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        // the ruler: a decade a notch
+        Rectangle {
+            height: 78px;
+            Rectangle { y: 0; height: 1px; background: Theme.rule-strong; }
+            HorizontalLayout {
+                spacing: 0;
+                for y in Films.decades: Notch {
+                    horizontal-stretch: 1;
+                    yr: y;
+                    big: true;
+                    short: root.width < 1080px;
+                    on: y.year == Films.decade;
+                    clicked => { Films.pick-decade(y.year); }
+                }
+            }
+        }
+        // the decade's years
+        Rectangle {
+            height: 56px;
+            Rectangle { y: 0; height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                for y in Films.years: Notch {
+                    horizontal-stretch: 1;
+                    yr: y;
+                    short: root.width < 900px;
+                    on: y.year == Films.year || (y.year == 0 && Films.year == 0);
+                    clicked => { Films.pick-year(y.year); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s4;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            Text {
+                text: Films.year > 0 ? Films.year : Films.decade + "s";
+                font-family: Theme.display;
+                font-size: 52px;
+                color: Theme.ink;
+            }
+            Text { text: Films.year-line; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: end;
+            Figures { stats: Films.year-stats; size: 26px; }
+        }
+    }
+    HorizontalLayout {
+        Segmented {
+            options: [{ key: "known", label: "Best known" }, { key: "az", label: "A to Z" }, { key: "random", label: "Lucky dip" }];
+            current: Films.year-sort;
+            picked(k) => { Films.set-year-sort(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Films.year-loading && Films.year-films.length == 0: GhostSleeves { }
+    SleeveGrid { items: Films.year-films; numbered: true; }
+    if Films.year-loading && Films.year-films.length > 0: Loading { label: "More"; }
+}
+
+// ── your films ──────────────────────────────────────────────────────────────
+
+component Bars inherits VerticalLayout {
+    in property <string> title;
+    in property <[FilmBar]> bars;
+    spacing: 9px;
+    Kicker { text: root.title; strong: true; }
+    for b in root.bars: bt := Tap {
+        height: 24px;
+        active: !b.link.is-empty;
+        clicked => { Films.go-to(b.link); }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                width: 150px;
+                text: b.label;
+                color: bt.hovered ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    height: 8px;
+                    width: max(2px, parent.width * b.share);
+                    border-radius: 1px;
+                    background: bt.hovered ? Theme.ink-2 : Theme.ink-3;
+                    animate width { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+            Text {
+                width: 44px;
+                text: b.value;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component Numbers inherits VerticalLayout {
+    spacing: Theme.s6;
+    Figures { stats: Films.numbers; size: 34px; }
+    HorizontalLayout {
+        spacing: Theme.s7;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s6;
+            if Films.by-month.length > 0: Bars { title: "BY MONTH, THIS LAST YEAR"; bars: Films.by-month; }
+            if Films.by-decade.length > 0: Bars { title: "BY DECADE"; bars: Films.by-decade; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s6;
+            if Films.by-genre.length > 0: Bars { title: "BY KIND"; bars: Films.by-genre; }
+            if Films.by-maker.length > 0: Bars { title: "WHOSE FILMS"; bars: Films.by-maker; }
+            if Films.by-rating.length > 0: Bars { title: "YOUR RATINGS"; bars: Films.by-rating; }
+        }
+    }
+}
+
+component FileLine inherits Rectangle {
+    in property <FolderFile> f;
+    in property <bool> first;
+    height: 72px;
+    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.rule; }
+    if root.f.film.id > 0: FilmLine {
+        f: root.f.film;
+        first: true;
+        play: true;
+    }
+    if root.f.film.id == 0: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 16px;
+        Rectangle {
+            width: 39px;
+            height: 58px;
+            y: 7px;
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            Icon { source: Icons.film; size: 16px; tint: Theme.ink-4; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: root.f.name; color: Theme.ink; overflow: elide; }
+            Caption { text: ("Wikipedia couldn't tell which film · " + root.f.note).to-uppercase(); }
+            Text { text: root.f.folder; color: Theme.ink-4; font-size: Theme.t-tiny; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.play-fill;
+                label: "Play it";
+                size: 34px;
+                icon-size: 15px;
+                clicked => { Films.play-file(root.f.index); }
+            }
+        }
+    }
+}
+
+component YourFilms inherits Page {
+    top: FilmTop.height + Theme.s6;
+    HorizontalLayout {
+        spacing: Theme.s5;
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: "Your films"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
+            Text {
+                text: "Your watchlist, ratings, favourites and diary are kept on this computer, and nowhere else.";
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Figures { stats: Films.figures; size: 28px; }
+        }
+    }
+    VerticalLayout {
+        spacing: 0;
+        // beside a plain stretch, so the tabs' fixed width doesn't cap the page
+        HorizontalLayout {
+            Tabs {
+                options: Films.shelves;
+                current: Films.shelf;
+                picked(k) => { Films.set-shelf(k); }
+            }
+            Rectangle { }
+        }
+        Rule { }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: Films.shelf-line;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites": Select {
+            options: [
+                { key: "added", label: "Newest first" },
+                { key: "title", label: "By title" },
+                { key: "year", label: "By year" },
+                { key: "short", label: "Shortest first" },
+            ];
+            current: Films.shelf-sort;
+            heading: "ORDER";
+            text: Films.shelf-sort == "title" ? "By title" : Films.shelf-sort == "year" ? "By year" : Films.shelf-sort == "short" ? "Shortest first" : "Newest first";
+            picked(k) => { Films.set-shelf-sort(k); }
+        }
+        if Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites": Segmented {
+            options: [{ key: "sleeves", label: "Sleeves" }, { key: "ledger", label: "Ledger" }];
+            current: Films.shelf-view;
+            picked(k) => { Films.set-shelf-view(k); }
+        }
+    }
+    if !Films.shelf-error.is-empty: Trouble { message: Films.shelf-error; action: "Try again"; act => { Films.set-shelf(Films.shelf); } }
+    if Films.shelf-loading: GhostSleeves { }
+    // your lists
+    if !Films.shelf-loading && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites") && Films.shelf-films.length == 0 && Films.shelf-error.is-empty: Empty {
+        icon: Films.shelf == "favourites" ? Icons.heart : Films.shelf == "rated" ? Icons.star : Icons.bookmark;
+        title: Films.shelf == "watchlist" ? "Nothing on your watchlist" : Films.shelf == "rated" ? "No ratings yet" : "No favourites yet";
+        body: "Films you mark on their pages come here.";
+    }
+    if !Films.shelf-loading && Films.shelf-view == "sleeves" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): SleeveGrid { items: Films.shelf-films; }
+    if !Films.shelf-loading && Films.shelf-view == "ledger" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): VerticalLayout {
+        for f[i] in Films.shelf-films: FilmLine { f: f; first: i == 0; play: f.plays; }
+    }
+    // the diary
+    if Films.shelf == "diary" && Films.diary.length == 0: Empty {
+        icon: Icons.book-open;
+        title: "The diary is empty";
+        body: "A film you watch here past 80% is written in, with the day. You can also mark one as watched on its page.";
+    }
+    if Films.shelf == "diary": VerticalLayout {
+        spacing: Theme.s6;
+        for m in Films.diary: VerticalLayout {
+            Programme { title: m.label; blurb: m.note; }
+            for l[i] in m.lines: FilmLine {
+                f: l.film;
+                first: i == 0;
+                lead: l.day;
+                lead-note: l.weekday;
+            }
+        }
+    }
+    // your folders
+    if Films.shelf == "folder" && Films.files.length == 0: Empty {
+        icon: Icons.folder;
+        title: "No films from your folders";
+        body: "Name the folders your films are in, in Settings → Films. Each file is matched to its film by the title and year in its name.";
+        action: "Choose folders";
+        act => { Films.setup(); }
+    }
+    if Films.shelf == "folder": VerticalLayout {
+        for f[i] in Films.files: FileLine { f: f; first: i == 0; }
+    }
+    // your numbers
+    if Films.shelf == "numbers": Numbers { }
+}
+
+// ── search ──────────────────────────────────────────────────────────────────
+
+component Pickable inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    height: 30px;
+    width: pt.preferred-width + 26px;
+    Rectangle {
+        border-radius: 2px;
+        background: root.on ? Theme.paper : root.hovered ? Theme.panel-2 : transparent;
+        border-width: 1px;
+        border-color: root.on ? Theme.paper : root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+    }
+    pt := Text {
+        text: root.text;
+        color: root.on ? Theme.paper-ink : Theme.ink-2;
+        font-size: Theme.t-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    FocusRing { shown: root.has-focus; radius: 2px; }
+}
+
+component Search inherits Page {
+    top: FilmTop.height + Theme.s6;
+    near-end => {
+        if (Films.find-more && !Films.find-loading) {
+            Films.more-found();
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s4;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text {
+                text: Films.query.is-empty ? (Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
+                font-family: Theme.display;
+                font-size: 40px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            Text { text: Films.find-line; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Segmented {
+                options: [{ key: "films", label: "Films" }, { key: "people", label: "People" }, { key: "sets", label: "Series" }];
+                current: Films.find-kind;
+                picked(k) => { Films.set-find-kind(k); }
+            }
+        }
+    }
+    if Films.find-kind == "films" && Films.query.is-empty: VerticalLayout {
+        spacing: Theme.s4;
+        FlexboxLayout {
+            spacing-horizontal: 6px;
+            spacing-vertical: 7px;
+            for g in Films.genres: Pickable {
+                text: g.label;
+                on: g.note == "on";
+                clicked => { Films.toggle-genre(g.key); }
+            }
+        }
+        // wraps onto a second line when the page is narrow
+        FlexboxLayout {
+            spacing-horizontal: Theme.s3;
+            spacing-vertical: Theme.s3;
+            Segmented {
+                options: [{ key: "known", label: "Best known" }, { key: "random", label: "Lucky dip" }];
+                current: Films.find-sort;
+                picked(k) => { Films.set-find-sort(k); }
+            }
+            Select {
+                options: [
+                    { key: "", label: "Any time" }, { key: "2020", label: "The 2020s" }, { key: "2010", label: "The 2010s" }, { key: "2000", label: "The 2000s" },
+                    { key: "1990", label: "The 1990s" }, { key: "1980", label: "The 1980s" }, { key: "1970", label: "The 1970s" }, { key: "1960", label: "The 1960s" },
+                    { key: "1950", label: "The 1950s" }, { key: "1940", label: "The 1940s" }, { key: "1930", label: "The 1930s" }, { key: "1920", label: "The 1920s" },
+                    { key: "1910", label: "The 1910s" }, { key: "1900", label: "The 1900s" },
+                ];
+                current: Films.find-from;
+                heading: "FROM";
+                text: Films.find-from.is-empty ? "Any time" : "The " + Films.find-from + "s";
+                picked(k) => { Films.set-find-from(k); }
+            }
+        }
+    }
+    if Films.find-loading && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: GhostSleeves { }
+    if !Films.find-loading && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
+        icon: Icons.search;
+        title: "Nothing by that name";
+        body: Films.find-kind == "people" ? "Wikipedia found no one in films by that name. Their full name may find them." : Films.find-kind == "sets" ? "Wikidata knows of no series by that name. Try the name of one of its films." : "Wikipedia found no film by that name. A shorter part of the title, or its original title, may find it.";
+    }
+    if Films.find-kind == "films": SleeveGrid { items: Films.found; }
+    if Films.find-kind == "people": FaceGrid { items: Films.found-people; min-tile: 130px; }
+    if Films.find-kind == "sets": StillGrid { items: Films.found-sets; min-tile: 280px; }
+    if Films.find-loading && (Films.found.length > 0 || Films.found-people.length > 0): Loading { label: "More"; }
+}
+
+// ── the room ────────────────────────────────────────────────────────────────
+
+export component FilmsRoom inherits Rectangle {
+    property <length> gutter: max(Measure.side, (root.width - Measure.max) / 2);
+    if Films.state == "": Loading { y: FilmTop.height + 40px; label: "Starting"; }
+    if Films.state == "ready" && Nav.page == "films": Tonight { }
+    if Films.state == "ready" && Nav.page == "films-calendar": Calendar { }
+    if Films.state == "ready" && Nav.page == "films-years": Decades { }
+    if Films.state == "ready" && Nav.page == "films-list": YourFilms { }
+    if Films.state == "ready" && Nav.page == "films-search": Search { }
+    if Films.state == "ready" && Nav.page == "film": FilmPage { top: FilmTop.height; }
+    if Films.state == "ready" && Nav.page == "film-person": FilmPersonPage { top: FilmTop.height + Theme.s6; }
+    if Films.state == "ready" && Nav.page == "film-set": SetPage { top: FilmTop.height; }
+    RoomLine {
+        y: 0;
+        gutter: root.gutter;
+    }
+}

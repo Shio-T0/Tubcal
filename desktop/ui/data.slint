@@ -1,0 +1,1851 @@
+// What the host hands the interface, and what the interface asks the host to do.
+// The host (Rust) keeps the truth; these are the shapes it shows.
+
+export struct Video {
+    id: string,             // the item id, `yt:<video id>`
+    title: string,
+    channel: string,
+    channel-id: string,
+    thumb: image,
+    thumb-url: string,
+    when: string,           // "3 hours ago"
+    length: string,         // "12:34", empty when unknown
+    views: string,
+    meta: string,           // a line a page adds ("12 min left", "watched at 14:02")
+    progress: float,        // share watched, 0..1
+    watched: bool,
+    fresh: bool,            // new since you last looked at its channel
+    live: int,              // 0 not live, 1 on air, 2 scheduled
+    live-label: string,
+    saved: bool,
+    number: int,            // place in a playlist, 0 when none
+    face: image,            // the channel's face, when it's one you follow
+    face-url: string,
+}
+
+export struct Channel {
+    id: string,
+    name: string,
+    avatar: image,
+    avatar-url: string,
+    fresh: int,
+    note: string,
+    when: string,           // its last upload, short: "3h", "2d"
+}
+
+export struct ChannelShelf {
+    channel: Channel,
+    videos: [Video],
+}
+
+export struct Day {
+    label: string,
+    note: string,
+    videos: [Video],
+}
+
+export struct Playlist {
+    id: string,
+    title: string,
+    thumb: image,
+    thumb-url: string,
+    count: string,
+    saved: bool,
+}
+
+export struct Chapter {
+    start: float,
+    end: float,
+    title: string,
+    time: string,
+}
+
+export struct Comment {
+    id: string,
+    author: string,
+    author-id: string,
+    avatar: image,
+    avatar-url: string,
+    body: styled-text,
+    when: string,
+    likes: string,
+    replies: int,
+    reply-token: string,
+    owner: bool,
+    pinned: bool,
+    hearted: bool,
+    edited: bool,
+    depth: int,
+    open: bool,             // its replies are shown under it
+    loading: bool,
+}
+
+// A card that suggests one thing to do next (pick up a video, see what's live).
+export struct Invite {
+    key: string,            // what pressing it does: resume | live | latest | channels
+    kicker: string,
+    title: string,
+    body: string,
+    paper: bool,            // the one to notice: drawn in the inverted tone
+}
+
+// A figure and what it counts: "9" / "videos this week".
+export struct Stat {
+    value: string,
+    label: string,
+}
+
+// One day of the last seven, for the little bar chart.
+export struct WeekDay {
+    label: string,          // "M"
+    count: int,
+    share: float,           // of the busiest day, 0..1
+    today: bool,
+}
+
+export struct Choice {
+    key: string,
+    label: string,
+    note: string,
+    icon: image,        // only the big tabs show it
+}
+
+// Small things the language can't do by itself, done by the host.
+export global Util {
+    // a name's first letter, for a face without a picture
+    pure callback initial(string) -> string;
+}
+
+// ── where you are ────────────────────────────────────────────────────────────
+
+export global Nav {
+    // the page on screen: today | latest | live | search | channel | playlist |
+    // history | saved | settings
+    in property <string> page: "today";
+    in property <string> section: "videos";     // videos | anime | saved | settings
+    in property <bool> can-back;
+    // the page's scroll, kept per history entry so Back lands where you were
+    in-out property <length> scroll-y;
+    // the keys scroll the page: by `nudge` each time `nudge-tick` changes
+    in property <length> nudge;
+    in property <int> nudge-tick;
+    callback go(string);    // a route: "today", "channel:<id>", "playlist:<id>", …
+    callback back();
+}
+
+// ── things you can do to an item, anywhere ──────────────────────────────────
+
+export global Act {
+    callback play(string);              // item id
+    callback queue(string);
+    callback toggle-save(string);
+    callback open-channel(string);      // channel id
+    callback open-playlist(string);
+    callback copy(string);              // text to the clipboard
+    callback open-web(string);          // a web address, in the browser
+}
+
+// ── the app as a whole ───────────────────────────────────────────────────────
+
+export global AppState {
+    in property <bool> ready;           // the database opens
+    in property <string> weekday;       // "Wednesday"
+    in property <string> date-line;     // "10 December 2026"
+    in property <string> part-of-day;   // "Evening"
+    in property <string> starting-note: "Starting Tubcal…";
+    in property <string> start-error;
+    in property <string> toast;
+    in property <bool> toast-shown;
+    in property <string> toast-action;  // a button on the toast ("Undo"), or empty
+    in property <bool> toast-bad;
+    callback toast-act();
+    callback retry-start();
+    callback theme-cycle();
+}
+
+// ── the videos room ──────────────────────────────────────────────────────────
+
+export global Videos {
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> has-subs;
+    in property <int> fresh-count;
+    in property <int> live-count;
+    in property <bool> on-air;
+    in property <bool> refreshing;
+    callback refresh();
+    callback add-channel();
+
+    in property <string> summary;        // one line under the room's name
+
+    // today
+    in property <bool> has-feature;
+    in property <Video> feature;
+    in property <string> feature-desc;
+    in property <string> feature-kicker;
+    in property <int> feature-count;     // how many the big screen pages through
+    in property <int> feature-at;
+    callback show-feature(int);
+    in property <[Invite]> invites;
+    callback invite(string);
+    in property <[Video]> just-in;
+    in property <[Video]> on-air-now;
+    in property <string> soon-note;      // "Lofi Girl goes live in 2 h · +3"
+    in property <[Video]> resume;
+    in property <[Video]> picked;
+    in property <bool> picked-more;
+    in property <[ChannelShelf]> shelves;
+    in property <[Channel]> quiet;
+    in property <[Video]> reel;
+    in property <bool> reel-loading;
+    callback more-picked();
+    callback shuffle-reel();
+
+    // latest
+    in property <[Channel]> roster;
+    in property <string> filter-channel;
+    in property <bool> hide-watched;
+    in property <[Day]> days;
+    in property <int> latest-total;
+    in property <string> latest-empty;
+    callback set-filter(string);
+    callback toggle-hide-watched();
+    callback play-unwatched();
+    callback mark-all-seen();
+
+    // live
+    in property <[Video]> live-items;
+
+    // search across all of YouTube
+    in-out property <string> query;
+    in property <string> searched;
+    in property <[Video]> results;
+    in property <bool> results-more;
+    in property <bool> searching;
+    in property <bool> searching-more;
+    in property <string> search-error;
+    callback search(string);
+    callback more-results();
+    in-out property <int> focus-search;   // bump it to put the cursor in the search box
+}
+
+export global ChannelView {
+    in property <string> id;
+    in property <string> name;
+    in property <image> avatar;
+    in property <string> kicker;
+    in property <string> note;
+    in property <bool> subscribed;
+    in property <bool> saved;
+    in property <[Stat]> stats;         // what you know of it from here
+    in property <bool> busy;            // subscribing / unsubscribing
+    in property <string> tab: "videos"; // videos | playlists
+    in property <string> sort: "newest";
+    in property <[Video]> videos;
+    in property <[Playlist]> playlists;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> more;
+    in property <bool> loading-more;
+    in-out property <string> query;
+    in property <[Video]> found;
+    in property <bool> finding;
+    in property <string> found-note;
+    callback set-tab(string);
+    callback set-sort(string);
+    callback load-more();
+    callback search(string);
+    callback play-all();
+    callback toggle-subscribe();
+    callback toggle-save();
+}
+
+export global PlaylistView {
+    in property <string> id;
+    in property <string> title;
+    in property <string> kicker;
+    in property <string> note;
+    in property <image> cover;
+    in property <[Video]> items;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> saved;
+    callback set-filter(string);
+    callback play-all();
+    callback shuffle();
+    callback toggle-save();
+}
+
+export global HistoryView {
+    in property <[Day]> days;
+    in property <[Stat]> stats;
+    in property <string> note;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> empty;
+    callback set-filter(string);
+    callback remove(string);
+    callback clear-all();
+}
+
+export global AddChannel {
+    in property <bool> open;
+    in-out property <string> text;
+    in property <bool> busy;
+    in property <string> error;
+    in property <[Channel]> suggestions;
+    callback submit(string);
+    callback close();
+}
+
+// ── the player ───────────────────────────────────────────────────────────────
+
+export global Player {
+    in property <bool> active;           // something is loaded
+    in-out property <bool> expanded;     // the theatre, rather than the strip
+    in property <bool> fullscreen;
+    in property <image> frame;           // the picture, as mpv drew it
+    in property <bool> has-frame;
+    in property <float> aspect: 1.7778;
+    in property <string> kind;           // youtube | live | anime | film
+    in property <image> cover;           // a film's poster, beside its title
+    in property <string> item-id;
+    in property <string> title;
+    in property <string> channel;
+    in property <string> channel-id;
+    in property <image> poster;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> buffered;        // seconds loaded, from the start
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <bool> loading;
+    in property <string> stage;          // what it's doing before the first frame
+    in property <string> error;
+    in property <bool> ended;
+    in property <float> volume: 1;
+    in property <bool> muted;
+    in property <float> speed: 1;
+    in property <[Chapter]> chapters;
+    in property <string> chapter;
+    in property <string> heat-path;     // the "most replayed" ridge, as path commands on a 1000×100 box
+    in property <[Choice]> qualities;
+    in property <string> quality;
+    in property <string> quality-label;  // the button's words when they aren't the key ("Auto · 1080p")
+    in property <[Choice]> subtitles;
+    in property <string> subtitle;       // the chosen track's key, "" = off
+    in property <string> sleep;          // "", "end", "23 min"
+    in property <[Video]> queue;
+    in property <string> next-title;
+    in property <float> resume-at;
+    in property <bool> controls-shown: true;
+    in property <bool> cursor-shown: true;     // the pointer, over the picture
+    in-out property <bool> pointer-in;         // the pointer is over the picture
+    in-out property <bool> over-controls;      // …on its controls: they stay up
+
+    // the light around the picture: two layers that cross over as the scene changes
+    in property <bool> ambient: true;
+    in property <image> glow-a;
+    in property <image> glow-b;
+    in property <bool> glow-b-on;
+
+    // the line over the theatre
+    in property <string> clock;                // "21:14"
+    in property <string> ends-at;              // "21:36", "" for live or unknown
+    in property <string> time-left;            // "7 min left"
+
+    // the notes beside the picture
+    in-out property <string> tab: "about";  // about | chapters | comments | queue
+    in property <styled-text> description;
+    in property <string> stats;
+    in property <string> published;
+    in property <[string]> tags;
+    in property <image> channel-avatar;
+    in property <string> channel-note;
+    in property <bool> subscribed;
+    in property <bool> sub-busy;
+    in property <bool> saved;
+    in property <bool> meta-loading;
+    in property <[Comment]> comments;
+    in property <string> comments-note;
+    in property <string> comments-sort: "top";
+    in property <bool> comments-loading;
+    in property <bool> comments-more;
+    in property <bool> comments-off;
+    // the videos YouTube shows beside this one, under Up next
+    in property <[Video]> related;
+    in property <bool> related-loading;
+    in property <bool> related-more;
+    in property <string> related-note;   // why there are none ("Couldn't load…")
+    in property <bool> autoplay;         // nothing lined up: the first related plays next
+
+    // where the picture is shown, so the host draws it at that size
+    in-out property <length> view-width;
+    in-out property <length> view-height;
+
+    callback toggle-pause();
+    callback seek(float);
+    callback seek-by(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback set-speed(float);
+    callback pick-quality(string);
+    callback pick-subtitle(string);
+    callback next();
+    callback close();
+    callback expand();
+    callback minimize();
+    callback toggle-fullscreen();
+    callback set-sleep(string);          // "15", "30", "60", "end", "off"
+    callback step-chapter(int);
+    callback retry();
+    callback sort-comments(string);
+    callback more-comments();
+    callback toggle-replies(string);
+    callback link(string);               // a link in the notes (a time, a video, the web)
+    callback copy-link();
+    callback open-on-web();
+    callback toggle-subscribe();
+    callback toggle-save();
+    callback play-queued(int);
+    callback unqueue(int);
+    callback play-related(int);
+    callback queue-related(int);
+    callback more-related();
+    callback retry-related();
+    callback set-autoplay(bool);
+    callback poke();                     // a key: the controls come up
+    callback pointer-moved(length, length);  // the pointer over the picture, in the window
+    callback take-keys();                // the player's keys go to the player
+    callback set-ambient(bool);
+}
+
+// ── the anime ────────────────────────────────────────────────────────────────
+
+// A title, wherever it's listed. The numbers say where you are with it, for the
+// tape of its episodes.
+export struct Show {
+    id: int,                // AniList id
+    title: string,
+    native: string,
+    cover: image,
+    cover-url: string,
+    kicker: string,         // what it is, short: "TV · Fall 2026", "Sequel", "Episode 11 of 25"
+    line: string,           // the line a page adds: "3 to watch · 1 h 12 min", "Starts 10 January"
+    note: string,           // a third, quieter line: the studio, the genres
+    status: string,         // your list's status (CURRENT, PLANNING, …), "" when it isn't on it
+    shelf: string,          // the same in words: "Watching"
+    watched: int,           // episodes you've seen
+    aired: int,             // episodes out
+    total: int,             // episodes in all, 0 when nobody knows yet
+    next-n: int,            // the episode you'd play next, 0 when there's none to play
+    resume: float,          // how far into that one you got, 0..1
+    left: int,              // episodes out that you haven't seen
+    airing: string,         // the next airing: "Ep 12 · Fri 21:30", "" when none
+    soon: bool,             // it airs within a day
+    score: string,          // your score as you write it ("86", "8.5"), "" when none
+    mean: string,           // AniList's average: "74%"
+    saved: bool,
+    banner: image,          // the wide picture, where a page shows it
+    banner-url: string,
+    desc: string,           // the first lines of its story, where a page shows them
+    season: string,         // WINTER | SPRING | SUMMER | FALL, "" when unknown
+    when: string,           // "Spring 2019", "2019"
+    genres: string,         // "Comedy · Drama · Romance"
+}
+
+// A row of titles under a heading (a genre, say).
+export struct ShowRow {
+    key: string,
+    title: string,
+    note: string,
+    items: [Show],
+}
+
+// One episode of a title.
+export struct Episode {
+    n: int,
+    title: string,          // "" when there's none, or it's past where you are and veiled
+    still: image,           // a still of its own, when there is one
+    still-url: string,
+    when: string,           // "Airs Fri 21:30", "Aired 3 Oct"
+    watched: bool,
+    next: bool,             // the one you'd play next
+    progress: float,        // how far in, 0..1
+    aired: bool,
+    playable: bool,         // a source has it
+    veiled: bool,           // it has a title you haven't been shown
+    playing: bool,          // on screen now
+}
+
+// An episode airing, in the week's programme.
+export struct Airing {
+    show: int,
+    title: string,
+    cover: image,
+    cover-url: string,
+    time: string,           // "21:30"
+    episode: int,
+    total: int,
+    mine: bool,             // on your list
+    out: bool,              // it has aired
+    shelf: string,          // "Watching", "Planning", "" when it isn't yours
+    at: float,              // when in its day, 0 at midnight to 1 at the next
+    left: string,           // "in 3 hours", for what airs later today; "" otherwise
+}
+
+// A part of a day in the week's programme: night, morning, afternoon, evening.
+export struct DayPart {
+    key: string,            // night | morning | afternoon | evening
+    label: string,          // "Morning"
+    hours: string,          // "06:00 – 12:00"
+    items: [Airing],
+    mine: int,
+    now: bool,              // today, and we're in it
+    now-at: int,            // how many of its airings are out: where the line for now goes
+    now-time: string,       // "14:22"
+}
+
+export struct AirDay {
+    label: string,          // "Today", "Saturday"
+    date: string,           // "12 December"
+    short: string,          // where there's little room: "Today", "Sat"
+    short-date: string,     // "12 Dec"
+    today: bool,
+    items: [Airing],
+    mine: int,              // how many of them are yours
+    parts: [DayPart],       // the same airings, by the part of the day
+    now: float,             // today: how far through it we are, 0..1; -1 other days
+}
+
+// Someone in a title's cast: the character and the Japanese voice.
+export struct Cast {
+    id: int,                // the character's AniList id
+    voice-id: int,          // the voice's, 0 when there's none
+    name: string,
+    role: string,           // "Main", "Supporting"
+    face: image,
+    face-url: string,
+    voice: string,
+    voice-face: image,
+    voice-face-url: string,
+}
+
+// Someone on a page: a character, a voice, a member of staff, a studio, a user.
+export struct Face {
+    id: int,
+    kind: string,           // character | staff | studio | user
+    name: string,
+    native: string,
+    image: image,
+    image-url: string,
+    line: string,           // "Main role", "Voice actor", "Spring 2019"
+    note: string,
+}
+
+// One part of a whole: a bar in a list, or a stretch of a divided strip.
+export struct Share {
+    key: string,
+    label: string,
+    value: string,          // what's shown beside it: "265", "58%"
+    share: float,           // of the largest (bars) or of the whole (strips), 0..1
+    tone: int,              // which ink a strip draws it in, 0 strongest
+}
+
+// A title a character is in, with the voice they had there.
+export struct Appearance {
+    show: Show,
+    year: string,
+    season: string,         // the big word over the line: "Spring", or the year when there's no season
+    after: string,          // the small one beside it: the year, or what it is ("Film")
+    role: string,           // "Main role", "Supporting"
+    main: bool,
+    voice: Face,            // in the language chosen; id 0 when none
+}
+
+// A part someone played: the character, and the title it was in.
+export struct Role {
+    character: Face,
+    show: Show,
+    role: string,           // "Main role", "Supporting", or the staff job
+    main: bool,
+}
+
+// A year of someone's work, or of a studio's.
+export struct RoleYear {
+    year: string,
+    note: string,           // "3 roles · 1 main"
+    roles: [Role],
+}
+
+export struct ShowYear {
+    year: string,
+    note: string,
+    items: [Show],
+}
+
+// One of the browse page's filters: a drawer in the column, with what's chosen.
+export struct Drawer {
+    key: string,
+    label: string,
+    value: string,          // what's chosen, in words: "Romance, Drama", "Any"
+    set: bool,              // something is chosen in it
+}
+
+// A choice inside a drawer, on or off.
+export struct Pick {
+    key: string,
+    label: string,
+    note: string,
+    on: bool,
+    group: string,          // a heading it sits under ("Theme · Romance"), "" none
+}
+
+export global Anime {
+    // the account
+    in property <bool> connected: true;  // AniList is linked
+    in property <string> viewer;
+    in property <image> viewer-face;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> refreshing;
+    in property <int> ready-count;       // titles with an episode to play
+    in property <int> today-count;       // your titles airing today
+    callback refresh();
+    callback open(int);                  // a title's page
+    callback play-next(int);             // a title's next episode
+    callback bump(int, int);             // a title, and one more or one less watched
+    callback plan(int);                  // put a title on your plan
+    callback start(int);                 // from your plan to watching: play episode 1
+    callback connect();                  // link AniList (on the web)
+
+    // home: a few titles in the big picture, then rows
+    in property <[Show]> featured;
+    in-out property <int> feature-at;
+    in property <[Show]> going;          // continue watching: an episode out for you
+    in property <[Show]> stalled;        // on Watching, untouched for a month or more
+    in property <[Show]> airing-soon;    // yours, airing in the next days
+    in property <[Show]> planned;
+    in property <[Show]> top-season;     // the season's ten most popular
+    in property <[Show]> sequels;        // the next part of something you finished
+    in property <bool> sequels-loading;
+    in property <[ShowRow]> genre-rows;  // the kinds you watch most, minus what's on your list
+    callback play-episode(int, int);     // a title, and an episode of it
+
+    // the sidebar: what you're watching
+    in property <[Show]> side;
+
+    // this week
+    in property <[AirDay]> week;
+    in property <bool> week-mine;        // only your titles
+    in property <int> week-all;
+    in property <int> week-yours;
+    in property <bool> week-loading;
+    in property <string> week-error;
+    in-out property <int> week-day;      // which of the seven is open
+    in property <Airing> week-next;      // the next of yours to air; show 0 when none
+    in property <string> week-next-day;  // "today", "tomorrow", "Friday"
+    in property <int> week-next-on;      // which of the seven it's on
+    callback set-week-mine(bool);
+
+    // the season
+    in property <string> now-season: "WINTER";   // the one we're in, for its icon
+    in property <string> season-label;   // "Winter 2027"
+    in property <bool> season-now;
+    in property <[Show]> season;
+    in property <[Show]> leftovers;
+    in property <string> season-format: "all";
+    in property <string> season-sort: "popular";
+    in property <bool> season-loading;
+    in property <string> season-error;
+    callback step-season(int);
+    callback set-season-format(string);
+    callback set-season-sort(string);
+
+    // your list
+    in property <string> shelf: "CURRENT";
+    in property <[Choice]> shelves;
+    in property <[Show]> shelf-items;
+    in property <string> list-sort: "recent";
+    in property <string> list-view: "posters";
+    in-out property <string> list-filter;
+    in property <[Stat]> ledger;
+    in property <[WeekDay]> scores;      // how your scores spread, 1 to 10
+    in property <string> scores-note;
+    callback set-shelf(string);
+    callback set-list-sort(string);
+    callback set-list-view(string);
+    callback set-list-filter(string);
+    // genres to narrow the shelf by, and where else on the list there are some
+    in property <[Pick]> list-genres;    // note: how many would be left with it
+    in property <string> list-genre-words: "Genres";
+    in property <bool> list-narrowed;    // words or genres are on
+    in property <string> list-count;     // "5 of 31 on Watching"
+    in property <[Choice]> list-elsewhere;   // key: a shelf; note: how many there
+    in-out property <int> focus-list-find;
+    callback pick-list-genre(string);
+    callback clear-list-filters();
+
+    // the search box in the bar (it searches on the Browse page), and genres
+    in-out property <string> query;
+    in property <[Show]> trending;
+    callback search(string);
+    callback pick-genre(string);
+    in-out property <int> focus-search;
+}
+
+// A title's own page.
+export global TitleView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <Show> show;
+    in property <image> banner;
+    in property <image> cover;
+    in property <string> kicker;         // "TV · Fall 2026 · KONAMI animation"
+    in property <styled-text> description;
+    in property <[Stat]> facts;
+    in property <[string]> genres;
+    in property <[string]> tags;
+    in property <bool> saved;
+    in property <string> web;            // its AniList page
+    callback toggle-save();
+    in property <bool> favourite;        // among your favourites on AniList
+    in property <bool> fav-known;        // the full record said so (a list's copy doesn't)
+    in property <bool> fav-busy;
+    callback toggle-favourite();
+
+    // your record of it
+    in property <bool> signed-in: true;
+    in property <bool> on-list;
+    in property <string> status;
+    in property <[Choice]> statuses;
+    in property <int> score-cells: 10;   // how many marks the score has
+    in property <int> score-at;          // how many are lit
+    in property <string> score-text;     // "86", "8.5", "—"
+    in property <string> dates;          // "Started 4 Mar · finished 5 Mar 2026"
+    in property <bool> busy;
+    callback set-status(string);
+    callback step(int);
+    callback set-score(int);
+    callback remove();
+
+    // the episodes
+    in property <[Episode]> episodes;
+    in property <bool> episodes-loading;
+    in property <string> episodes-note;
+    in property <[Choice]> pages;        // fifty at a time, for long ones
+    in property <string> page;
+    in property <bool> spoilers;         // titles past where you are are shown
+    in property <string> audio: "sub";
+    callback play(int);
+    callback set-page(string);
+    callback toggle-spoilers();
+    callback set-audio(string);
+
+    // more about it
+    in property <[Choice]> studios;      // key: the studio's id
+    in property <[Cast]> cast;
+    in property <[Show]> related;
+    in property <[Show]> recommended;
+
+    // the page's parts, as the big picture shows them
+    in-out property <string> section: "episodes";   // episodes | more | about
+    in property <string> meta;           // "2011 · TV · 13 episodes · 24 min"
+    in property <string> desc;           // the story's first paragraph, plain
+    in property <string> status-label;   // "Watching", for the list button
+}
+
+// The anime side of the player: the show around the episode on screen.
+export global Watching {
+    in property <int> show;
+    in property <string> show-title;
+    in property <image> cover;
+    in property <string> line;            // "Episode 8 of 13 · ufotable"
+    in property <[Episode]> episodes;
+    in property <bool> episodes-loading;
+    in property <[Choice]> audios;        // the languages a source has it in
+    in property <string> audio;
+    in property <string> skip;            // "Skip the opening", "Skip the ending", ""
+    in property <float> skip-progress;    // how far through the opening or ending, 0..1
+    in property <string> skip-note;       // "Opening · 1:12 left"
+    in property <int> next-in;            // seconds until the next episode starts, 0 = none
+    in property <string> next-label;      // "Episode 9"
+    in property <string> next-title;
+    in property <image> next-still;
+    callback set-audio(string);
+    callback skip-now();
+    callback play(int);
+    callback open-show();
+    callback next-now();
+    callback stay();                      // not the next one yet
+}
+
+// ── settings ─────────────────────────────────────────────────────────────────
+//
+// What the Settings page shows and changes. Speed and volume are the player's
+// own (Player.speed, Player.volume); hiding watched videos is the Latest page's
+// (Videos.hide-watched); the colours are Theme.choice. Everything else is here.
+
+export global Prefs {
+    // the section open in the middle: appearance | playback | subtitles | videos
+    // | anime | keys | about
+    in-out property <string> section: "appearance";
+    callback open(string);
+
+    // appearance
+    in property <bool> still;            // nothing moves (the backend's `fast_mode`)
+    callback set-theme(string);          // auto | light | dark
+    callback set-still(bool);
+
+    // playback
+    in property <int> quality: 1080;     // the tallest picture a video starts at
+    in property <bool> private;          // nothing you play is recorded
+    in property <bool> private-forced;   // TUBCAL_PRIVATE=1 is set for this run
+    callback set-quality(int);
+    callback set-private(bool);
+
+    // subtitles: the `subtitle_style` every player shares
+    in-out property <float> sub-size: 1;         // × the base size
+    in property <string> sub-font: "sans";       // sans | serif | mono | system
+    in property <int> sub-weight: 600;           // 400 | 600 | 800
+    in property <color> sub-color: #ffffff;
+    in property <string> sub-color-key: "#ffffff";
+    in property <bool> sub-color-own;            // a colour that isn't one of the six
+    in property <string> sub-edge: "outline";    // none | shadow | outline
+    in-out property <float> sub-bg: 0;          // the backdrop's opacity, 0..1
+    in-out property <float> sub-position: 6;     // % of the picture under the last line
+    in property <string> sub-lang;
+    in property <string> sub-lang-label: "Whatever the source picks";
+    in property <[Choice]> sub-langs;
+    in property <bool> sub-show: true;           // on when an episode starts
+    in property <bool> sub-default: true;        // nothing changed from the defaults
+    in-out property <bool> sub-night;            // the preview's picture is a night one
+    in property <string> mono-font: "monospace";
+    callback set-sub(string, string);            // a field, and its value as text
+    callback reset-sub();
+
+    // videos
+    in property <bool> alerts-here;      // live alerts reach this desktop
+    in property <bool> alerts: true;
+    in property <bool> quiet;            // quiet hours are set
+    in property <int> quiet-from: 22;
+    in property <int> quiet-to: 7;
+    callback set-alerts(bool);
+    callback set-quiet(bool, int, int);
+
+    // anime
+    in property <string> audio: "sub";   // sub | dub
+    in property <bool> auto-skip;
+    in property <string> anime-quality: "auto";  // auto | a height ("1080")
+    callback set-audio(string);
+    callback set-auto-skip(bool);
+    callback set-anime-quality(string);
+    // AniList: "" not asked yet | linked | ready (a client, not linked) | setup
+    // (no client yet) | waiting (for the browser)
+    in property <string> anilist;
+    in property <string> anilist-error;
+    in property <string> redirect;       // where AniList sends you back to
+    in-out property <string> client-id;
+    in-out property <string> client-secret;
+    in property <bool> anilist-busy;
+    callback link-anilist();
+    callback cancel-link();
+    callback unlink-anilist();
+    callback new-client();
+    callback open-developer();
+    callback copy-redirect();
+
+    // about
+    in property <string> version;
+    in property <string> server;         // embedded backend
+    in property <string> server-note;    // "Running · started by this app"
+    in property <string> data-file;
+    in property <string> data-note;      // "48 MB · 1,204 watched · 31 saved"
+    in property <string> state-dir;
+    in property <string> cache-dir;
+    in property <string> cache-note;
+    in property <bool> can-update;       // a copy from a release, which updates itself
+    in property <bool> updates: true;
+    in property <string> update-note;
+    in property <bool> update-busy;
+    callback set-updates(bool);
+    callback check-updates();
+    callback open-folder(string);        // data | state | cache
+    callback read(string);               // licence | notices
+    in property <string> reading-title;
+    in property <string> reading;        // the text open in the reader, "" = none
+    callback close-reading();
+}
+
+// ── the anime's other pages ──────────────────────────────────────────────────
+
+// A studio as the browse page lists it: its name and a few of its covers.
+export struct Studio {
+    id: int,
+    name: string,
+    line: string,
+    works: [Show],          // a few of its best known
+}
+
+// Browse: every title on AniList, narrowed by the drawers in the column; or
+// characters, people and studios.
+export global Browse {
+    in-out property <string> kind: "titles";   // titles | characters | staff | studios
+    in property <[Drawer]> drawers;
+    in-out property <string> drawer: "genres";  // the one that's open
+    in property <[Pick]> picks;          // the open drawer's choices
+    in-out property <string> tag-filter; // typed into the tags drawer
+    in property <[Pick]> chosen-tags;
+    in property <int> year-from;
+    in property <int> year-to;
+    in property <string> years-note;     // "Any year", "2015 to 2026"
+    in property <bool> hide-obscure: true;
+    in property <bool> signed-in: true;
+    in property <[Choice]> sentence;     // what's chosen, as words; key = what to take off
+    in property <bool> anything;         // something is chosen
+    in property <[Choice]> presets;
+    in property <string> sort: "popular";
+    in property <[Choice]> sorts;
+    in property <string> view: "covers"; // covers | cards
+    in property <[Show]> results;
+    in property <bool> loading;
+    in property <bool> loading-more;
+    in property <bool> more;
+    in property <string> error;
+    in property <string> count-note;
+    // characters, people and studios
+    in property <[Face]> faces;
+    in property <[Face]> born-today;
+    in property <string> faces-title;
+    in property <[Studio]> studios;
+    callback set-kind(string);
+    callback open-drawer(string);
+    callback pick(string, string);       // a drawer, and one of its choices
+    callback set-tag-filter(string);
+    callback step-year(string, int);     // "from" | "to", by
+    callback set-hide-obscure(bool);
+    callback take-off(string);
+    callback clear();
+    callback preset(string);
+    callback set-sort(string);
+    callback set-view(string);
+    callback more-results();
+    callback open-face(string, int);     // kind, id
+}
+
+// A character's page.
+export global CharacterView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> native;
+    in property <image> image;
+    in property <string> native-tall;    // the native name a character a line, to hang down beside the picture
+    in property <string> aliases;        // "also called …"
+    in property <string> hidden-aliases; // the names that give the story away
+    in property <[Stat]> vitals;
+    in property <styled-text> bio;
+    in property <bool> bio-empty;
+    in property <bool> has-spoilers;
+    in property <bool> spoilers;         // shown
+    in property <string> loved;          // "10,775 people love them"
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    in property <color> tint: transparent;   // the colour of the title they're best known from
+    in property <string> known-for;
+    in property <int> known-for-id;
+    in property <[Appearance]> appearances;
+    in property <[Choice]> languages;
+    in property <string> language: "Japanese";
+    in property <string> seen-note;      // "You've seen 4 of the 6"
+    in property <[Face]> voices;         // everyone who has voiced them; line: the language
+    callback toggle-spoilers();
+    callback set-language(string);
+    callback toggle-save();
+    callback toggle-favourite();
+    callback link(string);
+}
+
+// A voice actor's page, or anyone else on a title's staff.
+export global PersonView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> native;
+    in property <image> image;
+    in property <string> kicker;         // "VOICE ACTOR · JAPANESE"
+    in property <string> facts;          // "Born 13 October 1993 · Tokyo, Japan"
+    in property <[Stat]> figures;
+    in property <[Stat]> vitals;
+    in property <styled-text> bio;
+    in property <bool> bio-empty;
+    in property <string> loved;
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    in property <string> filter: "all";  // all | main | seen
+    in property <[Choice]> filters;
+    in property <[RoleYear]> years;
+    in property <[Role]> credits;        // their other work: songs, direction, …
+    in property <bool> has-roles;
+    callback set-filter(string);
+    callback toggle-save();
+    callback toggle-favourite();
+    callback link(string);
+}
+
+// A studio's page.
+export global StudioView {
+    in property <int> id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> kicker;         // "ANIMATION STUDIO"
+    in property <image> backdrop;
+    in property <string> backdrop-title;
+    in property <[Stat]> figures;
+    in property <string> yours;          // "You've seen 23 of theirs and scored them 78 on average"
+    in property <[Show]> known-for;
+    in property <[Share]> genres;
+    in property <string> sort: "newest"; // newest | popular | score
+    in property <bool> main-only: true;
+    in property <[ShowYear]> years;      // by year, newest first
+    in property <[Show]> works;          // the other sorts, ranked
+    in property <bool> more;
+    in property <bool> loading-more;
+    in property <string> works-error;
+    in property <bool> favourite;
+    in property <bool> fav-busy;
+    in property <bool> saved;
+    in property <string> web;
+    callback set-sort(string);
+    callback set-main-only(bool);
+    callback more-works();
+    callback retry();
+    callback toggle-save();
+    callback toggle-favourite();
+}
+
+// ── the Social tab ───────────────────────────────────────────────────────────
+
+// Someone on AniList, as the Social tab shows them.
+export struct Person {
+    id: int,
+    name: string,
+    avatar: image,
+    avatar-url: string,
+    tint: color,            // their profile colour, muted; transparent when they have none
+    line: string,           // "214 titles · 41 days · 74 on average"
+    follows-you: bool,
+    following: bool,        // you follow them
+    me: bool,
+}
+
+// A post in a stream: something someone wrote, or a step on their list.
+export struct Post {
+    id: int,
+    kind: string,           // text | list | message
+    who: Person,
+    to: string,             // a message: whose profile it was left on
+    when: string,           // "3h"
+    stamp: string,          // "3 hours ago"
+    day: string,            // over the first post of a day: "Today", "Yesterday"; "" for the rest
+    body: styled-text,
+    cut: bool,              // there's more than the stream shows
+    picture: image,
+    picture-url: string,
+    pictures: int,          // how many it has
+    action: string,         // a list step: "Watched episode 10 of", "Completed"
+    show-id: int,
+    show-title: string,
+    cover: image,
+    cover-url: string,
+    likes: int,
+    liked: bool,
+    replies: int,
+    open: bool,             // it's the one in the reader
+    mine: bool,
+}
+
+// A reply to a post, or a comment in a forum thread.
+export struct Reply {
+    id: int,
+    who: Person,
+    when: string,
+    stamp: string,
+    body: styled-text,
+    picture: image,
+    picture-url: string,
+    likes: int,
+    liked: bool,
+    depth: int,             // how far into a thread's replies it sits, 0 at the top
+    op: bool,               // by whoever started it
+    mine: bool,
+    to: string,             // a nested comment: whose it answers
+}
+
+// A forum thread in the list.
+export struct Topic {
+    id: int,
+    title: string,
+    snippet: string,
+    who: Person,
+    last: string,           // "Kai replied 3h ago"
+    started: string,        // "3 years ago"
+    category: string,       // "Anime · Releases"
+    show-id: int,
+    show-title: string,
+    cover: image,
+    cover-url: string,
+    replies: string,        // "16K"
+    views: string,
+    likes: int,
+    liked: bool,
+    sticky: bool,
+    locked: bool,
+    spoiler: bool,
+    followed: bool,
+    open: bool,
+    day: string,            // over the first thread of a day, newest first: "Today"
+}
+
+// Something in your inbox.
+export struct Note {
+    id: int,
+    group: string,          // airing | activity | forum | follows | media
+    who: Person,            // who did it; no name for the site's own notes
+    text: string,           // what happened: "liked your post.", or the whole sentence when no one did it
+    subject: string,        // the thread's title, the show's
+    cover: image,
+    cover-url: string,
+    when: string,
+    day: string,
+    fresh: bool,            // it came since you last looked
+}
+
+// A draft as it will read once posted: AniList's own render of it when that's
+// in, a close guess made here until then.
+export struct Preview {
+    body: styled-text,
+    shown: bool,            // there's something written
+    anilist: bool,          // AniList's own render of exactly these words
+    note: string,           // which of the two it is, in words
+    pictures: [image],
+    spoilers: bool,         // it hides a part that gives the story away
+    showing: bool,          // and that part is shown here
+}
+
+export global Social {
+    in property <bool> connected: true;
+    in property <string> view: "circle";      // circle | everyone | forum | inbox | people
+    in property <Person> me;
+    in property <string> me-line;              // "Follows 12 · 30 followers"
+    in property <int> unread;                  // notes AniList hasn't shown you yet
+    in property <[Person]> circle;             // some of the people you follow, for the rail
+    in property <int> circle-count;
+    // a stream of posts
+    in property <string> kind;                 // "" everything | text | list
+    in property <[Choice]> kinds;
+    in property <[Post]> posts;
+    in property <bool> loading;
+    in property <bool> loading-more;
+    in property <bool> has-more;
+    in property <string> error;
+    in property <bool> sending;
+    in-out property <string> status-draft;    // a post being written for your followers
+    in-out property <string> draft;           // a reply being written in the reader
+    in property <Preview> status-preview;
+    in property <Preview> draft-preview;
+    // the forum
+    in property <[Choice]> categories;
+    in property <string> category: "all";
+    in property <[Choice]> sorts;
+    in property <string> sort: "active";
+    in property <string> forum-note;          // what the category is for
+    in property <[Topic]> topics;
+    // the inbox
+    in property <[Choice]> groups;
+    in property <string> group: "all";
+    in property <[Note]> notes;
+    in property <string> inbox-note;          // "2 came since you last looked"
+    // people
+    in property <string> side: "following";   // following | followers
+    in property <[Person]> people;
+    in property <string> people-note;
+    // the reader beside the list
+    in property <string> reading;             // "" | post | topic
+    in property <Post> post;
+    in property <[image]> pictures;           // the open post's, all of them
+    in property <[string]> picture-urls;
+    in property <Topic> topic;
+    in property <styled-text> topic-body;
+    in property <bool> topic-spoilers;        // its spoilers are hidden
+    in property <[image]> topic-pictures;
+    in property <[Reply]> replies;
+    in property <bool> replies-loading;
+    in property <bool> replies-more;
+    in property <string> replies-note;        // "42 replies" / "Nobody has answered yet"
+    in property <string> reader-error;
+    in property <string> replying-to;         // "Kai": a forum comment you're answering
+    callback set-view(string);
+    callback set-kind(string);
+    callback more();
+    callback refresh();
+    callback post-status(string);
+    callback preview-edited(string, string);     // which box ("status" | "reply"), its words
+    callback preview-link(string, string);       // which box, the link pressed in its preview
+    callback open-post(int);
+    callback open-topic(int);
+    callback close-reader();
+    callback like-post(int);
+    callback like-reply(int);
+    callback like-topic();
+    callback follow-topic();
+    callback reply(string);
+    callback reply-to(int);
+    callback cancel-reply-to();
+    callback more-replies();
+    callback set-category(string);
+    callback set-sort(string);
+    callback search-forum(string);
+    callback set-group(string);
+    callback open-note(int);
+    callback set-side(string);
+    callback follow(int);
+    callback open-person(string);
+    callback link(string);
+    callback show-spoilers();
+    callback open-picture(string);
+}
+
+// ── someone's profile ────────────────────────────────────────────────────────
+
+// A title on someone's list, as their profile's register shows it.
+// A bio, block by block, as anilist.co draws it.
+export struct BioBlock {
+    kind: string,           // text | head | code | picture | card | video | rule | secret
+    text: styled-text,      // text, head
+    plain: string,          // code: the line; card: the title
+    level: int,             // head: 1–6
+    center: bool,
+    marker: string,         // an item of a list: "1." or "•"; a secret: "fold" or ""
+    picture: image,         // picture; card: the cover
+    picture-url: string,
+    width: length,          // picture: as written (0: its own)
+    share: float,           // ... or a share of the column (0: none)
+    show-id: int,           // card; secret: its number
+    line: string,           // card: "TV · Finished · Spring 2015 · 80%"
+}
+
+// A run of blocks, in a quote's box or not, and perhaps with a picture
+// standing to one side of them.
+export struct BioPart {
+    quote: bool,
+    blocks: [BioBlock],
+    side: string,           // "" | left | right
+    picture: image,
+    picture-url: string,
+    width: length,          // as written (0: its own)
+}
+
+export struct ListRow {
+    id: int,
+    title: string,
+    native: string,
+    cover: image,
+    cover-url: string,
+    what: string,           // "TV · 2024 · 12 episodes"
+    progress: string,       // "11 / 12", "4", "" on a plan
+    share: float,           // how far through, 0..1; -1 when nobody knows how long it is
+    score: string,          // their score in their own format, "" none
+    score-share: float,     // the same out of 100, 0..1
+    when: string,           // "3 days ago", "Finished 4 Mar"
+    note: string,           // the note they left on it, when it's public
+    repeat: int,            // how many times they've watched it again
+    yours: string,          // "Yours too · Completed · 85"; "" when it isn't on your list
+    airing: bool,
+}
+
+// A review someone wrote.
+export struct ReviewRow {
+    id: int,
+    show-id: int,
+    show: string,
+    cover: image,
+    cover-url: string,
+    summary: string,
+    score: string,          // "85"
+    liked: string,          // "12 of 15 found it helpful"
+    when: string,
+    url: string,            // on AniList
+}
+
+// Something someone said in a forum thread.
+export struct Remark {
+    id: int,
+    text: string,
+    thread-id: int,
+    thread: string,
+    when: string,
+    likes: int,
+    spoiler: bool,
+}
+
+// A title two people scored apart, each score out of 100.
+export struct Apart {
+    show: Show,
+    mine: int,
+    theirs: int,
+}
+
+// Someone's AniList profile (yours, from the face in the bar), in parts:
+// overview | list | activity | follows | favourites | numbers | writing | you
+export global ProfileView {
+    in property <string> name;
+    in property <int> user-id;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> me;
+    in property <image> avatar;
+    in property <image> banner;
+    in property <color> tint: transparent;
+    in property <string> since;          // "On AniList since January 2026"
+    in property <string> once;           // "Once called steper"
+    in property <[BioPart]> bio;
+    in property <bool> about-empty;
+    in property <string> follows;        // "1 follower · follows 0"
+    in property <[Stat]> figures;
+    in property <string> spread;         // "Scores spread 16 points either side of 72"
+    in property <[Share]> genres;
+    in property <[Share]> formats;
+    in property <[Share]> shelves;
+    in property <[Show]> favourites;
+    in property <[Face]> characters;
+    in property <[Face]> people;
+    in property <[Face]> studios;
+    in property <[WeekDay]> months;      // titles finished each month this year
+    in property <string> months-note;
+    in property <[WeekDay]> years;       // titles finished each year
+    in property <string> years-note;
+    in property <[Show]> watching;
+    in property <string> web;
+    callback open-face(string, int);
+    callback link(string);
+
+    // the parts, and the one open
+    in property <[Choice]> sections;     // note: a count, where there is one
+    in property <string> section: "overview";
+    callback set-section(string);
+
+    // you and them
+    in property <bool> can-follow;       // you're signed in, and it isn't you
+    in property <bool> following;
+    in property <bool> follows-you;
+    in property <bool> follow-busy;
+    callback follow();
+
+    // what they did lately, for the overview
+    in property <[Post]> lately;
+
+    // their list
+    in property <[Choice]> list-shelves; // key: a status, or "custom:<name>"
+    in property <string> list-shelf;
+    in property <[Choice]> list-sorts;
+    in property <string> list-sort: "recent";
+    in-out property <string> list-filter;
+    in property <[ListRow]> rows;
+    in property <int> rows-more;         // how many more there are past those shown
+    in property <string> list-note;      // "27 titles · 312 episodes · 74 on average"
+    in property <bool> list-loading;
+    in property <string> list-error;
+    callback set-list-shelf(string);
+    callback set-list-sort(string);
+    callback set-list-filter(string);
+    callback more-rows();
+    in property <[Pick]> list-genres;
+    in property <string> list-genre-words: "Genres";
+    in property <bool> list-narrowed;
+    in property <string> list-count;
+    in property <[Choice]> list-elsewhere;
+    callback pick-list-genre(string);
+    callback clear-list-filters();
+
+    // what they've been doing
+    in property <[Choice]> kinds;
+    in property <string> kind;
+    in property <[Post]> posts;
+    in property <bool> posts-loading;
+    in property <bool> posts-more;
+    in property <string> posts-error;
+    callback set-kind(string);
+    callback more-posts();
+    callback open-post(int);
+
+    // who they follow, and who follows them
+    in property <string> side: "following";   // following | followers
+    in property <int> following-count;
+    in property <int> followers-count;
+    in property <[Person]> circle;
+    in property <bool> circle-loading;
+    in property <bool> circle-more;
+    in property <string> circle-error;
+    callback set-side(string);
+    callback more-circle();
+    callback follow-person(int);
+    callback open-person(string);
+
+    // in numbers
+    in property <bool> numbers-loading;
+    in property <string> numbers-error;
+    in property <bool> numbers-empty;    // AniList has none for them
+    in property <[WeekDay]> scores;      // how many titles at each score
+    in property <string> scores-note;
+    in property <[Share]> lengths;
+    in property <[WeekDay]> release-years;
+    in property <string> release-note;
+    in property <[Share]> countries;
+    in property <[Share]> tags;
+    in property <[Share]> top-studios;   // key: the studio's id
+    in property <[Face]> voices;
+    in property <[Face]> staff;
+
+    // reviews and the forum
+    in property <bool> writing-loading;
+    in property <string> writing-error;
+    in property <[ReviewRow]> reviews;
+    in property <int> reviews-total;
+    in property <[Topic]> threads;
+    in property <int> threads-total;
+    in property <[Remark]> remarks;
+    in property <int> remarks-total;
+    callback open-thread(int);
+
+    // how your list and theirs line up
+    in property <bool> compare-loading;
+    in property <string> compare-error;
+    in property <string> affinity;       // "72%", "—"
+    in property <string> affinity-words; // "Close", "Far apart"
+    in property <float> affinity-share;  // -1..1 as the dial reads it
+    in property <[Stat]> compare-figures;
+    in property <[string]> shared-genres;
+    in property <[Show]> both-loved;
+    in property <[Apart]> apart;
+    in property <[Show]> their-picks;
+    in property <[Show]> my-picks;
+}
+
+// ── saved ────────────────────────────────────────────────────────────────────
+
+// A line of Saved's index: a heading over a stretch of time, or one kept thing.
+// Every line's top is worked out by the host, so the lamp can glide to it.
+export struct SavedLine {
+    head: bool,
+    label: string,          // a heading's words: "This week"
+    count: string,          // how many under it
+    id: string,
+    title: string,
+    sub: string,            // "Video · Lofi Girl"
+    shape: string,          // wide | poster | round | letter
+    letter: string,         // the mark when there's no picture
+    thumb: image,
+    thumb-url: string,
+    done: bool,
+    noted: bool,
+    progress: float,
+    y: length,
+}
+
+// One line of the label beside a kept thing: "Kept" / "Thursday 3 December".
+export struct SavedFact {
+    label: string,
+    value: string,
+}
+
+// The one you're on, as the table shows it.
+export struct SavedEntry {
+    id: string,
+    kind: string,
+    kicker: string,         // "A VIDEO"
+    title: string,
+    native: string,         // the name in its own writing, when that's different
+    source: string,
+    channel-id: string,     // a video's channel, to open its page
+    face: image,
+    face-url: string,
+    picture: image,
+    picture-url: string,
+    shape: string,          // wide | poster | round | letter
+    letter: string,
+    site: string,           // under a letter mark: "news.ycombinator.com"
+    summary: string,
+    quote: string,          // what was said at a moment
+    at: string,             // a moment's time, "12:34"
+    facts: [SavedFact],
+    done: bool,
+    done-when: string,      // "Done on 4 December"
+    progress: float,
+    length: string,
+    open-label: string,     // "Play", "Resume at 4:12", "Open the title"
+    open-icon: string,      // play | open | web | read
+    can-queue: bool,
+    web-label: string,      // "On YouTube"; empty when there's nowhere else to go
+    has-link: bool,         // there's an address to copy
+}
+
+export global Saved {
+    in property <bool> loading;
+    in property <string> error;
+    in property <int> total;
+    in property <int> todo;
+    in property <int> done;
+    in property <string> state: "todo";        // todo | done | all
+    in property <[Choice]> states;
+    in property <[Choice]> families;            // everything | videos | anime | elsewhere
+    in property <string> family;
+    in property <bool> oldest;                  // the oldest kept first
+    in-out property <string> query;
+    in-out property <int> focus-search;         // bump it to put the cursor in the search box
+    in-out property <int> focus-note;           // bump it to put the cursor in the note
+    in property <[SavedLine]> lines;
+    in property <length> list-height;
+    in property <length> at-y;                  // the chosen line's top, in the index
+    in property <bool> by-key;                  // the last move came from the keys
+    in property <bool> has-chosen;
+    in property <SavedEntry> chosen;
+    in property <int> chosen-tick;              // changes with the one you're on
+    in-out property <string> note;              // the note being written
+    in property <string> note-state;            // "" | writing | kept | failed
+    in property <string> place;                 // "4 of 31"
+    in property <string> next-title;
+    in property <string> prev-title;
+    in property <string> empty;                 // nothing | filtered | all-done, or "" when there's a list
+    callback choose(string);
+    callback step(int);
+    callback open();
+    callback open-channel();
+    callback toggle-done();
+    callback remove();
+    callback queue();
+    callback copy-link();
+    callback open-web();
+    callback note-edited(string);
+    callback done-writing();                    // the keys go back to the page
+    callback set-state(string);
+    callback set-family(string);
+    callback toggle-order();
+    callback search(string);
+    callback show-all();
+    callback refresh();
+}
+
+// ── news ─────────────────────────────────────────────────────────────────────
+
+// A feed you read: in the sidebar, in Settings, over its part of the paper.
+export struct NewsFeed {
+    id: string,
+    name: string,
+    seal: string,           // the letter on its seal
+    tint: int,              // which ink the seal is in (0–4)
+    unread: int,
+    site: string,           // "news.ycombinator.com"
+    url: string,
+    note: string,           // "Read 4 minutes ago · 30 stories", or what went wrong
+    bad: bool,              // the last look didn't work
+}
+
+// A story, wherever it's shown.
+export struct NewsStory {
+    id: string,
+    feed: string,
+    source: string,         // its feed's name
+    seal: string,
+    tint: int,
+    title: string,
+    dek: string,            // a few plain sentences
+    site: string,           // where the article lives: "simonwillison.net"
+    when: string,           // "3 hours ago"
+    counts: string,         // "412 points · 233 comments"
+    picture: image,
+    picture-url: string,
+    read: bool,
+    saved: bool,
+    number: int,            // its place in a numbered column, from 1
+}
+
+// One feed's part of the front page.
+export struct NewsSection {
+    feed: string,
+    name: string,
+    seal: string,
+    tint: int,
+    note: string,           // "8 new"
+    pictured: bool,         // a lead with a picture and a column beside it; else numbered columns
+    lead: NewsStory,
+    stories: [NewsStory],
+    more-stories: [NewsStory],   // under a pictured part, in numbered columns
+    more: string,           // "All 30 from Hacker News"
+}
+
+// A line of a list (Latest, a feed's page): a day's heading, or a story.
+export struct NewsLine {
+    head: bool,
+    label: string,
+    count: string,
+    story: NewsStory,
+}
+
+// A piece of the article in the reader.
+export struct NewsBlock {
+    kind: string,           // text | head | quote | code | picture | video | rule
+    text: styled-text,
+    plain: string,          // a heading's words, the code, a picture's caption
+    level: int,
+    picture: image,
+    picture-url: string,
+    video: string,          // a YouTube video's id
+}
+
+export global News {
+    // the masthead
+    in property <string> view: "front";     // front | latest | feed
+    in property <string> nameplate;         // "The Morning Paper"
+    in property <string> date-line;         // "Tuesday 15 December 2026"
+    in property <string> season;            // "Greater snow"
+    in property <string> season-note;       // "Bears start hibernating in their dens"
+    in property <string> state-line;        // "12 new from 3 feeds · read 6 minutes ago"
+    in property <string> trouble;           // "1 feed couldn't be read"
+    in property <string> ear-figure;        // the right ear of the masthead: "12"
+    in property <string> ear-kicker;        // "NEW STORIES"
+    in property <string> ear-note;          // "from 3 feeds"
+    in property <bool> busy;
+    in property <string> busy-note;
+    in property <bool> loaded;
+    in property <bool> no-feeds;
+    in property <[NewsFeed]> feeds;
+    in property <int> unread;
+    // the front page
+    in property <bool> has-lede;
+    in property <NewsStory> lede;
+    in property <[NewsStory]> brief;
+    in property <[NewsSection]> sections;
+    in property <bool> all-read;
+    in property <string> next-look;         // "The next look is at 14:30."
+    // a list
+    in property <[NewsLine]> lines;
+    in property <NewsFeed> feed;            // on a feed's page
+    in property <bool> unread-only;
+    in property <string> list-empty;        // what an empty list says
+    // the keys' place on the page
+    in property <string> cursor;
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-h;
+    in-out property <int> reveal-tick;
+    // the reader
+    in property <NewsStory> story;
+    in property <string> byline;            // "Ana Lima · simonwillison.net"
+    in property <string> reading;           // "6 min read"
+    in property <bool> reader-busy;
+    in property <string> reader-error;
+    in property <string> reader-note;
+    in property <bool> has-picture;
+    in property <image> picture;
+    in property <[NewsBlock]> blocks;
+    in property <string> comments;          // where its discussion is
+    in property <[NewsStory]> rail;         // the stories around it, in the order you came from
+    in property <int> rail-at;
+    in property <string> place;             // "4 of 30"
+    in property <string> next-title;
+    in property <int> text-size: 1;         // 0 smaller · 1 usual · 2 larger
+    in-out property <bool> rail-open;
+    in-out property <bool> at-end;          // the reader is scrolled to the end
+    // Settings → News
+    in property <string> add-state;         // "" | adding | done | failed
+    in property <string> add-note;
+    in-out property <string> add-text;
+    in property <int> focus-add;            // bump it: the cursor goes in the address box
+    in property <[Choice]> every-options;
+    in property <string> every;
+    in property <[Choice]> whole-options;
+    in property <string> whole;
+    in property <bool> ahead;
+    in property <[Choice]> keep-options;
+    in property <string> keep;
+    in property <string> removing;          // a feed asked to go: press again
+    in property <string> renaming;
+    in-out property <string> rename-text;
+    in property <[NewsFeed]> ideas;         // feeds to start with, not added yet
+    in property <string> opml-note;
+    // what you can do
+    callback refresh();
+    callback open(string);                  // a story, in the reader
+    callback open-feed(string);
+    callback pick-view(string);
+    callback toggle-read(string);
+    callback toggle-save(string);
+    callback mark-all-read();
+    callback toggle-unread-only();
+    callback step(int);                     // the reader: the next story, the one before
+    callback open-original();
+    callback open-comments();
+    callback link(string);                  // a link in an article
+    callback play-video(string);
+    callback copy-link();
+    callback set-text-size(int);
+    callback close-reader();
+    // Settings → News
+    callback add(string);
+    callback add-idea(string);
+    callback remove(string);
+    callback rename(string);
+    callback renamed(string, string);       // the feed, its new name ("" = its own)
+    callback move(string, int);
+    callback set-every(string);
+    callback set-whole(string);
+    callback set-ahead(bool);
+    callback set-keep(string);
+    callback export-opml();
+}
+
+// The colours a bio is drawn in: the room's own, or AniList's for a preview.
+export struct BioInk {
+    text: color,
+    strong: color,          // headings, titles
+    faint: color,           // markers, notes
+    rule: color,
+    well: color,            // a quote's box
+    bar: color,             // a quote's edge
+    link: color,
+    heads: string,          // the big headings' typeface
+}
+
+// A thing in a bio worth a second look, where it is in the text (bytes).
+export struct BioCheck {
+    words: string,
+    start: int,
+    end: int,
+}
+
+// One of your favourites, to arrange.
+export struct Fav {
+    id: int,
+    name: string,
+    line: string,
+    picture: image,
+    picture-url: string,
+    sure: bool,             // remove was pressed once
+}
+
+// A switch in a list of them.
+export struct Toggle {
+    key: string,
+    label: string,
+    group: string,
+    on: bool,
+}
+
+// Changing your own AniList profile, part by part. Everything but the bio is
+// sent the moment it changes; the bio waits for Save.
+export global ProfileEdit {
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> busy;           // the setting being sent, "" when none
+    callback set(string, string);        // a setting by name, its new value as text
+    callback reload();
+
+    // look and names
+    in property <string> color;          // blue … gray, or #rrggbb
+    in property <bool> supporter;
+    in property <string> badge;
+    in property <[Choice]> title-languages;
+    in property <string> title-language;
+    in property <string> title-language-words;
+    in property <[Choice]> name-languages;
+    in property <string> name-language;
+    in property <string> name-language-words;
+    in property <[Choice]> timezones;
+    in property <string> timezone;
+    in property <string> timezone-words;
+
+    // lists and scoring
+    in property <[Choice]> score-formats;
+    in property <string> score-format;
+    in property <string> score-format-words;
+    in property <[Choice]> row-orders;
+    in property <string> row-order;
+    in property <string> row-order-words;
+    in property <bool> split-completed;
+    in property <[Choice]> sections;     // the order your list's parts come in
+    callback move-section(int, int);     // which, by how many
+    in property <[Choice]> custom-lists; // note: "sure" once remove was pressed
+    callback add-custom-list(string);
+    callback remove-custom-list(string);
+    in property <bool> advanced;
+    in property <[Choice]> categories;
+    callback add-category(string);
+    callback remove-category(string);
+
+    // notices and activity
+    in property <bool> airing;
+    in property <[Toggle]> notices;
+    callback toggle-notice(string, bool);
+    in property <[Choice]> merge-times;
+    in property <string> merge-time;
+    in property <string> merge-time-words;
+    in property <[Toggle]> list-activity;
+    callback toggle-list-activity(string, bool);
+    in property <bool> restrict-messages;
+
+    // favourites
+    in property <[Choice]> fav-kinds;    // note: how many
+    in property <string> fav-kind: "anime";
+    in property <[Fav]> favs;
+    in property <string> favs-note;
+    in property <bool> favs-saving;
+    callback set-fav-kind(string);
+    callback move-fav(int, int);
+    callback remove-fav(int);
+    callback open-fav(int);
+
+    // the bio
+    in-out property <string> bio-text;
+    in property <int> bio-anchor;
+    in property <int> bio-cursor;
+    in property <int> bio-tick;          // the editor takes bio-anchor/-cursor when it moves
+    in property <[BioPart]> bio-preview;
+    in property <[BioCheck]> bio-checks;
+    in property <string> bio-count;      // "1,204 characters · 38 lines"
+    in property <string> bio-state;      // where the draft stands against AniList
+    in property <bool> bio-changed;
+    in property <bool> bio-saving;
+    in property <bool> bio-can-undo;
+    in property <bool> bio-can-redo;
+    in property <[Choice]> bio-versions; // key: its place, label: when, note: how long
+    in-out property <string> bio-view: "both";   // write | both | preview
+    in-out property <bool> bio-dark: true;       // the preview in AniList's dark look
+    in property <color> bio-tint;        // your colour as AniList shows it
+    in-out property <string> bio-tray;   // "" | link | picture | video | card | versions | help
+    in-out property <string> bio-hint;   // what the button under the pointer does
+    in property <string> bio-picked;     // the words selected when a tray opened
+    in property <[Show]> bio-found;
+    in property <bool> bio-finding;
+    callback bio-edited(string, int, int);       // the text, anchor, cursor
+    callback bio-act(string, int, int);          // a button: what, anchor, cursor
+    callback bio-open-tray(string, int, int);
+    callback bio-insert(string, string, string, string);   // what, then the tray's fields
+    callback bio-find(string);
+    callback bio-undo();
+    callback bio-redo();
+    callback bio-save();
+    callback bio-revert();
+    callback bio-restore(int);
+    callback bio-check(int);
+    callback bio-link(string);
+}

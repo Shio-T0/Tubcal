@@ -2,7 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## What this is
+## Current desktop architecture
+
+The desktop app and embedded backend share the Cargo workspace in `desktop/`.
+Use the [README](README.md) for builds, tests, privacy, and the database layout.
+The runtime starts in `desktop/src/main.rs`. The UI calls `desktop/backend`
+directly through `desktop/src/api.rs`. Release packaging lives in
+`desktop/bundle.py` and `.github/workflows/desktop.yml`.
+
+The notes below predate the Rust backend. References to the Python server,
+web client, Android app, terminal client, and modular installer are historical.
+Their sources and build steps have been retired.
+
+## What this was
 
 Tubcal is a single-user, localhost-only media hub: one Flask backend (bound to
 `127.0.0.1`) that aggregates YouTube, Reddit, Hacker News, GitHub, and anime
@@ -464,7 +476,7 @@ textual-image up (importing it queries the terminal).
 - `interfaces()` keeps one of `web`/`tui` on (in the menu, switching one off brings
   the other back; `tubcal remove` refuses instead) and locks `3d` off without web.
 - No frontend build; the sparse patterns leave out `frontend/` but
-  `frontend/public/icon.svg` (the menu entry's icon); in a clone the git-ignored
+  `frontend/public/icon-512.png` (the menu entry's icon); in a clone the git-ignored
   `node_modules`/`dist` go too (`remove_web_build`).
 - Node.js only when `needs_node` (web, or the Screening Room's yt-dlp, whose YouTube
   challenges run on it); a private Node nothing needs is removed.
@@ -551,6 +563,351 @@ on a phone over adb:
 `tubcal update` = `git pull --ff-only` (skipped when the tree is dirty) +
 `install.sh --update`, which never asks for root. Test the installer in containers
 (e.g. `docker run … sh install.sh --yes`), never against your real `$HOME`.
+
+## The desktop app in a Linux app menu (`desktop/linux/`)
+
+`desktop/linux/install.sh` builds the desktop app (`cargo build --release --locked`)
+and installs it for the user: `~/.local/bin/tubcal-desktop`, the menu entry
+`tubcal-desktop.desktop` (rendered from the template beside it: `@BIN@`, `@EXEC@`,
+the path unquoted when it can be) and the icon (`ui/app-icon.png`) in the user's
+hicolor theme, then refreshes the desktop database and the icon cache. `--no-build`
+installs the release build already there, `--uninstall` takes it out. The entry is
+"Tubcal (Videos and Anime)", so it reads apart from install.sh's web entry "Tubcal
+(Media Hub)"; `StartupWMClass=tubcal-desktop` is winit's class (the binary's name).
+The installed copy is a copy: rebuilding doesn't change it. It finds its server the
+way any build does (`server.rs`: the `tubcal` launcher, else the checkout built into
+it, `TUBCAL_REPO`, or `~/.local/share/tubcal/app`). install.sh doesn't offer the
+desktop app yet. The released AppImage (below) adds its own entry, "Tubcal"
+(`tubcal-appimage.desktop`), so a computer with both has two.
+
+## The desktop app's News room (`desktop/src/news/`)
+
+Any RSS/Atom/JSON feeds you add, laid out as a paper. Unlike the rest of the desktop
+app (and unlike the web's Wire/Edition, which it shares nothing with), its backend is
+Rust inside the app: it fetches feeds and article pages itself and never asks the
+Python server for news. The server is used only for what every room shares: pictures
+(`/api/img`) and Saved (`POST /api/saved`, kind `article`, platform `news`).
+- `net.rs`: two ureq agents (rustls). A feed you added is fetched wherever it is (your
+  LAN included); an address a feed named (an article page) only when every address
+  its host resolves to is public (`PublicOnly`, a ureq `Resolver`, so the connection
+  goes to the checked address, redirects included; skipped behind a proxy). No
+  cookies; conditional GET (ETag/Last-Modified); size caps; `html_text` decodes by
+  header or `<meta charset>`.
+- `feeds.rs`: feed-rs into `Fresh` stories (id = `news:` + sha of the link; summary
+  dropped when it's only "Comments" or HN-style counts, which go to `counts`); a page
+  instead of a feed is searched for `<link rel=alternate>`, then the usual paths
+  (`/feed`, `/rss`, `/atom.xml`…); OPML in and out.
+- `store.rs`: one lock. `state/news.json` (feeds, read marks, written on every
+  change) and `cache/news-stories.json` (stories, after each look). A first look at a
+  feed marks all but its 30 newest / last week read. Stories that left the feed stay
+  `keep` days.
+- `article.rs` + `blocks.rs`: the reader's text. The feed's own HTML when it has ≥150
+  words (setting `whole`: short/always/never), else the page through dom_smoothie
+  (Readability) into `Block`s (text/head/quote/code/picture/video/rule). Every
+  character from a page is escaped before it becomes Slint Markdown; `blocks.rs`
+  tests that nothing a page writes parses as markup. Pages kept 14 days in
+  `cache/news-pages/`. "Read ahead" fetches the newest unread pages of headline-only
+  feeds (and of feeds whose pictures are < 600 px) for a picture and a dek.
+- `mod.rs`: routes `news`, `news-latest`, `feed:<id>`, `story:<id>` (the reader moves
+  between stories with `nav::replace`, so Back goes to the paper). The front page is
+  laid out once (`Front`) and only re-laid out on new stories, `r`, or coming back to
+  the room, so reading dims a story in place. One feed: its name isn't repeated on
+  every line (`ONE_FEED`). Looks every `every` minutes while the app is open.
+- UI: `ui/pages/news.slint` (masthead with the 72-season calendar from `season.rs`,
+  front page, lists, the reader with its folded rail), Settings → News (`06`), the
+  sidebar's FEEDS. Keys: j/k cursor (or next story in the
+  reader), J/K part, Enter/o, m, s, A, u, r, 1/2, `g n`; reader: Space (then the next
+  unread), o, c, y, l, +/−.
+- Tests: `cargo test --bin tubcal-desktop news::` (the live one: `news::live --
+  --ignored`).
+
+## The desktop app's Films room (`desktop/src/films/`)
+
+Every film on Wikidata and English Wikipedia, your own lists, and the films that play
+here. No key and no account (TMDB was dropped on 2026-12-16: its key needs a form with
+personal details the user declined to give). It works like the Anime room (shelves, a
+title page, a person's page, play and resume, a diary) but looks like a film
+programme: stills in dark square frames, Gilda Display titles, small-caps captions,
+posters as sleeves, a ticket card on each film. Like News, its backend is Rust inside
+the app; the Python server is used only for Saved (kind `film`, platform `wikidata`,
+ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
+`lookup::item_for_tmdb`, Wikidata's P4947) and trailers (the YouTube player).
+- **Only legal sources.** Nothing is scraped from streaming sites (the user asked for
+  a scraper frontend; that was declined). What plays:
+  - Internet Archive copies of films that Wikidata records as public domain (P6216,
+    with no country or the viewer's), under a Creative Commons licence (P275), or
+    out 96+ years by Wikidata's date (`shape::free_words`). The Archive is asked only
+    for those, and its item must mark itself free too (`ia::free`, with the film's
+    year). An upload's own "public domain" mark proves nothing: the Archive has
+    Alien marked so.
+  - the user's own files (`library.rs`: the folders in Settings → Films, matched by
+    the title and year in the name, `lookup::place`);
+  - trailers (Wikidata's P1651).
+  For everything else the Watch tab has a "Look it up on JustWatch" button (a search
+  in the browser; no JustWatch data).
+- `wiki.rs` handles Wikimedia lookups and pictures. Requests identify
+  Tubcal and its repository. A provider error applies to the individual
+  request. There is no client-side pacing or service-wide cooldown.
+  Answers are cached in `cache/films/` with offline fallback and refresh.
+- `lookup.rs` asks the questions: Wikipedia's search (CirrusSearch: `incategory:`,
+  `haswbstatement:`, `hastemplate:"Infobox film"`) finds items, then a `VALUES`
+  SPARQL or `wbgetentities` (50 ids a call) fills in their facts. WDQS times out on
+  scans, so never ask it "all films with X" without a VALUES list or a selective
+  triple. Film types include anime films (Q20650540) and film projects, or Studio
+  Ghibli has 8 films. A series is its P179 members, else P8345 (franchise) with
+  enwiki articles. `shape.rs` turns records into `Film`/`Details` (pure, tested);
+  `shape::by_mention` orders the cast as the article's lead bills them.
+- Pages:
+  - `mod.rs`: Tonight (a feature with "start now, it ends at", where you left off,
+    free to watch, your watchlist, out lately here, the week's ten by Wikipedia
+    page views). A film with no still gets `wide:<poster>`: images.rs sets the
+    poster on a blurred copy of itself in a 16:9 frame;
+  - `lists.rs`: the calendar (two weeks, release dates Wikidata has, in your
+    country or anywhere: thin, as Wikidata is), the decades (best known = most
+    linked-to articles, A–Z, lucky dip), your films (watchlist, diary by month,
+    rated, favourites, numbers) and search (films, people, series);
+  - `title.rs`: a film's page (tabs Watch, Story, Credits, Like it, Details,
+    Pictures, Reception); the words are the article's (CC BY-SA, credited under it);
+  - `people.rs`: a person's page, and the set pages (`film-set:<series|company|
+    genre|about>:<Wikidata number>`);
+  - `prefs.rs`: Settings → Films (07).
+  - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
+- `store.rs`: `state/films.json` holds your lists (watchlist, favourites, ratings:
+  local only), the diary, resume places, folder matches and the room's choices. It
+  names films, so it never goes to the server. A file from 1.8.0 (TMDB ids) loses
+  its diary, places and matches once (`ids` marker).
+- `watch.rs`: a film plays in the app's mpv (`player::Kind::Film`). The Archive's
+  sizes become quality rungs, each called by its usual tier (`tier_of`: a 304-line
+  file is "360p"). Its machine-made `.asr.srt` subtitles are offered, never chosen.
+  Past 80% the film goes in the diary and, by choice, off your watchlist. A private
+  session (`TUBCAL_PRIVATE`) keeps nothing.
+- Models are built with `model()`/`model_rc()`, which watch for pictures and are
+  re-noted by `relines()` as details arrive. A model of another row type that holds
+  a `Film` (the diary's `DiaryLine`) needs its own `images::watch_model`.
+- Keys: 1–5 the pages, `/`, `r`, h/l (tonight's films, two weeks, a year); on a
+  film: `p` play, `T` trailer (`t` stays the colours), `w` watchlist, `m` watched.
+- Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `wiki.rs`);
+  the live ones (`lookup::live`, `lookup::live_calendar`) with `-- --ignored`.
+
+## The desktop app's Read room (`desktop/src/read/`)
+
+Read fetches books and chapters directly from their publishers. It shares
+image handling, Saved and the AniList account with the embedded backend.
+- **Only legal, free sources** (the user's choice; no scanlation sites, as in Films):
+  MANGA Plus (Shueisha: the first chapters and the latest three of each title are
+  free; the rest need its paid membership), WEBTOON (Originals' free episodes, and
+  CANVAS), Royal Road, Archive of Our Own, Syosetu and Kakuyomu. Light novels proper
+  have no free source: they come in through AniList (NOVEL), and many began on Syosetu
+  or Kakuyomu, which "where to read it" searches.
+- `net.rs` uses one ureq agent for HTTPS requests and identifies Tubcal in
+  the User-Agent. Publisher errors apply to the individual request. Reader
+  responses are cached in `cache/read/` for offline use.
+- One file per site (`mangaplus.rs` protobuf through `proto.rs`, a SESSION-TOKEN, pages
+  XOR-unscrambled with their key; `webtoon.rs` episode list page + the mobile JSON,
+  pictures want its Referer, episodes numbered in order since titles restart each
+  season; `royalroad.rs` `window.chapters`; `ao3.rs` the work's download page, one
+  request for every chapter; `narou.rs` the API + contents pages of 100;
+  `kakuyomu.rs` `__NEXT_DATA__`'s Apollo state). `source.rs` dispatches by key
+  (`mplus:`, `webtoon:` / `webtoon:c<no>` for CANVAS, `rr:`, `ao3:`, `narou:`,
+  `kakuyomu:`) and maps AniList's site links to keys (`key_of_url`).
+- `model.rs`: `Book`, `Chapter` (`locked`: listed but not free here), `Content` =
+  `Pages` or `Text` of `Block`s. `text.rs` turns a page into blocks (English through
+  News' `blocks.rs`; Japanese a block per line, blank lines kept, ruby as private-use
+  marks shown in brackets or left out by setting). Every character from a page is
+  escaped before it becomes Slint Markdown.
+- `store.rs`: `state/read.json` (0600): the books on your desk, your place in each
+  (chapter, page or fraction), the chapters read, the AniList entry matched (-1 = none).
+  It names what you read, so it never goes to the server. A private session keeps nothing.
+- `anilist.rs`: your MANGA/NOVEL lists (custom lists skipped), a title by id, search,
+  matching a site's book to an entry by its names (`best_match`; AniList's own site
+  links first), and `advance`: finishing a numbered chapter moves progress to it,
+  never back; Planning/Paused/Dropped become Current. Setting `sync` turns it off.
+- `pages.rs`: the reader's pictures, apart from `images.rs`: 36 decoded in memory,
+  files in `cache/read-pages/` for 14 days (a MANGA Plus page by its address without
+  the view token). A queued fetch for a chapter you've left is dropped (`chapter()`).
+- `mod.rs`: routes `read` (your desk: where you stopped, new chapters, shelves by
+  kind), `read-find` (a site's lists, or one search over every site), `read-list` (your
+  AniList list by shelf), `book:<key>` (a contents page, 100 chapters a page, opening
+  on your stretch; `book:anilist:<id>` for a title with no site: "where to read it"),
+  `reading:<key>:<chapter>` (the reader; chapter to chapter is `nav::replace`, so Back
+  goes to the contents). New chapters of the books on your desk are looked for every
+  `every` minutes.
+- The reader (`ui/pages/reader.slint`) covers the whole window, sidebar included. Its
+  bars hide 2.6 s after the mouse stops or a key is pressed. Pages: one or two side by
+  side (auto by the window's shape; the first page and wide pages alone), right to left
+  by default, click a half or the wheel to turn. A strip (webtoons): one column, only
+  the pictures within a few screens of the window are kept. Text: a column at 560/680/800
+  px, serif, Japanese without gaps between lines. Paper, sepia or night (auto follows
+  the app). A turn made while a chapter is still loading is ignored (it once marked the
+  chapter read and skipped it). The end card offers the next chapter on Space.
+- UI: `ui/pages/read.slint`, `ui/read/{data,parts}.slint`, Settings → Read (08; Mail
+  is 09, Keys and About 10 and 11: `0` opens the tenth, `-` the eleventh), the sidebar's READING. Keys: `g r`,
+  1–3, `/`, `r`; on a book Space/Enter reads on, `[ ]` the contents' pages, `s` save,
+  `o` the site; reading: Space, arrows (the book's way), j/k, d/u, `[ ]` chapters, `d`
+  spread, `R` direction, `+ -` text, `t` colour, `f` full screen, Esc.
+- Tests: `cargo test --bin tubcal-desktop read::` (the live ones, one per site, with
+  `-- --ignored`; AO3's can hit its rate limit).
+
+## The desktop app's Mail room (`desktop/src/mail/`)
+
+Your mail accounts, read and written in the app: Proton Mail (through Proton Mail
+Bridge on this computer), Gmail (an app password), Outlook and Hotmail (OAuth), and any
+IMAP server. Like News, Films and Read, its backend is Rust inside the app: it talks to
+the mail servers itself and never sends mail through the Python server, which is asked
+only for remote pictures you let a mail load (`/api/img`).
+- `account.rs`: `state/mail/accounts.json` (0600, folder 0700): kind, IMAP and SMTP
+  servers (`Security` tls/starttls/none; none only to a server on this computer),
+  login, aliases, signature, sent copy, certificate pins. Built-in presets by domain
+  (no ISPDB lookups). `secret.rs`: passwords and OAuth tokens apart from it (Windows
+  Credential Manager; Linux `secret-tool` when a Secret Service answers, else
+  `state/mail/secrets.json` 0600; Settings says which).
+- `net.rs`: TCP + rustls with webpki roots. Only a loopback server (Bridge's own
+  certificate) may be trusted by its SHA-256 once (`Trouble::Certificate{local}`;
+  Settings shows the fingerprint and "Trust this certificate"). `oauth.rs`: Microsoft
+  sign-in through the browser, PKCE, answered on `http://localhost:<port>`; the user
+  registers an app of their own once (Entra, personal accounts, platform "Mobile and
+  desktop" with `http://localhost`) and gives its client ID.
+- `store.rs`: `state/mail/mail.db` (SQLite, WAL, a connection per thread; FTS5
+  `search`, contentless): messages, bodies kept for Settings' window ("Keep a copy
+  of"), folders, contacts (the people you write to, for suggestions), senders (pile
+  and pictures choices), snoozes (local only), the outbox, local drafts.
+- `work.rs`: per account a look thread (folders every 6 h; syncs `imap::kept` folders:
+  role folders, your own folders except Gmail labels and Proton's `Labels/…`, which
+  are kept once opened lately), a hands thread (bodies, flags, moves, deletes,
+  appends) and a listener (IDLE on the inbox); one outbox thread for all accounts
+  (undo-send pause, send later, retries on network trouble, sent copy appended unless
+  the provider keeps one; `Event::Answered` marks the answered mail only once sent).
+- `parse.rs`: headers, conversations (References/In-Reply-To, else subject), piles by
+  the mail's own headers (`pile`: People, Newsletters = List-Id/List-Unsubscribe/bulk,
+  Notifications = Auto-Submitted/noreply; no AI), the words through News' `blocks.rs`
+  (`from_mail`: remote pictures held as `held` blocks, `cid:` pictures from the mail's
+  parts as `mail-part:<row>:<part>`, read by `images.rs` via `mail::picture_bytes`),
+  signatures and quoted mail folded, invitations (`.ics`).
+- `mod.rs`: the room (three panes; two below 980 px), boxes (inbox of every account
+  as one, starred, snoozed, drafts, sent, outbox, archive, spam, bin, your folders),
+  search over every folder but spam and the bin, actions with Undo, snooze (choices
+  worded by the clock), one-click unsubscribe (RFC 8058 POST through News'
+  public-only agent, else a mailto sent for you, else the browser), files (saved with
+  the file chooser; ones that can run code are saved, never opened), notices
+  (`notify-send`, not while you're in the room). `writer.rs` + `compose.rs`: the
+  composer (chips with suggestions, Markdown from the toolbar, Write / Side by side /
+  Preview, pictures inline, files, signature and plain-text switches, "attached"
+  without a file warns once, drafts kept locally as you type and on the server's
+  Drafts on close; a reply nothing was typed into isn't kept). `prefs.rs`: Settings →
+  Mail (09).
+- UI: `ui/pages/mail.slint`, `ui/pages/compose.slint`, `ui/mail/{data,parts}.slint`,
+  the sidebar's MAILBOXES and FOLDERS. Keys: `g m`; j/k, Enter, Esc, c, r, a, f, e,
+  #, !, s, U, z, v, x/X, /, 1–3 piles, R, Space, +/−, G; Ctrl+Enter sends.
+- Tests: `cargo test --bin tubcal-desktop mail::`. Live: a GreenMail container,
+  `docker run -d --rm --name tubcal-mailtest --network host -e GREENMAIL_OPTS='-Dgreenmail.setup.test.all
+  -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.users=me:secret@tubcal.test,anna:secret@tubcal.test
+  -Dgreenmail.users.login=email' greenmail/standalone:2.1.3` (SMTP 3025, IMAP 3143,
+  SMTPS 3465, IMAPS 3993 with a self-signed certificate for the trust flow; no
+  STARTTLS, no SPECIAL-USE), an `accounts.json` and `secrets.json` in a scratch
+  `XDG_STATE_HOME`, mail seeded with Python's smtplib/imaplib. Never test against a
+  real account.
+
+## Tubcal desktop for Windows, macOS and Linux (`desktop/bundle.py`)
+
+Windows, Macs with Apple Silicon and Linux (x86-64) get the desktop app (`desktop/`:
+Rust + Slint, a client of the server like the TUI) with a server of its own, each as
+a Velopack package that installs in one go and updates itself: `Tubcal-Setup.exe`
+(per-user installer), `Tubcal-Mac.pkg` (puts Tubcal.app in Applications) and
+`Tubcal-Linux.AppImage` (one file). `.github/workflows/desktop.yml` builds the three
+on GitHub's `windows-latest`, `macos-15` and `ubuntu-24.04` and publishes them as one
+release. Intel Macs and Linux on ARM aren't built (the user's choice, 2026-12-17).
+- **The install folder** (`bundle.py stage --os windows|macos|linux`, default this
+  system; every download is pinned by URL and SHA-256 in `PINS`): the app (`Tubcal.exe`
+  / `Tubcal` / `tubcal-desktop`), mpv, `backend/` (main.py, the core's, the Screening
+  Room's and the Anime's server files per modules.ini, the web pages built with those
+  two modules only so Settings → Accounts can link AniList, and a `.env` with
+  `TUBCAL_MODULES=youtube,anime`), `python/` (python-build-standalone, the server's
+  packages installed by uv for the target platform from uv.lock's hashes; Tcl/Tk,
+  tests and on macOS/Linux pip pruned), `bin/` (yt-dlp, a `yt-dlp.conf` that enables
+  Node, node, `yt-dlp.version`).
+  - mpv: Windows `libmpv-2.dll` (shinchiro's build; `bundle.py mpv` makes `mpv.lib`
+    from the DLL's export table). macOS `lib/*.dylib` from media-kit's
+    libmpv-darwin-build (mpv 0.36, LGPL, signed; `bundle.py mpv --os macos`). Linux
+    `lib/libmpv.so.2` built by `desktop/linux/libmpv.sh` (mpv 0.42 with FFmpeg,
+    libplacebo, libass, dav1d and Mbed TLS static inside; only common system
+    libraries dynamic, OpenGL only, software decoding). `TUBCAL_MPV_LIB_DIR` tells
+    build.rs where to link from; on macOS/Linux it also sets the rpath
+    (`@executable_path/lib`, `$ORIGIN/lib`).
+  - On macOS/Linux the folder is read-only once installed (inside the .app, a mounted
+    AppImage), so `stage` precompiles every `.py` (unchecked-hash `.pyc`) and the
+    server runs with `-B`; on macOS it ad-hoc signs any Mach-O file that isn't
+    signed (Apple Silicon runs nothing unsigned).
+- **Linux build** (`desktop/linux/build.sh`): the app and libmpv in a pinned
+  `manylinux_2_28` container (glibc 2.28, so about every distro from 2019 on). libmpv
+  takes ~15 min and is kept in `desktop/target/linux/mpv` until libmpv.sh changes; Rust
+  and the crates in `desktop/target/linux` too. `bundle.py check` fails a Linux folder
+  whose programs need a newer glibc or a library outside `LINUX_SYSTEM_LIBS`.
+- **The app runs that server** (`desktop/src/server.rs`): `python -X utf8 -E -s
+  main.py` in `backend/` (`-B`, `TUBCAL_AUTO_UPDATE=0` and `TUBCAL_PARENT=<pid>` on
+  macOS/Linux), `bin/` first on PATH, data in the app's state folder
+  (`TUBCAL_DATA_DIR`). It ends with the app however the app ends: on Windows a job
+  object with KILL_ON_JOB_CLOSE, elsewhere main.py's `_exit_with_parent` (stops the
+  server once its parent pid changes; `tests/test_exit_with_app.py`). On Linux an
+  installed `tubcal` launcher's server comes first (the same data as the web
+  interface). yt-dlp updates itself (`-U`) at most daily; on macOS/Linux from a
+  writable copy in the state folder (`yt-dlp/`, replaced when a newer one ships).
+  - State and cache: Windows `%APPDATA%\Tubcal` and `%LOCALAPPDATA%\Tubcal\cache`;
+    macOS `~/Library/Application Support/Tubcal` and `~/Library/Caches/Tubcal`
+    (`local.rs`); Linux the XDG folders. Fonts: Segoe UI and Georgia on Windows
+    (`win.rs`), Hiragino on macOS (`mac.rs`), Noto CJK if there (else fontconfig's
+    fallback) on Linux.
+  - Windows only: `CREATE_NO_WINDOW` (its console programs inherit the hidden
+    console, so yt-dlp and Node flash nothing; never pythonw); one Tubcal per user (a
+    named mutex; a second launch brings the first window forward); the C runtime is
+    static (`desktop/.cargo/config.toml`).
+  - Linux AppImage only (`appimage.rs`): the first start writes
+    `~/.local/share/applications/tubcal-appimage.desktop` + its icon, pointing at
+    `$APPIMAGE`, and rewrites it when the file moves; one the user deleted stays
+    deleted (local key `menu_entry`).
+  - macOS mail notices go through `osascript` (`mail/mod.rs`).
+- **Updates** (`desktop/src/update.rs`; the `velopack` crate is pinned to the
+  workflow's `VPK_VERSION`): `VelopackApp::run()` comes first in `main` (install hooks,
+  and a downloaded update not yet applied). 30 s after the server answers and every
+  6 h, `GithubSource` reads the ten newest releases for this channel's feed
+  (`releases.win.json`, `releases.osx-arm64.json`, `releases.linux-x64.json`),
+  downloads a newer package and offers "Restart now"; otherwise it goes in silently
+  when the app closes (`wait_exit_then_apply_updates`). On Linux that replaces the
+  AppImage file where it is. `TUBCAL_UPDATES=0` turns it off; `TUBCAL_UPDATE_FEED=
+  <folder>` reads a folder of packed releases instead of GitHub. A copy not installed
+  from a release (`update::installed()`) never looks, and Settings hides the switch.
+  It is the app's only direct internet traffic apart from News, Films, Read and Mail.
+- **Releasing:** raise `version` in `desktop/Cargo.toml`, commit and push, then
+  `desktop/release.sh` (checks, tags `desktop-v<version>`, pushes the tag). The
+  workflow checks the tag against Cargo.toml, builds the three, runs `bundle.py check`
+  on each (starts the staged server, wants exactly youtube+anime, tries one real
+  yt-dlp resolve, which only warns; on Linux/macOS also the libraries), on Windows
+  `tests/test_peers_windows.py`, on Linux `desktop/linux/smoke.sh` (the AppImage under
+  Xvfb: server, menu entry, the server going with the app), then `vpk pack` (after
+  `vpk download github --channel …`, for a delta). Once all three built, one `gh
+  release create --latest=false`: "latest" is the phone's (install.sh --phone reads
+  releases/latest). Assets: the three installers, the three feeds, the full and delta
+  nupkgs (Windows `Tubcal-<v>-full.nupkg`, the others `Tubcal-<v>-<channel>-full.nupkg`).
+  A push to a `desktop-ci/<anything>` branch builds and checks without publishing (the
+  run's artifacts). Nothing is signed: SmartScreen asks once on Windows, and the Mac's
+  .pkg needs System Settings → Privacy & Security → Open Anyway. The Mac needs macOS
+  13.5+ (Node 26's minimum).
+- `server/peers.py` checks the account on Windows too: GetExtendedTcpTable gives the
+  client's PID, its token the SID; a process this account may not open is another
+  account's; a table without our own end is UNKNOWN (not checked). On macOS nothing
+  asks the kernel yet, so every connection is UNKNOWN (not checked).
+- Trying it from Linux:
+  - Linux: `desktop/linux/build.sh`, a web build made by `TUBCAL_MODULES=youtube,anime
+    npx vite build --outDir <tmp>` (never over frontend/dist, which the running server
+    serves), `bundle.py stage` + `check`, then `vpk pack` (a .NET SDK and
+    squashfs-tools; an Ubuntu container does) and `desktop/linux/smoke.sh <AppImage>`.
+    `desktop/linux/distros.sh <AppImage>` runs the smoke test on AlmaLinux 8, Debian
+    12, Ubuntu 22.04/24.04, Fedora, openSUSE Leap and Arch. Updates: pack two
+    versions and run the older with `TUBCAL_UPDATE_FEED=<the newer's folder>`.
+  - Windows: `bundle.py mpv desktop/target/windows-mpv --os windows`, then
+    `TUBCAL_MPV_LIB_DIR=… cargo xwin build --release --target x86_64-pc-windows-msvc`
+    in `desktop/`, then `bundle.py stage --os windows`. `check` and `vpk` need Windows.
+  - macOS: `bundle.py stage --os macos` with any file as `--exe` checks the downloads
+    and packages; building, `check` and `vpk` need a Mac (or the workflow).
 
 ## Commands
 
@@ -653,6 +1010,12 @@ own `<db>.bak-<stamp>` copies beside the DB. Tests: `tests/test_snapshots.py`.
   instance to report the same emptiness — that cascade was the "signal lost —
   All Invidious instances failed" error. Thin result sets are topped up by
   `_fuzzy_augment` from cached subscription feeds. Tests: `tests/test_search.py`.
+  `youtube.related` (`GET /api/youtube/related/<id>?continuation=`, the desktop
+  player's Up next) reads the same API's `youtubei/v1/next`: the watch page's
+  column of `lockupViewModel`s (`innertube._lockup`; views from the spoken
+  "23 million views" label, ages only as "9 years ago"), ~20 a slice by
+  continuation, cached `TTL_YT_RELATED`; Invidious's `recommendedVideos` for the
+  first slice when it can't be read. Tests: `tests/test_related.py`.
   Quality ladder: YouTube's default player clients now expose at most one muxed
   rendition (progressive itag 18 / 360p) — every higher resolution ships only as
   *adaptive* DASH (separate avc1 video-only + AAC audio). So `_collect_streams`

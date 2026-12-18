@@ -1,0 +1,327 @@
+// A studio: its name, large, over a faint picture of its best known work;
+// how it sits with you; what it's known for, hung like pictures on a wall;
+// what it makes most; then everything it made, a year at a time or ranked.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Anime, StudioView, Show, ShowYear, Choice } from "../data.slint";
+import { Tap, Icon, Rule, Loading, Trouble, Segmented, FocusRing, Kicker, BackLink, Figures, Switch, Grain, Button, ButtonKind } from "../widgets.slint";
+import { WidePage } from "../room.slint";
+import { Cover, PosterGrid, BarList, Bar, Heading } from "../anime.slint";
+import { Keep } from "people.slint";
+
+// A work hung on the wall: a cord from a nail, a mat around the cover, a
+// small label under it.
+component Hung inherits Tap {
+    in property <Show> s;
+    in property <length> drop;           // how much lower than the others it hangs
+    property <length> mat: 10px;
+    property <length> cover-h: (root.width - 2 * root.mat) * 1.5;
+    height: 26px + root.drop + root.cover-h + 2 * root.mat + 14px + 54px;
+    accessible-role: button;
+    accessible-label: root.s.title;
+    clicked => { Anime.open(root.s.id); }
+    // the nail and the cord
+    Rectangle {
+        x: (root.width - 5px) / 2;
+        y: 0;
+        width: 5px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.ink-3;
+    }
+    Path {
+        x: 0;
+        y: 2px;
+        width: root.width;
+        height: 24px + root.drop;
+        viewbox-width: root.width / 1px;
+        viewbox-height: (24px + root.drop) / 1px;
+        commands: "M " + (root.width / 1px * 0.2) + " " + ((24px + root.drop) / 1px) + " L " + (root.width / 1px * 0.5) + " 0 L " + (root.width / 1px * 0.8) + " " + ((24px + root.drop) / 1px);
+        stroke: Theme.ink-4;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+    // the mat and the cover
+    Rectangle {
+        y: 26px + root.drop;
+        height: root.cover-h + 2 * root.mat;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        drop-shadow-blur: root.hovered ? 22px : 14px;
+        drop-shadow-offset-y: root.hovered ? 8px : 5px;
+        drop-shadow-color: Theme.shadow;
+        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.slow; easing: ease-out; }
+        Cover {
+            x: root.mat;
+            y: root.mat;
+            width: parent.width - 2 * root.mat;
+            height: root.cover-h;
+            radius: 0px;
+            source: root.s.cover;
+            hovered: root.hovered;
+        }
+        FocusRing { shown: root.has-focus; radius: 2px; }
+    }
+    // the label
+    VerticalLayout {
+        x: 0;
+        y: 26px + root.drop + root.cover-h + 2 * root.mat + 14px;
+        width: root.width;
+        height: 54px;
+        spacing: 3px;
+        alignment: start;
+        Text {
+            text: root.s.title;
+            color: Theme.ink;
+            font-size: 13px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+        Text {
+            text: root.s.line;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component Wall inherits Rectangle {
+    in property <[Show]> items;
+    property <length> gap: 30px;
+    property <int> columns: min(max(1, root.items.length), max(2, floor((self.width + root.gap) / (150px + root.gap))));
+    property <length> each: (self.width - (self.columns - 1) * root.gap) / self.columns;
+    property <length> cover-h: (root.each - 20px) * 1.5;
+    property <int> rows: ceil(root.items.length / root.columns);
+    property <length> row-h: 26px + 30px + root.cover-h + 20px + 14px + 54px;
+    height: max(0px, root.rows * root.row-h + (root.rows - 1) * 20px);
+    for s[i] in root.items: Hung {
+        s: s;
+        // a little out of line, the way pictures hang
+        drop: mod(i * 3, 4) * 9px;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * (root.row-h + 20px);
+        width: root.each;
+    }
+}
+
+// A year of their work.
+component YearShelf inherits HorizontalLayout {
+    in property <ShowYear> yr;
+    spacing: Theme.s5;
+    VerticalLayout {
+        width: 132px;
+        alignment: start;
+        spacing: 2px;
+        padding-top: 4px;
+        Text {
+            text: root.yr.year;
+            font-family: Theme.display;
+            font-size: 30px;
+            color: Theme.ink;
+        }
+        Text { text: root.yr.note; color: Theme.ink-4; font-size: Theme.t-tiny; }
+    }
+    PosterGrid {
+        horizontal-stretch: 1;
+        items: root.yr.items;
+        min-tile: 128px;
+        gap: 18px;
+    }
+}
+
+// How the list of everything they made is laid out.
+component WorksControls inherits HorizontalLayout {
+    spacing: Theme.s4;
+    alignment: end;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: "Only their own work";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: StudioView.main-only;
+                toggled(on) => { StudioView.set-main-only(on); }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            options: [{ key: "newest", label: "By year" }, { key: "popular", label: "Most watched" }, { key: "score", label: "Highest scored" }];
+            current: StudioView.sort;
+            picked(k) => { StudioView.set-sort(k); }
+        }
+    }
+}
+
+// What they make most: the genres of their best known.
+component Makes inherits VerticalLayout {
+    spacing: 12px;
+    alignment: start;
+    Kicker { text: "WHAT THEY MAKE MOST"; }
+    BarList { items: StudioView.genres; label-w: 116px; }
+    Text {
+        text: "Share of their best known titles";
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+    }
+}
+
+export component StudioPage inherits WidePage {
+    property <bool> wide: root.width > 1100px;
+    // the name over a faint picture of their best known work
+    Rectangle {
+        height: 420px;
+        clip: true;
+        Image {
+            source: StudioView.backdrop;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            opacity: 0.3;
+            animate opacity { duration: Theme.slow; }
+        }
+        Rectangle {
+            background: @linear-gradient(90deg, Theme.bg.transparentize(15%) 0%, Theme.bg.transparentize(60%) 45%, Theme.bg.transparentize(100%) 80%);
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, Theme.bg.transparentize(25%) 0%, Theme.bg.transparentize(100%) 30%, Theme.bg.transparentize(100%) 50%, Theme.bg 100%);
+        }
+        Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+        VerticalLayout {
+            x: root.gutter;
+            y: Bar.height + 20px;
+            width: parent.width - 2 * root.gutter;
+            height: parent.height - Bar.height - 20px - 34px;
+            spacing: 8px;
+            BackLink { }
+            Rectangle { vertical-stretch: 1; }
+            if StudioView.loading && StudioView.name.is-empty: Loading { label: "Reading their work"; }
+            Kicker { text: StudioView.kicker; }
+            Text {
+                text: StudioView.name;
+                font-family: Theme.display;
+                font-size: 76px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 10px;
+                Keep {
+                    saved: StudioView.saved;
+                    favourite: StudioView.favourite;
+                    busy: StudioView.fav-busy;
+                    web: StudioView.web;
+                    save => { StudioView.toggle-save(); }
+                    heart => { StudioView.toggle-favourite(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !StudioView.backdrop-title.is-empty: Text {
+                    text: "Behind the name: " + StudioView.backdrop-title;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: bottom;
+                }
+            }
+        }
+    }
+    if StudioView.error != "": HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        Trouble { message: StudioView.error; }
+    }
+    // how they sit with you, and what they make most
+    HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s7;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.s4;
+            alignment: start;
+            Rule { }
+            Figures { stats: StudioView.figures; size: 30px; }
+            Rule { }
+            if !StudioView.yours.is-empty: Text {
+                text: StudioView.yours;
+                font-family: Theme.serif;
+                font-size: 17px;
+                color: Theme.ink-2;
+                wrap: word-wrap;
+            }
+        }
+        if StudioView.genres.length > 0 && root.wide: Makes { width: 380px; }
+    }
+    if StudioView.genres.length > 0 && !root.wide: HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        Makes { horizontal-stretch: 1; }
+    }
+    if StudioView.known-for.length > 0: VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s3;
+        Heading { title: "Known for"; note: "Their most watched, on AniList"; }
+        Wall { items: StudioView.known-for; }
+    }
+    VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s5;
+        HorizontalLayout {
+            spacing: Theme.s4;
+            Text {
+                text: "Everything they made";
+                font-family: Theme.display;
+                font-size: 26px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.wide: WorksControls { }
+        }
+        if !root.wide: WorksControls { }
+        Rule { }
+        if StudioView.sort == "newest": VerticalLayout {
+            spacing: Theme.s5;
+            for y[i] in StudioView.years: VerticalLayout {
+                spacing: Theme.s5;
+                if i > 0: Rule { }
+                YearShelf { yr: y; }
+            }
+        }
+        if StudioView.sort != "newest": PosterGrid { items: StudioView.works; min-tile: 140px; }
+        if StudioView.loading-more: Loading { label: StudioView.years.length + StudioView.works.length > 0 ? "More" : "Reading their work"; }
+        if StudioView.works-error != "" && !StudioView.loading-more: HorizontalLayout {
+            spacing: Theme.s4;
+            alignment: center;
+            padding-top: Theme.s4;
+            padding-bottom: Theme.s4;
+            Text {
+                text: StudioView.works-error;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Try again";
+                icon: Icons.rotate-cw;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { StudioView.retry(); }
+            }
+        }
+    }
+}

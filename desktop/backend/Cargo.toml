@@ -1,0 +1,27 @@
+[package]
+name = "tubcal-backend"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+feed-rs = "3.1"
+getrandom = "0.4"
+html-escape = "0.2"
+httparse = "1"
+percent-encoding = "2"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+sha2 = "0.11"
+strsim = "0.11"
+subtle = "2"
+ureq = { version = "3.6", default-features = false, features = ["json", "rustls", "gzip"] }
+url = "2.5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
