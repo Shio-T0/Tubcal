@@ -1,0 +1,188 @@
+/* Real desktop captures, with the tour controls outside the app image. */
+.app-window {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--panel);
+  box-shadow: 0 0 0 1px var(--line), 0 22px 65px -10px var(--shadow), 0 6px 20px -7px var(--shadow);
+}
+.tour-bar, #library { display: flex; align-items: center }
+.tour-bar {
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 530;
+}
+.tour-bar button {
+  min-height: 36px;
+  padding: 0 clamp(10px, 1vw, 15px);
+  gap: 7px;
+  border-radius: 24px;
+  color: var(--muted);
+  transition: background-color .2s, color .2s;
+}
+.tour-bar button:hover { color: var(--ink); background: var(--surface) }
+#library [aria-pressed=true] { color: var(--rust); background: var(--rust-wash) }
+#section-picker {
+  display: none;
+  padding: 0 6px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+#play-clip {
+  margin-left: auto;
+  color: var(--paper);
+  background: var(--ink);
+  min-width: 116px;
+}
+#play-clip:hover { background: var(--rust) }
+#play-clip .icon { width: 14px; height: 14px }
+#view-shot { width: 36px; padding: 0; font-size: 16px }
+.capture { aspect-ratio: 8/5; background: var(--surface) }
+.capture button, .capture img, .capture video, .tour-still { display: block; width: 100%; height: auto }
+.capture button:focus-visible { outline-offset: -5px }
+.capture button:active { transform: none }
+#clip-error { padding: 16px; text-align: center; font-size: 14px }
+#clip-error a { text-decoration: underline }
+#screenshot {
+  padding: 0;
+  max-width: 96vw;
+  max-height: 94dvh;
+  width: min(96vw, 1440px);
+  border: none;
+  border-radius: 14px;
+}
+.shot-bar { display: flex; align-items: center; gap: 14px; padding: 0 10px 0 16px; height: 54px }
+.pan-hint { color: var(--muted); font-size: 12px }
+#screenshot .close { position: static; margin-left: auto }
+.shot-scroll { max-height: calc(94dvh - 54px); overflow: auto; overscroll-behavior: contain }
+.shot-scroll:focus-visible { outline-offset: -3px }
+#screenshot img { display: block; width: 100%; height: auto; min-width: 1080px }
+
+@media (min-width: 1021px) and (max-height: 760px) {
+  .desktop { width: min(var(--measure), max(800px, 160svh - 156px)) }
+}
+@media (min-width: 1125px) {
+  .pan-hint { display: none }
+}
+@media (max-width: 1150px) {
+  #library button { padding: 0 10px }
+  #library .icon { display: none }
+}
+@media (max-width: 820px) {
+  #library { display: none }
+  #section-picker { display: block }
+  .tour-bar { padding: 8px; gap: 4px }
+  .app-window { border-radius: 15px }
+}
+@media (max-width: 365px) {
+  #play-clip { min-width: 100px; padding: 0 7px; gap: 4px }
+  .tour-bar { font-size: 12px }
+}
+
+.art {
+  display: block;
+  background: url(art/library.webp) no-repeat;
+  background-size: 302% auto;
+  aspect-ratio: 16/9;
+}
+.art.coast { background: url(art/coast.webp) center / cover }
+.art.cat { background-position: .15% .15% }
+.art.temple { background-position: 50% .15% }
+.art.potter { background-position: 99.85% .15% }
+.art.town { background-position: .15% 50% }
+.art.window { background-position: 50% 50% }
+.art.fuji { background-position: 99.85% 50% }
+.art.anime { background-position: .15% 99.85% }
+.art.tram { background-position: 50% 99.85% }
+.art.cottage { background-position: 99.85% 99.85% }
+.faces .art {
+  border-radius: 50%;
+  width: 1.75em;
+  height: 1.75em;
+  background-size: 540% auto;
+}
+.faces .coast { background-size: cover; background-position: 18% 50% }
+.detail-controls {
+  display: flex;
+  align-items: center;
+}
+.cover small {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  color: #fff;
+  background: #121212ba;
+  padding: 3px 6px;
+  font-size: .82em;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.tile, .lead, .discussion { display: block; width: 100%; text-align: left }
+.cover { display: block; position: relative; border-radius: 9px; overflow: hidden }
+.tile .art { transition: filter .2s }
+.tile:hover .art { filter: brightness(.87) }
+.tile strong { display: block; font-size: 1em; font-weight: 550; margin: .62em 0 .3em }
+.tile > span:last-child, .phone-row small, .discussion small { display: block; font-size: .9em; color: var(--muted) }
+#detail { width: min(92%, 620px) }
+#detail h2 { font-size: clamp(26px, 3vw, 36px); max-width: 92%; margin: 20px 0 18px }
+#still { overflow: hidden; border-radius: 12px }
+.detail-controls { gap: 15px; color: var(--muted); margin-top: 14px; font-size: 13px }
+.detail-controls progress { flex: 1; height: 5px; accent-color: var(--rust); width: 30px }
+.detail-controls .round { height: 36px; width: 36px }
+
+/* A self-contained phone with five working destinations. */
+.phone {
+  width: min(292px, 85vw);
+  aspect-ratio: 1 / 2.035;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--paper);
+  border: 8px solid #1e1f1f;
+  border-radius: 42px;
+  overflow: hidden;
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1px #0001, 0 0 0 2px #484949, 0 28px 54px -12px #291b0f3d;
+}
+.status { display: flex; padding: 9px 22px 4px; align-items: center; gap: 5px; font-size: 11px; font-weight: 600 }
+.status span { width: 13px; height: 13px; background: #161616; border-radius: 50%; position: absolute; left: 50%; transform: translateX(-50%) }
+.status b { margin-left: auto; font-size: 7px; letter-spacing: 1px }
+.status i { width: 14px; height: 8px; border-radius: 2px; border: 1px solid; background: var(--ink); box-shadow: inset 0 0 0 1px var(--paper) }
+.screen {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 17px;
+  scrollbar-width: none;
+}
+.screen .caps { font-size: 9px }
+.screen h3 { font-size: 34px; margin: 4px 0 14px }
+.lead .art { width: calc(100% + 34px); margin-left: -17px; margin-bottom: 16px }
+.lead strong { display: block; font: 400 22px/1.14 var(--serif); letter-spacing: -.038em; margin: 7px 0 }
+.lead > span:last-child { display: block; color: var(--muted); line-height: 1.48; font-size: 12px }
+.lead:hover strong, .phone-row:hover, .discussion:hover { color: var(--rust) }
+.brief { margin-top: 16px; padding: 11px 0 8px; border-top: 1px solid var(--line); font-weight: 600 }
+.phone-row { justify-content: flex-start; gap: 10px; text-align: left; width: 100%; margin-bottom: 9px; font-weight: 530; font-size: 12px }
+.phone-row .art { width: 33%; flex: none; border-radius: 6px }
+.phone-row small, .discussion small { margin-top: 4px; font-weight: 430 }
+.screen .tile { margin-bottom: 18px }
+.faces { display: flex; align-items: center; justify-content: space-between }
+.faces .art { width: 38px; height: 38px }
+.discussion { border-bottom: 1px solid var(--line); padding: 14px 0; font-size: 13px; font-weight: 520 }
+#phone-tabs { display: flex; padding: 4px 4px 0; border-top: 1px solid var(--line); background: var(--panel) }
+#phone-tabs button { flex: 1; padding-block: 9px; font-size: 10px; color: var(--muted); font-weight: 520; flex-direction: column; gap: 5px }
+#phone-tabs .icon { width: 18px; height: 18px }
+#phone-tabs button[aria-pressed=true], #phone-tabs button:hover { color: var(--rust) }
+.home-line { background: var(--panel); padding: 4px 0 8px }
+.home-line::before { content: ""; display: block; margin: 0 auto; width: 34%; height: 4px; background: var(--ink); border-radius: 3px }
+.screen > :first-child, .guide-copy h2, .phone-description { animation: arrive .35s ease-out }
+.screen p { font-size: 13px; margin-bottom: 10px }
+
+@media (max-width: 365px) {
+  .detail-controls { gap: 8px }
+}
