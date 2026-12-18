@@ -138,7 +138,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         super::net::picture(url)
     } else {
         // a novel's illustration, from wherever the author put it: through
-        // the server's guarded picture door, as the rest of the app does
+        // the backend's guarded picture door, as the rest of the app does
         crate::api::api().bytes(&format!("/img{}", crate::api::query(&[("u", url)])))
     }
 }

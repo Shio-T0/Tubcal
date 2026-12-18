@@ -4,30 +4,17 @@
 //! can't answer: release dates in a span, films that share their makers,
 //! someone's films) and Wikimedia's page-view counts.
 //!
-//! No key and no account. Wikimedia asks every program to say who it is and
-//! where its makers can be reached; one that doesn't is held to 10 requests a
-//! minute, one that does to 200. So every request carries
-//! `Tubcal/<version> (<the project's page>)`, no more than three are open at
-//! once, they start at least 300 ms apart, and when Wikimedia asks for a pause
-//! (429 or 503, with Retry-After) nothing more is sent until it's over.
-//!
-//! Answers are kept on disk (`films/` in the cache folder) for as long as each
-//! call says; when Wikimedia can't be reached, an older copy is used instead
-//! of nothing.
-//!
-//! Posters and stills come from Wikimedia's picture hosts the same way
-//! (`picture`), not through the server's picture proxy: those hosts slow down
-//! a program that doesn't say who it is, and a page of posters is many
-//! pictures at once. They take turns of their own, so pictures don't hold up
-//! the words.
+//! Each request identifies Tubcal to Wikimedia. Provider errors apply to
+//! the individual request. If a lookup fails, an older cached answer can
+//! still be used.
 
 use crate::local::cache_dir;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 /// Kept answers: an hour, a day, a week, a month.
 pub const HOUR: i64 = 3600;
@@ -57,71 +44,6 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-// ── taking turns ────────────────────────────────────────────────────────────
-
-struct Gate {
-    open: usize,
-    last: Option<Instant>,
-    /// Until when the query service, and the rest, asked us to wait: each
-    /// counts its own (a busy query service doesn't stop Wikipedia).
-    query_paused: Option<Instant>,
-    rest_paused: Option<Instant>,
-}
-
-static GATE: Mutex<Gate> = Mutex::new(Gate { open: 0, last: None, query_paused: None, rest_paused: None });
-static TURN: Condvar = Condvar::new();
-
-const AT_ONCE: usize = 3;
-const APART: Duration = Duration::from_millis(300);
-
-/// Wait for a turn. Err while that service has asked for a pause.
-fn enter(query: bool) -> Result<(), String> {
-    let mut g = GATE.lock().unwrap();
-    loop {
-        let paused = if query { g.query_paused } else { g.rest_paused };
-        if paused.is_some_and(|t| Instant::now() < t) {
-            return Err(if query { "Wikidata's query service asked for a pause. Try again in a minute." } else { "Wikipedia asked for a pause. Try again in a minute." }.into());
-        }
-        if g.open < AT_ONCE {
-            let wait = g.last.map(|t| APART.saturating_sub(t.elapsed())).unwrap_or_default();
-            if wait.is_zero() {
-                g.open += 1;
-                g.last = Some(Instant::now());
-                return Ok(());
-            }
-            g = TURN.wait_timeout(g, wait).unwrap().0;
-        } else {
-            g = TURN.wait(g).unwrap();
-        }
-    }
-}
-
-fn leave() {
-    let mut g = GATE.lock().unwrap();
-    g.open = g.open.saturating_sub(1);
-    TURN.notify_all();
-}
-
-fn pause(query: bool, secs: u64) {
-    let mut g = GATE.lock().unwrap();
-    let until = Some(Instant::now() + Duration::from_secs(secs.clamp(5, 120)));
-    if query {
-        g.query_paused = until;
-    } else {
-        g.rest_paused = until;
-    }
-}
-
-// ── pictures ────────────────────────────────────────────────────────────────
-
-struct Turns {
-    open: usize,
-    last: Option<Instant>,
-}
-
-static PICTURES: Mutex<Turns> = Mutex::new(Turns { open: 0, last: None });
-static PICTURE_TURN: Condvar = Condvar::new();
-
 /// Whether an address is one of Wikimedia's picture hosts.
 pub fn is_picture_host(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else { return false };
@@ -129,63 +51,23 @@ pub fn is_picture_host(url: &str) -> bool {
     matches!(host, "upload.wikimedia.org" | "thumb.wikimedia.org" | "commons.wikimedia.org")
 }
 
-/// A picture from Wikimedia's hosts: its bytes. Four at once, 100 ms apart;
-/// asked to wait (429), it waits as long as it's told (up to 20 s) and tries
-/// again, twice at most.
+/// Download an image from a Wikimedia picture host.
 pub fn picture(url: &str) -> Result<Vec<u8>, String> {
     if !is_picture_host(url) {
         return Err("Not one of Wikimedia's picture hosts.".into());
     }
-    for attempt in 0..3 {
-        {
-            let mut g = PICTURES.lock().unwrap();
-            loop {
-                if g.open < 4 {
-                    let wait = g.last.map(|t| Duration::from_millis(100).saturating_sub(t.elapsed())).unwrap_or_default();
-                    if wait.is_zero() {
-                        g.open += 1;
-                        g.last = Some(Instant::now());
-                        break;
-                    }
-                    g = PICTURE_TURN.wait_timeout(g, wait).unwrap().0;
-                } else {
-                    g = PICTURE_TURN.wait(g).unwrap();
-                }
-            }
-        }
-        let got = agent().get(url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8").call();
-        let done = || {
-            let mut g = PICTURES.lock().unwrap();
-            g.open = g.open.saturating_sub(1);
-            PICTURE_TURN.notify_all();
-        };
-        let mut resp = match got {
-            Ok(r) => r,
-            Err(_) => {
-                done();
-                return Err("The picture couldn't be fetched.".into());
-            }
-        };
-        let status = resp.status().as_u16();
-        if status == 429 || status == 503 {
-            let after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(2 + attempt * 3);
-            done();
-            std::thread::sleep(Duration::from_secs(after.min(20)));
-            continue;
-        }
-        // a redirect may only have led to another of Wikimedia's picture hosts
-        let landed = ureq::ResponseExt::get_uri(&resp).to_string();
-        let body = resp.body_mut().with_config().limit(12 * 1024 * 1024).read_to_vec();
-        done();
-        if !(200..300).contains(&status) {
-            return Err(format!("Wikimedia answered {status} for the picture."));
-        }
-        if !is_picture_host(&landed) {
-            return Err("The picture moved off Wikimedia's hosts.".into());
-        }
-        return body.map_err(|_| "The picture was cut short.".to_string());
+    let mut resp = agent().get(url)
+        .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+        .call()
+        .map_err(|_| "The picture couldn't be fetched.".to_string())?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("Wikimedia answered {status} for the picture."));
     }
-    Err("Wikimedia asked to slow down; the picture comes later.".into())
+    if !is_picture_host(&ureq::ResponseExt::get_uri(&resp).to_string()) {
+        return Err("The picture moved off Wikimedia's hosts.".into());
+    }
+    resp.body_mut().with_config().limit(12 * 1024 * 1024).read_to_vec().map_err(|_| "The picture was cut short.".to_string())
 }
 
 // ── one request ─────────────────────────────────────────────────────────────
@@ -195,33 +77,13 @@ enum Body<'a> {
     Form(&'a [(&'a str, &'a str)]),
 }
 
-/// One request, asked again (twice at most, a few seconds apart) when
-/// Wikipedia's search says it's too busy: that passes in moments.
 fn call(url: &str, body: Body, accept: &str) -> Result<Value, String> {
-    let mut wait = 2;
-    loop {
-        match call_once(url, &body, accept) {
-            Err(e) if e == BUSY && wait <= 6 => {
-                std::thread::sleep(Duration::from_secs(wait));
-                wait *= 3;
-            }
-            Err(e) if e == BUSY => return Err("Wikipedia's search is busy just now. Try again in a minute.".into()),
-            got => return got,
-        }
-    }
-}
-
-const BUSY: &str = "busy";
-
-fn call_once(url: &str, body: &Body, accept: &str) -> Result<Value, String> {
     let query = url == QUERY;
-    enter(query)?;
     let a = agent();
     let resp = match body {
         Body::None => a.get(url).header("Accept", accept).call(),
         Body::Form(pairs) => a.post(url).header("Accept", accept).send_form(pairs.iter().copied()),
     };
-    leave();
     let mut resp = match resp {
         Ok(r) => r,
         Err(ureq::Error::Timeout(_)) => return Err(if query { "Wikidata's query service took too long to answer." } else { "Wikipedia took too long to answer." }.into()),
@@ -230,9 +92,8 @@ fn call_once(url: &str, body: &Body, accept: &str) -> Result<Value, String> {
     };
     let status = resp.status().as_u16();
     if status == 429 || status == 503 {
-        let after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(10);
-        pause(query, after);
-        return Err(if query { "Wikidata's query service asked for a pause. Try again in a minute." } else { "Wikipedia asked for a pause. Try again in a minute." }.into());
+        let service = if query { "Wikidata's query service" } else { "Wikimedia" };
+        return Err(format!("{service} declined the request (HTTP {status})."));
     }
     let v: Value = resp.body_mut().with_config().limit(32 * 1024 * 1024).read_json().unwrap_or(Value::Null);
     if !(200..300).contains(&status) {
@@ -247,12 +108,11 @@ fn call_once(url: &str, body: &Body, accept: &str) -> Result<Value, String> {
     if let Some(e) = v.get("error") {
         let code = e.get("code").and_then(Value::as_str).unwrap_or("");
         if code == "maxlag" || code == "ratelimited" {
-            pause(query, 10);
-            return Err("Wikipedia asked for a pause. Try again in a minute.".into());
+            return Err("Wikimedia asked Tubcal to try again later.".into());
         }
         let info = e.get("info").and_then(Value::as_str).unwrap_or(code);
         if info.contains("too busy") || code.contains("too-busy") {
-            return Err(BUSY.into());
+            return Err("Wikipedia’s search is busy. Try again later.".into());
         }
         return Err(format!("Wikipedia said: {info}"));
     }

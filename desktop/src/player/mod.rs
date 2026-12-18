@@ -1,10 +1,9 @@
 //! What plays, from where, and what Tubcal remembers about it.
 //!
-//! A YouTube video plays from the server's own HLS master (one extraction,
-//! expired addresses healed by the server, mpv only ever talks to 127.0.0.1).
-//! History is posted when an item opens, then progress every 5 s and on pause,
+//! YouTube and episode streams use temporary loopback URLs from the backend.
+//! History is recorded when an item opens, then progress every 5 s and on pause,
 //! stop and end; a video under 95 % picks up 2 s before where you left it.
-//! An anime episode's progress (`anime:<id>:<ep>`) is what lets the server mark
+//! An anime episode's progress (`anime:<id>:<ep>`) is what lets the backend mark
 //! it on AniList once you're past 80 %. An episode plays at one of the sizes
 //! its source lists (`ladder.rs`), and `steady.rs` watches for the picture
 //! stopping for data.
@@ -34,7 +33,7 @@ const FADE: f64 = 12.0;
 /// After Auto steps down, later episodes start no higher for this long.
 const CAP_FOR: Duration = Duration::from_secs(20 * 60);
 /// The next episode is looked up when this much of the current one is left
-/// (the server keeps what it found for five minutes).
+/// (the backend keeps what it found for five minutes).
 const WARM_LEFT: f64 = 240.0;
 /// A next episode looked up ahead is used for this long.
 const WARM_KEEPS: Duration = Duration::from_secs(10 * 60);
@@ -376,7 +375,7 @@ pub fn init(window: &AppWindow) {
     TICK.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(100), tick));
 }
 
-/// The server's settings arrived: the speed and volume you play at.
+/// Saved settings arrived, including the speed and volume you play at.
 pub fn settings_changed() {
     let vol = store::setting_f("player_volume", 1.0).clamp(0.0, 1.0);
     let speed = store::setting_f("playback_rate", 1.0).clamp(0.25, 4.0);
@@ -841,7 +840,7 @@ pub fn play(item: Value, start: Option<f64>) {
             if let Some(w) = warm {
                 #[cfg(debug_assertions)]
                 eprintln!("tubcal: this episode was looked up ahead");
-                start_episode(&w.key, w.data, w.rungs, start);
+                start_episode(w.data, w.rungs, start);
             } else {
                 pool::bg(
                     move || resolve_episode(&key),
@@ -850,7 +849,7 @@ pub fn play(item: Value, start: Option<f64>) {
                             return;
                         }
                         match res {
-                            Ok((key, data, rungs)) => start_episode(&key, data, rungs, start),
+                            Ok((_, data, rungs)) => start_episode(data, rungs, start),
                             Err(e) => fail(&e),
                         }
                     },
@@ -860,7 +859,7 @@ pub fn play(item: Value, start: Option<f64>) {
         _ => {
             let v = vid.clone();
             pool::bg(
-                move || api().get_slow(&format!("/youtube/stream/{}", seg(&v)), 60),
+                move || api().get(&format!("/youtube/stream/{}", seg(&v))),
                 move |res| {
                     if current_token() != token {
                         return;
@@ -878,8 +877,6 @@ pub fn play(item: Value, start: Option<f64>) {
                                 .find(|s| s.i("height").unwrap_or(0) <= cap)
                                 .cloned()
                                 .unwrap_or_else(|| streams[streams.len() - 1].clone());
-                            let vid = store::video_id(&S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone()).unwrap_or_default()));
-                            let url = stream_url(Kind::Youtube, &vid, &pick);
                             let itag = pick.s("itag").to_string();
                             set_qualities(&streams, &pick);
                             S.with(|st| {
@@ -893,7 +890,7 @@ pub fn play(item: Value, start: Option<f64>) {
                                     p().set_duration(d as f32);
                                 }
                             }
-                            load(&url, start);
+                            load(pick.s("url"), start);
                         }
                         Err(e) => fail(&e),
                     }
@@ -915,16 +912,6 @@ fn fail(msg: &str) {
     pl.set_error(msg.into());
 }
 
-fn stream_url(kind: Kind, key: &str, s: &Value) -> String {
-    let itag = s.s("itag");
-    let base = if kind == Kind::Anime { "anime" } else { "youtube" };
-    if s.s("kind") == "hls" {
-        api().url(&format!("/api/{base}/hls/{}/{}.m3u8", seg(key), seg(itag)))
-    } else {
-        api().url(&format!("/api/{base}/stream/{}/data{}", seg(key), query(&[("itag", itag)])))
-    }
-}
-
 fn set_qualities(streams: &[Value], pick: &Value) {
     let mut seen = std::collections::HashSet::new();
     let choices: Vec<Choice> = streams
@@ -941,30 +928,27 @@ fn set_qualities(streams: &[Value], pick: &Value) {
 
 /// Off the interface thread: what the source has for an episode, and its sizes.
 fn resolve_episode(key: &str) -> Result<(String, Value, Vec<Rung>), String> {
-    let data = api().get_slow(&format!("/anime/stream/{}", seg(key)), 90)?;
-    let rungs = rungs_of(key, &data);
+    let data = api().get(&format!("/anime/stream/{}", seg(key)))?;
+    let rungs = rungs_of(&data);
     Ok((key.to_string(), data, rungs))
 }
 
 /// The sizes: the variants of the source's HLS master, else its separate
 /// files at named sizes ("1080p", "720p"). Empty: it plays as it comes.
-fn rungs_of(key: &str, data: &Value) -> Vec<Rung> {
+fn rungs_of(data: &Value) -> Vec<Rung> {
     let streams = data.list("streams");
     let Some(first) = streams.first() else { return Vec::new() };
     if first.s("kind") == "hls" {
-        let path = format!("/api/anime/hls/{}/{}.m3u8", seg(key), seg(first.s("itag")));
-        if let Ok(bytes) = api().bytes(&path) {
-            let rungs = ladder::parse_master(&String::from_utf8_lossy(&bytes), &api().url(&path));
-            if !rungs.is_empty() {
-                return rungs;
-            }
+        let rungs = ladder::parse_master(data.s("master"), first.s("url"));
+        if !rungs.is_empty() {
+            return rungs;
         }
     }
     let mut rungs: Vec<Rung> = streams
         .iter()
         .filter_map(|s| {
             let height = s.s("quality").trim_end_matches('p').parse::<i64>().ok().filter(|h| *h > 0)?;
-            Some(Rung { height, bandwidth: 0, url: stream_url(Kind::Anime, key, s), hls_bitrate: None })
+            Some(Rung { height, bandwidth: 0, url: s.s("url").to_owned(), hls_bitrate: None })
         })
         .collect();
     rungs.sort_by(|a, b| b.height.cmp(&a.height));
@@ -977,7 +961,7 @@ fn episode_want() -> Want {
     Want::from_setting(&crate::local::get("anime_quality"))
 }
 
-fn start_episode(key: &str, data: Value, rungs: Vec<Rung>, start: f64) {
+fn start_episode(data: Value, rungs: Vec<Rung>, start: f64) {
     let streams = data.list("streams").to_vec();
     let Some(first) = streams.first().cloned() else {
         fail("No source had this episode.");
@@ -1001,7 +985,7 @@ fn start_episode(key: &str, data: Value, rungs: Vec<Rung>, start: f64) {
     show_episode_qualities();
     match chosen {
         Some(r) => load_with(&r.url, start, r.hls_bitrate),
-        None => load(&stream_url(Kind::Anime, key, &first), start),
+        None => load(first.s("url"), start),
     }
 }
 
@@ -1184,18 +1168,17 @@ fn keep_steady() {
 
 /// The stream that's playing, opened again where it is.
 fn reopen_here() {
-    let Some((kind, vid, key, rung, stream)) = S.with(|s| {
+    let Some((rung, stream)) = S.with(|s| {
         let s = s.borrow();
         let p = s.playing.as_ref()?;
         let stream = p.streams.iter().find(|x| x.s("itag") == p.itag).cloned();
-        Some((p.kind, p.vid.clone(), p.item.at("extra").s("stream_key").to_string(), p.rungs.get(p.rung).cloned(), stream))
+        Some((p.rungs.get(p.rung).cloned(), stream))
     }) else {
         return;
     };
     match (rung, stream) {
         (Some(r), _) => reopen_at(&r.url, r.hls_bitrate),
-        (None, Some(st)) if kind == Kind::Anime => reopen_at(&stream_url(kind, &key, &st), None),
-        (None, Some(st)) => reopen_at(&stream_url(kind, &vid, &st), None),
+        (None, Some(st)) => reopen_at(st.s("url"), None),
         _ => {}
     }
 }
@@ -1271,12 +1254,26 @@ fn load_with(url: &str, start: f64, hls_bitrate: Option<i64>) {
 fn after_load() {
     let Some(m) = mpv() else { return };
     let (kind, anime, item) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.kind, p.anime.clone(), p.item.clone())).unwrap_or((Kind::Youtube, Value::Null, Value::Null)));
+    if matches!(kind, Kind::Youtube | Kind::Live) {
+        let audio = S.with(|s| {
+            let state = s.borrow();
+            let pl = state.playing.as_ref()?;
+            let stream = pl.streams.iter().find(|f| f.s("itag") == pl.itag)?;
+            stream.get("audio_url")?.as_str().map(str::to_owned)
+        });
+        if let Some(url) = audio {
+            if let Err(e) = m.command(&["audio-add", &url, "select"]) {
+                fail(&format!("Could not open the audio track ({e})."));
+            }
+        }
+        return;
+    }
     // (address, label, language, the source's own pick)
     let subs: Vec<(String, String, String, bool)> = match kind {
         Kind::Anime => anime
             .list("subtitles")
             .iter()
-            .map(|s| (api().url(s.s("src")), if s.s("label").is_empty() { s.s("lang") } else { s.s("label") }.to_string(), s.s("lang").to_string(), s.b("default")))
+            .map(|s| (s.s("src").to_string(), if s.s("label").is_empty() { s.s("lang") } else { s.s("label") }.to_string(), s.s("lang").to_string(), s.b("default")))
             .collect(),
         Kind::Film => item.at("extra").list("subs").iter().map(|s| (s.s("url").to_string(), s.s("label").to_string(), s.s("lang").to_string(), false)).collect(),
         _ => return,
@@ -1599,14 +1596,13 @@ fn pick_quality(label: &str) {
     let found = S.with(|s| {
         let s = s.borrow();
         let pl = s.playing.as_ref()?;
-        let st = pl.streams.iter().find(|x| x.s("quality") == label)?.clone();
-        Some((pl.kind, pl.vid.clone(), st))
+        pl.streams.iter().find(|x| x.s("quality") == label).cloned()
     });
     if S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Anime || p.kind == Kind::Film)) {
         pick_episode_quality(label);
         return;
     }
-    let Some((kind, vid, st)) = found else { return };
+    let Some(st) = found else { return };
     let pos = p().get_position() as f64;
     let paused = p().get_paused();
     S.with(|s| {
@@ -1617,7 +1613,7 @@ fn pick_quality(label: &str) {
         }
     });
     p().set_quality(label.into());
-    load(&stream_url(kind, &vid, &st), pos);
+    load(st.s("url"), pos);
     if paused {
         if let Some(m) = mpv() {
             let _ = m.set_flag("pause", true);
@@ -1795,7 +1791,7 @@ fn load_meta(token: u64, vid: String) {
     }
     p().set_meta_loading(true);
     pool::bg(
-        move || api().get_slow(&format!("/youtube/video/{}", seg(&vid)), 60),
+        move || api().get(&format!("/youtube/video/{}", seg(&vid))),
         move |res| {
             if current_token() != token {
                 return;
@@ -1960,7 +1956,7 @@ fn load_related(more: bool) {
     pool::bg(
         move || {
             let q: Vec<(&str, &str)> = cont.as_deref().map(|c| vec![("continuation", c)]).unwrap_or_default();
-            api().get_slow(&format!("/youtube/related/{}{}", seg(&vid), query(&q)), 30)
+            api().get(&format!("/youtube/related/{}{}", seg(&vid), query(&q)))
         },
         move |res| {
             if current_token() != token {
@@ -2041,7 +2037,7 @@ fn load_comments(sort: &str, more: bool) {
             if let Some(c) = cont.as_deref() {
                 q.push(("continuation", c));
             }
-            api().get_slow(&format!("/youtube/comments/{}{}", seg(&vid), query(&q)), 40).map(|d| (vid, d))
+            api().get(&format!("/youtube/comments/{}{}", seg(&vid), query(&q))).map(|d| (vid, d))
         },
         move |res| {
             if current_token() != token {
@@ -2095,7 +2091,7 @@ fn toggle_replies(id: &str) {
     let id = id.to_string();
     let token = current_token();
     pool::bg(
-        move || api().get_slow(&format!("/youtube/comments/{}/replies{}", seg(&vid), query(&[("token", &token_str)])), 40).map(|d| (vid, d)),
+        move || api().get(&format!("/youtube/comments/{}/replies{}", seg(&vid), query(&[("token", &token_str)]))).map(|d| (vid, d)),
         move |res| {
             if current_token() != token {
                 return;
@@ -2159,7 +2155,7 @@ pub fn open_video(id: &str, t: Option<f64>) {
     pool::bg(
         {
             let id = id.clone();
-            move || api().get_slow(&format!("/youtube/video/{}", seg(&id)), 60)
+            move || api().get(&format!("/youtube/video/{}", seg(&id)))
         },
         move |res| {
             let meta = res.unwrap_or_default();

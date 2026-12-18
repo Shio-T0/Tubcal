@@ -5069,6 +5069,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
 name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5481,8 +5487,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
+name = "tubcal-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "feed-rs",
+ "getrandom 0.4.4",
+ "html-escape",
+ "httparse",
+ "libc",
+ "percent-encoding",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "strsim",
+ "subtle",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "tubcal-desktop"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5511,6 +5540,7 @@ dependencies = [
  "sha2",
  "slint",
  "slint-build",
+ "tubcal-backend",
  "ureq",
  "url",
  "velopack",

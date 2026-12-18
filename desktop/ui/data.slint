@@ -148,7 +148,7 @@ export global Act {
 // ── the app as a whole ───────────────────────────────────────────────────────
 
 export global AppState {
-    in property <bool> ready;           // the server answers
+    in property <bool> ready;           // the database opens
     in property <string> weekday;       // "Wednesday"
     in property <string> date-line;     // "10 December 2026"
     in property <string> part-of-day;   // "Evening"
@@ -796,7 +796,7 @@ export global Prefs {
     callback open(string);
 
     // appearance
-    in property <bool> still;            // nothing moves (the server's `fast_mode`)
+    in property <bool> still;            // nothing moves (the backend's `fast_mode`)
     callback set-theme(string);          // auto | light | dark
     callback set-still(bool);
 
@@ -860,7 +860,7 @@ export global Prefs {
 
     // about
     in property <string> version;
-    in property <string> server;         // "http://127.0.0.1:5000"
+    in property <string> server;         // embedded backend
     in property <string> server-note;    // "Running · started by this app"
     in property <string> data-file;
     in property <string> data-note;      // "48 MB · 1,204 watched · 31 saved"
@@ -1773,10 +1773,6 @@ export global ProfileEdit {
     in property <[Choice]> timezones;
     in property <string> timezone;
     in property <string> timezone-words;
-    in property <bool> adult;
-    in property <bool> adult-search;
-    in property <bool> adult-quick;
-    in property <bool> adult-activity;
 
     // lists and scoring
     in property <[Choice]> score-formats;

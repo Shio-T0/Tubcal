@@ -98,8 +98,7 @@ sound.addEventListener('click', async () => {
 });
 
 const downloadDialog = document.querySelector('#download');
-// GitHub's "latest" is the split Android release. Desktop builds are separately
-// tagged and a tag can exist before its installers have finished building.
+// A release tag can appear before its installers finish uploading.
 async function updateInstallers() {
   const url = 'https://api.github.com/repos/Shio-T0/Tubcal/releases?per_page=20';
   const releases = 'https://github.com/Shio-T0/Tubcal/releases';
@@ -124,25 +123,13 @@ async function updateInstallers() {
 }
 downloadDialog.addEventListener('toggle', updateInstallers, { once: true });
 
-function selectPlatform(platform) {
-  downloadDialog.querySelectorAll('[data-platform]').forEach(button => {
-    const chosen = button.dataset.platform === platform;
-    button.setAttribute('aria-pressed', chosen);
-    document.querySelector('#' + button.dataset.platform + '-download').hidden = !chosen;
-  });
-}
 document.querySelectorAll('[data-download]').forEach(link => {
   link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    selectPlatform(link.dataset.download || (/Android/i.test(navigator.userAgent) ? 'android' : 'desktop'));
     downloadDialog.showModal();
   });
 });
-downloadDialog.querySelectorAll('[data-platform]').forEach(button => {
-  button.addEventListener('click', () => selectPlatform(button.dataset.platform));
-});
-
 document.querySelectorAll('dialog').forEach(dialog => {
   dialog.querySelector('.close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => {

@@ -247,27 +247,6 @@ export component LookPart inherits VerticalLayout {
             }
         }
         Group {
-            title: "ADULT CONTENT";
-            Row {
-                first: true;
-                label: "Show 18+ titles";
-                hint: "On AniList, everywhere you are signed in.";
-                SetSwitch { key: "adult"; on: ProfileEdit.adult; }
-            }
-            if ProfileEdit.adult: Row {
-                label: "In search results";
-                SetSwitch { key: "adult-search"; on: ProfileEdit.adult-search; }
-            }
-            if ProfileEdit.adult: Row {
-                label: "In the quick search";
-                SetSwitch { key: "adult-quick"; on: ProfileEdit.adult-quick; }
-            }
-            if ProfileEdit.adult: Row {
-                label: "Posts about 18+ titles in feeds";
-                SetSwitch { key: "adult-activity"; on: ProfileEdit.adult-activity; }
-            }
-        }
-        Group {
             title: "ON ANILIST";
             Row {
                 first: true;

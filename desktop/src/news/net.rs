@@ -1,5 +1,4 @@
-//! The News room's way out. Everything else in the app talks only to the local
-//! Tubcal server; the news is read by the app itself, straight from the sites.
+//! Fetch feeds and articles directly from their publishers.
 //!
 //! Two kinds of address:
 //! - A feed you added: fetched wherever it is, your own network included (a

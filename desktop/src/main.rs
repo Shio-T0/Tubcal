@@ -1,6 +1,4 @@
-//! Tubcal for the desktop: the videos and the anime of Tubcal in a window of
-//! their own. It's a client of the local Tubcal server, like the web pages and
-//! the terminal interface; it plays with an mpv drawn inside the window.
+//! Tubcal desktop with its embedded Rust backend and libmpv player.
 
 // a window program on Windows: no console window behind it (debug builds keep
 // theirs, for the log)
@@ -30,7 +28,6 @@ mod pool;
 mod read;
 mod rich;
 mod saved;
-mod server;
 mod settings;
 mod store;
 mod toast;
@@ -52,16 +49,13 @@ pub fn ui() -> &'static AppWindow {
     UI.with(|u| u.get()).expect("the window exists")
 }
 
-fn start_server() {
+fn start_backend() {
     let st = ui().global::<AppState>();
     st.set_start_error("".into());
     st.set_starting_note("Starting Tubcal…".into());
-    std::thread::spawn(|| {
-        let note = |n: &str| {
-            let n = n.to_string();
-            let _ = slint::invoke_from_event_loop(move || ui().global::<AppState>().set_starting_note(n.into()));
-        };
-        let res = server::ensure(&note);
+    let private = local::private();
+    std::thread::spawn(move || {
+        let res = api::init(private);
         let _ = slint::invoke_from_event_loop(move || {
             let st = ui().global::<AppState>();
             match res {
@@ -92,6 +86,18 @@ fn tell_the_time() {
 }
 
 fn main() -> anyhow::Result<()> {
+    // Release staging checks the actual executable without a window, real
+    // profile, media downloads, updater or background tasks.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--check-backend")) {
+        let dir = std::path::PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("Expected an empty test directory."))?);
+        anyhow::ensure!(dir.read_dir()?.next().is_none(), "Expected an empty test directory.");
+        let backend = tubcal_backend::Backend::open(&dir, Default::default(), true).map_err(anyhow::Error::msg)?;
+        for request in ["/settings", "/saved", "/subscriptions", "/progress", "/oauth/status", "/data"] {
+            backend.get(request).map_err(anyhow::Error::msg)?;
+        }
+        return Ok(());
+    }
     // Windows' installer hooks (install, update, uninstall) run here and end the
     // process; on every system, a downloaded update goes in here if closing didn't
     // put it in
@@ -103,7 +109,6 @@ fn main() -> anyhow::Result<()> {
     // a Linux AppImage: in the app menu, as an installer would put it
     #[cfg(target_os = "linux")]
     appimage::menu_entry();
-    api::init(server::port());
     let window: &'static AppWindow = Box::leak(Box::new(AppWindow::new()?));
     UI.with(|u| u.set(Some(window)));
     #[cfg(windows)]
@@ -178,17 +183,16 @@ fn main() -> anyhow::Result<()> {
     });
 
     let st = window.global::<AppState>();
-    st.on_retry_start(start_server);
+    st.on_retry_start(start_backend);
     st.on_theme_cycle(keys::cycle_theme);
     window.on_key(|t, c, s, a| keys::handle(&t, c, s, a));
 
     images::prune_disk();
     #[cfg(debug_assertions)]
     devtools::start();
-    start_server();
+    start_backend();
     window.run()?;
     player::shutdown();
-    server::stop();
     update::on_exit();
     Ok(())
 }

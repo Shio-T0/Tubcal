@@ -255,7 +255,7 @@ pub fn open(name: &str, again: bool) {
     p.set_error("".into());
     sections();
     pool::bg(
-        move || api().get_slow(&format!("/anime/user/{}", seg(&name)), 60),
+        move || api().get(&format!("/anime/user/{}", seg(&name))),
         move |res| {
             if !current(token) {
                 return;
@@ -714,7 +714,7 @@ fn build_bio() {
     with(|s| s.cards_asked = true);
     let ids = missing.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     pool::bg(
-        move || api().get_slow(&format!("/anime/media_cards?ids={ids}"), 30),
+        move || api().get(&format!("/anime/media_cards?ids={ids}")),
         move |res| {
             if !current(token) {
                 return;
@@ -944,7 +944,7 @@ fn load_list(token: u64) {
     pv().set_list_loading(true);
     pv().set_list_error("".into());
     pool::bg(
-        move || api().get_slow(&format!("/anime/user/{}/list", seg(&name)), 90),
+        move || api().get(&format!("/anime/user/{}/list", seg(&name))),
         move |res| {
             if !current(token) {
                 return;
@@ -1298,7 +1298,7 @@ fn load_posts() {
     }
     let path = format!("/anime/activity{}", query(&q.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>()));
     pool::bg(
-        move || api().get_slow(&path, 40),
+        move || api().get(&path),
         move |res| {
             if !current(token) || with(|s| s.kind != kind) {
                 return;
@@ -1374,7 +1374,7 @@ fn load_circle() {
     p.set_circle_error("".into());
     let path = format!("/anime/follows/{id}{}", query(&[("which", &side), ("page", &page.to_string())]));
     pool::bg(
-        move || api().get_slow(&path, 40),
+        move || api().get(&path),
         move |res| {
             if !current(token) || with(|s| s.side != side) {
                 return;
@@ -1410,7 +1410,7 @@ fn load_stats() {
     p.set_numbers_loading(true);
     p.set_numbers_error("".into());
     pool::bg(
-        move || api().get_slow(&format!("/anime/user/{}/stats", seg(&name)), 60),
+        move || api().get(&format!("/anime/user/{}/stats", seg(&name))),
         move |res| {
             if !current(token) {
                 return;
@@ -1623,7 +1623,7 @@ fn load_writing() {
     p.set_writing_loading(true);
     p.set_writing_error("".into());
     pool::bg(
-        move || api().get_slow(&format!("/anime/writing/{id}"), 40),
+        move || api().get(&format!("/anime/writing/{id}")),
         move |res| {
             if !current(token) {
                 return;
@@ -1714,7 +1714,7 @@ fn load_compare() {
     p.set_compare_loading(true);
     p.set_compare_error("".into());
     pool::bg(
-        move || api().get_slow(&format!("/anime/compare/{}", seg(&name)), 90),
+        move || api().get(&format!("/anime/compare/{}", seg(&name))),
         move |res| {
             if !current(token) {
                 return;

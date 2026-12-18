@@ -11,12 +11,7 @@
 #   ~/.local/share/applications/tubcal-desktop.desktop          the menu entry
 #   ~/.local/share/icons/hicolor/256x256/apps/tubcal-desktop.png
 #
-# The app shows the Tubcal server on 127.0.0.1 and starts it when it isn't
-# running: with the `tubcal` launcher if there is one, else from this checkout
-# (its .venv, else uv). The checkout's path is built into the app, so keep it
-# where it is or set TUBCAL_REPO. The installed copy doesn't change when you build
-# the app again: run this again to install the new build.
-#
+# YouTube playback uses yt-dlp and Node from PATH.
 # Building needs Rust (cargo) and mpv's library (Arch: mpv; Debian/Ubuntu:
 # libmpv-dev; Fedora: mpv-libs-devel).
 set -euo pipefail

@@ -133,7 +133,7 @@ fn load(id: i64) {
     });
     tv().set_loading(true);
     pool::bg(
-        move || api().get_slow(&format!("/anime/media/{id}"), 60),
+        move || api().get(&format!("/anime/media/{id}")),
         move |res| {
             if S.with(|s| s.borrow().token) != token || here() != id {
                 return;

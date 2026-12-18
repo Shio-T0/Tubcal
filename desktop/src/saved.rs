@@ -7,7 +7,7 @@
 //! and a lamp in the index glides after them; marking one done takes it off
 //! the list and leaves you on the next.
 //!
-//! The server keeps everything: `GET /saved`, `PATCH /saved/<id>` for the note
+//! The backend keeps everything: `GET /saved`, `PATCH /saved/<id>` for the note
 //! and the done mark, `DELETE` with an Undo that posts the whole entry back,
 //! note, done mark and date included. Bookmarks pressed in other rooms reach
 //! this page through `changed`.
@@ -33,7 +33,7 @@ const PAGE: i32 = 6;
 
 #[derive(Default)]
 struct Data {
-    /// As the server keeps them.
+    /// As the backend keeps them.
     items: Vec<Value>,
     loaded: bool,
     token: u64,
@@ -1073,8 +1073,6 @@ fn open() {
         "subreddit" => actions::open_web(&format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
         _ => match web_url(&item) {
             Some(u) => actions::open_web(&u),
-            // a place in Tubcal's web pages (a file in the editor, a page)
-            None if item.s("url").starts_with('/') => actions::open_web(&api().url(item.s("url"))),
             None => toast::say("This one has no address to open."),
         },
     }
@@ -1142,7 +1140,7 @@ fn set_done(id: String, done: bool, undoing: bool) {
         move || api().patch(&path, &json!({ "done": done })),
         move |res| match res {
             Ok(v) => {
-                // the server's own stamp
+                // the backend's own stamp
                 with(|d| {
                     if let Some(item) = d.items.iter_mut().find(|i| i.s("id") == id) {
                         item["done_at"] = v.get("done_at").cloned().unwrap_or(Value::Null);

@@ -1,6 +1,4 @@
-//! Your manga and novels on AniList, through the Tubcal server (which holds
-//! the account's token and keeps to AniList's limit for every room): your
-//! list, a title's facts, search, and moving your progress on.
+//! Manga and novels from the shared AniList client.
 //!
 //! A book on a site is matched to its AniList entry by the links AniList
 //! keeps ("where to read": MANGA Plus, WEBTOON), else by its title.
@@ -143,7 +141,7 @@ pub enum Trouble {
 }
 
 pub fn lists() -> Result<Vec<List>, Trouble> {
-    match api().get_slow("/anime/reading", 60) {
+    match api().get("/anime/reading") {
         Ok(v) => serde_json::from_value(v.get("lists").cloned().unwrap_or(Value::Null)).map_err(|_| Trouble::Other("AniList's list couldn't be read.".into())),
         Err(e) => {
             let low = e.to_lowercase();
@@ -157,7 +155,7 @@ pub fn lists() -> Result<Vec<List>, Trouble> {
 }
 
 pub fn media(id: i64) -> Result<Media, String> {
-    let v = api().get_slow(&format!("/anime/reading/{id}"), 60)?;
+    let v = api().get(&format!("/anime/reading/{id}"))?;
     serde_json::from_value(v).map_err(|_| "AniList's answer couldn't be read.".to_string())
 }
 
@@ -166,7 +164,7 @@ pub fn search(q: &str, format: Option<&str>) -> Result<Vec<Media>, String> {
     if let Some(f) = format {
         pairs.push(("format", f));
     }
-    let v = api().get_slow(&format!("/anime/reading/search{}", query(&pairs)), 60)?;
+    let v = api().get(&format!("/anime/reading/search{}", query(&pairs)))?;
     serde_json::from_value(v.get("items").cloned().unwrap_or(Value::Null)).map_err(|_| "AniList's answer couldn't be read.".to_string())
 }
 

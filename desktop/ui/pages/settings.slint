@@ -902,7 +902,7 @@ component VideosPage inherits Column {
         Row {
             first: true;
             label: "Tell me before a stream";
-            hint: "A notification about ten minutes before a channel you follow goes live. Tubcal's server sends it, so it comes with this window closed too.";
+            hint: "A notification about ten minutes before a channel you follow goes live. Alerts run while Tubcal is open.";
             Switch {
                 on: Prefs.alerts;
                 toggled(v) => { Prefs.set-alerts(v); }
@@ -1247,11 +1247,11 @@ component AniListCard inherits Rectangle {
                 }
             }
         }
-        // the server hasn't said yet
+        // loading settings
         if Prefs.anilist == "": HorizontalLayout {
             padding: 22px;
             alignment: start;
-            Breathing { label: "Asking the server"; }
+            Breathing { label: "Checking your account"; }
         }
         if !Prefs.anilist-error.is-empty: HorizontalLayout {
             padding-left: 22px;
@@ -1848,7 +1848,7 @@ component ReadSettings inherits Column {
         }
         Row {
             label: "Works marked for adults";
-            hint: "AO3's Explicit works, and AniList's adult titles. Off, they're left out of lists and searches.";
+            hint: "AniList results always exclude adult titles.";
             Switch {
                 on: ReadPrefs.adult;
                 toggled(v) => { ReadPrefs.set-adult(v); }
@@ -2228,7 +2228,7 @@ component MailSettings inherits Column {
     Head {
         number: "09";
         title: "Mail";
-        blurb: "Your mail accounts, read and written here. Tubcal talks to your mail servers itself and keeps a copy of your mail on this computer; none of it goes through the Tubcal server.";
+        blurb: "Your mail accounts, read and written here. Tubcal talks to your mail servers itself and keeps a copy of your mail on this computer.";
     }
     if MailPrefs.edit != "": AccountForm { }
     if MailPrefs.edit == "": Group {
@@ -2745,12 +2745,12 @@ component AboutPage inherits Column {
         }
     }
     Group {
-        title: "THE SERVER";
+        title: "LOCAL BACKEND";
         note: Prefs.server-note;
         Row {
             first: true;
             label: Prefs.server;
-            hint: "Everything this app shows comes through Tubcal's own server, here on this computer.";
+            hint: "Settings, history and saved items stay on this computer. Online services receive requests directly.";
         }
     }
     Group {
@@ -2812,7 +2812,7 @@ component AboutPage inherits Column {
         }
         Row {
             label: "The work of others";
-            hint: "Slint, libmpv, the Lucide icons, Gilda Display and what the server uses, with their licences.";
+            hint: "Slint, libmpv, the Lucide icons, Gilda Display and other libraries, with their licences.";
             Button {
                 text: "Read";
                 icon: Icons.book-open;

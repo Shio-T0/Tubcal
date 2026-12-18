@@ -1,7 +1,5 @@
-//! The Read room's way out. Like News and Films, it reads its sources itself,
-//! not through the Tubcal server: MANGA Plus, WEBTOON, Royal Road, Archive of
-//! Our Own, Syosetu and Kakuyomu. Only AniList (your list) goes through the
-//! server, which holds the account.
+//! Reader requests to publishers and authors. AniList account operations
+//! go through the shared desktop backend.
 //!
 //! Every request says what it is: `Tubcal/<version> (reader; <the project's
 //! page>)`. That's also what lets it in where a site checks for browsers
@@ -10,11 +8,8 @@
 //! kept; the few a site needs to show a page at all (WEBTOON's age gate) are
 //! sent as they are.
 //!
-//! Each site gets its own pace: requests to one host start a set time apart
-//! (Archive of Our Own, which asks for patience, 5 s; the rest about a
-//! second), and when a site says "too many" (429, 503 with Retry-After)
-//! nothing more goes to it until the pause it asked for is over. Pictures
-//! (pages and covers) are fetched four at a time without the pause.
+//! Requests run as soon as the desktop schedules them. A provider error
+//! applies to that request only.
 //!
 //! Answers are kept on disk (`read/` in the cache folder) for as long as each
 //! call says; when a site can't be reached, an older copy is used instead of
@@ -25,8 +20,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 pub const MINUTE: i64 = 60;
 pub const HOUR: i64 = 3600;
@@ -53,22 +48,7 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-/// The hosts the room reads, and how far apart requests to each start.
-fn spacing(host: &str) -> Option<Duration> {
-    let ms = match host {
-        "jumpg-webapi.tokyo-cdn.com" => 900,
-        "www.webtoons.com" | "m.webtoons.com" => 700,
-        "www.royalroad.com" => 1200,
-        "archiveofourown.org" => 5000,
-        "api.syosetu.com" | "ncode.syosetu.com" => 1000,
-        "kakuyomu.jp" => 1000,
-        _ => return None,
-    };
-    Some(Duration::from_millis(ms))
-}
-
-/// The picture hosts the room fetches from itself (the sources' own, which
-/// want their own headers or aren't on the server's list).
+/// Hosts that need the reader’s own image handling.
 pub fn is_picture_host(url: &str) -> bool {
     let host = host_of(url);
     host.ends_with(".tokyo-cdn.com")
@@ -84,18 +64,6 @@ pub fn host_of(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
 }
 
-// ── taking turns ────────────────────────────────────────────────────────────
-
-#[derive(Default)]
-struct Gates {
-    last: HashMap<String, Instant>,
-    paused: HashMap<String, Instant>,
-    pictures: usize,
-}
-
-static GATES: Mutex<Option<Gates>> = Mutex::new(None);
-static TURN: Condvar = Condvar::new();
-
 fn site_name(host: &str) -> &'static str {
     match host {
         "jumpg-webapi.tokyo-cdn.com" => "MANGA Plus",
@@ -106,52 +74,6 @@ fn site_name(host: &str) -> &'static str {
         "kakuyomu.jp" => "Kakuyomu",
         _ => "The site",
     }
-}
-
-/// Wait for this host's turn. Err while it has asked for a pause.
-fn enter(host: &str) -> Result<(), String> {
-    let Some(gap) = spacing(host) else { return Ok(()) };
-    let mut g = GATES.lock().unwrap();
-    loop {
-        let gates = g.get_or_insert_with(Gates::default);
-        if let Some(until) = gates.paused.get(host).copied() {
-            if Instant::now() < until {
-                let secs = until.saturating_duration_since(Instant::now()).as_secs() + 1;
-                return Err(format!("{} asked Tubcal to slow down. Try again in {secs} s.", site_name(host)));
-            }
-        }
-        let wait = gates.last.get(host).map(|t| gap.saturating_sub(t.elapsed())).unwrap_or_default();
-        if wait.is_zero() {
-            gates.last.insert(host.to_string(), Instant::now());
-            return Ok(());
-        }
-        g = TURN.wait_timeout(g, wait).unwrap().0;
-    }
-}
-
-fn pause(host: &str, secs: u64) {
-    let mut g = GATES.lock().unwrap();
-    g.get_or_insert_with(Gates::default).paused.insert(host.to_string(), Instant::now() + Duration::from_secs(secs.clamp(5, 300)));
-}
-
-fn picture_turn() {
-    let mut g = GATES.lock().unwrap();
-    loop {
-        let gates = g.get_or_insert_with(Gates::default);
-        if gates.pictures < 4 {
-            gates.pictures += 1;
-            return;
-        }
-        g = TURN.wait(g).unwrap();
-    }
-}
-
-fn picture_done() {
-    let mut g = GATES.lock().unwrap();
-    if let Some(gates) = g.as_mut() {
-        gates.pictures = gates.pictures.saturating_sub(1);
-    }
-    TURN.notify_all();
 }
 
 // ── one request ─────────────────────────────────────────────────────────────
@@ -183,20 +105,19 @@ fn status_words(status: u16, site: &str) -> String {
     match status {
         401 | 403 => format!("{site} won't let Tubcal in just now."),
         404 | 410 => format!("{site} has nothing at that address any more."),
-        429 => format!("{site} asked Tubcal to slow down. Try again in a minute."),
+        429 => format!("{site} declined the request (HTTP 429)."),
         500..=599 => format!("{site} is having trouble ({status})."),
         _ => format!("{site} answered {status}."),
     }
 }
 
-/// The bytes at an address, waiting for the host's turn first.
+/// Fetch one reader resource over HTTPS.
 pub fn fetch(req: &Req, max: u64) -> Result<Vec<u8>, String> {
     let host = host_of(req.url);
     if host.is_empty() || !req.url.starts_with("https://") {
         return Err("That isn't a web address the room reads.".into());
     }
     let site = site_name(&host);
-    enter(&host)?;
     let mut r = agent().get(req.url).header("Accept", req.accept).header("Accept-Language", "en, ja;q=0.8, *;q=0.5");
     for (k, v) in req.headers {
         r = r.header(*k, *v);
@@ -204,14 +125,12 @@ pub fn fetch(req: &Req, max: u64) -> Result<Vec<u8>, String> {
     let mut resp = r.call().map_err(|e| words_for(&e, site))?;
     let status = resp.status().as_u16();
     if status == 429 || status == 503 {
-        let after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(60);
-        pause(&host, after);
         // AO3 answers programs that say what they are from servers of their own
         let body = resp.body_mut().with_config().limit(8192).read_to_string().unwrap_or_default();
         if body.contains("bot servers") {
             return Err(format!("{site} is too busy to answer programs like Tubcal just now. Try again in a few minutes."));
         }
-        return Err(status_words(429, site));
+        return Err(status_words(status, site));
     }
     if !(200..300).contains(&status) {
         return Err(status_words(status, site));
@@ -237,39 +156,26 @@ pub fn bytes(req: &Req) -> Result<Vec<u8>, String> {
     fetch(req, PAGE_MAX)
 }
 
-/// A picture: four at a time. `mplus:` pictures are MANGA Plus's pages,
-/// which come scrambled and are put right here (see `mangaplus::page`).
+/// The reader decodes MANGA Plus pages before displaying them.
 pub fn picture(url: &str) -> Result<Vec<u8>, String> {
     if let Some(rest) = url.strip_prefix("mplus:") {
-        picture_turn();
-        let got = super::mangaplus::page(rest);
-        picture_done();
-        return got;
+        return super::mangaplus::page(rest);
     }
     if !is_picture_host(url) {
         return Err("Not one of the room's picture hosts.".into());
     }
     let host = host_of(url);
     let referer = if host.contains("webtoon") { "https://www.webtoons.com/" } else { "" };
-    picture_turn();
     let mut r = agent().get(url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8");
     if !referer.is_empty() {
         r = r.header("Referer", referer);
     }
-    let got = r.call();
-    let out = match got {
-        Ok(mut resp) => {
-            let status = resp.status().as_u16();
-            if (200..300).contains(&status) {
-                resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The picture was cut short.".to_string())
-            } else {
-                Err(format!("The picture's host answered {status}."))
-            }
-        }
-        Err(_) => Err("The picture couldn't be fetched.".into()),
-    };
-    picture_done();
-    out
+    let mut resp = r.call().map_err(|_| "The picture couldn't be fetched.".to_string())?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("The picture's host answered {status}."));
+    }
+    resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The picture was cut short.".to_string())
 }
 
 /// For MANGA Plus's scrambled pages: the bytes with the headers it wants.
@@ -384,8 +290,6 @@ mod tests {
         assert!(is_picture_host("mplus:abc"));
         assert!(!is_picture_host("https://example.com/x.jpg"));
         assert!(!is_picture_host("https://evil.example/webtoon-phinf.pstatic.net/x.jpg"));
-        assert!(spacing("archiveofourown.org").unwrap() >= Duration::from_secs(5));
-        assert!(spacing("example.com").is_none());
     }
 
     #[test]

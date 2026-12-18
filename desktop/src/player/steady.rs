@@ -5,7 +5,7 @@
 //! unseen. What's left to watch is the picture stopping for data anyway:
 //!
 //! - Nothing arrives at all for a while (a connection hung somewhere between
-//!   mpv, the server and the source): open the stream again from the same
+//!   mpv, the backend and the source): open the stream again from the same
 //!   place, on fresh connections, instead of waiting out a 25 s timeout. In
 //!   Auto, a second hang within two minutes means a size down.
 //! - Data arrives, but slower than the picture plays: in Auto, a size down.

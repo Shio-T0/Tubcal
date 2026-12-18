@@ -4,9 +4,8 @@
 //! sites itself (`mangaplus`, `webtoon`, `royalroad`, `ao3`, `narou`,
 //! `kakuyomu`, through `net`), and keeps your desk on this computer
 //! (`store`). Only legal, free sources: each is the publisher's own site, or
-//! a site where authors post their own work. The Tubcal server is asked for
-//! what every room shares: pictures it hasn't a door for, Saved, and AniList
-//! (your list, and progress), since the account and AniList's limit live there.
+//! a site where authors post their own work. The embedded backend handles
+//! shared images, Saved, and AniList lists and progress.
 //!
 //! Routes: `read` (your desk), `read-find`, `read-list` (your AniList list),
 //! `book:<key>` (a book's contents; `book:anilist:<id>` for an AniList title
@@ -523,7 +522,7 @@ pub fn init() {
     side();
 }
 
-/// Once the server answers: your AniList list, and a look for new chapters.
+/// On startup, load your AniList list, and a look for new chapters.
 pub fn start() {
     load_lists(false);
     slint::Timer::single_shot(Duration::from_secs(20), || look(false));

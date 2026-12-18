@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf8f2">
   <title>Tubcal — The internet, at your pace.</title>
-  <meta name="description" content="Explore Tubcal for Windows, macOS, Linux and Android. A free, open-source home for your YouTube channels, anime, films, reading, news and mail.">
+  <meta name="description" content="Explore Tubcal for Windows, macOS and Linux. A free, open-source home for your YouTube channels, anime, films, reading, news and mail.">
   <meta property="og:title" content="Tubcal — The internet, at your pace.">
-  <meta property="og:description" content="Watch Tubcal on desktop and try the interactive Android preview.">
+  <meta property="og:description" content="Watch Tubcal on desktop.">
   <meta property="og:image" content="https://shio-t0.github.io/Tubcal/assets/art/lake.webp">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/gilda.woff2" as="font" type="font/woff2" crossorigin>
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="assets/preview.css">
   <noscript>
     <style>
-      .utilities, .app-window, .guide, .tour-link, #phone-options, #phone-description, .phone { display: none }
+      .utilities, .app-window, .guide, .tour-link { display: none }
     </style>
   </noscript>
   <script defer src="assets/site.js"></script>
@@ -46,7 +46,6 @@
     <symbol id="i-tv" viewBox="0 0 24 24"><path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></symbol>
     <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
   </svg>
@@ -57,7 +56,6 @@
     <a class="brand" href="#top"><img src="assets/mark.svg" alt="" width="38" height="38">Tubcal</a>
     <nav id="navigation" aria-label="Main">
       <a href="#desktop">Desktop</a>
-      <a href="#mobile">Mobile</a>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/Shio-T0/Tubcal">GitHub <svg class="icon"><use href="#i-out"/></svg></a>
     </nav>
@@ -79,7 +77,7 @@
   <main>
     <section class="intro" aria-labelledby="headline">
       <h1 id="headline">The internet, <em>at your pace.</em></h1>
-      <p>A quiet home for YouTube, anime, films, manga, news, and mail.<br class="wide"> Free and open source for desktop and Android.</p>
+      <p>A quiet home for YouTube, anime, films, manga, news, and mail.<br class="wide"> Free and open source for desktop.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/Shio-T0/Tubcal/releases" data-download>
           <svg class="icon"><use href="#i-download"/></svg>Download Tubcal
@@ -121,27 +119,8 @@
         <img src="assets/desktop/videos-light.webp" width="1440" height="900" class="tour-still" alt="Tubcal’s Today view with new uploads and videos to finish">
         <h2>Tubcal for desktop</h2>
         <p>Follow YouTube channels, track anime on AniList, and play films from your folders. Read manga, novels, and your favourite feeds. Keep your inboxes together and save something for later.</p>
-        <p><a href="assets/desktop/videos-light.mp4">Watch the desktop clip</a> or get the apps from <a href="https://github.com/Shio-T0/Tubcal/releases">GitHub Releases</a>.</p>
+        <p><a href="assets/desktop/videos-light.mp4">Watch the desktop clip</a> or get the app from <a href="https://github.com/Shio-T0/Tubcal/releases">GitHub Releases</a>.</p>
       </noscript>
-    </section>
-
-    <section class="mobile" id="mobile" aria-labelledby="mobile-heading">
-      <div class="mobile-layout">
-        <div class="mobile-copy">
-          <div class="caps"><svg class="icon"><use href="#i-phone"/></svg>Tubcal for Android</div>
-          <h2 id="mobile-heading">Made for <em>one hand.</em></h2>
-          <p>Catch up on the train or watch from the sofa. Tubcal runs right on your phone, so your computer can stay off.</p>
-          <div id="phone-options" aria-label="Explore Android tabs" role="group"></div>
-          <p class="phone-description" id="phone-description" aria-live="polite"></p>
-          <a class="button primary" data-download="android" href="https://github.com/Shio-T0/Tubcal/releases/latest">Get Tubcal for Android <svg class="icon"><use href="#i-arrow-right"/></svg></a>
-        </div>
-        <div class="phone" role="region" aria-label="Interactive Android preview">
-          <div class="status" aria-hidden="true">9:41 <span></span><b>▮▮▮</b><i></i></div>
-          <div class="screen" id="screen"></div>
-          <nav id="phone-tabs" aria-label="Android preview tabs"></nav>
-          <div class="home-line"></div>
-        </div>
-      </div>
     </section>
 
     <section class="faq" id="faq" aria-labelledby="faq-heading">
@@ -149,11 +128,11 @@
       <div class="questions">
         <details>
           <summary>Is Tubcal free?</summary>
-          <p>Yes. Both apps are free and open source under the <a href="https://github.com/Shio-T0/Tubcal/blob/HEAD/LICENSE">GNU GPL</a>. You can read the code, report an issue, or contribute on <a href="https://github.com/Shio-T0/Tubcal">GitHub</a>.</p>
+          <p>Yes. Tubcal is free and open source under the <a href="https://github.com/Shio-T0/Tubcal/blob/HEAD/LICENSE">GNU GPL</a>. You can read the code, report an issue, or contribute on <a href="https://github.com/Shio-T0/Tubcal">GitHub</a>.</p>
         </details>
         <details>
           <summary>Which devices can I use?</summary>
-          <p>Desktop runs on Windows 10 and 11 (64-bit), Apple silicon Macs with macOS 13.5 or later, and x86-64 Linux. The mobile app is for Android 8 or later on ARM64 or x86-64. <a data-download href="https://github.com/Shio-T0/Tubcal/releases">See installation options</a>.</p>
+          <p>Desktop runs on Windows 10 and 11 (64-bit), Apple silicon Macs with macOS 13.5 or later, and x86-64 Linux. <a data-download href="https://github.com/Shio-T0/Tubcal/releases">See installation options</a>.</p>
         </details>
         <details>
           <summary>Do I need an account?</summary>
@@ -161,15 +140,11 @@
         </details>
         <details>
           <summary>What stays on my device?</summary>
-          <p>Each installation keeps its own library, settings, and history. The apps contact the services you use to fetch content and check for updates. Linked services such as AniList and your mail provider also receive the changes you make there.</p>
-        </details>
-        <details>
-          <summary>How is Android different from desktop?</summary>
-          <p>The Android app has its own daily edition, a mini player, and one-handed controls. Its Read tab collects discussions and projects from Hacker News, Reddit, and GitHub. Desktop has a dedicated manga and novel reader, a film library, an RSS reader, and a mail client. You pick which Android sections to install.</p>
+          <p>Each installation keeps its own library, settings, and history. Tubcal contacts the services you use to fetch content and check for updates. Linked services such as AniList and your mail provider also receive the changes you make there.</p>
         </details>
         <details>
           <summary>What can I try on this page?</summary>
-          <p>Choose a desktop section to see a screenshot, then press Play clip to watch it in action. We recorded the desktop app with a fictional library and inbox. On the phone, tap the tabs and open sample stories to explore Android.</p>
+          <p>Choose a desktop section to see a screenshot, then press Play clip to watch it in action. We recorded the desktop app with a fictional library and inbox.</p>
         </details>
       </div>
     </section>
@@ -190,34 +165,20 @@
     <button class="close round" aria-label="Close download options"><svg class="icon"><use href="#i-x"/></svg></button>
     <img src="assets/mark.svg" width="42" height="42" alt="">
     <h2 id="download-heading">Get Tubcal</h2>
-    <div class="switch" role="group" aria-label="Select app">
-      <button data-platform="desktop" aria-pressed="true"><svg class="icon"><use href="#i-desktop"/></svg>Desktop</button>
-      <button data-platform="android" aria-pressed="false"><svg class="icon"><use href="#i-phone"/></svg>Android</button>
-    </div>
     <div id="desktop-download">
       <div class="installers">
-        <a data-asset="Tubcal-Setup.exe" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.13.0/Tubcal-Setup.exe">
-          <div>Windows<small>Windows 10 or 11 · 64-bit</small></div><span>v1.13.0 · .exe</span><svg class="icon"><use href="#i-download"/></svg>
+        <a data-asset="Tubcal-Setup.exe" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.14.0/Tubcal-Setup.exe">
+          <div>Windows<small>Windows 10 or 11 · 64-bit</small></div><span>v1.14.0 · .exe</span><svg class="icon"><use href="#i-download"/></svg>
         </a>
-        <a data-asset="Tubcal-Mac.pkg" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.13.0/Tubcal-Mac.pkg">
-          <div>macOS<small>Apple silicon · macOS 13.5+</small></div><span>v1.13.0 · .pkg</span><svg class="icon"><use href="#i-download"/></svg>
+        <a data-asset="Tubcal-Mac.pkg" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.14.0/Tubcal-Mac.pkg">
+          <div>macOS<small>Apple silicon · macOS 13.5+</small></div><span>v1.14.0 · .pkg</span><svg class="icon"><use href="#i-download"/></svg>
         </a>
-        <a data-asset="Tubcal-Linux.AppImage" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.13.0/Tubcal-Linux.AppImage">
-          <div>Linux<small>x86-64 · Allow the file to run as a program</small></div><span>v1.13.0 · .AppImage</span><svg class="icon"><use href="#i-download"/></svg>
+        <a data-asset="Tubcal-Linux.AppImage" href="https://github.com/Shio-T0/Tubcal/releases/download/desktop-v1.14.0/Tubcal-Linux.AppImage">
+          <div>Linux<small>x86-64 · Allow the file to run as a program</small></div><span>v1.14.0 · .AppImage</span><svg class="icon"><use href="#i-download"/></svg>
         </a>
       </div>
       <p>Desktop updates automatically. The Windows and macOS installers are unsigned, so you may see a system warning.</p>
-      <a class="text-link" href="https://github.com/Shio-T0/Tubcal/releases/tag/desktop-v1.13.0">Installation notes <svg class="icon"><use href="#i-out"/></svg></a>
-    </div>
-    <div id="android-download" hidden>
-      <h3>Android 8+ · ARM64 or x86-64</h3>
-      <p>Use a computer for the initial USB installation. The Android release is a debug build with a core APK and separate APKs for each section.</p>
-      <ol>
-        <li>Connect your phone to a computer with Android Debug Bridge (ADB) and enable USB debugging.</li>
-        <li>Download the core and the sections you want from the Android release below.</li>
-        <li>Install the files together with <code>adb install-multiple</code>, followed by the core and section filenames. You can turn USB debugging off afterward.</li>
-      </ol>
-      <a class="text-link" href="https://github.com/Shio-T0/Tubcal/releases/latest">Android files and setup <svg class="icon"><use href="#i-out"/></svg></a>
+      <a class="text-link" href="https://github.com/Shio-T0/Tubcal/releases/tag/desktop-v1.14.0">Installation notes <svg class="icon"><use href="#i-out"/></svg></a>
     </div>
     <a class="all-releases" href="https://github.com/Shio-T0/Tubcal/releases">All releases on GitHub</a>
   </dialog>
@@ -228,10 +189,6 @@
       <button class="close round" aria-label="Close screenshot"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <div class="shot-scroll" tabindex="0" role="region" aria-label="Scrollable screenshot"><img width="1440" height="900" alt=""></div>
-  </dialog>
-  <dialog id="detail" aria-labelledby="detail-title">
-    <button class="close round" aria-label="Close preview"><svg class="icon"><use href="#i-x"/></svg></button>
-    <div id="detail-body"></div>
   </dialog>
 </body>
 </html>

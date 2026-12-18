@@ -1,6 +1,4 @@
-//! Where you are with a title, and its episodes: the rules the web and the
-//! terminal follow too (frontend/src/components/player/anime/watching.js and
-//! episodeList.js, tui/anime.py), so all three agree on what's next.
+//! Merge AniList and source episodes and work out what to watch next.
 
 use crate::api::Get;
 use serde_json::{Value, json};
@@ -147,7 +145,7 @@ pub fn episode_list(media: &Value, source: &[Value]) -> Vec<Ep> {
             aired = aired.max(total);
         }
     }
-    for n in 1..=aired {
+    for n in 1..=aired.min(10000) {
         merged.entry(n).or_insert_with(|| Ep { number: n, ..Default::default() });
     }
     let mut uses: HashMap<String, usize> = HashMap::new();
@@ -212,7 +210,7 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 /// The same episode's key asking for the other language (`sub` / `dub`). The
-/// key is the server's own base64 JSON (`anime_source._encode_key`).
+/// key is the backend's URL-safe base64 JSON.
 pub fn key_with_audio(key: &str, audio: &str) -> String {
     if key.is_empty() || audio.is_empty() {
         return key.to_string();
@@ -224,7 +222,7 @@ pub fn key_with_audio(key: &str, audio: &str) -> String {
     if was == audio {
         return key.to_string();
     }
-    // only the language changes, in the server's own text, so the key reads (and
+    // only the language changes, in the backend's own text, so the key reads (and
     // caches) as the one it would have made
     let from = format!("\"l\": {}", serde_json::to_string(&was).unwrap_or_default());
     if text.matches(&from).count() == 1 {
@@ -234,7 +232,7 @@ pub fn key_with_audio(key: &str, audio: &str) -> String {
     b64_encode(serde_json::to_string(&data).unwrap_or_default().as_bytes())
 }
 
-/// The player item for one episode. Its id is the progress key the server
+/// The player item for one episode. Its id is the progress key the backend
 /// watches to mark the episode on AniList (`anime:<id>:<n>`).
 pub fn episode_item(media: &Value, e: &Ep, audio: &str) -> Value {
     let id = media.i("id").unwrap_or(0);
@@ -586,7 +584,7 @@ mod tests {
 
     #[test]
     fn audio_in_the_key() {
-        // the server's own key for episode 1 of Nia Liston, subtitled
+        // the backend's own key for episode 1 of Nia Liston, subtitled
         let sub = "eyJwIjogImhpYW5pbWUiLCAiaSI6ICJtYWw6NjMzODIiLCAiZSI6IDEsICJsIjogInN1YiIsICJhaWQiOiAyMDY5NDl9";
         let dub = key_with_audio(sub, "dub");
         let data: Value = serde_json::from_slice(&b64_decode(&dub).unwrap()).unwrap();

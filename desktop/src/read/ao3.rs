@@ -1,8 +1,5 @@
-//! Archive of Our Own: fan works, posted by their authors, free. A work's
-//! chapters come from its chapter index; its words from the download AO3
-//! offers for reading elsewhere (`/downloads/<id>/work.html`: the whole work
-//! in one page), so a long work costs the site two requests, not one a
-//! chapter. AO3 asks programs to go slowly: one request every five seconds.
+//! Archive of Our Own provides a chapter index and a single download
+//! containing the entire work, regardless of the number of chapters.
 //!
 //! Works rated Explicit are marked adult (left out unless you choose).
 

@@ -1,12 +1,5 @@
-//! News: any feeds you like (RSS, Atom, JSON Feed), read by the app itself and
-//! laid out as a morning paper, with a reader that shows each article as clean
-//! text and pictures.
-//!
-//! Unlike the rest of the app, this room doesn't go through the Tubcal server:
-//! the feeds, the article pages and what you've read are all handled here, in
-//! Rust (`net`, `feeds`, `store`, `article`, `blocks`). The server is asked
-//! only for what every room shares: pictures (through its guarded `/api/img`)
-//! and Saved.
+//! News reads RSS, Atom and JSON feeds and lays out a morning paper.
+//! This room shares image fetching and Saved with the other rooms.
 //!
 //! Routes: `news` (the front page), `news-latest` (every story by day),
 //! `feed:<id>` (one feed), `story:<id>` (the reader).

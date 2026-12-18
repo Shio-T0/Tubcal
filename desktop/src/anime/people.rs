@@ -305,7 +305,7 @@ pub fn open_character(id: i64, again: bool) {
     });
     cv().set_loading(true);
     pool::bg(
-        move || api().get_slow(&format!("/anime/character/{id}"), 60),
+        move || api().get(&format!("/anime/character/{id}")),
         move |res| {
             if with(|s| s.ctoken) != token {
                 return;
@@ -509,7 +509,7 @@ pub fn open_person(id: i64, again: bool) {
     });
     pv().set_loading(true);
     pool::bg(
-        move || api().get_slow(&format!("/anime/staff/{id}"), 60),
+        move || api().get(&format!("/anime/staff/{id}")),
         move |res| {
             if with(|s| s.ptoken) != token {
                 return;

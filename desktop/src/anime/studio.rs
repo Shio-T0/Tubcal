@@ -127,7 +127,7 @@ fn load_head() {
     let id = with(|s| s.id);
     sv().set_loading(true);
     pool::bg(
-        move || api().get_slow(&format!("/anime/studio/{id}{}", query(&[("sort", "popular"), ("main", "1")])), 60),
+        move || api().get(&format!("/anime/studio/{id}{}", query(&[("sort", "popular"), ("main", "1")]))),
         move |res| {
             if with(|s| s.id != id) {
                 return;
@@ -177,7 +177,7 @@ fn load_works(first: bool) {
     let pairs: Vec<(&str, &str)> = q.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let path = format!("/anime/studio/{id}{}", query(&pairs));
     pool::bg(
-        move || api().get_slow(&path, 60),
+        move || api().get(&path),
         move |res| {
             if with(|s| s.id != id || s.token != token) {
                 return;

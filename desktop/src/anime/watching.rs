@@ -16,7 +16,7 @@ use std::time::Duration;
 
 /// Seconds between one episode's end and the next one's start.
 const COUNTDOWN: i32 = 8;
-/// Played this far, AniList counts the episode (the server marks it at the same point).
+/// Played this far, AniList counts the episode (the backend marks it at the same point).
 const COUNTED_AT: f64 = 0.8;
 
 #[derive(Default)]

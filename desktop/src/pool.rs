@@ -1,4 +1,4 @@
-//! Work off the interface thread. Server calls run on a small pool; pictures on
+//! Work off the interface thread. Backend calls run on a small pool; pictures on
 //! their own, newest request first (what you're looking at now beats what you
 //! scrolled past). Results come back to the interface thread.
 
@@ -96,6 +96,13 @@ fn answer<T: Send + 'static>(id: u64, out: T) {
 pub fn bg<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
     let id = hand_back(done);
     calls().push(Box::new(move || answer(id, job())));
+}
+
+/// Keep foreground reads moving even when every background worker is busy.
+pub fn interactive<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+    static READS: OnceLock<Arc<Pool>> = OnceLock::new();
+    let id = hand_back(done);
+    READS.get_or_init(|| Pool::start(2, false, "tubcal-read")).push(Box::new(move || answer(id, job())));
 }
 
 /// Fire and forget (progress posts and the like).

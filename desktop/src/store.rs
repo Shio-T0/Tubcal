@@ -1,6 +1,6 @@
 //! What the app knows right now, on the interface thread: every item it has
 //! shown (by id, so a click can play or save the whole thing), how far you got
-//! in each, what you've saved, whom you follow, the server's settings.
+//! in each, what you've saved, whom you follow, the backend's settings.
 //!
 //! Lists of videos on screen are made here (`videos`), so when something about
 //! a video changes (you saved it, watched more of it) every list showing it is

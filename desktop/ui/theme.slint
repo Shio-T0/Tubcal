@@ -101,7 +101,7 @@ export global Theme {
     out property <length> radius-xl: 16px;
 
     // motion: unhurried
-    // Fast mode (the server's `fast_mode`): no motion at all.
+    // Fast mode (the backend's `fast_mode`): no motion at all.
     in property <bool> still;
     out property <duration> quick: still ? 0ms : 140ms;
     out property <duration> calm: still ? 0ms : 260ms;

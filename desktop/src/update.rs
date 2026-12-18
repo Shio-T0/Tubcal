@@ -58,7 +58,7 @@ fn note(text: &str, busy: bool) {
     p.set_update_busy(busy);
 }
 
-/// Once the server answers. Call it on the interface thread.
+/// Once the database opens. Call it on the interface thread.
 pub fn start() {
     if off_by_env() {
         note("TUBCAL_UPDATES=0 is set, so Tubcal doesn't look.", false);
@@ -139,16 +139,11 @@ fn ready(package: VelopackAsset) {
 fn restart() {
     let (Some(package), Some(um)) = (READY.with(|r| r.borrow_mut().take()), manager()) else { return };
     crate::player::shutdown();
-    crate::server::stop();
     // Velopack's updater waits for this process to end, puts the version in, and
     // opens Tubcal again; this call ends the process, unless the updater won't start
     if um.apply_updates_and_restart(&package).is_err() {
         READY.with(|r| *r.borrow_mut() = Some(package));
         toast::bad("The update didn't start. It goes in when Tubcal closes.");
-        // the server again, as it was
-        std::thread::spawn(|| {
-            let _ = crate::server::ensure(&|_| {});
-        });
     }
 }
 

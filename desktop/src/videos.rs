@@ -1,5 +1,5 @@
 //! The Videos room: Today, Latest, Live, History and search, a channel's page
-//! and a playlist's. What the server says is kept here as it came; the pages
+//! and a playlist's. What the backend says is kept here as it came; the pages
 //! are rebuilt from it whenever any part arrives or something you did changes
 //! what they show.
 
@@ -289,7 +289,7 @@ pub fn init() {
     v().set_hide_watched(on);
 }
 
-/// The server answers: read everything the room needs.
+/// The database opens: read everything the room needs.
 pub fn start() {
     v().set_loading(true);
     pool::bg(|| api().get("/settings"), |res| {
@@ -319,7 +319,7 @@ pub fn start() {
 }
 
 fn load_feeds() {
-    pool::bg(|| api().get_slow("/feed/youtube?source=curated", 90), |res| {
+    pool::bg(|| api().get("/feed/youtube?source=curated"), |res| {
         D.with(|d| {
             let mut d = d.borrow_mut();
             d.feed_loaded = true;
@@ -336,26 +336,26 @@ fn load_feeds() {
         vs.set_refreshing(false);
         build_all();
     });
-    pool::bg(|| api().get_slow("/youtube/live", 90), |res| {
+    pool::bg(|| api().get("/youtube/live"), |res| {
         if let Ok(l) = res {
             D.with(|d| d.borrow_mut().live = l.list("items").to_vec());
             build_all();
         }
     });
-    pool::bg(|| api().get_slow("/youtube/continue", 60), |res| {
+    pool::bg(|| api().get("/youtube/continue"), |res| {
         if let Ok(c) = res {
             D.with(|d| d.borrow_mut().cont = c.list("items").to_vec());
             build_today();
         }
     });
-    pool::bg(|| api().get_slow("/youtube/discover", 90), |res| {
+    pool::bg(|| api().get("/youtube/discover"), |res| {
         if let Ok(c) = res {
             D.with(|d| d.borrow_mut().discover = c.list("items").to_vec());
             build_today();
         }
     });
     v().set_reel_loading(true);
-    pool::bg(|| api().get_slow("/youtube/trending", 90), |res| {
+    pool::bg(|| api().get("/youtube/trending"), |res| {
         v().set_reel_loading(false);
         if let Ok(c) = res {
             D.with(|d| {
@@ -397,7 +397,7 @@ pub fn subs_changed(done: impl FnOnce() + 'static) {
         }
         done();
         // a new channel's uploads
-        pool::bg(|| api().get_slow("/feed/youtube?source=curated", 90), |res| {
+        pool::bg(|| api().get("/feed/youtube?source=curated"), |res| {
             if let Ok(f) = res {
                 D.with(|d| {
                     let mut d = d.borrow_mut();
@@ -950,7 +950,7 @@ fn search(q: &str) {
         nav::go("search");
     }
     let path = format!("/youtube/search{}", query(&[("q", q), ("page", "1")]));
-    pool::bg(move || api().get_slow(&path, 40), move |res| got_results(token, res));
+    pool::bg(move || api().get(&path), move |res| got_results(token, res));
 }
 
 fn more_results() {
@@ -970,7 +970,7 @@ fn more_results() {
     }
     let path = format!("/youtube/search{}", query(&pairs));
     vs.set_searching_more(true);
-    pool::bg(move || api().get_slow(&path, 40), move |res| got_results(token, res));
+    pool::bg(move || api().get(&path), move |res| got_results(token, res));
 }
 
 fn got_results(token: u64, res: Result<Value, String>) {
@@ -1248,7 +1248,7 @@ fn open_channel(id: &str, again: bool) {
     pool::bg(
         {
             let cid = cid.clone();
-            move || api().get_slow(&format!("/youtube/channel/{}/about", seg(&cid)), 40)
+            move || api().get(&format!("/youtube/channel/{}/about", seg(&cid)))
         },
         move |res| {
             let Ok(about) = res else { return };
@@ -1299,7 +1299,7 @@ fn load_channel_videos(more: bool) {
         pairs.push(("continuation", n));
     }
     let path = format!("/youtube/channel/{}/videos{}", seg(&id), query(&pairs));
-    pool::bg(move || api().get_slow(&path, 60), move |res| {
+    pool::bg(move || api().get(&path), move |res| {
         if D.with(|d| d.borrow().channel_token) != token {
             return;
         }
@@ -1340,7 +1340,7 @@ fn load_playlists() {
     D.with(|d| d.borrow_mut().channel_playlists_for = id.clone());
     cv.set_loading(true);
     let path = format!("/youtube/channel/{}/playlists", seg(&id));
-    pool::bg(move || api().get_slow(&path, 60), move |res| {
+    pool::bg(move || api().get(&path), move |res| {
         let cv = ui().global::<ChannelView>();
         if cv.get_id() != id.as_str() {
             return;
@@ -1402,7 +1402,7 @@ fn channel_search(q: &str) {
     cv.set_finding(true);
     let path = format!("/youtube/channel/{}/search{}", seg(&id), query(&[("q", q)]));
     let asked = q.to_string();
-    pool::bg(move || api().get_slow(&path, 40), move |res| {
+    pool::bg(move || api().get(&path), move |res| {
         let cv = ui().global::<ChannelView>();
         if cv.get_id() != id.as_str() || cv.get_query().trim() != asked {
             return;
@@ -1451,7 +1451,7 @@ fn open_playlist(id: &str, again: bool) {
     pv.set_saved(store::is_saved(&format!("ytpl:{id}")));
     let pid = id.to_string();
     let path = format!("/youtube/playlist/{}", seg(id));
-    pool::bg(move || api().get_slow(&path, 60), move |res| {
+    pool::bg(move || api().get(&path), move |res| {
         let pv = ui().global::<PlaylistView>();
         if pv.get_id() != pid.as_str() {
             return;
@@ -1518,7 +1518,7 @@ fn add_channel(text: &str) {
     ac.set_busy(true);
     ac.set_error("".into());
     let body = json!({ "platform": "youtube", "input": text });
-    pool::bg(move || api().post_slow("/subscriptions", &body, 60), |res| {
+    pool::bg(move || api().post("/subscriptions", &body), |res| {
         let ac = ui().global::<AddChannel>();
         ac.set_busy(false);
         match res {

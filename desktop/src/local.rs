@@ -1,5 +1,5 @@
 //! What the app keeps for itself on this computer: which uploads you've seen,
-//! and how it looks. Nothing here names a video; the server keeps your history.
+//! and how it looks. Nothing here names a video; the backend keeps your history.
 
 use serde_json::{Value, json};
 use std::cell::RefCell;

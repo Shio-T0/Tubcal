@@ -4,8 +4,8 @@
 //! markup for you, and checks for what won't show as meant. It waits for Save,
 //! and the draft is kept on this computer until then, with the versions you
 //! replaced. Everything else AniList lets an app change is sent the moment it
-//! changes: your colour and badge, how titles and names are written, adult
-//! content, your timezone, the list's score format, order, parts, custom lists
+//! changes: your colour and badge, how titles and names are written,
+//! your timezone, the list's score format, order, parts, custom lists
 //! and score categories, which notices you get, what your list posts to your
 //! feed, who can message you, and the order of your favourites. Your picture,
 //! banner and name can only be changed on anilist.co.
@@ -661,7 +661,7 @@ fn load(again: bool) {
     p.set_error("".into());
     let _ = again;
     pool::bg(
-        || api().get_slow("/anime/settings", 30),
+        || api().get("/anime/settings"),
         |res| {
             with(|s| s.loading = false);
             pe().set_loading(false);
@@ -704,10 +704,6 @@ fn fill() {
         None if zone.is_empty() => "Not set".into(),
         None => zone.clone(),
     }.into());
-    p.set_adult(v.b("adult_content"));
-    p.set_adult_search(v.b("adult_search"));
-    p.set_adult_quick(v.b("adult_quick_search"));
-    p.set_adult_activity(v.b("adult_activities"));
     let fmt_ = v.s("score_format").to_string();
     p.set_score_format(fmt_.as_str().into());
     p.set_score_format_words(words_of(&SCORE_FORMATS, &fmt_).into());
@@ -771,10 +767,6 @@ fn set(key: &str, value: &str) {
         "title-language" => ("title_language", json!(value)),
         "name-language" => ("staff_name_language", json!(value)),
         "timezone" => ("timezone", json!(value)),
-        "adult" => ("adult_content", json!(flag)),
-        "adult-search" => ("adult_search", json!(flag)),
-        "adult-quick" => ("adult_quick_search", json!(flag)),
-        "adult-activity" => ("adult_activities", json!(flag)),
         "score-format" => ("score_format", json!(value)),
         "row-order" => ("row_order", json!(value)),
         "split-completed" => ("split_completed", json!(flag)),
@@ -1269,7 +1261,7 @@ fn preview() {
     with(|s| s.cards_asked.extend(missing.iter().copied()));
     let ids = missing.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     pool::bg(
-        move || api().get_slow(&format!("/anime/media_cards?ids={ids}"), 30),
+        move || api().get(&format!("/anime/media_cards?ids={ids}")),
         move |res| {
             let rows = match res {
                 Ok(v) => v.as_array().cloned().unwrap_or_default(),
@@ -1377,7 +1369,7 @@ fn find(q: &str) {
     let path = format!("/anime/search{}", crate::api::query(&[("q", q)]));
     let asked = q.to_string();
     pool::bg(
-        move || api().get_slow(&path, 20),
+        move || api().get(&path),
         move |res| {
             pe().set_bio_finding(false);
             let items = res.map(|v| v.list("items").to_vec()).unwrap_or_default();

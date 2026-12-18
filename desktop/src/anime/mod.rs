@@ -1,12 +1,6 @@
-//! The anime room: your AniList list and what to watch next from it, the
-//! week's programme, the season, your list by shelf, search, and each title's
-//! page (`title.rs`). Everything comes from the server's `/api/anime/*`, as the
-//! web pages and the terminal read it; the rules for "where you are" live in
-//! `shape.rs`.
-//!
-//! What the server says is kept here as it came. The pages are rebuilt from it
-//! whenever a part arrives or something you did changes what they show (a
-//! change to your list is shown at once and put back if AniList refuses it).
+//! Anime library, search, weekly schedule and title pages.
+//! Rebuild pages as data arrives from the embedded AniList client.
+//! List edits are optimistic and rolled back if AniList refuses them.
 
 mod bio;
 mod browse;
@@ -218,12 +212,22 @@ fn remember_view() {
     local::set("anime", v);
 }
 
-/// The server answers: read the list and the week.
+/// Only the account list is shared across rooms. Defer the multi-page
+/// calendar and recommendations until the corresponding page is visible.
 pub fn start() {
     load_list(false);
-    load_week();
+    if nav::current() == "anime" {
+        load_home_rows();
+    }
+}
+
+fn load_home_rows() {
     load_seasonal();
     load_trending();
+    if with(|d| d.list_loaded && d.connected) {
+        load_genre_rows();
+        load_sequels();
+    }
 }
 
 /// AniList was linked or unlinked in Settings: read the list again.
@@ -240,6 +244,7 @@ fn refresh() {
     an.set_refreshing(true);
     pool::bg(|| api().post("/refresh?scope=anime&keep=1", &json!({})), |_| {
         with(|d| {
+            d.week_loaded = false;
             d.sequels_asked = false;
             d.seasonal_asked = false;
             d.trending_asked = false;
@@ -247,11 +252,14 @@ fn refresh() {
             d.details.clear();
         });
         load_list(true);
-        load_week();
-        load_seasonal();
-        load_trending();
-        if nav::current() == "anime-season" {
-            load_season();
+        match nav::current().as_str() {
+            "anime-week" => load_week(),
+            "anime-season" => load_season(),
+            "anime" => {
+                load_seasonal();
+                load_trending();
+            }
+            _ => {}
         }
     });
 }
@@ -264,6 +272,9 @@ pub fn show(route: &str, again: bool) {
             let stale = with(|d| d.list_loaded && fmt::now() - d.list_at > STALE_AFTER);
             if again || stale {
                 load_list(true);
+            }
+            if page == "anime" {
+                load_home_rows();
             }
         }
         "anime-week" => {
@@ -311,7 +322,7 @@ fn load_list(quiet: bool) {
     if !quiet || !with(|d| d.list_loaded) {
         an.set_loading(true);
     }
-    pool::bg(|| api().get_slow("/anime/lists", 60), |res| {
+    pool::bg(|| api().get("/anime/lists"), |res| {
         let an = a();
         an.set_loading(false);
         an.set_refreshing(false);
@@ -336,11 +347,13 @@ fn load_list(quiet: bool) {
                 an.set_viewer(viewer.s("name").into());
                 let face = viewer.s("avatar_url").to_string();
                 images::when(&face, Size::Face, |img| a().set_viewer_face(img));
-                load_sequels();
-                load_genre_rows();
+                if nav::current() == "anime" {
+                    load_genre_rows();
+                    load_sequels();
+                }
             }
             Err(e) => with(|d| {
-                // the server says 401 in words: "anilist is not connected", "anilist token expired — reconnect"
+                // the backend says 401 in words: "anilist is not connected", "anilist token expired — reconnect"
                 let low = e.to_lowercase();
                 if low.starts_with("anilist") && (low.contains("not connected") || low.contains("reconnect")) {
                     d.connected = false;
@@ -746,7 +759,11 @@ fn build_home() {
         .collect();
     soon.sort_by_key(|x| x.0);
     an.set_airing_soon(shows(soon.iter().map(|x| show_of(&full(&x.1), Ctx::Soon)).collect()));
-    let today = with(|d| d.week.clone()).iter().filter(|it| is_mine_airing(it) && is_today(it.i("airing_at").unwrap_or(0))).count();
+    let today = if let Some(week) = with(|d| d.week_loaded.then(|| d.week.clone())) {
+        week.iter().filter(|it| is_mine_airing(it) && is_today(it.i("airing_at").unwrap_or(0))).count()
+    } else {
+        soon.iter().filter(|(at, _)| is_today(*at)).count()
+    };
     an.set_today_count(today as i32);
 
     // the big picture: what you're in the middle of, else what's popular now
@@ -826,11 +843,14 @@ fn build_side() {
 // ── the week ────────────────────────────────────────────────────────────────
 
 fn load_week() {
+    if a().get_week_loading() {
+        return;
+    }
     a().set_week_loading(true);
     let start = fmt::day_start(0);
     let end = start + 7 * 86400;
     pool::bg(
-        move || api().get_slow(&format!("/anime/schedule{}", query(&[("start", &start.to_string()), ("end", &end.to_string())])), 90),
+        move || api().get(&format!("/anime/schedule{}", query(&[("start", &start.to_string()), ("end", &end.to_string())]))),
         |res| {
             let an = a();
             an.set_week_loading(false);
@@ -1047,7 +1067,7 @@ fn load_season() {
     build_season();
     let q = query(&[("season", &s), ("year", &y.to_string())]);
     pool::bg(
-        move || api().get_slow(&format!("/anime/season{q}"), 90),
+        move || api().get(&format!("/anime/season{q}")),
         move |res| {
             if with(|d| d.season_token) != token {
                 return;
@@ -1225,7 +1245,7 @@ fn load_sequels() {
         return;
     }
     a().set_sequels_loading(true);
-    pool::bg(|| api().get_slow("/anime/sequels", 120), |res| {
+    pool::bg(|| api().get("/anime/sequels"), |res| {
         a().set_sequels_loading(false);
         if let Ok(v) = res {
             with(|d| {
@@ -1237,6 +1257,8 @@ fn load_sequels() {
                     }
                 }
             });
+        } else {
+            with(|d| d.sequels_asked = false);
         }
         build_sequels();
     });
@@ -1265,7 +1287,7 @@ fn load_trending() {
     if with(|d| std::mem::replace(&mut d.trending_asked, true)) {
         return;
     }
-    pool::bg(|| api().get_slow("/anime/browse?kind=trending", 60), |res| {
+    pool::bg(|| api().get("/anime/browse?kind=trending"), |res| {
         match res {
             Ok(v) => {
                 let items = v.list("items").to_vec();
@@ -1298,7 +1320,7 @@ fn load_seasonal() {
     if with(|d| std::mem::replace(&mut d.seasonal_asked, true)) {
         return;
     }
-    pool::bg(|| api().get_slow("/anime/browse?kind=seasonal", 60), |res| {
+    pool::bg(|| api().get("/anime/browse?kind=seasonal"), |res| {
         match res {
             Ok(v) => {
                 let items: Vec<Value> = v.list("items").iter().filter(|m| !m.b("adult")).cloned().collect();
@@ -1329,11 +1351,9 @@ fn favourite_genres(entries: &[Value]) -> Vec<String> {
 
 /// A row for each of your two favourite kinds: the popular ones you haven't got.
 fn load_genre_rows() {
-    let entries = with(|d| d.entries.clone());
-    if !with(|d| d.connected) || entries.len() < 5 {
+    let Some(genres) = with(|d| (d.connected && d.entries.len() >= 5).then(|| favourite_genres(&d.entries))) else {
         return;
-    }
-    let genres = favourite_genres(&entries);
+    };
     let key = genres.join(",");
     if key.is_empty() || with(|d| d.genres_for == key) {
         return;
@@ -1346,7 +1366,7 @@ fn load_genre_rows() {
         let path = format!("/anime/discover{}", query(&[("genres", &g), ("sort", "popular"), ("on_list", "0")]));
         let want = key.clone();
         pool::bg(
-            move || api().get_slow(&path, 60),
+            move || api().get(&path),
             move |res| {
                 if with(|d| d.genres_for != want) {
                     return;
@@ -1570,7 +1590,7 @@ fn with_episodes(id: i64, then: impl FnOnce(&[Ep]) + 'static) {
     with(|d| d.eps_waiting.insert(id));
     title::episodes_loading(id, true);
     pool::bg(
-        move || api().get_slow(&format!("/anime/episodes/{id}"), 120),
+        move || api().get(&format!("/anime/episodes/{id}")),
         move |res| {
             with(|d| d.eps_waiting.remove(&id));
             title::episodes_loading(id, false);
@@ -1653,7 +1673,7 @@ pub fn following(item: &Value) -> Option<Value> {
     Some(shape::episode_item(&media, next, &audio_for(id)))
 }
 
-/// You've seen enough of an episode for AniList to count it (the server marks
+/// You've seen enough of an episode for AniList to count it (the backend marks
 /// it there at 80 %): move your place on here at once.
 pub fn seen_enough(item: &Value) {
     let x = item.at("extra");
@@ -1662,7 +1682,7 @@ pub fn seen_enough(item: &Value) {
     if n <= e.i("progress").unwrap_or(0) {
         return;
     }
-    // as the server marks it on AniList (anilist.mark_episode_watched)
+    // as the backend marks it on AniList (anilist.mark_episode_watched)
     let total = e.at("media").i("episodes").unwrap_or(0);
     let status = if total > 0 && n >= total { "COMPLETED" } else { "CURRENT" };
     apply_local(id, &json!({ "progress": n, "status": status }));

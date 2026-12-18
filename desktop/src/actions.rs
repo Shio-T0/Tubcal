@@ -85,7 +85,7 @@ pub fn toggle_follow(channel_id: &str, name: &str, done: impl FnOnce(bool) + 'st
         }
         None => {
             pool::bg(
-                move || api().post_slow("/subscriptions", &json!({ "platform": "youtube", "input": cid }), 40),
+                move || api().post("/subscriptions", &json!({ "platform": "youtube", "input": cid })),
                 move |res| match res {
                     Ok(_) => {
                         toast::say(&format!("Following {name}"));

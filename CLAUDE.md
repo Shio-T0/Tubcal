@@ -2,7 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## What this is
+## Current desktop architecture
+
+The desktop app and embedded backend share the Cargo workspace in `desktop/`.
+Use the [README](README.md) for builds, tests, privacy, and the database layout.
+The runtime starts in `desktop/src/main.rs`. The UI calls `desktop/backend`
+directly through `desktop/src/api.rs`. Release packaging lives in
+`desktop/bundle.py` and `.github/workflows/desktop.yml`.
+
+The notes below predate the Rust backend. References to the Python server,
+web client, Android app, terminal client, and modular installer are historical.
+Their sources and build steps have been retired.
+
+## What this was
 
 Tubcal is a single-user, localhost-only media hub: one Flask backend (bound to
 `127.0.0.1`) that aggregates YouTube, Reddit, Hacker News, GitHub, and anime
@@ -633,16 +645,10 @@ ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
   - trailers (Wikidata's P1651).
   For everything else the Watch tab has a "Look it up on JustWatch" button (a search
   in the browser; no JustWatch data).
-- `wiki.rs` is the only door to Wikimedia: Wikipedia's and Wikidata's APIs, the query
-  service (WDQS, SPARQL as a POST form), the page-view counts, and the pictures
-  (`picture()`; images.rs sends upload/thumb/commons.wikimedia.org addresses here,
-  not through `/api/img`, whose anonymous fetches got 429s). Every request says
-  `Tubcal/<version> (https://github.com/Shio-T0/Tubcal)`: Wikimedia gives an
-  unnamed program 10 requests a minute, a named one 200 (the repo as the contact
-  was the user's choice). Three at once, 300 ms apart (pictures: four, 100 ms), a
-  separate pause per service on 429/503 (Retry-After), and "search is too busy"
-  asked again after 2 s and 6 s. Answers are cached on disk (`cache/films/`,
-  `cached(key, ttl, …)`, stale copy when offline; `expire` on `r`).
+- `wiki.rs` handles Wikimedia lookups and pictures. Requests identify
+  Tubcal and its repository. A provider error applies to the individual
+  request. There is no client-side pacing or service-wide cooldown.
+  Answers are cached in `cache/films/` with offline fallback and refresh.
 - `lookup.rs` asks the questions: Wikipedia's search (CirrusSearch: `incategory:`,
   `haswbstatement:`, `hastemplate:"Infobox film"`) finds items, then a `VALUES`
   SPARQL or `wbgetentities` (50 ids a call) fills in their facts. WDQS times out on
@@ -685,22 +691,17 @@ ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
 
 ## The desktop app's Read room (`desktop/src/read/`)
 
-Manga, webtoons, light novels and web novels, read in the app. Like News and Films,
-its backend is Rust inside the app: it reads the sites itself. The Python server is
-used for pictures it has no door for (`/api/img`), Saved (kind `book`, platform
-`read`, ids `read:<book key>`) and AniList (`/api/anime/reading*`, `/anime/list`),
-since the token and AniList's 30-a-minute budget live there.
+Read fetches books and chapters directly from their publishers. It shares
+image handling, Saved and the AniList account with the embedded backend.
 - **Only legal, free sources** (the user's choice; no scanlation sites, as in Films):
   MANGA Plus (Shueisha: the first chapters and the latest three of each title are
   free; the rest need its paid membership), WEBTOON (Originals' free episodes, and
   CANVAS), Royal Road, Archive of Our Own, Syosetu and Kakuyomu. Light novels proper
   have no free source: they come in through AniList (NOVEL), and many began on Syosetu
   or Kakuyomu, which "where to read it" searches.
-- `net.rs`: one ureq agent, https only, an honest User-Agent naming the repo, a pause
-  per host between requests (MANGA Plus 0.9 s, WEBTOON 0.7, Royal Road 1.2, AO3 5,
-  Syosetu and Kakuyomu 1; picture hosts unpaced), a host-wide pause on 429/503
-  (Retry-After; AO3's "bot servers overloaded" page becomes a sentence), and a disk
-  cache (`cache/read/`, `cached(key, ttl, …)`, stale copy when offline, 30 days).
+- `net.rs` uses one ureq agent for HTTPS requests and identifies Tubcal in
+  the User-Agent. Publisher errors apply to the individual request. Reader
+  responses are cached in `cache/read/` for offline use.
 - One file per site (`mangaplus.rs` protobuf through `proto.rs`, a SESSION-TOKEN, pages
   XOR-unscrambled with their key; `webtoon.rs` episode list page + the mobile JSON,
   pictures want its Referer, episodes numbered in order since titles restart each

@@ -12,7 +12,7 @@
 # libmpv is built once (about 15 minutes) and kept until linux/libmpv.sh changes;
 # Rust and the crates are kept in desktop/target/linux too. Then:
 #   python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop \
-#       --mpv desktop/target/linux/mpv --web frontend/dist --out BUILD/stage
+#       --mpv desktop/target/linux/mpv --out BUILD/stage
 # The release workflow (.github/workflows/desktop.yml) does the same, then packs the
 # AppImage with Velopack.
 set -euo pipefail

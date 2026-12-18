@@ -1,11 +1,11 @@
 //! The Social tab: what the people you follow post, what everyone posts, the
 //! forum, your inbox and the people around you, with a reader beside the list
 //! for whatever you open (a post and its replies, a thread and its comments).
-//! It reads and writes AniList through the server's `/anime` endpoints; a like,
+//! The embedded backend sends each change to AniList. A like,
 //! a reply, a post or a follow goes to AniList at once, under your account.
 
 use super::html;
-use crate::api::{Get, api, query, seg};
+use crate::api::{Get, api, query};
 use crate::images::{self, Size};
 use crate::{Choice, Note, Person, Post, Reply, Social, Topic, actions, fmt, nav, pool, toast, ui};
 use serde_json::{Value, json};
@@ -37,7 +37,10 @@ struct So {
     query: String,
     group: String,
     side: String,
-    asked: HashMap<String, i64>, // when each list was last asked for
+    active_key: String,
+    loaded_at: i64,
+    account_epoch: u64,
+    unread_at: i64,
     // the reader
     reading: String,
     read_id: i64,
@@ -55,6 +58,21 @@ struct So {
     followers_count: i64,
     circle: Vec<Value>,
     unread: i64,
+}
+
+impl So {
+    fn rows(&mut self) -> &mut Vec<Value> {
+        match self.view.as_str() {
+            "forum" => &mut self.topics,
+            "inbox" => &mut self.notes,
+            "people" => &mut self.people,
+            _ => &mut self.posts,
+        }
+    }
+
+    fn accepts_retry(&self, token: u64) -> bool {
+        self.token == token && self.active_key == list_key(self)
+    }
 }
 
 thread_local! {
@@ -211,21 +229,28 @@ pub fn init() {
 
 /// Ask how many notes are waiting in the inbox.
 pub fn poll_unread() {
-    if !super::connected() {
+    if !super::connected() || with(|s| fmt::now() - s.unread_at < STALE) {
         return;
     }
+    let epoch = with(|s| s.account_epoch);
     pool::bg(
         || api().get("/anime/notifications/count"),
-        |res| {
-            if let Ok(v) = res {
-                // while you're reading the whole inbox, nothing in it is new
-                let reading = nav::current() == "anime-social" && with(|s| s.view == "inbox" && s.group == "all");
-                let n = if reading { 0 } else { v.i("unread").unwrap_or(0) };
-                with(|s| s.unread = n);
-                so().set_unread(n as i32);
+        move |res| {
+            if let Ok(v) = res && with(|s| s.account_epoch == epoch) {
+                set_unread(&v);
             }
         },
     );
+}
+
+fn set_unread(v: &Value) {
+    let reading = nav::current() == "anime-social" && with(|s| s.view == "inbox" && s.group == "all");
+    let n = if reading { 0 } else { v.i("unread").unwrap_or(0) };
+    with(|s| {
+        s.unread = n;
+        s.unread_at = fmt::now();
+    });
+    so().set_unread(n as i32);
 }
 
 /// The tab is shown: you on the left, and the list you were on.
@@ -240,15 +265,14 @@ pub fn show(again: bool) {
     s.set_view(view.clone().into());
     fill_kinds();
     fill_categories();
+    let (same, fresh) = with(|s| (s.active_key == list_key(s), fmt::now() - s.loaded_at < STALE));
+    if again || !same || (!fresh && !s.get_loading()) {
+        load(true);
+    } else if fresh {
+        build_list();
+    }
     if connected {
         load_me(again);
-        poll_unread();
-    }
-    let stale = with(|s| s.asked.get(&list_key(s)).is_none_or(|t| fmt::now() - t > STALE));
-    if again || stale {
-        load(true);
-    } else {
-        build_list();
     }
 }
 
@@ -268,12 +292,7 @@ fn set_view(v: &str) {
     so().set_view(v.into());
     nav::scroll_top();
     fill_kinds();
-    let stale = with(|s| s.asked.get(&list_key(s)).is_none_or(|t| fmt::now() - t > STALE));
-    if stale {
-        load(true);
-    } else {
-        build_list();
-    }
+    load(true);
 }
 
 fn fill_kinds() {
@@ -329,31 +348,29 @@ fn load_me(again: bool) {
         fill_me();
         return;
     }
-    with(|s| s.me_loaded = true);
-    let path = format!("/anime/user/{}", seg(&name));
+    let epoch = with(|s| {
+        s.me_loaded = true;
+        s.account_epoch
+    });
     pool::bg(
-        move || api().get_slow(&path, 40),
-        |res| {
+        move || api().get(&format!("/anime/social/{id}")),
+        move |res| {
+            if with(|s| s.account_epoch != epoch) {
+                return;
+            }
             if let Ok(v) = res {
                 with(|s| {
                     s.following_count = v.i("following_count").unwrap_or(0);
                     s.followers_count = v.i("followers_count").unwrap_or(0);
+                    s.circle = v.list("circle").to_vec();
                 });
+                set_unread(&v);
                 fill_me();
+            } else {
+                with(|s| s.me_loaded = false);
             }
         },
     );
-    if id > 0 {
-        pool::bg(
-            move || api().get_slow(&format!("/anime/follows/{id}?which=following"), 40),
-            |res| {
-                if let Ok(v) = res {
-                    with(|s| s.circle = v.list("items").to_vec());
-                    fill_me();
-                }
-            },
-        );
-    }
 }
 
 fn watch_me() {
@@ -387,22 +404,36 @@ fn fill_me() {
 // ── the lists ───────────────────────────────────────────────────────────────
 
 fn load(first: bool) {
-    let (view, token) = with(|s| {
+    load_page(first, true);
+}
+
+fn load_page(first: bool, allow_retry: bool) {
+    let (view, token, changed) = with(|s| {
+        let mut changed = false;
         if first {
             s.token += 1;
             s.page = 1;
             s.more = false;
             let key = list_key(s);
-            s.asked.insert(key, fmt::now());
+            changed = s.active_key != key;
+            if changed {
+                s.active_key = key;
+                s.loaded_at = 0;
+                s.rows().clear();
+            }
         } else {
             s.page += 1;
         }
-        (s.view.clone(), s.token)
+        (s.view.clone(), s.token, changed)
     });
     let s = so();
     if first {
+        s.set_loading_more(false);
         s.set_loading(true);
         s.set_error("".into());
+        if changed {
+            build_list();
+        }
         if view == "forum" {
             fill_categories();
         }
@@ -410,8 +441,8 @@ fn load(first: bool) {
         s.set_loading_more(true);
     }
     let path = with(|s| path_for(s));
-    pool::bg(
-        move || api().get_slow(&path, 45),
+    pool::interactive(
+        move || api().get_page(&path),
         move |res| {
             if with(|s| s.token != token) {
                 return;
@@ -420,16 +451,14 @@ fn load(first: bool) {
             s.set_loading(false);
             s.set_loading_more(false);
             match res {
-                Ok(v) => {
-                    let items = v.list("items").to_vec();
+                Ok(mut v) => {
+                    let items = v["items"].as_array_mut().map(std::mem::take).unwrap_or_default();
                     with(|st| {
+                        if first {
+                            st.loaded_at = fmt::now();
+                        }
                         st.more = v.b("has_next");
-                        let list = match st.view.as_str() {
-                            "forum" => &mut st.topics,
-                            "inbox" => &mut st.notes,
-                            "people" => &mut st.people,
-                            _ => &mut st.posts,
-                        };
+                        let list = st.rows();
                         if first {
                             list.clear();
                         }
@@ -453,16 +482,35 @@ fn load(first: bool) {
                     build_list();
                 }
                 Err(e) => {
-                    if first {
-                        s.set_error(error_words(&e).into());
+                    let mut message = error_words(&e.message);
+                    if first && let Some(previous) = e.previous_page {
                         with(|st| {
-                            let key = list_key(st);
-                            st.asked.remove(&key);
+                            let list = st.rows();
+                            if list.is_empty() {
+                                list.extend_from_slice(previous.list("items"));
+                            }
                         });
+                        message.push_str(" Showing saved results.");
+                    }
+                    if let Some(wait) = e.retry_after {
+                        if first && allow_retry {
+                            message.push_str(&format!(" Retrying in {} s.", wait.as_secs()));
+                            slint::Timer::single_shot(wait, move || {
+                                if nav::current() == "anime-social" && with(|s| s.accepts_retry(token)) {
+                                    load_page(true, false);
+                                }
+                            });
+                        } else {
+                            message.push_str(&format!(" Try again in {} s.", wait.as_secs()));
+                        }
+                    }
+                    if first {
+                        s.set_error(message.into());
+                        with(|st| st.loaded_at = 0);
                         build_list();
                     } else {
                         with(|s| s.page -= 1);
-                        toast::bad(&error_words(&e));
+                        toast::bad(&message);
                     }
                 }
             }
@@ -523,19 +571,15 @@ fn path_for(s: &So) -> String {
     }
 }
 
-/// The server's words for a failure, made plain.
+/// Translate backend errors for display.
 pub(super) fn error_words(e: &str) -> String {
     let low = e.to_lowercase();
-    if low.starts_with("no such endpoint") {
-        // a server started before this part existed
-        "The Tubcal server is older than this app. Restart it to see this.".into()
-    } else if low.starts_with("the tubcal server") {
-        // the app's own words when the server is down or slow (api.rs)
-        e.into()
-    } else if low.contains("not connected") || low.contains("connect anilist") || low.contains("reconnect") {
+    if low.contains("not connected") || low.contains("connect anilist") || low.contains("reconnect") {
         "This needs your AniList account. Link it in the settings.".into()
-    } else if low.contains("429") || low.contains("rate") || low.contains("too many") {
-        "AniList asked for a pause. Try again in a minute.".into()
+    } else if e.starts_with("AniList ") {
+        e.to_owned()
+    } else if low.contains("http 429") {
+        "AniList is temporarily limiting requests (HTTP 429).".into()
     } else {
         "AniList didn't answer this time.".into()
     }
@@ -913,8 +957,8 @@ fn open_post(id: i64) {
     } else {
         s.set_reading("post".into());
         s.set_replies_loading(true);
-        pool::bg(
-            move || api().get_slow(&format!("/anime/activity/{id}"), 40),
+        pool::interactive(
+            move || api().get(&format!("/anime/activity/{id}")),
             move |res| {
                 if with(|s| s.read_token != token) {
                     return;
@@ -930,8 +974,8 @@ fn open_post(id: i64) {
         );
     }
     so().set_replies_loading(true);
-    pool::bg(
-        move || api().get_slow(&format!("/anime/activity/{id}/replies"), 40),
+    pool::interactive(
+        move || api().get(&format!("/anime/activity/{id}/replies")),
         move |res| {
             if with(|s| s.read_token != token) {
                 return;
@@ -990,8 +1034,8 @@ fn open_topic(id: i64) {
 fn load_comments(first: bool) {
     let (id, page, token) = with(|s| (s.read_id, s.reply_page, s.read_token));
     so().set_replies_loading(true);
-    pool::bg(
-        move || api().get_slow(&format!("/anime/thread/{id}?page={page}"), 40),
+    pool::interactive(
+        move || api().get(&format!("/anime/thread/{id}?page={page}")),
         move |res| {
             if with(|s| s.read_token != token) {
                 return;
@@ -1733,22 +1777,61 @@ fn anilist_page(url: &str) -> Option<(&'static str, i64)> {
 
 /// The account was linked or unlinked: start again.
 pub fn account_changed() {
+    close_reader();
     with(|s| {
+        s.account_epoch += 1;
+        s.token += 1;
+        s.active_key.clear();
+        s.loaded_at = 0;
         s.me_loaded = false;
-        s.asked.clear();
         s.posts.clear();
         s.notes.clear();
+        s.topics.clear();
         s.people.clear();
         s.circle.clear();
+        s.followers_count = 0;
+        s.following_count = 0;
+        s.unread_at = 0;
         s.unread = 0;
+        s.more = false;
     });
-    so().set_unread(0);
-    poll_unread();
+    let s = so();
+    s.set_me(Default::default());
+    s.set_loading(false);
+    s.set_loading_more(false);
+    s.set_error("".into());
+    s.set_unread(0);
+    fill_me();
+    build_list();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn social_errors_distinguish_auth_provider_limits_and_network_failures() {
+        let limit = "AniList is temporarily limiting requests (HTTP 429).";
+        assert_eq!(error_words(limit), limit);
+        assert!(error_words("AniList needs you to reconnect in Settings.").contains("Link it"));
+        assert!(!error_words("Could not generate a response").contains("429"));
+        assert!(!error_words("Too many redirects").contains("429"));
+    }
+
+    #[test]
+    fn circle_and_everyone_do_not_share_a_feed() {
+        let mut state = So { view: "circle".into(), page: 1, ..Default::default() };
+        let key = list_key(&state);
+        state.active_key = key.clone();
+        assert!(state.accepts_retry(0));
+        assert!(!state.accepts_retry(1));
+        assert!(path_for(&state).contains("following=1"));
+        state.view = "everyone".into();
+        assert_ne!(key, list_key(&state));
+        assert!(!state.accepts_retry(0));
+        assert!(path_for(&state).contains("kind=talk"));
+        assert!(!path_for(&state).contains("following="));
+    }
 
     #[test]
     fn list_steps_in_words() {

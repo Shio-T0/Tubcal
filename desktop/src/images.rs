@@ -1,5 +1,4 @@
-//! Pictures. They come through the server's `/api/img` (so the app itself never
-//! reaches the internet), are kept on disk for a week, decoded and sized off the
+//! Pictures fetched by the backend are cached on disk for a week, sized off the
 //! interface thread, and kept in memory while they're likely to be shown again.
 //!
 //! A row in a model carries its picture's address; when the picture arrives,
@@ -260,6 +259,12 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         }
         b
     };
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format().map_err(|_| url.to_string())?
+        .into_dimensions().map_err(|_| url.to_string())?;
+    if width > 16384 || height > 16384 || u64::from(width) * u64::from(height) > 32_000_000 {
+        return Err(url.to_string());
+    }
     let mut rgba = match fullest_frame(&bytes) {
         Some(frame) => frame,
         None => image::load_from_memory(&bytes).map_err(|_| url.to_string())?.to_rgba8(),

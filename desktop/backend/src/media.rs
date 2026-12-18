@@ -1,0 +1,378 @@
+//! A narrow bridge to libmpv. Each URL identifies exactly one resource
+//! registered by the backend. The player cannot supply an upstream URL.
+use super::*;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::sync_channel;
+use std::thread;
+use url::Url;
+
+const RELAY_WORKERS: usize = 12;
+
+#[derive(Default)]
+pub(super) struct Relay(Mutex<Option<Arc<Server>>>);
+struct Server {
+    addr: String,
+    files: Mutex<HashMap<String, (Instant, File)>>,
+}
+#[derive(Clone)]
+enum File {
+    Static(Arc<String>),
+    Remote {
+        url: String,
+        referer: String,
+        playlist: bool,
+    },
+}
+impl Relay {
+    fn start(&self) -> Result<Arc<Server>> {
+        let mut slot = self.0.lock().unwrap();
+        if let Some(server) = slot.as_ref() {
+            return Ok(server.clone());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let server = Arc::new(Server {
+            addr: listener.local_addr()?.to_string(),
+            files: Default::default(),
+        });
+        let weak = Arc::downgrade(&server);
+        listener.set_nonblocking(true)?;
+        // A busy relay queues connections instead of closing them. Keep the
+        // queue bounded so pending local requests can't exhaust memory.
+        let (send, receive) = sync_channel::<TcpStream>(RELAY_WORKERS);
+        let receive = Arc::new(Mutex::new(receive));
+        for _ in 0..RELAY_WORKERS {
+            let jobs = receive.clone();
+            let weak = weak.clone();
+            thread::Builder::new()
+                .name("mpv-resource".into())
+                .spawn(move || {
+                    loop {
+                        let job = jobs.lock().unwrap().recv();
+                        let Ok(mut stream) = job else { break };
+                        let Some(server) = weak.upgrade() else { break };
+                        if let Ok(request) = request(&mut stream, &server.addr, false) {
+                            let _ = server.serve(&mut stream, request);
+                        } else {
+                            let _ = reject(&mut stream);
+                        }
+                    }
+                })?;
+        }
+        thread::Builder::new()
+            .name("mpv-relay".into())
+            .spawn(move || {
+                while weak.strong_count() > 0 {
+                    let Ok((stream, peer)) = listener.accept() else {
+                        thread::sleep(Duration::from_millis(12));
+                        continue;
+                    };
+                    if peer.ip().is_loopback() && send.send(stream).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        *slot = Some(server.clone());
+        Ok(server)
+    }
+    pub fn register(&self, url: &str, referer: &str, playlist: bool) -> Result<String> {
+        self.start()?.remote(url, referer, playlist)
+    }
+    pub fn master(&self, url: &str, referer: &str) -> Result<(String, String)> {
+        let server = self.start()?;
+        let text = server.rewrite(url, referer)?;
+        Ok((
+            server.store(File::Static(Arc::new(text.clone())), "m3u8")?,
+            text,
+        ))
+    }
+}
+pub(super) struct Request {
+    pub path: String,
+    range: String,
+    head: bool,
+}
+pub(super) fn request(stream: &mut TcpStream, addr: &str, oauth: bool) -> Result<Request> {
+    let mut buf = [0; 16384];
+    let mut used = 0;
+    let start = Instant::now();
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    loop {
+        let left = Duration::from_secs(3)
+            .checked_sub(start.elapsed())
+            .ok_or_else(|| anyhow::anyhow!("Request timeout."))?;
+        stream.set_read_timeout(Some(left))?;
+        let n = stream.read(&mut buf[used..])?;
+        ensure!(n > 0, "Incomplete request.");
+        used += n;
+        let mut headers = [httparse::EMPTY_HEADER; 48];
+        let mut req = httparse::Request::new(&mut headers);
+        let httparse::Status::Complete(len) = req.parse(&buf[..used])? else {
+            continue;
+        };
+        ensure!(
+            len == used && (req.method == Some("GET") || !oauth && req.method == Some("HEAD")),
+            "Unsupported request."
+        );
+        let mut host = false;
+        let mut range = String::new();
+        for h in req.headers.iter() {
+            match h.name.to_ascii_lowercase().as_str() {
+                "host" => {
+                    ensure!(!host && h.value == addr.as_bytes(), "Bad host.");
+                    host = true;
+                }
+                "origin" | "referer" | "sec-fetch-site" if !oauth => bail!("Browser request."),
+                "transfer-encoding" | "content-length" => bail!("Unexpected body."),
+                "range" => {
+                    let s = std::str::from_utf8(h.value)?;
+                    let (a, b) = s
+                        .strip_prefix("bytes=")
+                        .and_then(|s| s.split_once('-'))
+                        .ok_or_else(|| anyhow::anyhow!("Invalid range."))?;
+                    ensure!(
+                        range.is_empty()
+                            && a.parse::<u64>().is_ok()
+                            && (b.is_empty() || b.parse::<u64>().is_ok()),
+                        "Invalid range."
+                    );
+                    range = s.into();
+                }
+                _ => {}
+            }
+        }
+        ensure!(host, "Missing host.");
+        return Ok(Request {
+            head: req.method == Some("HEAD"),
+            path: req.path.unwrap_or_default().into(),
+            range,
+        });
+    }
+}
+pub(super) fn reject(s: &mut TcpStream) -> std::io::Result<()> {
+    s.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+}
+const HEADERS: &str = "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n";
+impl Server {
+    fn store(&self, file: File, ext: &str) -> Result<String> {
+        let key = format!("/{}.{ext}", secret()?);
+        let mut files = self.files.lock().unwrap();
+        if files.len() >= 32768 {
+            files.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(3600));
+            ensure!(files.len() < 32768, "Too many media resources.");
+        }
+        files.insert(key.clone(), (Instant::now(), file));
+        Ok(format!("http://{}{key}", self.addr))
+    }
+    fn remote(&self, url: &str, referer: &str, playlist: bool) -> Result<String> {
+        let u = net::validate(url)?;
+        let ext = if playlist {
+            "m3u8"
+        } else {
+            match u.path().rsplit('.').next() {
+                Some("vtt") => "vtt",
+                Some("mp4" | "m4s") => "mp4",
+                Some("aac") => "aac",
+                _ => "ts",
+            }
+        };
+        self.store(
+            File::Remote {
+                url: url.into(),
+                referer: referer.into(),
+                playlist,
+            },
+            ext,
+        )
+    }
+    fn rewrite(&self, url: &str, referer: &str) -> Result<String> {
+        let (base, text) = net::playlist(url, referer)?;
+        self.playlist(&base, &text, referer)
+    }
+    fn playlist(&self, base: &Url, text: &str, referer: &str) -> Result<String> {
+        ensure!(
+            text.trim_start().starts_with("#EXTM3U"),
+            "Invalid playlist."
+        );
+        let mut output = String::new();
+        let mut variant = false;
+        static URI: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)uri\s*=").unwrap());
+        for (i, line) in text.lines().enumerate() {
+            let line = line.trim();
+            ensure!(
+                i < 16000 && !line.contains(['\r', '\0']),
+                "Invalid playlist."
+            );
+            let local = |s: &str, pl| self.remote(base.join(s)?.as_str(), referer, pl);
+            if line.starts_with('#') {
+                if line.starts_with("#EXT-X-STREAM-INF:") {
+                    variant = true
+                }
+                if let Some((prefix, rest)) = line.split_once("URI=\"") {
+                    let (uri, suffix) = rest
+                        .split_once('"')
+                        .ok_or_else(|| anyhow::anyhow!("Malformed playlist URL."))?;
+                    ensure!(
+                        !URI.is_match(suffix) && !URI.is_match(prefix) && !URI.is_match(uri),
+                        "Ambiguous playlist."
+                    );
+                    let pl = line.starts_with("#EXT-X-MEDIA:")
+                        || line.starts_with("#EXT-X-I-FRAME-STREAM-INF:");
+                    output.push_str(&format!("{prefix}URI=\"{}\"{suffix}", local(uri, pl)?));
+                } else {
+                    ensure!(!URI.is_match(line), "Malformed playlist URL.");
+                    output.push_str(line);
+                }
+            } else if !line.is_empty() {
+                output.push_str(&local(line, variant)?);
+                variant = false;
+            }
+            output.push('\n');
+        }
+        Ok(output)
+    }
+    fn serve(&self, s: &mut TcpStream, r: Request) -> Result<()> {
+        let file = self
+            .files
+            .lock()
+            .unwrap()
+            .get(&r.path)
+            .filter(|(at, _)| at.elapsed() < Duration::from_secs(6 * 3600))
+            .map(|(_, f)| f.clone());
+        let Some(file) = file else {
+            return Ok(reject(s)?);
+        };
+        let text = match file {
+            File::Static(t) => t,
+            File::Remote {
+                url,
+                referer,
+                playlist: true,
+            } => Arc::new(self.rewrite(&url, &referer)?),
+            File::Remote {
+                url,
+                referer,
+                playlist: false,
+            } => {
+                let mut resp = net::get(&url, &referer, Some(&r.range))?;
+                let status = resp.status().as_u16();
+                ensure!(matches!(status, 200 | 206), "Unexpected media response.");
+                write!(
+                    s,
+                    "HTTP/1.1 {status} OK\r\n{HEADERS}Content-Type: application/octet-stream\r\n"
+                )?;
+                for name in ["content-length", "content-range", "accept-ranges"] {
+                    if let Some(v) = resp.headers().get(name) {
+                        write!(s, "{name}: {}\r\n", v.to_str()?)?
+                    }
+                }
+                write!(s, "\r\n")?;
+                if !r.head {
+                    std::io::copy(&mut resp.body_mut().as_reader(), s)?;
+                }
+                return Ok(());
+            }
+        };
+        write!(
+            s,
+            "HTTP/1.1 200 OK\r\n{HEADERS}Content-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\n\r\n",
+            text.len()
+        )?;
+        if !r.head {
+            s.write_all(text.as_bytes())?
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pending_media_requests_are_served_when_workers_free_up() {
+        let relay = Relay::default();
+        let server = relay.start().unwrap();
+        let link = server
+            .store(File::Static(Arc::new("#EXTM3U\n".into())), "m3u8")
+            .unwrap();
+        let url = Url::parse(&link).unwrap();
+        let mut sockets = Vec::new();
+        for _ in 0..(RELAY_WORKERS * 2 + 1) {
+            let mut socket = TcpStream::connect(&server.addr).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            write!(
+                socket,
+                "GET {} HTTP/1.1\r\nHost: {}\r\n",
+                url.path(),
+                server.addr
+            )
+            .unwrap();
+            sockets.push(socket);
+        }
+        // Submit all requests before finishing the first set of headers.
+        for s in &mut sockets {
+            s.write_all(b"\r\n").unwrap();
+        }
+        for mut s in sockets {
+            let mut response = String::new();
+            s.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200") && response.ends_with("#EXTM3U\n"));
+        }
+    }
+
+    #[test]
+    fn only_registered_resources_and_exact_host() {
+        let relay = Relay::default();
+        let server = relay.start().unwrap();
+        let url = server
+            .store(File::Static(Arc::new("#EXTM3U\n".into())), "m3u8")
+            .unwrap();
+        let u = Url::parse(&url).unwrap();
+        assert_eq!(u.host_str(), Some("127.0.0.1"));
+        let send = |path: &str, host: &str, extra: &str| {
+            let mut s = TcpStream::connect(&server.addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n").unwrap();
+            let mut buf = String::new();
+            s.read_to_string(&mut buf).unwrap();
+            buf
+        };
+        let res = send(u.path(), &server.addr, "");
+        assert!(res.starts_with("HTTP/1.1 200") && res.ends_with("#EXTM3U\n"));
+        assert!(send("/api/settings", &server.addr, "").starts_with("HTTP/1.1 404"));
+        assert!(send(u.path(), "example.org", "").starts_with("HTTP/1.1 404"));
+        assert!(
+            send(u.path(), &server.addr, "Origin: https://example.org\r\n")
+                .starts_with("HTTP/1.1 404")
+        );
+        assert!(
+            send(u.path(), &server.addr, "Range: bytes=0-4,9-20\r\n").starts_with("HTTP/1.1 404")
+        );
+    }
+    #[test]
+    fn playlist_keys_variants_and_private_network() {
+        let server = Server {
+            addr: "127.0.0.1:1234".into(),
+            files: Default::default(),
+        };
+        let base = Url::parse("https://example.org/playlist.m3u8").unwrap();
+        let rewritten=server.playlist(&base,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=400\nvideo.m3u8\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nfrag.ts\n","").unwrap();
+        assert_eq!(rewritten.matches("http://127.0.0.1:1234/").count(), 4);
+        assert!(!rewritten.contains("example.org") && !rewritten.contains("key.bin"));
+        for uri in [
+            "http://localhost",
+            "file:///tmp/x",
+            "https://[::1]/",
+            "https://169.254.169.254/",
+        ] {
+            assert!(
+                server
+                    .playlist(&base, &format!("#EXTM3U\n{uri}"), "")
+                    .is_err()
+            );
+        }
+    }
+}

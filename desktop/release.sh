@@ -12,7 +12,7 @@
 # published installer is on GitHub (GPL-3.0).
 #
 # The workflow .github/workflows/desktop.yml then builds on GitHub's Windows, Mac
-# and Linux machines, checks the server on each, and publishes release
+# and Linux machines, checks the backend on each, and publishes release
 # desktop-v<version> once all three have built: Tubcal-Setup.exe, Tubcal-Mac.pkg
 # and Tubcal-Linux.AppImage for new installs, and the packages installed copies
 # update from. It takes about half an hour (an hour when linux/libmpv.sh changed);

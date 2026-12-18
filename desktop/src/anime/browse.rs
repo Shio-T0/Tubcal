@@ -485,7 +485,7 @@ fn path_for(s: &B, page: i64) -> String {
     if !f.on_list.is_empty() {
         q.push(("on_list", f.on_list.clone()));
     }
-    // something always narrows it, so the server asks AniList (it won't for nothing)
+    // something always narrows it, so the backend asks AniList (it won't for nothing)
     if s.obscure_hidden || !f.anything() {
         q.push(("popularity_min", OBSCURE.to_string()));
     }
@@ -525,7 +525,7 @@ fn fetch() {
     }
     br.set_error("".into());
     pool::bg(
-        move || api().get_slow(&path, 60),
+        move || api().get(&path),
         move |res| {
             if with(|s| s.token) != token {
                 return;
@@ -571,7 +571,7 @@ fn load_vocabulary() {
     if with(|s| std::mem::replace(&mut s.vocabulary_asked, true)) {
         return;
     }
-    pool::bg(|| api().get_slow("/anime/genres", 60), |res| match res {
+    pool::bg(|| api().get("/anime/genres"), |res| match res {
         Ok(v) => {
             with(|s| {
                 s.genres = v.list("genres").iter().filter_map(|g| g.as_str().map(str::to_string)).filter(|g| g != "Hentai").collect();
@@ -606,7 +606,7 @@ fn fetch_faces() {
     }
     br.set_error("".into());
     pool::bg(
-        move || api().get_slow(&path, 60),
+        move || api().get(&path),
         move |res| {
             if with(|s| s.token) != token {
                 return;
@@ -630,7 +630,7 @@ fn load_birthdays() {
     if with(|s| std::mem::replace(&mut s.birthdays_asked, true)) {
         return;
     }
-    pool::bg(|| api().get_slow("/anime/birthdays", 60), |res| {
+    pool::bg(|| api().get("/anime/birthdays"), |res| {
         match res {
             Ok(v) => with(|s| s.birthdays = v),
             Err(_) => with(|s| s.birthdays_asked = false),

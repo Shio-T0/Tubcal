@@ -1,11 +1,6 @@
-//! Settings: the page, and what each switch on it changes.
-//!
-//! What the server keeps (`PUT /settings`: still mode, the subtitle style, live
-//! alerts, the anime's choices) shows changed at once and is put back, with the
-//! server's words, if the server refuses it. What only this app keeps (the
-//! colours, the picture quality, a private session, updates on Windows) goes in
-//! desktop.json. Speed and volume are the player's own, so the page drives the
-//! player (Player.speed, Player.volume) and the player keeps them on the server.
+//! Settings in SQLite are applied optimistically and restored on failure.
+//! Appearance, privacy and update preferences live in desktop.json.
+//! The player manages volume and playback speed.
 
 use crate::api::{Get, api};
 use crate::{Choice, Nav, Prefs, Theme, ThemeChoice, actions, local, pool, store, toast, ui};
@@ -44,7 +39,7 @@ thread_local! {
     static SUB_TIMER: slint::Timer = slint::Timer::default();
     static POLL: slint::Timer = slint::Timer::default();
     static POLLS: Cell<u32> = const { Cell::new(0) };
-    /// "Another client" was pressed: show the three steps even though the server
+    /// "Another client" was pressed: show the three steps even though the backend
     /// has a client.
     static NEW_CLIENT: Cell<bool> = const { Cell::new(false) };
     static DATA_FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -80,11 +75,11 @@ pub fn init() {
     let pr = p();
     pr.set_version(env!("CARGO_PKG_VERSION").into());
     pr.set_can_update(crate::update::installed());
-    // the server's live alerts go out through notify-send
+    // the backend's live alerts go out through notify-send
     pr.set_alerts_here(cfg!(target_os = "linux"));
     pr.set_mono_font(mono_family().into());
-    pr.set_redirect(api().url("/api/oauth/anilist/callback").into());
-    pr.set_server(api().url("").trim_end_matches('/').into());
+    pr.set_redirect(tubcal_backend::redirect_uri().into());
+    pr.set_server("Built into Tubcal".into());
     pr.set_state_dir(shown_path(&local::state_dir()).into());
     pr.set_cache_dir(shown_path(&crate::images::disk_dir()).into());
     pr.set_sub_langs(ModelRc::new(VecModel::from(
@@ -118,6 +113,7 @@ pub fn init() {
     });
     pr.on_set_private(|on| {
         local::set("private", json!(on));
+        api().set_private(local::private());
         p().set_private(local::private());
         toast::say(if on { "Private: nothing you play is recorded" } else { "What you play is recorded again" });
     });
@@ -135,7 +131,7 @@ pub fn init() {
     });
     pr.on_set_quiet(|on, from, to| {
         let (from, to) = (from.rem_euclid(24), to.rem_euclid(24));
-        // the server wants two different hours
+        // the backend wants two different hours
         if on && from == to {
             return;
         }
@@ -161,6 +157,7 @@ pub fn init() {
 
     pr.on_link_anilist(link_anilist);
     pr.on_cancel_link(|| {
+        api().cancel_login();
         stop_polling();
         p().set_anilist("ready".into());
     });
@@ -190,12 +187,12 @@ pub fn init() {
     });
 }
 
-/// The server answers: what the sections' lines need that /settings hasn't got.
+/// The database opens: what the sections' lines need that /settings hasn't got.
 pub fn start() {
     anilist_status();
 }
 
-/// The server's settings arrived (at the start, or after a change it refused).
+/// The backend's settings arrived (at the start, or after a change it refused).
 pub fn loaded(s: &Value) {
     let pr = p();
     pr.set_still(s.b("fast_mode"));
@@ -253,8 +250,8 @@ pub fn open_nth(n: usize) {
 
 // ── saving ──────────────────────────────────────────────────────────────────
 
-/// Settings the server keeps: kept here at once, so the players read them, then
-/// sent. If the server says no, everything goes back to what it has.
+/// Settings the backend keeps: kept here at once, so the players read them, then
+/// sent. If the backend says no, everything goes back to what it has.
 fn put(body: Value) {
     let mut s = store::settings();
     if !s.is_object() {
@@ -297,8 +294,7 @@ fn set_theme(t: &str) {
 
 // ── subtitles ───────────────────────────────────────────────────────────────
 
-/// Any stored style (or nothing) as a whole, valid one: the shape and limits of
-/// the web's `subtitleStyle()` (frontend/src/lib/subtitleStyle.js).
+/// Fill in defaults and clamp the saved subtitle style to supported values.
 pub fn subtitle_style(raw: &Value) -> Value {
     let num = |k: &str, lo: f64, hi: f64, d: f64| raw.f(k).filter(|v| v.is_finite()).map(|v| v.clamp(lo, hi)).unwrap_or(d);
     let one_of = |k: &str, list: &[&str], d: &str| {
@@ -455,7 +451,13 @@ fn link_anilist() {
                     NEW_CLIENT.with(|n| n.set(false));
                     pr.set_client_id("".into());
                     pr.set_client_secret("".into());
-                    actions::open_web(&api().url("/api/oauth/anilist/start"));
+                    match api().login() {
+                        Ok(url) => actions::open_web(&url),
+                        Err(e) => {
+                            pr.set_anilist_error(e.into());
+                            return;
+                        }
+                    }
                     pr.set_anilist("waiting".into());
                     start_polling();
                 }
@@ -545,7 +547,7 @@ fn folder_size(dir: &Path) -> (u64, usize) {
 
 fn about() {
     let pr = p();
-    pr.set_server_note(if crate::server::ours() { "Running · started by this app" } else { "Running" }.into());
+    pr.set_server_note("Rust".into());
     pool::bg(
         || api().get("/data"),
         |res| {

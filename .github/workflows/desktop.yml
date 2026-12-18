@@ -1,4 +1,4 @@
-# Tubcal's desktop app (desktop/) with a server of its own, for Windows, Macs with
+# Tubcal's desktop app (desktop/) with its Rust backend, for Windows, Macs with
 # Apple Silicon and Linux (x86-64), each as something that installs in one go and
 # keeps itself up to date (Velopack): Tubcal-Setup.exe, Tubcal-Mac.pkg and
 # Tubcal-Linux.AppImage.
@@ -6,9 +6,7 @@
 # A tag desktop-v<version> builds all three and, once all three have built,
 # publishes them as one GitHub release, which the installed copies update from
 # (each reads its own feed: releases.win.json, releases.osx-arm64.json,
-# releases.linux-x64.json). desktop/release.sh makes that tag. Releases are never
-# marked "latest": that one is the phone's (install.sh --phone reads
-# releases/latest).
+# releases.linux-x64.json). desktop/release.sh makes that tag.
 #
 # A push to a branch named desktop-ci/<anything> builds and checks all three the
 # same way without publishing, and keeps what it made as the run's artifacts.
@@ -65,10 +63,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -85,22 +79,16 @@ jobs:
         working-directory: desktop
         run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
 
-      - name: The web pages (Settings, for linking accounts)
-        working-directory: frontend
-        run: |
-          npm ci
-          TUBCAL_MODULES=youtube,anime npm run build
+      - name: Backend tests
+        run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
       - name: The folder it installs
         run: >
           python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop.exe
-          --mpv build/mpv --web frontend/dist --out build/stage
+          --mpv build/mpv --out build/stage
 
-      - name: Its server answers on Windows
+      - name: Check the embedded backend on Windows
         run: python desktop/bundle.py check build/stage
-
-      - name: Only this account is answered, on Windows
-        run: uv run --frozen --no-default-groups --group dev pytest tests/test_peers_windows.py -q
 
       - name: The installer
         env:
@@ -150,10 +138,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -170,18 +154,15 @@ jobs:
         working-directory: desktop
         run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
 
-      - name: The web pages (Settings, for linking accounts)
-        working-directory: frontend
-        run: |
-          npm ci
-          TUBCAL_MODULES=youtube,anime npm run build
+      - name: Backend tests
+        run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
       - name: The folder it installs
         run: >
           python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop
-          --mpv build/mpv --web frontend/dist --out build/stage
+          --mpv build/mpv --out build/stage
 
-      - name: Its server answers on a Mac
+      - name: Check the embedded backend on a Mac
         run: python desktop/bundle.py check build/stage
 
       # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
@@ -200,7 +181,7 @@ jobs:
               --channel osx-arm64 --outputDir build/releases || echo "No earlier release to make an update from."
           fi
           # Velopack makes Tubcal.app from the folder (everything in Contents/MacOS,
-          # beside the app, where src/server.rs looks for the server) and a .pkg that
+          # beside the app, with its media tools) and a .pkg that
           # installs it. Nothing is signed by an Apple developer ID (bundle.py gave
           # each program the ad-hoc signature Apple Silicon wants), so macOS asks
           # once before the .pkg opens.
@@ -235,10 +216,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
       # libmpv takes a quarter of an hour to build and changes only with
       # linux/libmpv.sh, so it's kept even when a later step fails; Rust, the
       # crates and the build go in their own cache
@@ -265,16 +242,13 @@ jobs:
           path: desktop/target/linux/mpv
           key: desktop-linux-mpv-${{ hashFiles('desktop/linux/libmpv.sh') }}
 
-      - name: The web pages (Settings, for linking accounts)
-        working-directory: frontend
-        run: |
-          npm ci
-          TUBCAL_MODULES=youtube,anime npm run build
+      - name: Backend tests
+        run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
       - name: The folder it installs
         run: >
           python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop
-          --mpv desktop/target/linux/mpv --web frontend/dist --out build/stage
+          --mpv desktop/target/linux/mpv --out build/stage
 
       # what every desktop has and GitHub's server image doesn't (the list
       # linux/distros.sh gives a bare Ubuntu): the sound libraries libmpv asks for,
@@ -287,7 +261,7 @@ jobs:
             libx11-xcb1 libxcursor1 libxi6 libxrandr2 libgl1 libegl1 libgl1-mesa-dri \
             xvfb xauth fuse3 >/dev/null
 
-      - name: Its server answers on Linux
+      - name: Check the embedded backend on Linux
         run: python desktop/bundle.py check build/stage
 
       # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
@@ -307,7 +281,7 @@ jobs:
               --channel linux-x64 --outputDir build/releases || echo "No earlier release to make an update from."
           fi
           vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe tubcal-desktop \
-            --packTitle Tubcal --packAuthors Tubcal --icon frontend/public/icon-512.png \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/ui/app-icon.png \
             --categories "AudioVideo;Video;Player" --runtime linux-x64 --channel linux-x64 \
             --outputDir build/releases
           ls -la build/releases
@@ -320,7 +294,7 @@ jobs:
           for delta in build/releases/*-"$VERSION"-linux-x64-delta.nupkg; do cp "$delta" build/publish/; done
           ls -la build/publish
 
-      - name: The AppImage opens, starts its server and goes with it
+      - name: The AppImage opens its database without an API server
         run: desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -364,4 +338,4 @@ jobs:
           **Linux** (x86-64; most distributions from 2019 on): download **Tubcal-Linux.AppImage**, keep it in a folder of yours (such as ~/Applications: updates replace the file), allow it to run as a program (\`chmod +x Tubcal-Linux.AppImage\`, or the file's Properties), and open it. Its first start adds Tubcal to your app menu. Sound comes through PulseAudio or PipeWire. If it doesn't open, your system may lack FUSE: run it with \`--appimage-extract-and-run\`.
           EOF
           gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" \
-            --title "Tubcal desktop $VERSION" --notes-file ../notes.md --latest=false --verify-tag
+            --title "Tubcal desktop $VERSION" --notes-file ../notes.md --latest --verify-tag
