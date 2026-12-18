@@ -336,7 +336,7 @@ component Controls inherits Rectangle {
                 size: 40px;
                 on: Player.subtitle != "";
                 clicked => { subs-menu.show(); }
-                
+
             }
             StageButton {
                 icon: Icons.moon;
@@ -344,7 +344,7 @@ component Controls inherits Rectangle {
                 size: 40px;
                 on: Player.sleep != "";
                 clicked => { sleep-menu.show(); }
-                
+
             }
             if Player.kind != "live": Tap {
                 width: sp.preferred-width + 18px;
@@ -362,7 +362,7 @@ component Controls inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                
+
             }
             if Player.qualities.length > 1: Tap {
                 width: q.preferred-width + 18px;
@@ -380,7 +380,7 @@ component Controls inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                
+
             }
             StageButton {
                 icon: Player.fullscreen ? Icons.minimize : Icons.maximize;

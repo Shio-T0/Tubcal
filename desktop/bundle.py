@@ -389,9 +389,23 @@ def check_macos_binaries(stage):
                 sys.exit(f"bundle: {lib.name} wants {dep}, which isn't in lib/")
 
 
+def check_private_files(stage):
+    """Reject database files, including snapshots renamed without an extension."""
+    for path in stage.rglob("*"):
+        if not path.is_file():
+            continue
+        name = path.name.lower()
+        if name == ".env" or re.search(r"\.(db|sqlite3?)(?:$|[-.])", name):
+            sys.exit(f"bundle: private data file in release folder: {path.relative_to(stage)}")
+        with path.open("rb") as file:
+            if file.read(16) == b"SQLite format 3\x00":
+                sys.exit(f"bundle: database in release folder: {path.relative_to(stage)}")
+
+
 def cmd_check(args):
     """Check the installed program with an isolated, offline database."""
     stage = Path(args.stage).resolve()
+    check_private_files(stage)
     t = TARGETS[HERE]
     if HERE == "linux":
         check_linux_binaries(stage)

@@ -579,4 +579,3 @@ fn clear_copy() {
     super::forget_copy();
     shown();
 }
-
