@@ -115,6 +115,9 @@ pub fn init() {
         local::set("private", json!(on));
         api().set_private(local::private());
         p().set_private(local::private());
+        if on && (api().youtube_connected() || crate::player::using_alternative()) {
+            crate::player::close_youtube();
+        }
         toast::say(if on { "Private: nothing you play is recorded" } else { "What you play is recorded again" });
     });
 
@@ -125,6 +128,22 @@ pub fn init() {
         toast::say("Subtitles are back to the defaults");
     });
 
+    pr.on_sign_in_youtube(|| youtube_account(true));
+    pr.on_sign_out_youtube(|| youtube_account(false));
+    pr.on_set_video_fallback(|enabled, address| {
+        let address = address.trim();
+        if let Err(error) = api().set_youtube_fallback(enabled, address) {
+            toast::say(&error);
+            return;
+        }
+        local::set("video_fallback", json!({"enabled":enabled, "invidious":address}));
+        p().set_video_fallback(enabled);
+        p().set_invidious_instance(address.into());
+        if crate::player::using_alternative() {
+            crate::player::close_youtube();
+        }
+        toast::say(if enabled { "Backup playback settings saved" } else { "Backup playback off" });
+    });
     pr.on_set_alerts(|on| {
         p().set_alerts(on);
         put(json!({ "notify_live": on }));
@@ -189,7 +208,42 @@ pub fn init() {
 
 /// The database opens: what the sections' lines need that /settings hasn't got.
 pub fn start() {
+    p().set_youtube_connected(api().youtube_connected());
+    let sources = local::get("video_fallback");
+    let enabled = sources["enabled"].as_bool().unwrap_or(true);
+    let instance = sources.s("invidious");
+    p().set_invidious_instance(instance.into());
+    if api().set_youtube_fallback(enabled, instance).is_ok() {
+        p().set_video_fallback(enabled);
+    }
     anilist_status();
+}
+
+fn youtube_account(connect: bool) {
+    let pr = p();
+    if pr.get_youtube_busy() || (connect && local::private()) {
+        return;
+    }
+    pr.set_youtube_busy(true);
+    pr.set_youtube_error("".into());
+    pool::bg(
+        move || if connect { api().sign_in_youtube() } else { api().sign_out_youtube() },
+        move |result| {
+            let pr = p();
+            pr.set_youtube_busy(false);
+            pr.set_youtube_connected(api().youtube_connected());
+            match result {
+                Ok(()) if connect => toast::say("YouTube connected. Try your video again."),
+                Ok(()) => {
+                    if !local::private() {
+                        crate::player::close_youtube();
+                    }
+                    toast::say("Signed out of YouTube in Tubcal");
+                }
+                Err(error) => pr.set_youtube_error(error.into()),
+            }
+        },
+    );
 }
 
 /// The backend's settings arrived (at the start, or after a change it refused).

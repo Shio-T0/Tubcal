@@ -140,6 +140,26 @@ pub fn bytes(s: &str, referer: &str, max: u64) -> Result<Vec<u8>> {
         .read_to_vec()
         .map_err(error)
 }
+/// An optional public video lookup must not inherit credentials, follow
+/// redirects to other services, or hold up the player's normal retry path.
+pub fn video_api(s: &str, timeout: Duration) -> Result<Value> {
+    let mut response = agent()
+        .get(validate(s)?.as_str())
+        .header("Accept", "application/json")
+        .config()
+        .timeout_global(Some(timeout))
+        .timeout_resolve(Some(timeout))
+        .build()
+        .call()
+        .map_err(error)?;
+    ensure!(response.status().is_success(), "Video service unavailable.");
+    response
+        .body_mut()
+        .with_config()
+        .limit(2 * 1024 * 1024)
+        .read_json()
+        .map_err(error)
+}
 pub fn text(s: &str, referer: &str) -> Result<String> {
     Ok(String::from_utf8(bytes(s, referer, 8 * 1024 * 1024)?)?)
 }

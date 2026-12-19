@@ -46,6 +46,40 @@ only the installed location or your override.
 
 The Android, terminal and web clients and their Python API have been retired.
 
+## Optional YouTube sign-in
+
+YouTube playback starts out anonymous. To use an account, install Firefox
+and choose **Settings → Videos → YouTube account → Sign in**. Sign in on
+Google's page, wait for YouTube to show your account, then close the separate
+Firefox window. Tubcal checks the session using the subscriptions feed once.
+It does not import subscriptions. [yt-dlp warns that using an account can
+lead to restrictions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+
+Use this window only for YouTube. Its Firefox profile, including your Google
+session, stays in `youtube-login` inside the Tubcal data directory. Protect
+that folder and any backups. Tubcal uses the saved session for playback only.
+Browsing, comments and private mode stay anonymous. **Sign out** removes
+the local profile and stops signed-in playback. Your usual Firefox profile
+is separate.
+
+## Backup video playback
+
+Tubcal tries YouTube first. If a public video returns no playable formats,
+the session expires, or playback still fails after retries, Tubcal can ask
+[Invidious](https://docs.invidious.io/api/) and then
+[Piped](https://docs.piped.video/docs/api-documentation/) for streams. The
+two API requests share a 3.5-second timeout. Public servers can be offline
+or decline requests. If neither provides a usable track, you can retry in
+Tubcal or open the video on YouTube.
+
+In **Settings → Videos → Backup playback**, you can switch this off or save
+an HTTPS Invidious server address to use it exclusively. Clear the address
+and save to restore the public defaults (`yt.chocolatemoo53.com` and
+`pipedapi.kavin.rocks`). Each service contacted sees your IP address and the
+video ID. Tubcal never sends your Google session to either service. Backup
+playback is on by default and disabled in private mode. Tubcal skips the
+lookup for videos identified as private, unlisted, or restricted.
+
 ## Privacy and network access
 
 - The backend runs inside Tubcal. Settings, account operations, saved items

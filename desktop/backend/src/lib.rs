@@ -92,6 +92,8 @@ struct State {
     file: PathBuf,
     anime: Cache,
     videos: Cache,
+    youtube_login: youtube::Login,
+    youtube_fallback: Mutex<Option<Arc<youtube::Sources>>>,
     media: media::Relay,
     oauth: oauth::Login,
     ytdlp: PathBuf,
@@ -109,6 +111,8 @@ impl Backend {
             file,
             anime: Cache::default(),
             videos: Cache::default(),
+            youtube_login: youtube::Login::open(dir),
+            youtube_fallback: Mutex::default(),
             media: Default::default(),
             video_locks: Default::default(),
             oauth: Default::default(),
@@ -162,7 +166,7 @@ impl Backend {
             ("POST", ["refresh"]) => {
                 match q.arg("scope") {
                     "anime" => self.0.anime.clear(),
-                    "youtube" => self.0.videos.clear(),
+                    "youtube" => self.clear_youtube_cache(),
                     _ => bail!("Unknown scope."),
                 }
                 Ok(json!({}))

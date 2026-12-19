@@ -18,11 +18,34 @@ struct Server {
 #[derive(Clone)]
 enum File {
     Static(Arc<String>),
+    Audio(Arc<Audio>),
     Remote {
         url: String,
         referer: String,
         playlist: bool,
     },
+}
+// A provider may advertise several audio encodings with a dead first link.
+// Select on the first real request. Pin that file for all subsequent ranges.
+struct Audio {
+    urls: Vec<String>,
+    selected: Mutex<Option<usize>>,
+}
+impl Audio {
+    fn open<T>(&self, mut fetch: impl FnMut(&str) -> Result<T>) -> Result<T> {
+        let mut selected = self.selected.lock().unwrap();
+        if let Some(index) = *selected {
+            drop(selected);
+            return fetch(&self.urls[index]);
+        }
+        for (index, url) in self.urls.iter().enumerate() {
+            if let Ok(response) = fetch(url) {
+                *selected = Some(index);
+                return Ok(response);
+            }
+        }
+        bail!("The backup source did not return an audio track.")
+    }
 }
 impl Relay {
     fn start(&self) -> Result<Arc<Server>> {
@@ -77,6 +100,19 @@ impl Relay {
     }
     pub fn register(&self, url: &str, referer: &str, playlist: bool) -> Result<String> {
         self.start()?.remote(url, referer, playlist)
+    }
+    pub fn backup_audio(&self, urls: Vec<String>) -> Result<String> {
+        ensure!((1..=2).contains(&urls.len()), "Invalid audio choices.");
+        for url in &urls {
+            net::validate(url)?;
+        }
+        self.start()?.store(
+            File::Audio(Arc::new(Audio {
+                urls,
+                selected: Mutex::default(),
+            })),
+            "audio",
+        )
     }
     pub fn master(&self, url: &str, referer: &str) -> Result<(String, String)> {
         let server = self.start()?;
@@ -245,6 +281,30 @@ impl Server {
         };
         let text = match file {
             File::Static(t) => t,
+            File::Audio(audio) => {
+                let range = if r.range.is_empty() {
+                    "bytes=0-"
+                } else {
+                    &r.range
+                };
+                let resp = audio.open(|url| {
+                    let resp = net::get(url, "", Some(range))?;
+                    let mime = resp
+                        .headers()
+                        .get("content-type")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default();
+                    ensure!(
+                        matches!(resp.status().as_u16(), 200 | 206)
+                            && (mime.starts_with("audio/")
+                                || mime.starts_with("video/")
+                                || mime.starts_with("application/octet-stream")),
+                        "Unexpected audio response."
+                    );
+                    Ok(resp)
+                })?;
+                return Self::send_media(s, r.head, resp);
+            }
             File::Remote {
                 url,
                 referer,
@@ -255,23 +315,7 @@ impl Server {
                 referer,
                 playlist: false,
             } => {
-                let mut resp = net::get(&url, &referer, Some(&r.range))?;
-                let status = resp.status().as_u16();
-                ensure!(matches!(status, 200 | 206), "Unexpected media response.");
-                write!(
-                    s,
-                    "HTTP/1.1 {status} OK\r\n{HEADERS}Content-Type: application/octet-stream\r\n"
-                )?;
-                for name in ["content-length", "content-range", "accept-ranges"] {
-                    if let Some(v) = resp.headers().get(name) {
-                        write!(s, "{name}: {}\r\n", v.to_str()?)?
-                    }
-                }
-                write!(s, "\r\n")?;
-                if !r.head {
-                    std::io::copy(&mut resp.body_mut().as_reader(), s)?;
-                }
-                return Ok(());
+                return Self::send_media(s, r.head, net::get(&url, &referer, Some(&r.range))?);
             }
         };
         write!(
@@ -284,11 +328,57 @@ impl Server {
         }
         Ok(())
     }
+    fn send_media(
+        s: &mut TcpStream,
+        head: bool,
+        mut resp: ureq::http::Response<ureq::Body>,
+    ) -> Result<()> {
+        let status = resp.status().as_u16();
+        ensure!(matches!(status, 200 | 206), "Unexpected media response.");
+        write!(
+            s,
+            "HTTP/1.1 {status} OK\r\n{HEADERS}Content-Type: application/octet-stream\r\n"
+        )?;
+        for name in ["content-length", "content-range", "accept-ranges"] {
+            if let Some(v) = resp.headers().get(name) {
+                write!(s, "{name}: {}\r\n", v.to_str()?)?
+            }
+        }
+        write!(s, "\r\n")?;
+        if !head {
+            std::io::copy(&mut resp.body_mut().as_reader(), s)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backup_audio_retries_only_before_first_success() {
+        let audio = Audio {
+            urls: vec!["first".into(), "second".into()],
+            selected: Mutex::default(),
+        };
+        let mut attempts = vec![];
+        audio
+            .open(|url| {
+                attempts.push(url.to_string());
+                ensure!(url == "second", "Unavailable");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(attempts, ["first", "second"]);
+        assert!(
+            audio
+                .open::<()>(|url| {
+                    assert_eq!(url, "second");
+                    bail!("A later range failed")
+                })
+                .is_err()
+        );
+    }
     #[test]
     fn pending_media_requests_are_served_when_workers_free_up() {
         let relay = Relay::default();

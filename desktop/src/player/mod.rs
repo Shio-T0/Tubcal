@@ -118,12 +118,54 @@ struct Playing {
     vid: String,
     streams: Vec<Value>,
     itag: String,
+    alternative: bool,
     anime: Value,
     /// An episode's sizes, best first, and the one playing.
     rungs: Vec<Rung>,
     rung: usize,
     /// Auto: the rung may step down by itself.
     auto: bool,
+}
+
+impl Playing {
+    fn stream(&self) -> Option<&Value> {
+        self.streams.iter().find(|f| f.s("itag") == self.itag)
+    }
+}
+
+/// Until the first frame mpv's reported position may still be zero, even
+/// when opening a saved position or a timestamped link.
+#[derive(Clone, Copy)]
+struct YoutubeStart {
+    position: f64,
+    attempt: Attempt,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Attempt {
+    Initial,
+    Reopen,
+    Refresh,
+    Alternative,
+}
+
+impl YoutubeStart {
+    fn next(self) -> Option<Self> {
+        let attempt = match self.attempt {
+            Attempt::Initial => Attempt::Reopen,
+            Attempt::Reopen => Attempt::Refresh,
+            Attempt::Refresh => Attempt::Alternative,
+            Attempt::Alternative => return None,
+        };
+        Some(Self { attempt, ..self })
+    }
+}
+
+fn awaiting_youtube(token: u64, start: Option<YoutubeStart>) -> bool {
+    S.with(|s| {
+        let s = s.borrow();
+        s.token == token && s.youtube_start.map(|v| v.attempt) == start.map(|v| v.attempt)
+    })
 }
 
 /// An episode looked up before its turn: its stream key, what the source said
@@ -146,8 +188,9 @@ struct State {
     playing: Option<Playing>,
     queues: Queues,
     token: u64,
+    entry: Option<i64>,
     loaded: bool,
-    framed: bool,
+    youtube_start: Option<YoutubeStart>,
     last_post: Instant,
     last_poke: Instant,
     sleep: Sleep,
@@ -185,14 +228,31 @@ struct State {
     autoplay: bool,
 }
 
+impl State {
+    fn next_token(&mut self) -> u64 {
+        self.token += 1;
+        self.token
+    }
+
+    fn end_file(&mut self, reason: EndReason) -> bool {
+        // When mpv expands a playlist, its first child continues this load.
+        self.entry = match reason {
+            EndReason::Redirect(child) => child,
+            _ => None,
+        };
+        std::mem::take(&mut self.loaded)
+    }
+}
+
 thread_local! {
     static RENDER: RefCell<Option<GlRender>> = const { RefCell::new(None) };
     static S: RefCell<State> = RefCell::new(State {
         playing: None,
         queues: Queues::default(),
         token: 0,
+        entry: None,
         loaded: false,
-        framed: false,
+        youtube_start: None,
         last_post: Instant::now(),
         last_poke: Instant::now(),
         sleep: Sleep::Off,
@@ -414,6 +474,8 @@ pub fn settings_changed() {
 }
 
 fn listen(m: Arc<Mpv>) {
+    // FILE_LOADED and PLAYBACK_RESTART belong to the preceding START_FILE.
+    let mut entry = None;
     loop {
         let Some(ev) = m.wait(-1.0) else { continue };
         match ev {
@@ -446,17 +508,28 @@ fn listen(m: Arc<Mpv>) {
                     let _ = slint::invoke_from_event_loop(move || paused_changed(flag));
                 }
             }
-            Event::Other | Event::Seek => {}
-            ev => {
-                let _ = slint::invoke_from_event_loop(move || on_event(ev));
+            Event::StartFile(id) => entry = Some(id),
+            Event::EndFile { entry: id, .. } => {
+                entry = None;
+                let _ = slint::invoke_from_event_loop(move || on_event(id, ev));
             }
+            Event::FileLoaded | Event::PlaybackRestart => {
+                if let Some(id) = entry {
+                    let _ = slint::invoke_from_event_loop(move || on_event(id, ev));
+                }
+            }
+            Event::Other | Event::Seek | Event::Idle => {}
         }
     }
 }
 
 // ── what mpv says ───────────────────────────────────────────────────────────
 
-fn on_event(ev: Event) {
+fn on_event(entry: i64, ev: Event) {
+    // An earlier load can finish on the event thread after a click or close.
+    if S.with(|s| s.borrow().entry != Some(entry)) {
+        return;
+    }
     let pl = p();
     match ev {
         Event::FileLoaded => {
@@ -470,15 +543,15 @@ fn on_event(ev: Event) {
         }
         Event::PlaybackRestart => {
             // the first frame is drawn: the picture takes over from the poster
+            S.with(|s| s.borrow_mut().youtube_start = None);
             pl.set_loading(false);
             pl.set_has_frame(true);
         }
-        Event::EndFile { reason, error } => {
-            let current = S.with(|s| s.borrow().loaded);
+        Event::EndFile { reason, error, .. } => {
+            let was_loaded = S.with(|s| s.borrow_mut().end_file(reason));
             match reason {
-                EndReason::Eof if current => {
+                EndReason::Eof if was_loaded => {
                     post_progress(true);
-                    S.with(|s| s.borrow_mut().loaded = false);
                     let stop_here = S.with(|s| s.borrow().sleep == Sleep::End);
                     if stop_here {
                         S.with(|s| s.borrow_mut().sleep = Sleep::Off);
@@ -495,12 +568,15 @@ fn on_event(ev: Event) {
                     }
                 }
                 EndReason::Error => {
+                    if let Some(start) = S.with(|s| s.borrow().youtube_start) {
+                        retry_youtube_start(start, &error);
+                        return;
+                    }
                     // a stream that breaks is usually back a moment later: try once
                     // more by ourselves, from where it was
                     let id = current_id().unwrap_or_default();
                     let again = S.with(|s| {
                         let mut s = s.borrow_mut();
-                        s.loaded = false;
                         let fresh = s.retried.as_ref().is_none_or(|(rid, at)| *rid != id || at.elapsed() > Duration::from_secs(60));
                         if fresh {
                             s.retried = Some((id.clone(), Instant::now()));
@@ -511,6 +587,10 @@ fn on_event(ev: Event) {
                         eprintln!("tubcal: playback failed ({error}); trying once more");
                         pl.set_stage("Reconnecting".into());
                         retry();
+                    } else if S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| {
+                        matches!(p.kind, Kind::Youtube | Kind::Live) && !p.alternative
+                    })) {
+                        retry_youtube_start(YoutubeStart { position: retry_position(), attempt: Attempt::Refresh }, &error);
                     } else {
                         pl.set_loading(false);
                         if !error.is_empty() {
@@ -687,6 +767,10 @@ pub fn current_id() -> Option<String> {
 
 /// Play `item` now. `start`: where, or None to pick up where you left off.
 pub fn play(item: Value, start: Option<f64>) {
+    play_resolved(item, start, None);
+}
+
+fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, String>>) {
     let Some(m) = mpv() else {
         toast::bad("Videos can't play: libmpv isn't available on this computer.");
         return;
@@ -695,11 +779,11 @@ pub fn play(item: Value, start: Option<f64>) {
     store::remember(&item);
     let kind = kind_of(&item);
     let vid = store::video_id(&item);
-    let token = S.with(|s| {
+    let (token, replacing) = S.with(|s| {
         let mut s = s.borrow_mut();
-        s.token += 1;
+        let replacing = s.entry.take().is_some();
         s.loaded = false;
-        s.framed = false;
+        s.youtube_start = None;
         s.chapters.clear();
         s.comments.set_vec(Vec::new());
         s.comments_for.clear();
@@ -718,14 +802,17 @@ pub fn play(item: Value, start: Option<f64>) {
             vid: vid.clone(),
             streams: Vec::new(),
             itag: String::new(),
+            alternative: false,
             anime: Value::Null,
             rungs: Vec::new(),
             rung: 0,
             auto: false,
         });
-        s.token
+        (s.next_token(), replacing)
     });
-    let _ = m.command(&["stop"]);
+    if replacing {
+        let _ = m.command(&["stop"]);
+    }
     let pl = p();
     // the player's keys go to the player, not to a field left focused under it
     ui().invoke_take_keys();
@@ -847,7 +934,7 @@ pub fn play(item: Value, start: Option<f64>) {
         pl.set_loading(false);
         let when = extra.i("scheduled_at").map(fmt::until).unwrap_or_else(|| "soon".into());
         pl.set_error(format!("This starts {when}. Come back then.").into());
-        load_meta(token, vid);
+        load_youtube(token, vid, None, video);
         return;
     }
 
@@ -885,50 +972,75 @@ pub fn play(item: Value, start: Option<f64>) {
                 );
             }
         }
-        _ => {
-            let v = vid.clone();
-            pool::bg(
-                move || api().get(&format!("/youtube/stream/{}", seg(&v))),
-                move |res| {
-                    if current_token() != token {
-                        return;
-                    }
-                    match res {
-                        Ok(data) => {
-                            let streams = data.list("streams").to_vec();
-                            if streams.is_empty() {
-                                fail("YouTube gave no stream for this video.");
-                                return;
-                            }
-                            let cap = crate::local::get("max_height").as_i64().unwrap_or(1080);
-                            let pick = streams
-                                .iter()
-                                .find(|s| s.i("height").unwrap_or(0) <= cap)
-                                .cloned()
-                                .unwrap_or_else(|| streams[streams.len() - 1].clone());
-                            let itag = pick.s("itag").to_string();
-                            set_qualities(&streams, &pick);
-                            S.with(|st| {
-                                if let Some(pl) = st.borrow_mut().playing.as_mut() {
-                                    pl.streams = streams;
-                                    pl.itag = itag;
-                                }
-                            });
-                            if let Some(d) = data.f("duration") {
-                                if d > 0.0 {
-                                    p().set_duration(d as f32);
-                                }
-                            }
-                            load(pick.s("url"), start);
-                        }
-                        Err(e) => fail(&e),
-                    }
-                },
-            );
-            load_meta(token, vid);
+        Kind::Youtube | Kind::Live => {
+            let opening = YoutubeStart { position: start, attempt: Attempt::Initial };
+            S.with(|s| s.borrow_mut().youtube_start = Some(opening));
+            load_youtube(token, vid, Some(opening), video);
         }
     }
     record_open(&item);
+}
+
+fn start_youtube(data: &Value, position: f64) {
+    let source = data.s("stream_source");
+    if !source.is_empty() {
+        if !alternatives_enabled() {
+            fail("Playback settings changed. Try again.");
+            return;
+        }
+        toast::say(&format!("Trying {source} for this video"));
+    }
+    let streams = data.list("streams");
+    let cap = crate::local::get("max_height").as_i64().unwrap_or(1080);
+    let Some(pick) = streams.iter().find(|s| s.i("height").unwrap_or(0) <= cap).or_else(|| streams.last()) else {
+        fail(data["stream_error"].as_str().unwrap_or("YouTube didn't return a playable format. Try again later."));
+        return;
+    };
+    set_qualities(streams, pick);
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        if !source.is_empty() {
+            s.youtube_start = Some(YoutubeStart { position, attempt: Attempt::Alternative });
+        }
+        if let Some(pl) = s.playing.as_mut() {
+            pl.alternative = !source.is_empty();
+            pl.streams = streams.to_vec();
+            pl.itag = pick.s("itag").to_string();
+        }
+    });
+    if let Some(d) = data.f("duration").filter(|d| *d > 0.0) {
+        p().set_duration(d as f32);
+    }
+    load(pick.s("url"), position);
+}
+
+fn retry_youtube_start(start: YoutubeStart, error: &str) {
+    eprintln!("tubcal: YouTube start failed ({:?}): {error}", start.attempt);
+    let Some(next) = start.next().filter(|n| n.attempt != Attempt::Alternative || alternatives_enabled()) else {
+        fail("The stream stopped. Try again, or watch it on YouTube.");
+        return;
+    };
+    let token = current_token();
+    S.with(|s| s.borrow_mut().youtube_start = Some(next));
+    p().set_stage(if next.attempt == Attempt::Alternative { "Trying another source" } else { "Reconnecting" }.into());
+    if matches!(next.attempt, Attempt::Refresh | Attempt::Alternative) {
+        let vid = S.with(|s| s.borrow().playing.as_ref().map(|pl| pl.vid.clone()));
+        if let Some(vid) = vid {
+            load_youtube(token, vid, Some(next), None);
+        }
+        return;
+    }
+    // Let a transient connection failure clear before reopening the same
+    // stream. Keep the queue, metadata and history from the original click.
+    slint::Timer::single_shot(Duration::from_millis(450), move || {
+        if !awaiting_youtube(token, Some(next)) {
+            return;
+        }
+        let url = S.with(|s| s.borrow().playing.as_ref()?.stream().map(|stream| stream.s("url").to_string()));
+        if let Some(url) = url {
+            load(&url, next.position);
+        }
+    });
 }
 
 fn current_token() -> u64 {
@@ -1200,7 +1312,7 @@ fn reopen_here() {
     let Some((rung, stream)) = S.with(|s| {
         let s = s.borrow();
         let p = s.playing.as_ref()?;
-        let stream = p.streams.iter().find(|x| x.s("itag") == p.itag).cloned();
+        let stream = p.stream().cloned();
         Some((p.rungs.get(p.rung).cloned(), stream))
     }) else {
         return;
@@ -1273,8 +1385,9 @@ fn load_with(url: &str, start: f64, hls_bitrate: Option<i64>) {
     let _ = m.set_str("sid", "no");
     let _ = m.set_flag("pause", false);
     S.with(|s| s.borrow_mut().last_post = Instant::now());
-    if let Err(e) = m.command(&["loadfile", url, "replace"]) {
-        fail(&format!("mpv wouldn't open it ({e})."));
+    match m.load(url) {
+        Ok(entry) => S.with(|s| s.borrow_mut().entry = Some(entry)),
+        Err(e) => fail(&format!("mpv wouldn't open it ({e}).")),
     }
     // the radio and other sounds give way (one sound at a time)
 }
@@ -1287,12 +1400,19 @@ fn after_load() {
         let audio = S.with(|s| {
             let state = s.borrow();
             let pl = state.playing.as_ref()?;
-            let stream = pl.streams.iter().find(|f| f.s("itag") == pl.itag)?;
+            let stream = pl.stream()?;
             stream.get("audio_url")?.as_str().map(str::to_owned)
         });
         if let Some(url) = audio {
             if let Err(e) = m.command(&["audio-add", &url, "select"]) {
-                fail(&format!("Could not open the audio track ({e})."));
+                if let Some(start) = S.with(|s| s.borrow().youtube_start) {
+                    // The video alone may already have queued a first frame.
+                    S.with(|s| s.borrow_mut().end_file(EndReason::Error));
+                    let _ = m.command(&["stop"]);
+                    retry_youtube_start(start, &e);
+                } else {
+                    fail(&format!("Could not open the audio track ({e})."));
+                }
             }
         }
         return;
@@ -1663,10 +1783,11 @@ fn pick_quality(label: &str) {
         return;
     }
     let Some(st) = found else { return };
-    let pos = p().get_position() as f64;
+    let pos = retry_position();
     let paused = p().get_paused();
     S.with(|s| {
         let mut s = s.borrow_mut();
+        s.youtube_start = None;
         s.loaded = false;
         if let Some(pl) = s.playing.as_mut() {
             pl.itag = st.s("itag").to_string();
@@ -1707,6 +1828,21 @@ pub fn cycle_subtitle() {
     toast::say(&format!("Subtitles: {}", next.label));
 }
 
+fn alternatives_enabled() -> bool {
+    ui().global::<crate::Prefs>().get_video_fallback() && !crate::local::private()
+}
+
+pub fn using_alternative() -> bool {
+    S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.alternative))
+}
+
+/// Drop any selected streams and quality choices from the previous session.
+pub fn close_youtube() {
+    if S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| matches!(p.kind, Kind::Youtube | Kind::Live))) {
+        close();
+    }
+}
+
 pub fn close() {
     post_progress(false);
     crate::anime::watching::stopped();
@@ -1716,8 +1852,10 @@ pub fn close() {
     S.with(|s| {
         let mut s = s.borrow_mut();
         s.playing = None;
+        s.entry = None;
+        s.youtube_start = None;
         s.loaded = false;
-        s.token += 1;
+        s.next_token();
     });
     let pl = p();
     if pl.get_fullscreen() {
@@ -1766,11 +1904,30 @@ fn step_chapter(dir: i32) {
     }
 }
 
+fn retry_position() -> f64 {
+    S.with(|s| s.borrow().youtube_start).map_or_else(|| p().get_position() as f64, |start| start.position)
+}
+
 fn retry() {
+    // A failed lookup hasn't started playback yet. Ask only for the video,
+    // without re-recording history or reloading the recommendations.
+    let pending = S.with(|s| {
+        let s = s.borrow();
+        Some((s.token, s.playing.as_ref()?.vid.clone(), s.youtube_start?))
+    });
+    if let Some((token, vid, start)) = pending {
+        let opening = YoutubeStart { attempt: Attempt::Initial, ..start };
+        S.with(|s| s.borrow_mut().youtube_start = Some(opening));
+        let pl = p();
+        pl.set_error("".into());
+        pl.set_stage("Finding a stream".into());
+        pl.set_loading(true);
+        load_youtube(token, vid, Some(opening), None);
+        return;
+    }
     let item = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone()));
     if let Some(item) = item {
-        let pos = p().get_position() as f64;
-        play(item, Some(pos));
+        play(item, Some(retry_position()));
     }
 }
 
@@ -1850,95 +2007,124 @@ pub fn set_description(text: &str) {
     p().set_description(ModelRc::new(VecModel::from(rich::paragraphs(text))));
 }
 
-fn load_meta(token: u64, vid: String) {
+/// The stream lookup also returns the metadata. Open mpv first, then fill
+/// the sidebar from the same response. Upcoming videos need only the details.
+fn load_youtube(token: u64, vid: String, start: Option<YoutubeStart>, resolved: Option<Result<Value, String>>) {
     if vid.is_empty() {
+        if start.is_some() {
+            fail("Invalid video ID.");
+        }
         return;
     }
-    p().set_meta_loading(true);
-    pool::bg(
-        move || api().get(&format!("/youtube/video/{}", seg(&vid))),
-        move |res| {
-            if current_token() != token {
+    let refresh = start.is_some_and(|s| s.attempt == Attempt::Refresh);
+    let alternative = start.is_some_and(|s| s.attempt == Attempt::Alternative);
+    if !refresh && !alternative {
+        p().set_meta_loading(true);
+    }
+    let apply = move |res: Result<Value, String>| {
+        if !awaiting_youtube(token, start) {
+            return;
+        }
+        let pl = p();
+        pl.set_meta_loading(false);
+        let meta = match res {
+            Ok(meta) => meta,
+            Err(e) => {
+                if start.is_some() {
+                    fail(&e);
+                }
                 return;
             }
-            let pl = p();
-            pl.set_meta_loading(false);
-            let Ok(meta) = res else { return };
-            // chapters
-            let chs: Vec<(f64, f64, String)> = meta
-                .list("chapters")
-                .iter()
-                .map(|c| (c.f("start").unwrap_or(0.0), c.f("end").unwrap_or(0.0), c.s("title").to_string()))
-                .collect();
-            let rows: Vec<Chapter> = chs
-                .iter()
-                .map(|(s, e, t)| Chapter { start: *s as f32, end: *e as f32, title: t.into(), time: fmt::length(*s).replace("", "").into() })
-                .map(|mut c| {
-                    if c.time.is_empty() {
-                        c.time = "0:00".into();
+        };
+        if let Some(start) = start {
+            start_youtube(&meta, start.position);
+            if refresh || alternative {
+                return;
+            }
+        }
+        // chapters
+        let chs: Vec<(f64, f64, String)> = meta
+            .list("chapters")
+            .iter()
+            .map(|c| (c.f("start").unwrap_or(0.0), c.f("end").unwrap_or(0.0), c.s("title").to_string()))
+            .collect();
+        let rows: Vec<Chapter> = chs
+            .iter()
+            .map(|(s, e, t)| Chapter { start: *s as f32, end: *e as f32, title: t.into(), time: fmt::length(*s).replace("", "").into() })
+            .map(|mut c| {
+                if c.time.is_empty() {
+                    c.time = "0:00".into();
+                }
+                c
+            })
+            .collect();
+        S.with(|s| s.borrow_mut().chapters = chs);
+        pl.set_chapters(ModelRc::new(VecModel::from(rows)));
+        // the most-replayed ridge
+        let heat: Vec<f64> = meta.list("heatmap").iter().filter_map(Value::as_f64).collect();
+        pl.set_heat_path(ridge(&heat).into());
+        // words
+        if !meta.s("description").trim().is_empty() {
+            set_description(meta.s("description"));
+        }
+        let mut stats = Vec::new();
+        if let Some(v) = meta.i("view_count") {
+            stats.push(format!("{} views", fmt::grouped(v)));
+        }
+        if let Some(l) = meta.i("like_count") {
+            stats.push(format!("{} likes", fmt::grouped(l)));
+        }
+        if let Some(t) = meta.i("published_at") {
+            stats.push(fmt::long_date(t));
+        }
+        pl.set_stats(stats.join("  ·  ").into());
+        let tags: Vec<SharedString> = meta.list("tags").iter().filter_map(Value::as_str).take(12).map(SharedString::from).collect();
+        pl.set_tags(ModelRc::new(VecModel::from(tags)));
+        if let Some(n) = meta.i("channel_followers") {
+            pl.set_channel_note(format!("{} subscribers", fmt::count(n)).into());
+        }
+        if let Some(n) = meta.i("comment_count") {
+            pl.set_comments_note(format!("{} comments", fmt::grouped(n)).into());
+        }
+        if pl.get_title().is_empty() {
+            pl.set_title(meta.s("title").into());
+        }
+        if pl.get_channel().is_empty() {
+            pl.set_channel(meta.s("author").into());
+        }
+        let cid = meta.s("channel_id").to_string();
+        if pl.get_channel_id().is_empty() && !cid.is_empty() {
+            pl.set_channel_id(cid.as_str().into());
+            pl.set_subscribed(store::sub_for(&cid).is_some());
+        }
+        if meta.s("live_status") == "is_live" {
+            pl.set_kind("live".into());
+        }
+        // the channel's face, when it isn't one you follow
+        if !meta.list("streams").is_empty() && store::sub_for(&cid).is_none() && !cid.is_empty() {
+            pool::bg(
+                move || api().get(&format!("/youtube/channel/{}/about", seg(&cid))),
+                move |res| {
+                    if let Ok(about) = res {
+                        images::when(about.s("thumbnail"), Size::Face, move |img| {
+                            if current_token() == token {
+                                p().set_channel_avatar(img);
+                            }
+                        });
                     }
-                    c
-                })
-                .collect();
-            S.with(|s| s.borrow_mut().chapters = chs);
-            pl.set_chapters(ModelRc::new(VecModel::from(rows)));
-            // the most-replayed ridge
-            let heat: Vec<f64> = meta.list("heatmap").iter().filter_map(Value::as_f64).collect();
-            pl.set_heat_path(ridge(&heat).into());
-            // words
-            if !meta.s("description").trim().is_empty() {
-                set_description(meta.s("description"));
-            }
-            let mut stats = Vec::new();
-            if let Some(v) = meta.i("view_count") {
-                stats.push(format!("{} views", fmt::grouped(v)));
-            }
-            if let Some(l) = meta.i("like_count") {
-                stats.push(format!("{} likes", fmt::grouped(l)));
-            }
-            if let Some(t) = meta.i("published_at") {
-                stats.push(fmt::long_date(t));
-            }
-            pl.set_stats(stats.join("  ·  ").into());
-            let tags: Vec<SharedString> = meta.list("tags").iter().filter_map(Value::as_str).take(12).map(SharedString::from).collect();
-            pl.set_tags(ModelRc::new(VecModel::from(tags)));
-            if let Some(n) = meta.i("channel_followers") {
-                pl.set_channel_note(format!("{} subscribers", fmt::count(n)).into());
-            }
-            if let Some(n) = meta.i("comment_count") {
-                pl.set_comments_note(format!("{} comments", fmt::grouped(n)).into());
-            }
-            if pl.get_title().is_empty() {
-                pl.set_title(meta.s("title").into());
-            }
-            if pl.get_channel().is_empty() {
-                pl.set_channel(meta.s("author").into());
-            }
-            let cid = meta.s("channel_id").to_string();
-            if pl.get_channel_id().is_empty() && !cid.is_empty() {
-                pl.set_channel_id(cid.as_str().into());
-                pl.set_subscribed(store::sub_for(&cid).is_some());
-            }
-            if meta.s("live_status") == "is_live" {
-                pl.set_kind("live".into());
-            }
-            // the channel's face, when it isn't one you follow
-            if store::sub_for(&cid).is_none() && !cid.is_empty() {
-                pool::bg(
-                    move || api().get(&format!("/youtube/channel/{}/about", seg(&cid))),
-                    move |res| {
-                        if let Ok(about) = res {
-                            images::when(about.s("thumbnail"), Size::Face, move |img| {
-                                if current_token() == token {
-                                    p().set_channel_avatar(img);
-                                }
-                            });
-                        }
-                    },
-                );
-            }
-        },
-    );
+                },
+            );
+        }
+    };
+    // A link already needed a lookup to build the item. Use that result
+    // directly, including a refusal, so a click never starts a second lookup.
+    if let Some(result) = resolved {
+        apply(result);
+    } else {
+        let endpoint = if start.is_some() { "stream" } else { "video" };
+        let query = if alternative { "?fallback=1" } else if refresh { "?refresh=1" } else { "" };
+        pool::interactive(move || api().get(&format!("/youtube/{endpoint}/{}{query}", seg(&vid))), apply);
+    }
 }
 
 /// The heatmap as a smooth ridge on a 1000×100 box.
@@ -2217,15 +2403,20 @@ fn link(l: &str) {
 
 /// A video known only by its id: its details first, then it plays.
 pub fn open_video(id: &str, t: Option<f64>) {
+    // Reserve the click before the lookup. Two links can resolve out of order.
+    let token = S.with(|s| s.borrow_mut().next_token());
     let id = id.to_string();
     let thumb = format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg");
-    pool::bg(
+    pool::interactive(
         {
             let id = id.clone();
             move || api().get(&format!("/youtube/video/{}", seg(&id)))
         },
         move |res| {
-            let meta = res.unwrap_or_default();
+            if current_token() != token {
+                return;
+            }
+            let meta = res.as_ref().unwrap_or(&Value::Null);
             let mut extra = json!({ "video_id": id, "channel_id": meta.s("channel_id") });
             if !meta.s("live_status").is_empty() && meta.s("live_status") != "not_live" {
                 extra["live_status"] = json!(meta.s("live_status"));
@@ -2243,7 +2434,7 @@ pub fn open_video(id: &str, t: Option<f64>) {
                 "published_at": meta.i("published_at").unwrap_or(0),
                 "extra": extra,
             });
-            play(item, t);
+            play_resolved(item, t, Some(res));
         },
     );
 }
@@ -2505,6 +2696,46 @@ mod tests {
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn youtube_start_reopens_then_refreshes_once_at_the_requested_time() {
+        let initial = YoutubeStart { position: 83.5, attempt: Attempt::Initial };
+        let reopen = initial.next().unwrap();
+        let refresh = reopen.next().unwrap();
+        assert_eq!(reopen.attempt, Attempt::Reopen);
+        assert_eq!(refresh.attempt, Attempt::Refresh);
+        assert_eq!(reopen.position, initial.position);
+        assert_eq!(refresh.position, initial.position);
+        let alternative = refresh.next().unwrap();
+        assert_eq!(alternative.attempt, Attempt::Alternative);
+        assert_eq!(alternative.position, initial.position);
+        assert!(alternative.next().is_none());
+    }
+
+    #[test]
+    fn late_mpv_events_and_retries_cannot_interrupt_a_new_load() {
+        let start = YoutubeStart { position: 42.0, attempt: Attempt::Reopen };
+        let (old, current) = S.with(|s| {
+            let mut s = s.borrow_mut();
+            let old = s.next_token();
+            let current = s.next_token();
+            s.entry = Some(11);
+            s.end_file(EndReason::Redirect(Some(12)));
+            s.youtube_start = Some(start);
+            (old, current)
+        });
+        on_event(11, Event::FileLoaded);
+        on_event(11, Event::PlaybackRestart);
+        on_event(11, Event::EndFile { entry: 11, reason: EndReason::Error, error: "loading failed".into() });
+        assert!(!S.with(|s| s.borrow().loaded));
+        assert_eq!(S.with(|s| s.borrow().entry), Some(12));
+        assert_eq!(retry_position(), 42.0);
+        assert!(!awaiting_youtube(old, Some(start)));
+        assert!(awaiting_youtube(current, Some(start)));
+        // A quality change or the first frame cancels a scheduled reopen.
+        S.with(|s| s.borrow_mut().youtube_start = None);
+        assert!(!awaiting_youtube(current, Some(start)));
     }
 
     #[test]

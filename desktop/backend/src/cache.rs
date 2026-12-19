@@ -16,6 +16,11 @@ struct Entries {
 pub(super) struct Cache(Mutex<Entries>);
 
 impl Cache {
+    /// Callers must serialize reads of this key with removal.
+    pub fn remove(&self, key: &str) {
+        self.0.lock().unwrap().ready.remove(key);
+    }
+
     pub fn clear(&self) {
         let mut entries = self.0.lock().unwrap();
         entries.ready.clear();

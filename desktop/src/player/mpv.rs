@@ -26,10 +26,10 @@ pub enum Prop {
 #[derive(Debug, Clone)]
 pub enum Event {
     Property { name: String, value: Prop },
-    StartFile,
+    StartFile(i64),
     FileLoaded,
     PlaybackRestart,
-    EndFile { reason: EndReason, error: String },
+    EndFile { entry: i64, reason: EndReason, error: String },
     Idle,
     Seek,
     Shutdown,
@@ -42,7 +42,7 @@ pub enum EndReason {
     Stop,
     Quit,
     Error,
-    Redirect,
+    Redirect(Option<i64>),
     Unknown,
 }
 
@@ -123,6 +123,17 @@ impl Mpv {
         check(unsafe { sys::mpv_command(self.h, ptrs.as_mut_ptr()) })
     }
 
+    /// Replace leaves one playlist entry, even while the file is still opening.
+    /// Its ID distinguishes queued events from a previous load of the same URL.
+    pub fn load(&self, url: &str) -> Result<i64, String> {
+        self.command(&["loadfile", url, "replace"])?;
+        let mut id = 0i64;
+        check(unsafe {
+            sys::mpv_get_property(self.h, c"playlist/0/id".as_ptr(), sys::mpv_format_MPV_FORMAT_INT64, &mut id as *mut i64 as *mut c_void)
+        })?;
+        Ok(id)
+    }
+
     pub fn set_str(&self, name: &str, value: &str) -> Result<(), String> {
         let (n, v) = (cstr(name), cstr(value));
         check(unsafe { sys::mpv_set_property_string(self.h, n.as_ptr(), v.as_ptr()) })
@@ -179,7 +190,10 @@ impl Mpv {
         let out = match ev.event_id {
             mpv_event_id_MPV_EVENT_NONE => return None,
             mpv_event_id_MPV_EVENT_SHUTDOWN => Event::Shutdown,
-            mpv_event_id_MPV_EVENT_START_FILE => Event::StartFile,
+            mpv_event_id_MPV_EVENT_START_FILE => {
+                let start = unsafe { &*(ev.data as *const mpv_event_start_file) };
+                Event::StartFile(start.playlist_entry_id)
+            }
             mpv_event_id_MPV_EVENT_FILE_LOADED => Event::FileLoaded,
             mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => Event::PlaybackRestart,
             mpv_event_id_MPV_EVENT_IDLE => Event::Idle,
@@ -191,11 +205,13 @@ impl Mpv {
                     mpv_end_file_reason_MPV_END_FILE_REASON_STOP => EndReason::Stop,
                     mpv_end_file_reason_MPV_END_FILE_REASON_QUIT => EndReason::Quit,
                     mpv_end_file_reason_MPV_END_FILE_REASON_ERROR => EndReason::Error,
-                    mpv_end_file_reason_MPV_END_FILE_REASON_REDIRECT => EndReason::Redirect,
+                    mpv_end_file_reason_MPV_END_FILE_REASON_REDIRECT => {
+                        EndReason::Redirect((ef.playlist_insert_num_entries > 0).then_some(ef.playlist_insert_id))
+                    }
                     _ => EndReason::Unknown,
                 };
                 let error = if ef.error < 0 { err_str(ef.error) } else { String::new() };
-                Event::EndFile { reason, error }
+                Event::EndFile { entry: ef.playlist_entry_id, reason, error }
             }
             mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
                 let p = unsafe { &*(ev.data as *const mpv_event_property) };

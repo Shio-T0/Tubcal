@@ -1,6 +1,6 @@
 [package]
 name = "tubcal-desktop"
-version = "1.15.0"
+version = "1.15.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Tubcal's desktop app: with an embedded Rust backend"
@@ -36,15 +36,26 @@ libmpv2-sys = "4.0.1"
 mail-builder = "0.4"
 mail-parser = "0.11"
 open = "5.4.5"
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = [
+  "html",
+] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
-rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = [
+  "aws-lc-rs",
+  "std",
+  "tls12",
+  "logging",
+] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 slint = "1.19"
-ureq = { version = "3.6.0", default-features = false, features = ["json", "rustls", "gzip"] }
+ureq = { version = "3.6.0", default-features = false, features = [
+  "json",
+  "rustls",
+  "gzip",
+] }
 url = "2.5.9"
 # new versions from the GitHub releases (vpk in .github/workflows/desktop.yml is
 # the same version): Windows' installer, the Mac's .pkg and the Linux AppImage

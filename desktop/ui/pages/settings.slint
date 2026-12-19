@@ -876,6 +876,55 @@ component Hour inherits HorizontalLayout {
     }
 }
 
+// A field to type into, on a soft well.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    callback accepted(string);
+    public function take-focus() { input.focus(); }
+    height: 38px;
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    animate background, border-color { duration: Theme.quick; }
+    // a click in the padding puts the cursor in the field too
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Rectangle {
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                // the whole box takes the click, not only the words in it
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: root.secret ? InputType.password : InputType.text;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
 component VideosPage inherits Column {
     pure function hh(h: int) -> string {
         (h < 10 ? "0" : "") + h + ":00"
@@ -884,6 +933,77 @@ component VideosPage inherits Column {
         number: "04";
         title: "Videos";
         blurb: "YouTube, from the channels you follow.";
+    }
+    Group {
+        title: "YOUTUBE ACCOUNT";
+        note: Prefs.youtube-busy ? "" : Prefs.private ? "Private · anonymous" : Prefs.youtube-connected ? "Connected" : "Optional";
+        Row {
+            first: true;
+            label: Prefs.youtube-busy
+                ? (Prefs.youtube-connected ? "Signing out…" : "Finish signing in on YouTube")
+                : Prefs.youtube-connected ? "YouTube session saved" : "Sign in for playback";
+            hint: Prefs.youtube-busy
+                ? (Prefs.youtube-connected ? "Removing the local session." : "Use the separate Firefox window for YouTube only. When YouTube shows your account, close that window so Tubcal can check the session.")
+                : Prefs.private ? "Private mode keeps playback anonymous. Turn it off under Playback to use a YouTube account."
+                : Prefs.youtube-connected ? "Only video playback uses this session. Signing out closes the current YouTube video and removes Tubcal’s Firefox profile."
+                : "Sign in on YouTube in a separate Firefox window, then close it. Tubcal uses that session for playback. Your usual browser profile stays separate.";
+            Button {
+                text: Prefs.youtube-connected ? "Sign out" : "Sign in";
+                icon: Prefs.youtube-connected ? Icons.log-out : Icons.external-link;
+                kind: Prefs.youtube-connected ? ButtonKind.outline : ButtonKind.soft;
+                active: !Prefs.youtube-busy && (Prefs.youtube-connected || !Prefs.private);
+                busy: Prefs.youtube-busy;
+                clicked => {
+                    if Prefs.youtube-connected { Prefs.sign-out-youtube(); }
+                    else { Prefs.sign-in-youtube(); }
+                }
+            }
+        }
+        if !Prefs.youtube-error.is-empty: Text {
+            text: Prefs.youtube-error;
+            color: Theme.shu;
+            wrap: word-wrap;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+        }
+        if !Prefs.youtube-connected && !Prefs.private: Row {
+            label: "Before you connect";
+            hint: "yt-dlp checks sign-in using your subscriptions feed. Tubcal doesn’t import it. YouTube can associate playback with your account and may restrict accounts that use yt-dlp.";
+        }
+    }
+    Group {
+        title: "BACKUP PLAYBACK";
+        note: Prefs.private ? "Off in private mode" : "";
+        Row {
+            first: true;
+            label: "Try another source if YouTube fails";
+            hint: (Prefs.invidious-instance.is-empty ? "Tubcal tries Invidious, then Piped." : "Tubcal tries only your Invidious server.") + " Each service you contact can see your IP address and the video ID. Your Google session stays in Tubcal.";
+            Switch {
+                on: Prefs.video-fallback && !Prefs.private;
+                active: !Prefs.private;
+                toggled(v) => { Prefs.set-video-fallback(v, Prefs.invidious-instance); }
+            }
+        }
+        if Prefs.video-fallback && !Prefs.private: Wide {
+            label: "Invidious server (optional)";
+            hint: "Use a server you trust. Clear this field and save to restore the public services.";
+            HorizontalLayout {
+                spacing: 10px;
+                instance := Field {
+                    preferred-width: 360px;
+                    text: Prefs.invidious-instance;
+                    placeholder: "https://invidious.example.org";
+                    horizontal-stretch: 1;
+                    accepted(address) => { Prefs.set-video-fallback(true, address); }
+                }
+                Button {
+                    text: "Save";
+                    kind: ButtonKind.outline;
+                    active: instance.text != Prefs.invidious-instance;
+                    clicked => { Prefs.set-video-fallback(true, instance.text); }
+                }
+            }
+        }
     }
     Group {
         title: "LATEST";
@@ -944,55 +1064,6 @@ component VideosPage inherits Column {
 }
 
 // ── 05 anime ────────────────────────────────────────────────────────────────
-
-// A field to type into, on a soft well.
-export component Field inherits Rectangle {
-    in-out property <string> text;
-    in property <string> placeholder;
-    in property <bool> secret;
-    callback accepted(string);
-    public function take-focus() { input.focus(); }
-    height: 38px;
-    border-radius: Theme.radius-l;
-    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
-    animate background, border-color { duration: Theme.quick; }
-    // a click in the padding puts the cursor in the field too
-    TouchArea {
-        mouse-cursor: MouseCursor.text;
-        clicked => { input.focus(); }
-    }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        Rectangle {
-            if root.text.is-empty: Text {
-                x: 0;
-                width: parent.width;
-                height: parent.height;
-                text: root.placeholder;
-                color: Theme.ink-4;
-                font-size: Theme.t-small;
-                vertical-alignment: center;
-            }
-            input := TextInput {
-                // the whole box takes the click, not only the words in it
-                width: parent.width;
-                height: parent.height;
-                text <=> root.text;
-                color: Theme.ink;
-                font-size: Theme.t-small;
-                vertical-alignment: center;
-                single-line: true;
-                input-type: root.secret ? InputType.password : InputType.text;
-                selection-background-color: Theme.accent-soft;
-                selection-foreground-color: Theme.ink;
-                accepted => { root.accepted(self.text); }
-            }
-        }
-    }
-}
 
 // A step of linking AniList: its number in a ring, what to do, and the means.
 component Step inherits HorizontalLayout {
@@ -2998,7 +3069,7 @@ component Sections inherits Rectangle {
             number: "04";
             icon: Icons.monitor-play;
             rail: root.rail;
-            state: (Videos.hide-watched ? "Watched hidden" : "Watched shown") + (Prefs.alerts-here ? (Prefs.alerts ? " · live alerts" : " · no alerts") : "");
+            state: (Prefs.youtube-connected && !Prefs.private ? "YouTube connected" : Videos.hide-watched ? "Watched hidden" : "Watched shown") + (Prefs.alerts-here ? (Prefs.alerts ? " · live alerts" : " · no alerts") : "");
         }
         Section {
             key: "anime";

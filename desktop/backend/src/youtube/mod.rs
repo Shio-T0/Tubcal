@@ -1,11 +1,15 @@
-//! Anonymous YouTube reads. Only channel and video identifiers, never
-//! submitted URLs, are used to construct addresses for the extractor.
+//! Only the login check and video resolution use the optional YouTube
+//! session. All other reads are anonymous.
 use super::*;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::thread;
 mod extract;
+mod fallback;
 mod innertube;
+mod login;
+pub(super) use fallback::Sources;
+pub(super) use login::Login;
 
 const YT: &str = "https://www.youtube.com";
 fn safe_id(s: &str) -> bool {
@@ -215,7 +219,8 @@ impl Backend {
     pub(super) fn youtube(&self, p: &[&str], q: &Query) -> Result<Value> {
         let next = q.arg("continuation");
         match p {
-            ["video" | "stream", id] => self.video(id),
+            ["video", id] => self.video(id, false, false),
+            ["stream", id] => self.video(id, q.arg("refresh") == "1", q.arg("fallback") == "1"),
             ["search"] => innertube::search(q.arg("q"), q.page(), next),
             ["related", id] => innertube::related(id, next),
             ["comments", id] => self.comments(id, q, false),

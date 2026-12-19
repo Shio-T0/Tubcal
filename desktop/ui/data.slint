@@ -832,6 +832,14 @@ export global Prefs {
     callback reset-sub();
 
     // videos
+    in property <bool> youtube-connected;
+    in property <bool> youtube-busy;
+    in property <string> youtube-error;
+    callback sign-in-youtube();
+    callback sign-out-youtube();
+    in property <bool> video-fallback;
+    in property <string> invidious-instance;
+    callback set-video-fallback(bool, string);
     in property <bool> alerts-here;      // live alerts reach this desktop
     in property <bool> alerts: true;
     in property <bool> quiet;            // quiet hours are set

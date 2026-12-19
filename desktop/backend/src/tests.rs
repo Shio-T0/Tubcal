@@ -1,7 +1,7 @@
 use super::*;
 use std::fs;
 
-pub(super) struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 impl Temp {
     pub(super) fn new() -> Self {
         Self(std::env::temp_dir().join(format!("tubcal-{}", secret().unwrap())))
@@ -284,6 +284,52 @@ fn database_permissions_and_shared_folder() {
 
 #[cfg(unix)]
 #[test]
+fn retry_after_anonymous_refusal_fetches_again_and_caches_playable_results_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Temp::new();
+    drop(dir.open());
+    let helper = dir.0.join("yt-dlp");
+    fs::write(&helper, r#"#!/bin/sh
+set -eu
+case " $* " in
+    *" --no-cookies --no-cookies-from-browser --no-mark-watched "*) ;;
+    *) exit 1 ;;
+esac
+calls="$0.calls"
+echo lookup >> "$calls"
+case $(wc -l < "$calls") in
+    1)
+        echo "WARNING: Sign in to confirm you're not a bot. Sensitive diagnostic" >&2
+        echo '{"title":"Still has details","formats":[]}' ;;
+    2)
+        echo '{"formats":[{"vcodec":"none","protocol":"mhtml","height":90}]}' ;;
+    3)
+        echo '{"formats":[{"format_id":"18","height":360,"vcodec":"avc1","acodec":"aac","protocol":"https","url":"https://example.org/video"}]}' ;;
+    *) exit 1 ;;
+esac
+"#).unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let app = Backend::open(&dir.0, helper, true).unwrap();
+    let path = "/youtube/stream/abcdefghijk";
+    let denied = app.get(path).unwrap();
+    assert_eq!(denied.s("title"), "Still has details");
+    assert!(denied.s("stream_error").contains("sign-in"));
+    assert!(!denied.to_string().contains("Sensitive diagnostic"));
+    assert_eq!(
+        fs::read_to_string(dir.0.join("yt-dlp.calls")).unwrap(),
+        "lookup\n"
+    );
+    let unsupported = app.get(path).unwrap();
+    assert!(unsupported.s("stream_error").contains("playable format"));
+    let available = app.get(path).unwrap();
+    assert_eq!(available.list("streams").len(), 1);
+    assert!(available.s("stream_error").is_empty());
+    assert_eq!(app.get(path).unwrap(), available);
+    assert_eq!(app.get("/youtube/video/abcdefghijk").unwrap(), available);
+}
+
+#[cfg(unix)]
+#[test]
 fn player_receives_only_local_media_links() {
     use std::os::unix::fs::PermissionsExt;
     let dir = Temp::new();
@@ -317,6 +363,11 @@ echo '{"title":"Test","duration":52,"formats":[
     assert!(streams[1]["audio_url"].is_null());
     assert!(!d.to_string().contains("example.org"));
     assert_eq!(app.get("/youtube/video/abcdefghijk").unwrap(), d);
+    let fresh = app.get("/youtube/stream/abcdefghijk?refresh=1").unwrap();
+    assert_ne!(fresh["streams"][0]["url"], streams[0]["url"]);
+    assert_ne!(fresh["streams"][0]["audio_url"], streams[0]["audio_url"]);
+    assert_eq!(app.get("/youtube/stream/abcdefghijk").unwrap(), fresh);
+    assert_eq!(app.get("/youtube/video/abcdefghijk").unwrap(), fresh);
 }
 
 #[test]
