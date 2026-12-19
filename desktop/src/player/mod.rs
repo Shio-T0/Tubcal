@@ -82,6 +82,36 @@ enum Kind {
     Film,
 }
 
+/// YouTube and its live streams share a playlist. An episode's automatic
+/// follow-up belongs only to that episode, even while browsing other rooms.
+#[derive(Default)]
+struct Queues {
+    videos: Vec<Value>,
+    episodes: Vec<Value>,
+    films: Vec<Value>,
+}
+
+impl Queues {
+    fn for_kind(&mut self, kind: Kind) -> &mut Vec<Value> {
+        match kind {
+            Kind::Youtube | Kind::Live => &mut self.videos,
+            Kind::Anime => &mut self.episodes,
+            Kind::Film => &mut self.films,
+        }
+    }
+
+    fn start(&mut self, item: &Value) {
+        // Jumping to a different episode or show must recompute its successor.
+        // Keep the queued language when reopening the same episode.
+        let x = item.at("extra");
+        self.episodes.retain(|next| {
+            let y = next.at("extra");
+            x.i("anilist_id").is_some_and(|id| y.i("anilist_id") == Some(id))
+                && x.i("episode").and_then(|n| n.checked_add(1)).is_some_and(|n| y.i("episode") == Some(n))
+        });
+    }
+}
+
 struct Playing {
     item: Value,
     kind: Kind,
@@ -114,7 +144,7 @@ enum Sleep {
 
 struct State {
     playing: Option<Playing>,
-    queue: Vec<Value>,
+    queues: Queues,
     token: u64,
     loaded: bool,
     framed: bool,
@@ -159,7 +189,7 @@ thread_local! {
     static RENDER: RefCell<Option<GlRender>> = const { RefCell::new(None) };
     static S: RefCell<State> = RefCell::new(State {
         playing: None,
-        queue: Vec::new(),
+        queues: Queues::default(),
         token: 0,
         loaded: false,
         framed: false,
@@ -315,22 +345,12 @@ pub fn init(window: &AppWindow) {
         }
     });
     pl.on_play_queued(|i| {
-        let item = S.with(|s| {
-            let mut s = s.borrow_mut();
-            let i = i as usize;
-            (i < s.queue.len()).then(|| s.queue.remove(i))
-        });
-        if let Some(item) = item {
+        if let Some(item) = take_queued(i as usize) {
             play(item, None);
         }
     });
     pl.on_unqueue(|i| {
-        S.with(|s| {
-            let mut s = s.borrow_mut();
-            if (i as usize) < s.queue.len() {
-                s.queue.remove(i as usize);
-            }
-        });
+        take_queued(i as usize);
         show_queue();
     });
     pl.on_play_related(|i| {
@@ -684,6 +704,8 @@ pub fn play(item: Value, start: Option<f64>) {
         s.comments.set_vec(Vec::new());
         s.comments_for.clear();
         s.comments_next = None;
+        s.last_tab.clear();
+        s.queues.start(&item);
         s.related.clear();
         s.related_for.clear();
         s.related_next = None;
@@ -711,6 +733,7 @@ pub fn play(item: Value, start: Option<f64>) {
     let channel = if item.s("source").is_empty() { item.s("author") } else { item.s("source") };
     pl.set_active(true);
     pl.set_expanded(true);
+    pl.set_drawer_open(false);
     pl.set_item_id(item.s("id").into());
     pl.set_kind(match kind {
         Kind::Youtube => "youtube",
@@ -744,10 +767,13 @@ pub fn play(item: Value, start: Option<f64>) {
     pl.set_quality_label("".into());
     pl.set_subtitles(ModelRc::default());
     pl.set_subtitle("".into());
-    pl.set_description(rich::styled(&rich::text(extra.s("description"))));
+    set_description(extra.s("description"));
+    pl.set_meta_loading(false);
     pl.set_stats("".into());
     pl.set_tags(ModelRc::default());
     pl.set_comments_note("".into());
+    pl.set_comments_loading(false);
+    pl.set_comments_more(false);
     pl.set_comments_off(kind == Kind::Film);
     let rows = store::videos(Vec::new());
     S.with(|s| s.borrow_mut().related_rows = rows.clone());
@@ -769,9 +795,12 @@ pub fn play(item: Value, start: Option<f64>) {
     });
     pl.set_glow_a(Default::default());
     pl.set_glow_b(Default::default());
-    if pl.get_tab() == "comments" && (kind == Kind::Anime || kind == Kind::Film) {
-        pl.set_tab("about".into());
-    }
+    let tab = match kind {
+        Kind::Anime => "episodes",
+        Kind::Film => "about",
+        Kind::Youtube | Kind::Live => "queue",
+    };
+    pl.set_tab(tab.into());
     if kind == Kind::Film {
         // the line under the title leads back to the film's page
         pl.set_channel_id(format!("film:{}", extra.i("film_id").unwrap_or(0)).into());
@@ -1399,6 +1428,18 @@ fn post_progress(fin: bool) {
 
 // ── the queue ───────────────────────────────────────────────────────────────
 
+fn with_queue<T>(f: impl FnOnce(&mut Vec<Value>) -> T) -> Option<T> {
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        let kind = s.playing.as_ref()?.kind;
+        Some(f(s.queues.for_kind(kind)))
+    })
+}
+
+fn take_queued(index: usize) -> Option<Value> {
+    with_queue(|q| (index < q.len()).then(|| q.remove(index))).flatten()
+}
+
 pub fn enqueue(item: Value) {
     store::remember(&item);
     let active = p().get_active();
@@ -1406,11 +1447,17 @@ pub fn enqueue(item: Value) {
         play(item, None);
         return;
     }
+    let kind = kind_of(&item);
     let n = S.with(|s| {
         let mut s = s.borrow_mut();
-        s.queue.push(item);
-        s.queue.len()
+        let queue = s.queues.for_kind(kind);
+        queue.push(item);
+        queue.len()
     });
+    if matches!(kind, Kind::Youtube | Kind::Live) && matches!(p().get_kind().as_str(), "anime" | "film") {
+        toast::say("Added to the YouTube queue");
+        return;
+    }
     show_queue();
     toast::say(&format!("Up next{}", if n > 1 { format!(" · {n} in line") } else { String::new() }));
 }
@@ -1421,43 +1468,60 @@ pub fn play_all(items: Vec<Value>) {
     let Some(first) = it.next() else { return };
     S.with(|s| {
         let mut s = s.borrow_mut();
-        s.queue.clear();
-        s.queue.extend(it.take(80));
+        let queue = s.queues.for_kind(kind_of(&first));
+        queue.clear();
+        queue.extend(it.take(80));
     });
     play(first, None);
 }
 
 fn show_queue() {
-    let (rows, next) = S.with(|s| {
-        let s = s.borrow();
-        let rows: Vec<crate::Video> = s.queue.iter().map(|i| store::video(i, None)).collect();
-        (rows, s.queue.first().map(|i| i.s("title").to_string()))
-    });
-    let next = next.or_else(|| autoplay_pick().map(|i| i.s("title").to_string())).unwrap_or_default();
+    let rows: Vec<crate::Video> = with_queue(|q| q.iter().map(queue_row).collect()).unwrap_or_default();
+    let next = rows
+        .first()
+        .map(|v| (v.id.clone(), v.title.clone()))
+        .or_else(|| autoplay_pick().map(|i| (i.s("id").into(), i.s("title").into())));
+    let (id, title) = next.unwrap_or_default();
     let pl = p();
     pl.set_queue(store::videos(rows));
-    pl.set_next_title(next.into());
+    pl.set_next_id(id);
+    pl.set_next_title(title);
+}
+
+fn queue_row(item: &Value) -> crate::Video {
+    let mut row = store::video(item, None);
+    if kind_of(item) == Kind::Anime {
+        // The series name is already in the channel line. Keep future titles veiled.
+        let extra = item.at("extra");
+        if let Some(n) = extra.i("episode") {
+            row.title = format!("Episode {n}").into();
+        }
+        if row.length.is_empty() && let Some(minutes) = extra.f("duration") {
+            row.length = fmt::length(minutes * 60.0).into();
+        }
+    }
+    row
 }
 
 /// Line `item` up next, quietly (the anime's next episode).
 pub fn line_up(item: Value) {
     store::remember(&item);
-    S.with(|s| s.borrow_mut().queue.insert(0, item));
+    S.with(|s| s.borrow_mut().queues.episodes.insert(0, item));
     show_queue();
 }
 
 pub fn has_next() -> bool {
-    S.with(|s| !s.borrow().queue.is_empty())
+    with_queue(|q| !q.is_empty()).unwrap_or(false)
 }
 
 pub fn queued_first() -> Option<Value> {
-    S.with(|s| s.borrow().queue.first().cloned())
+    with_queue(|q| q.first().cloned()).flatten()
 }
 
 /// The show's episodes in line follow a change of language.
 pub fn requeue_anime(show: i64, audio: &str) {
     S.with(|s| {
-        for it in s.borrow_mut().queue.iter_mut() {
+        for it in &mut s.borrow_mut().queues.episodes {
             if it.at("extra").i("anilist_id") == Some(show) {
                 let key = crate::anime::shape::key_with_audio(it.at("extra").s("stream_key"), audio);
                 it["extra"]["stream_key"] = json!(key);
@@ -1493,11 +1557,7 @@ fn autoplay_pick() -> Option<Value> {
 }
 
 pub fn next() -> bool {
-    let item = S.with(|s| {
-        let mut s = s.borrow_mut();
-        (!s.queue.is_empty()).then(|| s.queue.remove(0))
-    });
-    let item = item.or_else(autoplay_pick);
+    let item = take_queued(0).or_else(autoplay_pick);
     match item {
         Some(i) => {
             play(i, None);
@@ -1674,6 +1734,7 @@ pub fn minimize() {
     if pl.get_fullscreen() {
         toggle_fullscreen();
     }
+    pl.set_drawer_open(false);
     pl.set_expanded(false);
     give_pointer_back();
 }
@@ -1785,6 +1846,10 @@ fn sleep_tick() {
 
 // ── about the video: chapters, the ridge, the description ──────────────────
 
+pub fn set_description(text: &str) {
+    p().set_description(ModelRc::new(VecModel::from(rich::paragraphs(text))));
+}
+
 fn load_meta(token: u64, vid: String) {
     if vid.is_empty() {
         return;
@@ -1821,8 +1886,8 @@ fn load_meta(token: u64, vid: String) {
             let heat: Vec<f64> = meta.list("heatmap").iter().filter_map(Value::as_f64).collect();
             pl.set_heat_path(ridge(&heat).into());
             // words
-            if !meta.s("description").is_empty() {
-                pl.set_description(rich::styled(&rich::text(meta.s("description"))));
+            if !meta.s("description").trim().is_empty() {
+                set_description(meta.s("description"));
             }
             let mut stats = Vec::new();
             if let Some(v) = meta.i("view_count") {
@@ -2049,7 +2114,9 @@ fn load_comments(sort: &str, more: bool) {
                 Ok((vid, d)) => {
                     if d.b("disabled") {
                         pl.set_comments_off(true);
-                        pl.set_tab("about".into());
+                        if pl.get_tab() == "comments" {
+                            pl.set_tab("queue".into());
+                        }
                         return;
                     }
                     let next = d.get("continuation").and_then(Value::as_str).map(str::to_string);
@@ -2400,5 +2467,112 @@ fn short_left(secs: f64) -> String {
         format!("{} h", m / 60)
     } else {
         format!("{} h {} min", m / 60, m % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use std::cell::Cell;
+
+    fn theatre() -> AppWindow {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Platform, WindowAdapter};
+
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let app = AppWindow::new().unwrap();
+        app.global::<crate::AppState>().set_ready(true);
+        let player = app.global::<Player>();
+        player.set_kind("youtube".into());
+        player.set_expanded(true);
+        player.set_active(true);
+        app.show().unwrap();
+        app.window().set_size(slint::LogicalSize::new(1440.0, 900.0));
+        app
+    }
+
+    fn click(app: &AppWindow, position: slint::LogicalPosition) {
+        slint::platform::update_timers_and_animations();
+        let window = app.window();
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn theatre_blocks_navigation_behind_the_video() {
+        let app = theatre();
+        let navigated = Rc::new(Cell::new(false));
+        let flag = navigated.clone();
+        app.global::<crate::Nav>().on_go(move |_| flag.set(true));
+        // Inside a library button and just left of the theatre's 24 px inset.
+        let sidebar = slint::LogicalPosition::new(20.0, 220.0);
+        click(&app, sidebar);
+        assert!(!navigated.get());
+        app.global::<Player>().set_active(false);
+        click(&app, sidebar);
+        assert!(navigated.get());
+    }
+
+    #[test]
+    fn picture_scrolls_with_description_and_returns_for_the_next_video() {
+        let app = theatre();
+        let player = app.global::<Player>();
+        player.set_has_frame(true);
+        let text = "A paragraph in the description.\n\n".repeat(60);
+        player.set_description(ModelRc::new(VecModel::from(rich::paragraphs(&text))));
+        let toggled = Rc::new(Cell::new(false));
+        let flag = toggled.clone();
+        player.on_toggle_pause(move || flag.set(true));
+        let position = slint::LogicalPosition::new(400.0, 230.0);
+        click(&app, position);
+        assert!(toggled.replace(false));
+        app.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -900.0 });
+        click(&app, position);
+        assert!(!toggled.get(), "the description should now cover this spot");
+        player.set_item_id("yt:next".into());
+        click(&app, position);
+        assert!(toggled.get());
+    }
+
+    fn episode(show: i64, n: i64) -> Value {
+        json!({"platform": "anime", "extra": {"anilist_id": show, "episode": n}})
+    }
+
+    #[test]
+    fn switching_to_youtube_drops_the_automatic_episode_and_restores_the_playlist() {
+        let mut queues = Queues::default();
+        let video = json!({"id": "yt:one"});
+        let later = json!({"id": "yt:two"});
+        queues.for_kind(kind_of(&video)).push(later.clone());
+        queues.start(&episode(1, 3));
+        assert!(queues.for_kind(Kind::Anime).is_empty());
+        queues.episodes.push(episode(1, 4));
+        queues.start(&video);
+        assert!(queues.episodes.is_empty());
+        assert_eq!(queues.for_kind(kind_of(&video)), std::slice::from_ref(&later));
+        assert_eq!(queues.for_kind(Kind::Live).pop(), Some(later));
+        assert!(queues.for_kind(Kind::Youtube).is_empty());
+    }
+
+    #[test]
+    fn automatic_episode_only_survives_a_restart_of_its_predecessor() {
+        let mut queues = Queues::default();
+        queues.episodes.push(episode(1, 4));
+        queues.start(&episode(1, 3));
+        assert_eq!(queues.episodes, [episode(1, 4)]);
+        queues.start(&episode(1, 8));
+        assert!(queues.episodes.is_empty());
+        queues.episodes.push(episode(1, 9));
+        queues.start(&episode(2, 8));
+        assert!(queues.episodes.is_empty());
     }
 }

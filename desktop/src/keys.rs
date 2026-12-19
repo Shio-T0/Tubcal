@@ -86,6 +86,8 @@ fn theatre(text: &str, ctrl: bool, _shift: bool) -> bool {
         t if is(t, Key::Escape) => {
             if pl.get_fullscreen() {
                 player::toggle_fullscreen();
+            } else if pl.get_drawer_open() {
+                pl.set_drawer_open(false);
             } else {
                 player::minimize();
             }

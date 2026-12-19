@@ -1,6 +1,6 @@
 [package]
 name = "tubcal-desktop"
-version = "1.14.0"
+version = "1.15.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Tubcal's desktop app: with an embedded Rust backend"

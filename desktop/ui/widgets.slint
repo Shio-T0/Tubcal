@@ -168,6 +168,7 @@ export component Button inherits Tap {
 export component IconButton inherits Tap {
     in property <image> icon;
     in property <string> label;
+    in property <bool> on-stage;
     in property <length> size: 34px;
     in property <length> icon-size: 18px;
     in property <brush> tint: Theme.ink-2;
@@ -179,14 +180,16 @@ export component IconButton inherits Tap {
     accessible-label: root.label;
     Rectangle {
         border-radius: self.height / 2;
-        background: root.on ? Theme.accent-soft : root.down ? Theme.press : root.hovered ? root.hover-bg : transparent;
+        background: root.on ? (root.on-stage ? #ffffff18 : Theme.accent-soft)
+            : root.down ? (root.on-stage ? #ffffff22 : Theme.press) : root.hovered ? root.hover-bg : transparent;
         animate background { duration: Theme.quick; }
         FocusRing { shown: root.has-focus; radius: parent.height / 2; }
     }
     Icon {
         source: root.icon;
         size: root.icon-size;
-        tint: root.on ? Theme.accent : root.hovered ? Theme.ink : root.tint;
+        tint: root.on-stage ? (root.on ? Theme.stage-accent : root.tint)
+            : root.on ? Theme.accent : root.hovered ? Theme.ink : root.tint;
     }
 }
 

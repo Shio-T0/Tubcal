@@ -83,18 +83,15 @@ fn line(text: &str) -> String {
     out
 }
 
-/// A plain description as Markdown: lines kept, blank lines as paragraphs.
-pub fn text(text: &str) -> String {
-    let mut out = String::new();
-    for (i, l) in text.trim().lines().enumerate() {
-        if i > 0 {
-            out.push_str(if l.trim().is_empty() { "\n" } else { "  \n" });
-        }
-        if !l.trim().is_empty() {
-            out.push_str(&line(l.trim_end()));
-        }
-    }
-    out
+/// Keep consecutive lines (such as a timestamp list) together. Separate
+/// paragraphs so the player can give each one a little breathing room.
+pub fn paragraphs(text: &str) -> Vec<slint::StyledText> {
+    let lines: Vec<_> = text.lines().map(str::trim).collect();
+    lines
+        .split(|l| l.is_empty())
+        .filter(|p| !p.is_empty())
+        .map(|p| styled(&p.iter().map(|l| line(l)).collect::<Vec<_>>().join("  \n")))
+        .collect()
 }
 
 fn decode_entities(s: &str) -> String {
@@ -222,4 +219,20 @@ fn plain_lines(text: &str) -> String {
 
 pub fn styled(md: &str) -> slint::StyledText {
     slint::StyledText::from_markdown(md).unwrap_or_else(|_| slint::StyledText::from_plain_text(md))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn description_preserves_paragraphs_and_clickable_chapter_lines() {
+        let blocks = paragraphs("  Intro\r\n\r\n  \r\n0:00 Start\r\n1:23 Walk\n\nhttps://example.com");
+        assert_eq!(blocks, [
+            styled("Intro"),
+            styled("[0:00](t:0) Start  \n[1:23](t:83) Walk"),
+            styled("[https://example\\.com](https://example.com)"),
+        ]);
+        assert!(paragraphs("  \n\t\n").is_empty());
+    }
 }

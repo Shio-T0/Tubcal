@@ -338,6 +338,7 @@ export global Player {
     in property <string> subtitle;       // the chosen track's key, "" = off
     in property <string> sleep;          // "", "end", "23 min"
     in property <[Video]> queue;
+    in property <string> next-id;
     in property <string> next-title;
     in property <float> resume-at;
     in property <bool> controls-shown: true;
@@ -356,9 +357,10 @@ export global Player {
     in property <string> ends-at;              // "21:36", "" for live or unknown
     in property <string> time-left;            // "7 min left"
 
-    // the notes beside the picture
-    in-out property <string> tab: "about";  // about | chapters | comments | queue
-    in property <styled-text> description;
+    // The details under the picture and the tabs beside it.
+    in-out property <bool> drawer-open; // sidebar overlay in a narrow window
+    in-out property <string> tab: "queue";  // episodes | chapters | comments | queue | about (films)
+    in property <[styled-text]> description;
     in property <string> stats;
     in property <string> published;
     in property <[string]> tags;
@@ -766,6 +768,8 @@ export global Watching {
     in property <string> line;            // "Episode 8 of 13 · ufotable"
     in property <[Episode]> episodes;
     in property <bool> episodes-loading;
+    in property <int> playing-index;
+    in property <int> watched;
     in property <[Choice]> audios;        // the languages a source has it in
     in property <string> audio;
     in property <string> skip;            // "Skip the opening", "Skip the ending", ""

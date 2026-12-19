@@ -5,11 +5,11 @@
 //! answers the buttons.
 
 use super::shape;
-use crate::api::Get;
+use crate::api::{Get, api};
 use crate::images::{self, Size};
-use crate::{Choice, Episode, Player, Watching, nav, player, store, ui};
+use crate::{Choice, Episode, Player, Watching, fmt, nav, player, pool, store, ui};
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -87,6 +87,8 @@ pub fn started(item: &Value) {
     if !same_show {
         g.set_cover(Image::default());
         g.set_episodes(ModelRc::default());
+        g.set_playing_index(0);
+        g.set_watched(0);
     }
     let cover = x.s("cover").to_string();
     images::when(&cover, Size::Thumb, move |img| {
@@ -100,24 +102,47 @@ pub fn started(item: &Value) {
     let ep_title = x.s("episode_title");
     pl.set_title(if ep_title.is_empty() { format!("Episode {episode}") } else { format!("Episode {episode} · {ep_title}") }.into());
     pl.set_channel(x.s("show").into());
+    g.set_line(format!("Episode {episode}").into());
     if let Some(m) = super::media(show) {
-        let total = m.i("episodes").unwrap_or(0);
-        let mut bits = vec![if total > 0 { format!("Episode {episode} of {total}") } else { format!("Episode {episode}") }];
-        bits.push(shape::format_word(m.s("format")));
-        if let Some(st) = m.list("studios").first().and_then(Value::as_str) {
-            bits.push(st.to_string());
-        }
-        let line = bits.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · ");
-        g.set_line(line.clone().into());
-        pl.set_stats(line.into());
-        let desc = shape::plain(m.s("description"));
-        pl.set_description(crate::rich::styled(&desc.replace('*', "\\*").replace('_', "\\_").replace('#', "\\#")));
+        show_details(&m, episode);
     }
-    if matches!(pl.get_tab().as_str(), "about" | "comments" | "") {
-        pl.set_tab("episodes".into());
+    // History and Saved can open an episode before its title page has loaded.
+    if show > 0 && pl.get_description().row_count() == 0 && super::detail_of(show).is_none() {
+        pl.set_meta_loading(true);
+        pool::bg(
+            move || api().get(&format!("/anime/media/{show}")),
+            move |result| {
+                let Some(episode) = S.with(|s| {
+                    let s = s.borrow();
+                    (s.show == show).then_some(s.episode)
+                }) else { return };
+                ui().global::<Player>().set_meta_loading(false);
+                if let Ok(m) = result {
+                    super::remember_media(&m);
+                    show_details(&m, episode);
+                    episodes_changed();
+                }
+            },
+        );
     }
     episodes_changed();
     super::ask_episodes(show);
+}
+
+fn show_details(m: &Value, episode: i64) {
+    let total = m.i("episodes").unwrap_or(0);
+    let mut bits = vec![if total > 0 { format!("Episode {episode} of {total}") } else { format!("Episode {episode}") }];
+    bits.push(shape::format_word(m.s("format")));
+    if let Some(st) = m.list("studios").first().and_then(Value::as_str) {
+        bits.push(st.to_string());
+    }
+    w().set_line(bits.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · ").into());
+    let desc = shape::plain(m.s("description"));
+    if !desc.is_empty() {
+        player::set_description(&desc);
+    }
+    let genres: Vec<slint::SharedString> = m.list("genres").iter().filter_map(Value::as_str).map(Into::into).collect();
+    ui().global::<Player>().set_tags(ModelRc::new(VecModel::from(genres)));
 }
 
 /// What the source said about the stream: the languages it has, and where the
@@ -311,19 +336,29 @@ pub fn episodes_changed() {
         return;
     };
     g.set_episodes_loading(false);
-    let watched = super::entry(show).and_then(|e| e.i("progress")).unwrap_or(0);
     let media = super::media(show).unwrap_or_else(|| json!({ "id": show }));
     let (_, wst, _) = super::watch_for(&media);
     let rows: Vec<Episode> = eps
         .iter()
         .map(|e| {
             let key = format!("anime:{show}:{}", e.number);
-            let progress = store::progress(&key).filter(|(_, d)| *d > 0.0).map(|(p, d)| (p / d) as f32).filter(|r| *r > 0.02 && *r < 0.95).unwrap_or(0.0);
+            let (pos, dur) = store::progress(&key).unwrap_or_default();
+            let fraction = if dur > 0.0 { pos / dur } else { 0.0 };
+            let watched = e.number <= wst.watched || fraction >= shape::COMPLETE;
+            let progress = if !watched && fraction > 0.02 { fraction as f32 } else { 0.0 };
+            let when = if progress > 0.0 {
+                fmt::left(dur - pos)
+            } else if e.number == wst.airing_ep && wst.airing_at > 0 {
+                format!("Airs {}", super::short_when(wst.airing_at))
+            } else {
+                String::new()
+            };
             let veiled = e.number > wst.next_n.max(episode) && !e.title.is_empty();
             Episode {
                 n: e.number as i32,
                 title: if veiled { "".into() } else { e.title.clone().into() },
-                watched: e.number <= watched,
+                when: when.into(),
+                watched,
                 next: e.number == wst.next_n,
                 progress,
                 aired: !e.key.is_empty() || e.number <= wst.aired,
@@ -334,6 +369,8 @@ pub fn episodes_changed() {
             }
         })
         .collect();
+    g.set_playing_index(rows.iter().position(|e| e.playing).unwrap_or(0) as i32);
+    g.set_watched(rows.iter().filter(|e| e.watched).count() as i32);
     g.set_episodes(ModelRc::from(Rc::new(VecModel::from(rows))));
     // the next one lines up behind this one
     if let Some(item) = S.with(|s| (!s.borrow().item.is_null()).then(|| s.borrow().item.clone())) {
