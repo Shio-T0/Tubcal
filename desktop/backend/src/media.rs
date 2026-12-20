@@ -132,6 +132,9 @@ pub(super) fn request(stream: &mut TcpStream, addr: &str, oauth: bool) -> Result
     let mut buf = [0; 16384];
     let mut used = 0;
     let start = Instant::now();
+    // On Windows, accepted sockets inherit the listener's nonblocking mode.
+    // The timeouts below only apply to blocking reads and writes.
+    stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     loop {
         let left = Duration::from_secs(3)
@@ -379,6 +382,24 @@ mod tests {
                 .is_err()
         );
     }
+    #[test]
+    fn nonblocking_stream_waits_for_the_rest_of_the_headers() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = TcpStream::connect(addr).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        // Reproduce Winsock's inherited listener mode on every platform.
+        stream.set_nonblocking(true).unwrap();
+        write!(client, "GET /test HTTP/1.1\r\nHost: {addr}\r\n").unwrap();
+        let finish = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            client.write_all(b"\r\n").unwrap();
+        });
+        let result = request(&mut stream, &addr.to_string(), false);
+        finish.join().unwrap();
+        assert_eq!(result.unwrap().path, "/test");
+    }
+
     #[test]
     fn pending_media_requests_are_served_when_workers_free_up() {
         let relay = Relay::default();
