@@ -297,7 +297,8 @@ case " $* " in
 esac
 calls="$0.calls"
 echo lookup >> "$calls"
-case $(wc -l < "$calls") in
+# macOS wc pads the count with spaces, which case would match literally.
+case $(wc -l < "$calls" | tr -d '[:space:]') in
     1)
         echo "WARNING: Sign in to confirm you're not a bot. Sensitive diagnostic" >&2
         echo '{"title":"Still has details","formats":[]}' ;;
