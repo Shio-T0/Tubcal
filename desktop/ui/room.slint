@@ -38,10 +38,13 @@ export component Page inherits Scroller {
 // and keep to the measure themselves, `gutter` in from each side.
 export component WidePage inherits Scroller {
     out property <length> gutter: max(Measure.side, (root.width - Measure.max) / 2);
+    in property <bool> scroll-keys: true;
     viewport-y <=> Nav.scroll-y;
     property <int> nudged: Nav.nudge-tick;
     changed nudged => {
-        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+        if (root.scroll-keys) {
+            self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+        }
     }
     VerticalLayout {
         padding-bottom: Theme.s8 + 72px;   // room for the player strip

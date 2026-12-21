@@ -127,19 +127,7 @@ fn cached_path() -> PathBuf {
 }
 
 fn write(path: PathBuf, bytes: Vec<u8>) {
-    let Some(dir) = path.parent() else { return };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, bytes).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    let _ = crate::local::write_private(&path, &bytes, false);
 }
 
 fn store() -> &'static Mutex<Store> {

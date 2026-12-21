@@ -4,6 +4,7 @@ use super::*;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::sync_channel;
+use std::sync::{OnceLock, Weak};
 use std::thread;
 use url::Url;
 
@@ -19,12 +20,31 @@ struct Server {
 enum File {
     Static(Arc<String>),
     Audio(Arc<Audio>),
+    Torrent(Weak<OnceLock<movie::Torrent>>),
     Remote {
         url: String,
         referer: String,
         playlist: bool,
+        movie: Option<Weak<MovieLinks>>,
     },
 }
+/// A catalogue URL (including any signed query) and all nested playlist
+/// resources live only for this playback. The relay never owns the session.
+#[derive(Default)]
+pub(super) struct MovieLinks {
+    server: OnceLock<Weak<Server>>,
+    bytes: std::sync::atomic::AtomicUsize,
+}
+impl Drop for MovieLinks {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.get().and_then(Weak::upgrade) {
+            server.files.lock().unwrap().retain(|_, (_, f)| {
+                !matches!(f, File::Remote { movie: Some(owner), .. } if owner.strong_count() == 0)
+            });
+        }
+    }
+}
+
 // A provider may advertise several audio encodings with a dead first link.
 // Select on the first real request. Pin that file for all subsequent ranges.
 struct Audio {
@@ -99,7 +119,16 @@ impl Relay {
         Ok(server)
     }
     pub fn register(&self, url: &str, referer: &str, playlist: bool) -> Result<String> {
-        self.start()?.remote(url, referer, playlist)
+        self.start()?.remote(url, referer, playlist, None)
+    }
+    pub fn movie(&self, url: &str, playlist: bool, links: &Arc<MovieLinks>) -> Result<String> {
+        let server = self.start()?;
+        links.server.get_or_init(|| Arc::downgrade(&server));
+        server.remote(url, "", playlist, Some(links))
+    }
+    pub fn torrent(&self, slot: &Arc<OnceLock<movie::Torrent>>, ext: &str) -> Result<String> {
+        self.start()?
+            .store(File::Torrent(Arc::downgrade(slot)), ext)
     }
     pub fn backup_audio(&self, urls: Vec<String>) -> Result<String> {
         ensure!((1..=2).contains(&urls.len()), "Invalid audio choices.");
@@ -116,7 +145,7 @@ impl Relay {
     }
     pub fn master(&self, url: &str, referer: &str) -> Result<(String, String)> {
         let server = self.start()?;
-        let text = server.rewrite(url, referer)?;
+        let text = server.rewrite(url, referer, None)?;
         Ok((
             server.store(File::Static(Arc::new(text.clone())), "m3u8")?,
             text,
@@ -203,8 +232,24 @@ impl Server {
         files.insert(key.clone(), (Instant::now(), file));
         Ok(format!("http://{}{key}", self.addr))
     }
-    fn remote(&self, url: &str, referer: &str, playlist: bool) -> Result<String> {
+    fn remote(
+        &self,
+        url: &str,
+        referer: &str,
+        playlist: bool,
+        movie: Option<&Arc<MovieLinks>>,
+    ) -> Result<String> {
         let u = net::validate(url)?;
+        if let Some(links) = movie {
+            // A long base URL can otherwise be multiplied by every relative segment.
+            let previous = links
+                .bytes
+                .fetch_add(url.len(), std::sync::atomic::Ordering::Relaxed);
+            ensure!(
+                previous + url.len() <= 32 * 1024 * 1024,
+                "Playlist too large."
+            );
+        }
         let ext = if playlist {
             "m3u8"
         } else {
@@ -220,15 +265,22 @@ impl Server {
                 url: url.into(),
                 referer: referer.into(),
                 playlist,
+                movie: movie.map(Arc::downgrade),
             },
             ext,
         )
     }
-    fn rewrite(&self, url: &str, referer: &str) -> Result<String> {
+    fn rewrite(&self, url: &str, referer: &str, movie: Option<&Arc<MovieLinks>>) -> Result<String> {
         let (base, text) = net::playlist(url, referer)?;
-        self.playlist(&base, &text, referer)
+        self.playlist(&base, &text, referer, movie)
     }
-    fn playlist(&self, base: &Url, text: &str, referer: &str) -> Result<String> {
+    fn playlist(
+        &self,
+        base: &Url,
+        text: &str,
+        referer: &str,
+        movie: Option<&Arc<MovieLinks>>,
+    ) -> Result<String> {
         ensure!(
             text.trim_start().starts_with("#EXTM3U"),
             "Invalid playlist."
@@ -243,7 +295,7 @@ impl Server {
                 i < 16000 && !line.contains(['\r', '\0']),
                 "Invalid playlist."
             );
-            let local = |s: &str, pl| self.remote(base.join(s)?.as_str(), referer, pl);
+            let local = |s: &str, pl| self.remote(base.join(s)?.as_str(), referer, pl, movie);
             if line.starts_with('#') {
                 if line.starts_with("#EXT-X-STREAM-INF:") {
                     variant = true
@@ -284,6 +336,15 @@ impl Server {
         };
         let text = match file {
             File::Static(t) => t,
+            File::Torrent(slot) => {
+                let Some(slot) = slot.upgrade() else {
+                    return Ok(reject(s)?);
+                };
+                let Some(movie) = slot.get() else {
+                    return Ok(reject(s)?);
+                };
+                return movie.serve(s, &r.range, r.head, HEADERS);
+            }
             File::Audio(audio) => {
                 let range = if r.range.is_empty() {
                     "bytes=0-"
@@ -311,14 +372,20 @@ impl Server {
             File::Remote {
                 url,
                 referer,
-                playlist: true,
-            } => Arc::new(self.rewrite(&url, &referer)?),
-            File::Remote {
-                url,
-                referer,
-                playlist: false,
+                playlist,
+                movie,
             } => {
-                return Self::send_media(s, r.head, net::get(&url, &referer, Some(&r.range))?);
+                let owner = movie.as_ref().and_then(Weak::upgrade);
+                if movie.is_some() && owner.is_none() {
+                    return Ok(reject(s)?);
+                }
+                if playlist {
+                    Arc::new(self.rewrite(&url, &referer, owner.as_ref())?)
+                } else {
+                    drop(owner);
+                    let response = net::get(&url, &referer, Some(&r.range))?;
+                    return Self::send_media(s, r.head, response);
+                }
             }
         };
         write!(
@@ -464,13 +531,30 @@ mod tests {
         );
     }
     #[test]
+    fn closing_a_movie_also_revokes_its_playlist_children() {
+        let relay = Relay::default();
+        let server = relay.start().unwrap();
+        let base = Url::parse("https://example.org/master.m3u8").unwrap();
+        let links = Arc::new(MovieLinks::default());
+        relay.movie(base.as_str(), true, &links).unwrap();
+        relay
+            .register("https://example.org/unrelated.mp4", "", false)
+            .unwrap();
+        let text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400\nvideo.m3u8\nfrag.ts\n";
+        server.playlist(&base, text, "", Some(&links)).unwrap();
+        assert_eq!(server.files.lock().unwrap().len(), 4);
+        drop(links);
+        assert_eq!(server.files.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn playlist_keys_variants_and_private_network() {
         let server = Server {
             addr: "127.0.0.1:1234".into(),
             files: Default::default(),
         };
         let base = Url::parse("https://example.org/playlist.m3u8").unwrap();
-        let rewritten=server.playlist(&base,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=400\nvideo.m3u8\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nfrag.ts\n","").unwrap();
+        let rewritten=server.playlist(&base,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=400\nvideo.m3u8\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nfrag.ts\n","",None).unwrap();
         assert_eq!(rewritten.matches("http://127.0.0.1:1234/").count(), 4);
         assert!(!rewritten.contains("example.org") && !rewritten.contains("key.bin"));
         for uri in [
@@ -481,7 +565,7 @@ mod tests {
         ] {
             assert!(
                 server
-                    .playlist(&base, &format!("#EXTM3U\n{uri}"), "")
+                    .playlist(&base, &format!("#EXTM3U\n{uri}"), "", None)
                     .is_err()
             );
         }

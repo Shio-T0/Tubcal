@@ -74,6 +74,22 @@ impl Backend {
             ["discover"] | ["browse"] | ["search"] | ["reading", "search"] => c.discover(p, q),
             ["genres"] => c.genres(),
             ["schedule"] | ["season"] => c.calendar(p[0], q),
+            ["relations"] => {
+                let ids = q
+                    .arg("ids")
+                    .split(',')
+                    .map(id)
+                    .collect::<Result<Vec<_>>>()?;
+                ensure!(ids.len() <= 25, "Too many titles in one request.");
+                let d = c.get(RELATIONS_BATCH, json!({"ids":ids}))?;
+                let links = d["Page"]
+                    .list("media")
+                    .iter()
+                    .filter(|m| visible(m) && m.s("type") == "ANIME")
+                    .flat_map(relations)
+                    .collect::<Vec<_>>();
+                Ok(json!({"relations":links}))
+            }
             ["sequels"] => c.sequels(),
             ["people"] | ["birthdays"] | ["staff", _] | ["character", _] | ["studio", _] => {
                 c.people(p, q)

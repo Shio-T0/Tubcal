@@ -10,7 +10,7 @@ use ureq::unversioned::{
 };
 use url::Url;
 
-fn public(ip: IpAddr) -> bool {
+pub fn public(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => {
             let [a, b, c, _] = v.octets();
@@ -56,7 +56,11 @@ pub fn validate(s: &str) -> Result<Url> {
         u.scheme() == "https"
             && u.port().is_none()
             && u.username().is_empty()
-            && u.password().is_none(),
+            && u.password().is_none()
+            && u.host_str().is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host != "localhost" && !host.ends_with(".localhost")
+            }),
         "Expected a secure web address."
     );
     if let Some(ip) = u
@@ -67,19 +71,30 @@ pub fn validate(s: &str) -> Result<Url> {
     }
     Ok(u)
 }
+/// Check the destination on each direct connection, including redirects.
+/// For a user-configured proxy, the proxy owns destination resolution.
+pub fn public_https_agent(
+    builder: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+) -> ureq::Agent {
+    let config = builder.https_only(true).build();
+    if config.proxy().is_some() {
+        config.into()
+    } else {
+        ureq::Agent::with_parts(config, DefaultConnector::default(), PublicOnly::default())
+    }
+}
+
 fn agent() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| {
-        let config = ureq::Agent::config_builder()
+        public_https_agent(ureq::Agent::config_builder()
             .proxy(None)
-            .https_only(true)
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(Duration::from_secs(35)))
             .timeout_per_read(Some(Duration::from_secs(20)))
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-            .build();
-        ureq::Agent::with_parts(config, DefaultConnector::default(), PublicOnly::default())
+        )
     })
 }
 fn error(e: ureq::Error) -> anyhow::Error {

@@ -57,13 +57,9 @@ pub fn set(account: &str, what: &str, secret: &str) -> Result<(), String> {
         Place::Keyring => {
             keyring::set(account, what, secret)?;
             // an older copy in the file goes
-            file_set(account, what, None);
-            Ok(())
+            file_set(account, what, None)
         }
-        Place::File => {
-            file_set(account, what, Some(secret));
-            Ok(())
-        }
+        Place::File => file_set(account, what, Some(secret)),
     }
 }
 
@@ -75,7 +71,7 @@ pub fn forget(account: &str) {
             Place::Keyring => keyring::forget(account, what),
             Place::File => {}
         }
-        file_set(account, what, None);
+        let _ = file_set(account, what, None);
     }
 }
 
@@ -85,16 +81,20 @@ fn file() -> PathBuf {
     super::account::dir().join("secrets.json")
 }
 
-fn file_read() -> Map<String, Value> {
-    std::fs::read(file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
+fn file_read(path: &std::path::Path) -> Result<Map<String, Value>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "The saved mail credentials are unreadable.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(_) => Err("Couldn’t open the saved mail credentials.".into()),
+    }
 }
 
 fn file_get(account: &str, what: &str) -> Option<String> {
-    file_read().get(&format!("{account}/{what}")).and_then(Value::as_str).map(str::to_string)
+    file_read(&file()).ok()?.get(&format!("{account}/{what}")).and_then(Value::as_str).map(str::to_string)
 }
 
-fn file_set(account: &str, what: &str, secret: Option<&str>) {
-    let mut m = file_read();
+fn file_set(account: &str, what: &str, secret: Option<&str>) -> Result<(), String> {
+    let mut m = file_read(&file())?;
     let key = format!("{account}/{what}");
     match secret {
         Some(s) => {
@@ -102,13 +102,21 @@ fn file_set(account: &str, what: &str, secret: Option<&str>) {
         }
         None => {
             if m.remove(&key).is_none() {
-                return;
+                return Ok(());
             }
         }
     }
-    if let Ok(b) = serde_json::to_vec(&Value::Object(m)) {
-        let _ = super::account::write_private(&file(), &b);
-    }
+    let bytes = serde_json::to_vec(&m).map_err(|_| "Couldn’t prepare the mail credentials.")?;
+    super::account::write_private(&file(), &bytes).map_err(|_| "Couldn’t save the mail credentials on this computer.".into())
+}
+
+#[test]
+fn corrupt_credentials_are_never_treated_as_an_empty_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("credentials.json");
+    assert!(file_read(&path).unwrap().is_empty());
+    std::fs::write(&path, b"{").unwrap();
+    assert!(file_read(&path).is_err());
 }
 
 // ── the desktop's keyring (Linux) ───────────────────────────────────────────

@@ -1,8 +1,8 @@
 //! Settings → Films: your folders, what plays here, and where you are (for
 //! release dates and certificates).
 
-use super::store;
-use crate::{Choice, FilmPrefs, toast, ui};
+use super::{movie_api, movie_api::stremio, store};
+use crate::{Choice, FilmPrefs, pool, toast, ui};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// The countries offered: their ISO codes, their names, and their Wikidata items.
@@ -69,6 +69,64 @@ fn fp() -> FilmPrefs<'static> {
 
 pub fn init() {
     let p = fp();
+    p.on_set_disable_p2p(|disabled| {
+        crate::api::set_p2p_disabled(disabled);
+        if disabled {
+            crate::player::close_p2p();
+        }
+        if store::set_p2p_disabled(disabled).is_err() {
+            toast::bad("Couldn’t save the P2P setting. It applies for this session only.");
+        }
+        fp().set_disable_p2p(disabled);
+        super::title::p2p_changed();
+    });
+    p.on_save_stremio(|s| {
+        if fp().get_checking_stremio() || stremio::from_environment() {
+            return;
+        }
+        let value = s.trim().to_owned();
+        fp().set_checking_stremio(true);
+        pool::bg(
+            move || (stremio::check(&value), value),
+            |(result, value)| {
+                fp().set_checking_stremio(false);
+                if let Err(e) = result {
+                    toast::bad(&e);
+                    return;
+                }
+                store::set_view("stremio", &value);
+                super::title::catalogue_changed();
+                toast::say(if value.is_empty() { "Public Domain Movies restored" } else { "Stremio add-on connected" });
+            },
+        );
+    });
+    p.on_save_catalogue(|s| {
+        if fp().get_checking_catalogue() || movie_api::from_environment() {
+            return;
+        }
+        let value = s.trim().to_owned();
+        fp().set_checking_catalogue(true);
+        pool::bg(
+            move || (movie_api::check(&value), value),
+            |(result, value)| {
+                fp().set_checking_catalogue(false);
+                if let Err(e) = result {
+                    toast::bad(&e);
+                    return;
+                }
+                store::set_view("catalogue", &value);
+                super::with(|d| {
+                    d.tonight_at = 0;
+                    d.tonight_token += 1;
+                    d.trending.clear();
+                    d.known.retain(|id, _| *id > 0);
+                });
+                super::lists::catalogue_changed();
+                super::title::catalogue_changed();
+                toast::say(if value.is_empty() { "Automatic catalogue discovery restored" } else { "Movie catalogue connected" });
+            },
+        );
+    });
     p.on_add_folder(|t| add_folder(&t));
     p.on_remove_folder(|i| {
         store::change(|d| {
@@ -108,6 +166,11 @@ pub fn init() {
 /// Settings → Films opened: what's true now.
 pub fn settings_shown() {
     let p = fp();
+    p.set_disable_p2p(store::p2p_disabled());
+    p.set_catalogue_override(movie_api::from_environment());
+    p.set_catalogue(store::view("catalogue").into());
+    p.set_stremio_override(stremio::from_environment());
+    p.set_stremio_addon(store::view("stremio").into());
     let (archive, off) = store::read(|d| (d.archive, d.off_watchlist));
     p.set_archive(archive);
     p.set_off_watchlist(off);

@@ -13,7 +13,7 @@
 
 use std::io::Read;
 use ureq::ResponseExt;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use tubcal_backend::public_ip as public;
 use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -27,46 +27,6 @@ const FEED_AGENT: &str = concat!("Tubcal/", env!("CARGO_PKG_VERSION"), " (feed r
 // article pages are asked for as a common browser does: many sites answer
 // anything else with a wall
 const PAGE_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
-
-/// Whether an address is on the open internet: not this computer, not the
-/// local network, not a reserved or shared range.
-pub fn public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => public_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return public_v4(v4);
-            }
-            let s = v6.segments();
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00          // unique local
-                || (s[0] & 0xffc0) == 0xfe80          // link-local
-                || (s[0] & 0xffc0) == 0xfec0          // site-local (old)
-                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
-                || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64: an IPv4 address inside
-                || s[0] == 0x2002                     // 6to4: likewise
-                || v6 == Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1))
-        }
-    }
-}
-
-fn public_v4(ip: Ipv4Addr) -> bool {
-    let o = ip.octets();
-    !(ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_broadcast()
-        || ip.is_documentation()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || o[0] == 0
-        || (o[0] == 100 && (o[1] & 0xc0) == 64)  // shared (CGNAT)
-        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
-        || (o[0] == 198 && (o[1] & 0xfe) == 18)  // benchmarking
-        || o[0] >= 240)
-}
 
 /// Resolves as usual, then refuses a host with any address that isn't public.
 /// ureq connects to the addresses returned here, so the check holds for the
@@ -84,8 +44,7 @@ impl Resolver for PublicOnly {
         if config.proxy().is_some() {
             return Ok(addrs);
         }
-        let all: Vec<SocketAddr> = addrs.iter().copied().collect();
-        if all.is_empty() || all.iter().any(|a| !public(a.ip())) {
+        if addrs.is_empty() || addrs.iter().any(|a| !public(a.ip())) {
             return Err(ureq::Error::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not on the open internet")));
         }
         Ok(addrs)

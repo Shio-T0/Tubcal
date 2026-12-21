@@ -32,6 +32,8 @@ bundles two pieces of artwork:
 Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
 `desktop/backend/Cargo.toml` and `desktop/Cargo.lock` list the backend and its dependencies):
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
+- Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
+  Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
 - [Slint](https://slint.dev): the interface toolkit, used here under its GPL-3.0
   licence.
 - libmpv2-sys: MIT or Apache-2.0; bindings to libmpv. Videos play in
@@ -68,6 +70,36 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
   updater in each.
 - On Windows also: windows-sys (MIT or Apache-2.0); and, to build it,
   embed-resource (MIT).
+
+### Popcorn API
+
+The Films catalogue reader and on-demand lookup in
+`desktop/src/films/movie_api.rs` implement the movie format and YTS provider
+from [Popcorn API](https://github.com/popcorn-official/popcorn-api) in Rust.
+
+```
+MIT License
+
+Copyright (c) 2017 - popcorn-api - Released under the [MIT license](LICENSE.txt).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### Tubcal for Windows, macOS and Linux
 

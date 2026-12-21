@@ -162,10 +162,17 @@ pub fn init() {
         so().set_replying_to("".into());
     });
     s.on_more_replies(|| {
-        if with(|s| s.replies_more && s.reading == "topic") {
+        if !so().get_replies_loading() && so().get_reader_error().is_empty() && with(|s| s.replies_more && s.reading == "topic") {
             with(|s| s.reply_page += 1);
             load_comments(false);
         }
+    });
+    s.on_retry_comments(|| {
+        let first = with(|s| s.reply_page == 1 && !s.replies_more);
+        if !first {
+            with(|s| s.reply_page += 1);
+        }
+        load_comments(first);
     });
     s.on_set_category(|c| {
         with(|s| s.category = c.to_string());
@@ -255,6 +262,7 @@ fn set_unread(v: &Value) {
 
 /// The tab is shown: you on the left, and the list you were on.
 pub fn show(again: bool) {
+    close_discussion();
     let connected = super::connected();
     let s = so();
     s.set_connected(connected);
@@ -279,6 +287,9 @@ pub fn show(again: bool) {
 /// Your account is known now (it comes with your list): the tab, if it's
 /// showing, fills in what it couldn't before.
 pub fn viewer_known() {
+    if so().get_from_title() {
+        so().set_connected(super::connected());
+    }
     if nav::current() == "anime-social" && (so().get_me().name.is_empty() || so().get_connected() != super::connected()) {
         show(false);
     }
@@ -1000,6 +1011,18 @@ pub fn open_thread(id: i64) {
     open_topic(id);
 }
 
+pub(super) fn open_discussion(id: i64) {
+    so().set_connected(super::connected());
+    so().set_from_title(true);
+    open_topic(id);
+}
+
+pub(super) fn close_discussion() {
+    if so().get_from_title() {
+        close_reader();
+    }
+}
+
 /// A post, opened from somewhere else (a profile).
 pub fn open_activity(id: i64) {
     open_post(id);
@@ -1022,6 +1045,13 @@ fn open_topic(id: i64) {
         s.topic = found.unwrap_or(Value::Null);
     });
     let s = so();
+    // A title or a saved link can open a thread outside the Social list.
+    // Don't display the previous thread or allow replies while this one loads.
+    s.set_topic(Default::default());
+    s.set_topic_spoilers(false);
+    s.set_replies(ModelRc::default());
+    s.set_replies_note("".into());
+    s.set_replies_more(false);
     s.set_reader_error("".into());
     s.set_replying_to("".into());
     clear_draft("reply");
@@ -1033,6 +1063,7 @@ fn open_topic(id: i64) {
 /// A thread with its comments: the first page, or the next.
 fn load_comments(first: bool) {
     let (id, page, token) = with(|s| (s.read_id, s.reply_page, s.read_token));
+    so().set_reader_error("".into());
     so().set_replies_loading(true);
     pool::interactive(
         move || api().get(&format!("/anime/thread/{id}?page={page}")),
@@ -1060,14 +1091,17 @@ fn load_comments(first: bool) {
                         if first {
                             s.replies = flat;
                         } else {
-                            s.replies.extend(flat);
+                            // A comment just posted may also be on this page.
+                            let known: std::collections::HashSet<_> = s.replies.iter().filter_map(|r| r.i("id")).collect();
+                            s.replies.extend(flat.into_iter().filter(|r| !r.i("id").is_some_and(|id| known.contains(&id))));
                         }
                         s.replies_more = v.b("has_next");
                     });
                     if first {
                         fill_reader();
+                    } else {
+                        fill_replies();
                     }
-                    fill_replies();
                 }
                 Err(e) => {
                     if !first {
@@ -1209,6 +1243,7 @@ fn close_reader() {
         s.replying_to = 0;
     });
     let s = so();
+    s.set_from_title(false);
     s.set_reading("".into());
     s.set_replying_to("".into());
     mark_open();
@@ -1365,19 +1400,19 @@ fn render_draft(which: &str) {
             showing: spoilers,
         }
     };
-    if which == "status" {
-        so().set_status_preview(preview);
-    } else {
-        so().set_draft_preview(preview);
+    match which {
+        "status" => so().set_status_preview(preview),
+        "thread" => ui().global::<crate::Community>().set_message_preview(preview),
+        _ => so().set_draft_preview(preview),
     }
 }
 
 /// A box emptied: its words, and what showed them.
-fn clear_draft(which: &str) {
-    if which == "status" {
-        so().set_status_draft("".into());
-    } else {
-        so().set_draft("".into());
+pub(super) fn clear_draft(which: &str) {
+    match which {
+        "status" => so().set_status_draft("".into()),
+        "thread" => ui().global::<crate::Community>().set_message("".into()),
+        _ => so().set_draft("".into()),
     }
     DRAFTS.with(|d| {
         let mut d = d.borrow_mut();
@@ -1570,7 +1605,10 @@ fn reply(text: &str) {
     if text.is_empty() || need_account() || so().get_sending() {
         return;
     }
-    let (reading, id, parent) = with(|s| (s.reading.clone(), s.read_id, s.replying_to));
+    let (reading, id, parent, token) = with(|s| (s.reading.clone(), s.read_id, s.replying_to, s.read_token));
+    if reading == "topic" && (so().get_topic().id == 0 || so().get_topic().locked) {
+        return;
+    }
     let text = text.to_string();
     so().set_sending(true);
     let topic = reading == "topic";
@@ -1590,7 +1628,7 @@ fn reply(text: &str) {
             so().set_sending(false);
             match res {
                 Ok(v) => {
-                    if with(|s| s.read_id != id) {
+                    if with(|s| s.read_token != token) {
                         toast::say("Your reply is on AniList.");
                         return;
                     }
@@ -1637,7 +1675,16 @@ fn reply(text: &str) {
                     let s = so();
                     clear_draft("reply");
                     s.set_replying_to("".into());
-                    if !topic {
+                    if topic {
+                        let count = with(|s| s.topic.i("replies").unwrap_or(0));
+                        let rows = ui().global::<crate::Community>().get_discussions();
+                        if let Some((i, mut t)) = rows.iter().enumerate().find(|(_, t)| t.id as i64 == id) {
+                            t.replies = fmt::count(count).into();
+                            t.last = "You replied just now".into();
+                            rows.set_row_data(i, t);
+                        }
+                        toast::say("Comment posted on AniList.");
+                    } else {
                         let n = with(|s| s.post.i("replies").unwrap_or(0)) as i32;
                         let mut p = s.get_post();
                         p.replies = n;

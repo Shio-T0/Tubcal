@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 const SETTINGS: &[(&str, &str, &str)] = &[
     ("about", "about", "String"),
     ("score_format", "scoreFormat", "ScoreFormat"),
@@ -37,6 +38,41 @@ const LIST: &[(&str, &str)] = &[
     ("split_completed", "splitCompletedSectionByFormat"),
     ("section_order", "sectionOrder"),
 ];
+
+fn discussion_args(b: &Value) -> Result<Args> {
+    let mid = b.i("media_id").context("Missing anime ID.")?;
+    let title = b.s("title").trim();
+    let text = b.s("text").trim();
+    ensure!((1..=i32::MAX as i64).contains(&mid), "Invalid anime ID.");
+    ensure!(
+        (6..=120).contains(&title.chars().count()),
+        "AniList needs a title of 6 to 120 characters."
+    );
+    ensure!(
+        (1..=30000).contains(&text.chars().count()),
+        "AniList needs a message of 1 to 30,000 characters."
+    );
+    let mut args = Args::default();
+    args.add("title", "String", json!(title));
+    args.add("body", "String", json!(text));
+    args.add("categories", "[Int]", json!([1])); // Anime
+    args.add("mediaCategories", "[Int]", json!([mid]));
+    Ok(args)
+}
+
+fn comment_args(thread: &str, b: &Value) -> Result<Args> {
+    let text = b.s("text").trim();
+    ensure!(
+        (1..=12000).contains(&text.chars().count()),
+        "AniList comments need 1 to 12,000 characters."
+    );
+    let mut args = Args::default();
+    args.add("threadId", "Int", json!(id(thread)?));
+    args.add("parentCommentId", "Int", b["parent_id"].clone());
+    args.add("comment", "String", json!(text));
+    Ok(args)
+}
+
 impl Client<'_> {
     pub(super) fn viewer(&self) -> Result<Value> {
         self.auth()?;
@@ -189,21 +225,16 @@ impl Client<'_> {
                 &self.send(TOGGLE_FOLLOW, json!({"id":b["user_id"]}))?["ToggleFollow"],
             )),
             ("POST", ["like"]) => self.send(TOGGLE_LIKE, json!({"id":b["id"],"t":b["type"]})),
+            ("POST", ["threads"]) => discussion_args(b)?.mutation(self, "SaveThread", "id"),
             ("POST", ["thread", n, "subscribe"]) => self.send(
                 TOGGLE_THREAD_SUBSCRIPTION,
                 json!({"id":id(n)?,"s":b["subscribe"]}),
             ),
-            ("POST", ["thread", n, "comment"]) if !text.is_empty() => {
-                let mut a = Args::default();
-                a.add("threadId", "Int", json!(id(n)?));
-                a.add("parentCommentId", "Int", b["parent_id"].clone());
-                a.add("comment", "String", json!(text));
-                a.mutation(
-                    self,
-                    "SaveThreadComment",
-                    "id comment(asHtml:true) createdAt",
-                )
-            }
+            ("POST", ["thread", n, "comment"]) => comment_args(n, b)?.mutation(
+                self,
+                "SaveThreadComment",
+                "id comment(asHtml:true) createdAt",
+            ),
             ("POST", ["activity"]) if !text.is_empty() => {
                 Ok(self.send(SAVE_TEXT_ACTIVITY, json!({"t":text}))?["SaveTextActivity"].take())
             }
@@ -211,6 +242,58 @@ impl Client<'_> {
                 .send(SAVE_ACTIVITY_REPLY, json!({"id":id(n)?,"t":text}))?["SaveActivityReply"]
                 .take()),
             _ => bail!("Invalid AniList update."),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_targets_its_parent_but_a_new_comment_only_targets_the_thread() {
+        let mut body = json!({"text":"  First thought  "});
+        assert_eq!(
+            comment_args("73", &body).unwrap().vars,
+            json!({"threadId":73,"comment":"First thought"})
+        );
+        body["parent_id"] = json!(101);
+        assert_eq!(
+            comment_args("73", &body).unwrap().vars,
+            json!({"threadId":73,"comment":"First thought","parentCommentId":101})
+        );
+        assert!(comment_args("73", &json!({"text":" "})).is_err());
+        assert!(comment_args("73", &json!({"text":"a".repeat(12001)})).is_err());
+    }
+
+    #[test]
+    fn new_discussions_are_tagged_with_the_title_and_require_an_account() {
+        let body = json!({"media_id":42,"title":"  好きな場面は？ ","text":" A thought "});
+        let args = discussion_args(&body).unwrap();
+        assert_eq!(
+            args.vars,
+            json!({
+                "categories":[1], "mediaCategories":[42], "title":"好きな場面は？", "body":"A thought"
+            })
+        );
+        let dir = crate::tests::Temp::new();
+        let app = dir.open();
+        assert!(
+            app.post("/anime/threads", &body)
+                .unwrap_err()
+                .contains("not connected")
+        );
+        assert!(app.post("/anime/thread/1/comment", &body).is_err());
+        for (field, invalid) in [
+            ("media_id", json!(0)),
+            ("title", json!("short")),
+            ("title", json!("a".repeat(121))),
+            ("text", json!("   ")),
+            ("text", json!("a".repeat(30001))),
+        ] {
+            let mut bad = body.clone();
+            bad[field] = invalid;
+            assert!(discussion_args(&bad).is_err());
         }
     }
 }

@@ -89,7 +89,7 @@ component RoomLine inherits Rectangle {
             Word { text: "Search"; on: Nav.page == "films-search"; clicked => { Nav.go("films-search"); } }
         }
         Rectangle { horizontal-stretch: 1; }
-        if Films.refreshing && !root.narrow: Breathing { label: "Reading Wikipedia"; }
+        if Films.refreshing && !root.narrow: Breathing { label: "Refreshing films"; }
         if !root.narrow && !Films.refreshing: Text {
             text: Films.clock;
             font-family: Theme.display;
@@ -313,6 +313,16 @@ component Tonight inherits Page {
     if Films.going.length > 0: VerticalLayout {
         Programme { title: "Where you left off"; blurb: "Films you started and didn't finish, newest first."; }
         for f[i] in Films.going: FilmLine { f: f; first: i == 0; play: true; }
+    }
+    if !Films.catalogue-error.is-empty: Trouble { message: Films.catalogue-error; action: "Try again"; act => { Films.refresh(); } }
+    if Films.trending.length > 0: VerticalLayout {
+        Programme {
+            title: "Trending now";
+            blurb: "From the movie catalogue.";
+            link: "Browse catalogue";
+            link-clicked => { Films.browse-catalogue(); }
+        }
+        SleeveGrid { items: Films.trending; rows: 1; }
     }
     if Films.free.length > 0 || Films.free-loading: VerticalLayout {
         Programme {
@@ -813,7 +823,7 @@ component Search inherits Page {
             horizontal-stretch: 1;
             spacing: 4px;
             Text {
-                text: Films.query.is-empty ? (Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
+                text: Films.query.is-empty ? (Films.find-kind == "catalogue" ? "Movie catalogue" : Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
                 font-family: Theme.display;
                 font-size: 40px;
                 color: Theme.ink;
@@ -825,13 +835,15 @@ component Search inherits Page {
             alignment: center;
             horizontal-stretch: 0;
             Segmented {
-                options: [{ key: "films", label: "Films" }, { key: "people", label: "People" }, { key: "sets", label: "Series" }];
+                options: Films.catalogue-ready
+                    ? [{ key: "catalogue", label: "Catalogue" }, { key: "films", label: "Wikipedia" }, { key: "people", label: "People" }, { key: "sets", label: "Series" }]
+                    : [{ key: "films", label: "Films" }, { key: "people", label: "People" }, { key: "sets", label: "Series" }];
                 current: Films.find-kind;
                 picked(k) => { Films.set-find-kind(k); }
             }
         }
     }
-    if Films.find-kind == "films" && Films.query.is-empty: VerticalLayout {
+    if Films.find-kind == "catalogue" || (Films.find-kind == "films" && Films.query.is-empty): VerticalLayout {
         spacing: Theme.s4;
         FlexboxLayout {
             spacing-horizontal: 6px;
@@ -842,8 +854,19 @@ component Search inherits Page {
                 clicked => { Films.toggle-genre(g.key); }
             }
         }
+        if Films.find-kind == "catalogue": HorizontalLayout {
+            alignment: start;
+            Segmented {
+                options: [
+                    { key: "trending", label: "Trending" }, { key: "rating", label: "Most rated" },
+                    { key: "released", label: "Latest releases" }, { key: "name", label: "A–Z" },
+                ];
+                current: Films.catalogue-sort;
+                picked(k) => { Films.set-catalogue-sort(k); }
+            }
+        }
         // wraps onto a second line when the page is narrow
-        FlexboxLayout {
+        if Films.find-kind == "films": FlexboxLayout {
             spacing-horizontal: Theme.s3;
             spacing-vertical: Theme.s3;
             Segmented {
@@ -866,12 +889,18 @@ component Search inherits Page {
         }
     }
     if Films.find-loading && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: GhostSleeves { }
-    if !Films.find-loading && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
+    if !Films.find-error.is-empty: Trouble { message: Films.find-error; action: "Try again"; act => { Films.refresh(); } }
+    if !Films.find-loading && Films.find-error.is-empty && Films.find-kind == "catalogue" && Films.found.length == 0: Empty {
+        icon: Icons.search;
+        title: "No matches in the catalogue";
+        body: "Try a different title or genre, or search Wikipedia.";
+    }
+    if !Films.find-loading && Films.find-error.is-empty && Films.find-kind != "catalogue" && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
         icon: Icons.search;
         title: "Nothing by that name";
         body: Films.find-kind == "people" ? "Wikipedia found no one in films by that name. Their full name may find them." : Films.find-kind == "sets" ? "Wikidata knows of no series by that name. Try the name of one of its films." : "Wikipedia found no film by that name. A shorter part of the title, or its original title, may find it.";
     }
-    if Films.find-kind == "films": SleeveGrid { items: Films.found; }
+    if Films.find-kind == "films" || Films.find-kind == "catalogue": SleeveGrid { items: Films.found; }
     if Films.find-kind == "people": FaceGrid { items: Films.found-people; min-tile: 130px; }
     if Films.find-kind == "sets": StillGrid { items: Films.found-sets; min-tile: 280px; }
     if Films.find-loading && (Films.found.length > 0 || Films.found-people.length > 0): Loading { label: "More"; }

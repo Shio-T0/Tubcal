@@ -15,6 +15,9 @@ frontend/node_modules/
 frontend/dist/
 .pytest_cache/
 
+# Optional standalone catalogue checkout and local exports
+/movie_api/
+
 # Local-only anime episode scraper — experimental, not part of the app
 scraper.py
 main_scrap.py

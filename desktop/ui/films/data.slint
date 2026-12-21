@@ -1,5 +1,5 @@
 // The Films room's shapes, and what its pages ask the host to do. The host
-// (src/films) keeps the truth: Wikipedia's and Wikidata's answers, and your
+// (src/films) keeps the catalogue, Wikipedia's and Wikidata's answers, and your
 // lists and what you've watched, on this computer.
 
 import { Choice, Stat } from "../data.slint";
@@ -70,8 +70,8 @@ export struct FilmFact {
 
 // A way to watch it here.
 export struct FilmSource {
-    key: string,            // archive:<item> | file:<n> | trailer:<youtube id>
-    kind: string,           // archive | file | trailer
+    key: string,            // archive:<item> | file:<n> | stream:<n> | trailer:<youtube id>
+    kind: string,           // archive | file | stream | p2p | trailer
     title: string,
     note: string,
     sizes: [Choice],        // the sizes it plays at (the Internet Archive's)
@@ -147,6 +147,10 @@ export global Films {
     in property <string> feature-where;   // "Free from the Internet Archive"
     in property <string> tonight-line;
     in property <bool> tonight-loading;
+    in property <[Film]> trending;
+    in property <bool> catalogue-ready;
+    in property <string> catalogue-error;
+    callback browse-catalogue();
     in property <[Film]> going;           // where you left off
     in property <[Film]> free;            // free to watch here
     in property <[Film]> lately;          // out these four weeks
@@ -209,13 +213,17 @@ export global Films {
     callback play-file(int);
 
     // search
-    in property <string> find-kind: "films";     // films | people | sets
+    in property <string> find-kind: "films";     // catalogue | films | people | sets
+    in property <string> catalogue-sort: "trending";
+    in property <string> catalogue-genre;
+    callback set-catalogue-sort(string);
     in property <[Film]> found;
     in property <[FilmPerson]> found-people;
     in property <[Film]> found-sets;      // series of films
     in property <bool> find-loading;
     in property <bool> find-more;
     in property <string> find-line;
+    in property <string> find-error;
     in property <[Choice]> genres;        // note "on" when chosen
     in property <string> find-sort: "known";     // known | random
     in property <string> find-from;       // a decade, "" any
@@ -256,6 +264,17 @@ export global FilmView {
     // where to watch it
     in property <[FilmSource]> sources;
     in property <string> best;            // the source Play plays
+    in property <bool> has-p2p;
+    in property <bool> can-find-streams;
+    in property <[Choice]> stream-choices;
+    in property <string> stremio-key;
+    in property <string> stream-notice;
+    out property <string> watch-hint: FilmPrefs.disable-p2p
+        ? "P2P is off. Watch checks Stremio for direct video. Use the arrow to choose a quality."
+        : !stream-notice.is-empty
+        ? "Watch retries Stremio. Use the arrow to choose a quality. P2P shares your IP with peers."
+        : "Watch starts Stremio if available. P2P shares your IP with peers. If needed, YTS receives the film’s IMDb ID.";
+    out property <bool> show-watch: stream-choices.length > 0 || (can-find-streams && best.is-empty);
     in property <string> play-label;      // "Play" | "Resume" | "Play again"
     in property <string> play-note;       // "Free from the Internet Archive · 480p"
     in property <bool> sources-loading;
@@ -285,6 +304,7 @@ export global FilmView {
     in property <string> article-link;
 
     callback play(string);                // a source's key ("" = the best)
+    callback find-streams();
     callback pick-size(string, string);   // a source, and a size
     callback toggle-list();
     callback toggle-favourite();
@@ -343,6 +363,16 @@ export global SetView {
 
 // Settings → Films.
 export global FilmPrefs {
+    in property <bool> disable-p2p;
+    callback set-disable-p2p(bool);
+    in-out property <string> stremio-addon;
+    in property <bool> stremio-override;
+    in property <bool> checking-stremio;
+    callback save-stremio(string);
+    in-out property <string> catalogue;
+    in property <bool> catalogue-override;
+    in property <bool> checking-catalogue;
+    callback save-catalogue(string);
     in property <[string]> folders;
     in-out property <string> folder-text;
     in property <string> folder-note;

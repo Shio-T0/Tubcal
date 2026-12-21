@@ -107,7 +107,14 @@ pub fn expand(p: &str) -> PathBuf {
 
 /// The files that are this film, biggest first (the best copy, usually).
 pub fn files_for(id: i64) -> Vec<Local> {
-    let mut v: Vec<Local> = store::read(|d| d.files.iter().filter(|f| f.id == id).cloned().collect());
+    // Files are indexed by Wikidata id. For a catalogue entry use both
+    // parts of the filename, so a remake doesn't pick up an older film.
+    let catalogue = (id < 0).then(|| super::known_or_brief(id));
+    let matches = |f: &&Local| match &catalogue {
+        Some(movie) => f.year > 0 && movie.year.parse::<i32>() == Ok(f.year) && super::shape::same_title(&f.title, &movie.title),
+        None => f.id == id,
+    };
+    let mut v: Vec<Local> = store::read(|d| d.files.iter().filter(matches).cloned().collect());
     v.retain(|f| Path::new(&f.path).exists());
     v.sort_by(|a, b| b.size.cmp(&a.size));
     v

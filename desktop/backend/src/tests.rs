@@ -224,6 +224,29 @@ fn public_anilist() {
     assert_eq!(d["id"], 1);
     assert!(!d.s("title").is_empty());
 }
+
+#[test]
+#[ignore = "reads public AniList relations and title discussions anonymously"]
+fn public_anilist_title_tabs() {
+    let dir = Temp::new();
+    let app = dir.open();
+    let linked = app.get("/anime/relations?ids=16498").unwrap();
+    assert!(
+        linked
+            .list("relations")
+            .iter()
+            .any(|r| { r.s("relation") == "SEQUEL" && r["media"].s("type") == "ANIME" })
+    );
+    let threads = app
+        .get("/anime/threads?media_id=16498&sort=replies&page=1")
+        .unwrap();
+    let first = &threads["items"][0];
+    let id = first.i("id").unwrap();
+    let reader = app.get(&format!("/anime/thread/{id}?page=1")).unwrap();
+    assert_eq!(reader["thread"]["id"], id);
+    assert!(!reader.list("comments").is_empty());
+}
+
 #[test]
 #[ignore = "contacts AniList with anonymous social queries"]
 fn public_social() {

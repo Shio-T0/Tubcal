@@ -34,13 +34,11 @@ fn user_agent() -> String {
 fn agent() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| {
-        ureq::Agent::config_builder()
+        tubcal_backend::public_https_agent(ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(Duration::from_secs(45)))
-            .user_agent(user_agent())
-            .build()
-            .into()
+            .user_agent(user_agent()))
     })
 }
 
@@ -78,6 +76,10 @@ enum Body<'a> {
 }
 
 fn call(url: &str, body: Body, accept: &str) -> Result<Value, String> {
+    #[cfg(test)]
+    if std::env::var_os("TUBCAL_TEST_FILM_PROFILE").is_some() {
+        return Err("Offline film test profile.".into());
+    }
     let query = url == QUERY;
     let a = agent();
     let resp = match body {
@@ -154,19 +156,8 @@ fn remember(key: &str, at: i64, body: &Value) {
 fn keep(key: &str, body: &Value) {
     let at = crate::fmt::now();
     remember(key, at, body);
-    let path = disk_path(key);
-    if let Some(dir) = path.parent() {
-        if std::fs::create_dir_all(dir).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-            }
-            let tmp = path.with_extension("tmp");
-            if std::fs::write(&tmp, serde_json::to_vec(&json!({ "at": at, "body": body })).unwrap_or_default()).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
-        }
+    if let Ok(bytes) = serde_json::to_vec(&json!({ "at": at, "body": body })) {
+        let _ = crate::local::write_private(&disk_path(key), &bytes, false);
     }
 }
 

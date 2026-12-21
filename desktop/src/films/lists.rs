@@ -4,7 +4,7 @@
 use super::shape::{self, Film as F};
 use super::watch::{self, Source};
 use super::wiki::{DAY, WEEK};
-use super::{details_for, fl, known_or_brief, library, lookup, minutes_of, model, model_rc, region, remember_films, row, rows_of, store, this_year, with};
+use super::{details_for, fl, known_or_brief, library, lookup, minutes_of, model, model_rc, movie_api, region, remember_films, row, rows_of, store, this_year, with};
 use crate::images::{self, Size};
 use crate::{Choice, DiaryLine, DiaryMonth, FilmBar, FilmDay, FilmPerson, FilmYear, FolderFile, Stat, fmt, nav, pool, ui};
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone};
@@ -61,6 +61,9 @@ pub fn init() {
     f.set_shelf_sort(v("shelf_sort", "added").into());
     f.set_shelf_view(v("shelf_view", "sleeves").into());
     let fs = v("find_sort", "known");
+    if movie_api::from_environment() || !store::view("catalogue").is_empty() {
+        catalogue_ready();
+    }
     f.set_find_sort(if fs == "random" { "random" } else { "known" }.into());
     f.set_find_from(v("find_from", "").into());
     lw(|l| l.genres = store::view("find_genres").split(',').filter(|g| shape::GENRES.iter().any(|x| x.0 == *g)).map(String::from).collect());
@@ -107,9 +110,27 @@ pub fn init() {
     f.on_play_file(play_file);
     f.on_set_find_kind(|k| {
         fl().set_find_kind(k);
+        lay_genres();
+        run_search();
+    });
+    f.on_browse_catalogue(|| {
+        fl().set_find_kind("catalogue".into());
+        fl().set_query("".into());
+        fl().set_catalogue_genre("".into());
+        fl().set_catalogue_sort("trending".into());
+        nav::go("films-search");
+    });
+    f.on_set_catalogue_sort(|k| {
+        fl().set_catalogue_sort(k);
         run_search();
     });
     f.on_toggle_genre(|g| {
+        if fl().get_find_kind() == "catalogue" {
+            fl().set_catalogue_genre(if fl().get_catalogue_genre() == g { "".into() } else { g });
+            lay_genres();
+            run_search();
+            return;
+        }
         let g = g.to_string();
         let all = lw(|l| {
             if let Some(i) = l.genres.iter().position(|x| *x == g) {
@@ -612,7 +633,7 @@ fn lay_diary() {
     let n = all.len();
     f.set_shelf_line(if n > 0 { format!("{} watched on this computer, or marked as watched", super::films_word(n)) } else { String::new() }.into());
     // films that only have a title so far: their facts, once a run
-    let missing: Vec<i64> = all.iter().map(|(id, _)| *id).filter(|id| with(|d| !d.facts.contains_key(id))).take(120).collect();
+    let missing: Vec<i64> = all.iter().map(|(id, _)| *id).filter(|id| *id > 0 && with(|d| !d.facts.contains_key(id))).take(120).collect();
     if !missing.is_empty() {
         details_for(missing, || {
             if page() == "films-list" && fl().get_shelf() == "diary" {
@@ -770,8 +791,32 @@ fn lay_numbers() {
 
 // ── search ──────────────────────────────────────────────────────────────────
 
+pub fn catalogue_ready() {
+    let f = fl();
+    f.set_catalogue_ready(true);
+    if lw(|l| l.find_key.is_empty()) && f.get_find_kind() == "films" {
+        f.set_find_kind("catalogue".into());
+    }
+}
+
+pub fn catalogue_changed() {
+    let f = fl();
+    f.set_find_loading(false);
+    f.set_catalogue_ready(false);
+    if f.get_find_kind() == "catalogue" {
+        f.set_find_kind("films".into());
+    }
+    lw(|l| {
+        l.find_token += 1;
+        l.find_key.clear();
+    });
+    if !store::view("catalogue").is_empty() {
+        catalogue_ready();
+    }
+}
+
 fn lay_genres() {
-    let chosen = lw(|l| l.genres.clone());
+    let chosen = if fl().get_find_kind() == "catalogue" { vec![fl().get_catalogue_genre().to_string()] } else { lw(|l| l.genres.clone()) };
     let rows: Vec<Choice> = shape::GENRES
         .iter()
         .map(|(k, label, _)| Choice { key: (*k).into(), label: (*label).into(), note: if chosen.iter().any(|c| c == k) { "on".into() } else { "".into() }, ..Default::default() })
@@ -792,12 +837,16 @@ pub fn search(q: &str) {
     f.set_query(q.trim().into());
     if page() != "films-search" {
         nav::go("films-search");
+    } else {
+        run_search();
     }
-    run_search();
 }
 
 fn find_key() -> String {
     let f = fl();
+    if f.get_find_kind() == "catalogue" {
+        return format!("catalogue|{}|{}|{}", f.get_catalogue_sort(), f.get_catalogue_genre(), f.get_query());
+    }
     format!("{}|{}|{}|{}|{:?}", f.get_query(), f.get_find_kind(), f.get_find_sort(), f.get_find_from(), lw(|l| l.genres.clone()))
 }
 
@@ -816,6 +865,7 @@ fn run_search() {
     let sets = model_rc(Vec::new());
     let key = find_key();
     lw(|l| {
+        l.find_token += 1;
         l.find_key = key;
         l.find_next = None;
         l.found = Some(films.clone());
@@ -826,9 +876,10 @@ fn run_search() {
     f.set_found_people(ModelRc::from(people));
     f.set_found_sets(ModelRc::from(sets));
     f.set_find_more(false);
+    f.set_find_error("".into());
     let q = f.get_query().to_string();
     let kind = f.get_find_kind().to_string();
-    if q.is_empty() && kind != "films" {
+    if q.is_empty() && matches!(kind.as_str(), "sets" | "people") {
         f.set_find_line(if kind == "sets" { "Type a name: a series of films, like Alien or Toy Story." } else { "Type a name: an actor, a director, a composer." }.into());
         f.set_find_loading(false);
         return;
@@ -839,6 +890,7 @@ fn run_search() {
 
 enum Found {
     Films(Vec<F>),
+    Catalogue(Vec<F>),
     People(Vec<F>),
     Sets(Vec<(i64, String, String)>, Vec<F>),
 }
@@ -847,6 +899,9 @@ fn fetch_found(offset: i64) {
     let f = fl();
     let q = f.get_query().to_string();
     let kind = f.get_find_kind().to_string();
+    let try_catalogue = kind == "films" && offset == 0 && !f.get_catalogue_ready();
+    let catalogue_sort = f.get_catalogue_sort().to_string();
+    let catalogue_genre = f.get_catalogue_genre().to_string();
     let (sort, from) = (f.get_find_sort().to_string(), f.get_find_from().to_string());
     let genres = lw(|l| l.genres.clone());
     let token = lw(|l| {
@@ -854,8 +909,19 @@ fn fetch_found(offset: i64) {
         l.find_token
     });
     f.set_find_loading(true);
+    f.set_find_error("".into());
     pool::bg(
         move || -> Result<(Found, Option<i64>), String> {
+            // Verify the default loopback service before sending it a search.
+            if kind == "catalogue" || (try_catalogue && (q.is_empty() || movie_api::trending().is_ok_and(|v| !v.is_empty()))) {
+                // Wikipedia uses offsets. movie_api uses one-based page numbers.
+                let page = offset.max(1);
+                match movie_api::page(page as usize, &catalogue_sort, &catalogue_genre, &q) {
+                    Ok((films, more)) => return Ok((Found::Catalogue(films), more.then_some(page + 1))),
+                    Err(_) if try_catalogue => {}
+                    Err(e) => return Err(e),
+                }
+            }
             match kind.as_str() {
                 "people" => {
                     let (people, next) = lookup::people_named(&q, offset)?;
@@ -899,13 +965,20 @@ fn fetch_found(offset: i64) {
             f.set_find_loading(false);
             match res {
                 Ok((found, next)) => {
+                    if matches!(found, Found::Catalogue(_)) {
+                        f.set_catalogue_ready(true);
+                        f.set_find_kind("catalogue".into());
+                        lay_genres();
+                        let key = find_key();
+                        lw(|l| l.find_key = key);
+                    }
                     lw(|l| l.find_next = next.filter(|n| *n < 10_000));
                     f.set_find_more(lw(|l| l.find_next.is_some()));
                     let kind = f.get_find_kind().to_string();
                     let q = f.get_query().to_string();
                     let mut n = 0;
                     match found {
-                        Found::Films(films) => {
+                        Found::Films(films) | Found::Catalogue(films) => {
                             remember_films(&films);
                             if let Some(m) = lw(|l| l.found.clone()) {
                                 let have: std::collections::HashSet<i32> = (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|r| r.id).collect();
@@ -958,7 +1031,9 @@ fn fetch_found(offset: i64) {
                         _ => "films",
                     };
                     f.set_find_line(
-                        if n == 0 {
+                        if kind == "catalogue" {
+                            format!("{} in the movie catalogue", super::films_word(n))
+                        } else if n == 0 {
                             String::new()
                         } else if q.is_empty() {
                             let kinds: Vec<&str> = lw(|l| l.genres.clone()).iter().filter_map(|g| shape::GENRES.iter().find(|x| x.0 == g)).map(|x| x.1).collect();
@@ -977,7 +1052,7 @@ fn fetch_found(offset: i64) {
                     );
                 }
                 Err(e) => {
-                    f.set_find_line(e.into());
+                    f.set_find_error(e.into());
                 }
             }
         },

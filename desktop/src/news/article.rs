@@ -75,21 +75,8 @@ pub fn cached(story_id: &str) -> Option<Article> {
 }
 
 fn keep(story_id: &str, a: &Article) {
-    let d = dir();
-    if std::fs::create_dir_all(&d).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
-    }
     if let Ok(bytes) = serde_json::to_vec(a) {
-        let p = path(story_id);
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, bytes).is_ok() {
-            let _ = std::fs::rename(tmp, p);
-        }
+        let _ = crate::local::write_private(&path(story_id), &bytes, false);
     }
 }
 

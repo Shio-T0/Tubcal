@@ -212,6 +212,9 @@ fn disk_path(url: &str) -> PathBuf {
 /// on a dimmed blur of itself.
 fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     if let Some(inner) = url.strip_prefix("wide:") {
+        if inner.starts_with("wide:") {
+            return Err(url.to_owned());
+        }
         let px = load(inner, 1280).map_err(|_| url.to_string())?;
         let src = image::RgbaImage::from_raw(px.width(), px.height(), px.as_bytes().to_vec()).ok_or_else(|| url.to_string())?;
         let out = widen(&src, max);
@@ -224,7 +227,8 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         .and_then(|m| m.modified().ok())
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age.as_secs() < DISK_DAYS * 86400);
-    let bytes = if crate::mail::is_local_picture(url) {
+    let local = crate::mail::is_local_picture(url);
+    let bytes = if local {
         // a picture inside a mail, or one going into a mail: from this
         // computer, and not kept again on disk
         crate::mail::picture_bytes(url).ok_or_else(|| url.to_string())?
@@ -233,42 +237,19 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     } else {
         // Wikimedia's pictures (the Films room's) are fetched by the app,
         // identified as Tubcal, since those hosts slow down anyone who isn't
-        let b = if crate::films::wiki::is_picture_host(url) {
+        if crate::films::wiki::is_picture_host(url) {
             crate::films::wiki::picture(url).map_err(|_| url.to_string())?
         } else if crate::read::net::is_picture_host(url) {
             // the Read room's covers: some sites want their own Referer
             crate::read::net::picture(url).map_err(|_| url.to_string())?
         } else {
             api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?
-        };
-        if let Some(dir) = path.parent() {
-            if std::fs::create_dir_all(dir).is_ok() {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-                }
-                // written beside it, then moved into place: another load of
-                // the same picture never reads half of it
-                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                let tmp = path.with_extension(format!("part{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-                if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-                    let _ = std::fs::remove_file(&tmp);
-                }
-            }
         }
-        b
     };
-    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
-        .with_guessed_format().map_err(|_| url.to_string())?
-        .into_dimensions().map_err(|_| url.to_string())?;
-    if width > 16384 || height > 16384 || u64::from(width) * u64::from(height) > 32_000_000 {
-        return Err(url.to_string());
+    let mut rgba = decode(&bytes, Picture::Artwork).ok_or_else(|| url.to_owned())?;
+    if !local && !fresh_on_disk {
+        let _ = crate::local::write_private(&path, &bytes, false);
     }
-    let mut rgba = match fullest_frame(&bytes) {
-        Some(frame) => frame,
-        None => image::load_from_memory(&bytes).map_err(|_| url.to_string())?.to_rgba8(),
-    };
     let (w, h) = rgba.dimensions();
     // a missing full-size still is a 120 px grey placeholder, not an error
     if url.contains("maxresdefault") && w <= 120 {
@@ -288,6 +269,37 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h))
 }
 
+pub enum Picture {
+    Artwork,
+    Page,
+}
+
+/// Check the dimensions before allocating the output. Reader pages can be
+/// long vertical strips, so give them a taller canvas than thumbnails.
+pub fn decode(bytes: &[u8], kind: Picture) -> Option<image::RgbaImage> {
+    use image::ImageDecoder;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let (height, pixels) = match kind {
+        Picture::Artwork => (16_384, 32_000_000),
+        Picture::Page => (131_072, 64_000_000),
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(height);
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > pixels {
+        return None;
+    }
+    if matches!(kind, Picture::Artwork) && let Some(frame) = fullest_frame(bytes) {
+        return Some(frame);
+    }
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    Some(image::DynamicImage::from_decoder(decoder).ok()?.into_rgba8())
+}
+
 /// A tall picture on a 16:9 ground made of itself: stretched over the whole
 /// ground, blurred and dimmed, with the picture whole in the middle.
 fn widen(src: &image::RgbaImage, max: u32) -> image::RgbaImage {
@@ -298,8 +310,17 @@ fn widen(src: &image::RgbaImage, max: u32) -> image::RgbaImage {
     // the ground: cover the frame, then blur by going small and back
     let cover = (w as f64 / sw as f64).max(h as f64 / sh as f64);
     let (cw, ch) = (((sw as f64) * cover).ceil() as u32, ((sh as f64) * cover).ceil() as u32);
-    let big = imageops::resize(src, cw.max(1), ch.max(1), FilterType::Triangle);
-    let cropped = imageops::crop_imm(&big, (cw - w) / 2, (ch - h) / 2, w, h).to_image();
+    // Crop first for extreme aspect ratios. Scaling an entire vertical strip
+    // to the banner's width can allocate a huge off-screen image.
+    let cropped = if cw > 4 * w || ch > 4 * h {
+        let x = ((w as f64 / cover).round() as u32).clamp(1, sw);
+        let y = ((h as f64 / cover).round() as u32).clamp(1, sh);
+        let view = imageops::crop_imm(src, (sw - x) / 2, (sh - y) / 2, x, y);
+        imageops::resize(&*view, w, h, FilterType::Triangle)
+    } else {
+        let big = imageops::resize(src, cw, ch, FilterType::Triangle);
+        imageops::crop_imm(&big, (cw - w) / 2, (ch - h) / 2, w, h).to_image()
+    };
     let small = imageops::resize(&cropped, (w / 24).max(4), (h / 24).max(3), FilterType::Triangle);
     let mut ground = imageops::resize(&small, w, h, FilterType::CatmullRom);
     for p in ground.pixels_mut() {
@@ -309,10 +330,10 @@ fn widen(src: &image::RgbaImage, max: u32) -> image::RgbaImage {
         p.0[3] = 255;
     }
     // the picture, its full height
-    let fit = h as f64 / sh as f64;
-    let (pw, ph) = (((sw as f64) * fit).round().max(1.0) as u32, h);
+    let fit = (h as f64 / sh as f64).min(w as f64 / sw as f64);
+    let (pw, ph) = (((sw as f64) * fit).round().max(1.0) as u32, ((sh as f64) * fit).round().max(1.0) as u32);
     let pic = if (pw, ph) == (sw, sh) { src.clone() } else { imageops::resize(src, pw, ph, FilterType::CatmullRom) };
-    imageops::overlay(&mut ground, &pic, ((w - pw.min(w)) / 2) as i64, 0);
+    imageops::overlay(&mut ground, &pic, ((w - pw) / 2) as i64, ((h - ph) / 2) as i64);
     ground
 }
 
@@ -331,6 +352,9 @@ fn fullest_frame(bytes: &[u8]) -> Option<image::RgbaImage> {
         let buffer = frame.ok()?.into_buffer();
         count += 1;
         let seen = buffer.pixels().filter(|p| p.0[3] > 16).count();
+        if seen == buffer.len() / 4 {
+            return Some(buffer);
+        }
         if best.as_ref().is_none_or(|(most, _)| seen > *most) {
             best = Some((seen, buffer));
         }
@@ -341,6 +365,33 @@ fn fullest_frame(bytes: &[u8]) -> Option<image::RgbaImage> {
 /// Where pictures are kept between runs.
 pub fn disk_dir() -> std::path::PathBuf {
     cache_dir().join("desktop-img")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoder_keeps_pixels_and_accepts_long_reader_pages() {
+        for h in [12, 17_000] {
+            let src = image::RgbaImage::from_pixel(3, h, image::Rgba([90, 110, 150, 128]));
+            let mut png = std::io::Cursor::new(Vec::new());
+            src.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            let bytes = png.into_inner();
+            assert_eq!(decode(&bytes, Picture::Page).unwrap(), src);
+            assert_eq!(decode(&bytes, Picture::Artwork).is_some(), h <= 16_384);
+        }
+        assert!(decode(&[], Picture::Page).is_none());
+    }
+
+    #[test]
+    fn banners_stay_bounded_for_unusual_dimensions() {
+        assert!(load("wide:wide:", 480).is_err());
+        for (w, h) in [(1, 16_384), (1280, 1), (270, 480)] {
+            let banner = widen(&image::RgbaImage::new(w, h), 160);
+            assert_eq!(banner.dimensions(), (160, 90));
+        }
+    }
 }
 
 /// Drop week-old pictures from the disk cache (at start, off the interface thread).

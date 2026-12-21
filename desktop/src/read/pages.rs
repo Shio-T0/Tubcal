@@ -145,34 +145,19 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
 
 fn load(url: &str) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     let path = disk_path(url);
-    let kept = std::fs::read(&path).ok();
-    let bytes = match kept {
-        Some(b) => b,
-        None => {
-            let b = fetch(url)?;
-            if !crate::local::private() {
-                if let Some(dir) = path.parent() {
-                    if std::fs::create_dir_all(dir).is_ok() {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-                        }
-                        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                        let tmp = path.with_extension(format!("part{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-                        if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-                            let _ = std::fs::remove_file(&tmp);
-                        }
-                    }
-                }
-            }
-            b
-        }
+    let (bytes, cached) = match std::fs::read(&path) {
+        Ok(b) => (b, true),
+        Err(_) => (fetch(url)?, false),
     };
-    let mut rgba = image::load_from_memory(&bytes).map_err(|_| {
-        let _ = std::fs::remove_file(&path);
+    let mut rgba = crate::images::decode(&bytes, crate::images::Picture::Page).ok_or_else(|| {
+        if cached {
+            let _ = std::fs::remove_file(&path);
+        }
         "That page isn't a picture Tubcal can show.".to_string()
-    })?.to_rgba8();
+    })?;
+    if !cached && !crate::local::private() {
+        let _ = crate::local::write_private(&path, &bytes, false);
+    }
     let (w, h) = rgba.dimensions();
     if w > MAX_W {
         let nh = ((h as f64) * (MAX_W as f64) / (w as f64)).round().max(1.0) as u32;

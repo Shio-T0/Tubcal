@@ -123,6 +123,13 @@ fn voices(e: &Value) -> Value {
             .collect(),
     )
 }
+pub(super) fn relations(m: &Value) -> impl Iterator<Item = Value> + '_ {
+    m["relations"]
+        .list("edges")
+        .iter()
+        .filter(|e| visible(&e["node"]))
+        .map(|e| json!({"relation":e["relationType"],"media":card(&e["node"])}))
+}
 pub(super) fn detail(m: &Value) -> Value {
     let mut row = card(m);
     row["characters"] = Value::Array(
@@ -144,14 +151,7 @@ pub(super) fn detail(m: &Value) -> Value {
             .cloned()
             .collect(),
     );
-    row["relations"] = Value::Array(
-        m["relations"]
-            .list("edges")
-            .iter()
-            .filter(|e| visible(&e["node"]))
-            .map(|e| json!({"relation":e["relationType"],"media":card(&e["node"])}))
-            .collect(),
-    );
+    row["relations"] = Value::Array(relations(m).collect());
     row["recommendations"] = Value::Array(
         m["recommendations"]
             .list("nodes")

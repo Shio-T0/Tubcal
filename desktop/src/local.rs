@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 /// On Windows this is %APPDATA%\Tubcal, which an uninstall leaves alone (the
 /// program itself lives in %LOCALAPPDATA%\Tubcal, which the installer owns). On a
@@ -43,10 +44,7 @@ pub fn cache_dir() -> PathBuf {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
+    std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."))
 }
 
 thread_local! {
@@ -58,24 +56,44 @@ fn path() -> PathBuf {
 }
 
 fn load() -> Value {
-    std::fs::read_to_string(path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}))
+    std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-fn save(v: &Value) {
-    let dir = state_dir();
-    let _ = std::fs::create_dir_all(&dir);
+/// Replace an app-owned state or cache file. Each writer gets an exclusive
+/// temporary file in the same directory, private from the first byte.
+pub fn write_private(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let meta = dir.symlink_metadata()?;
+        if !meta.is_dir() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if meta.permissions().mode() & 0o077 != 0 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
     }
-    let tmp = dir.join("desktop.json.tmp");
-    if std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, path());
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    if sync {
+        tmp.as_file().sync_all()?;
+    }
+    tmp.persist(path)?;
+    Ok(())
+}
+
+fn save(v: &Value) {
+    if let Ok(bytes) = serde_json::to_vec_pretty(v) {
+        let _ = write_private(&path(), &bytes, false);
     }
 }
 
@@ -129,4 +147,30 @@ pub fn mark_seen(channel_id: Option<&str>) {
         None => v = json!({ "base": now, "ch": {} }),
     }
     set("seen", v);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_state_writes_are_isolated_and_replace_complete_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("profile");
+        let file = dir.join("desktop.json");
+        write_private(&file, b"old", false).unwrap();
+        let sibling = dir.join("desktop.json.tmp");
+        std::fs::write(&sibling, b"unrelated").unwrap();
+        write_private(&file, b"new", true).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        assert_eq!(std::fs::read(sibling).unwrap(), b"unrelated");
+        assert_eq!(dir.read_dir().unwrap().count(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for path in [file, dir] {
+                assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+            }
+        }
+    }
 }

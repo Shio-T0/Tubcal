@@ -7,7 +7,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Nav, Act, Player, Social, Person, Post, Reply, Topic, Note, Choice, Preview } from "../data.slint";
+import { Nav, Act, Player, Social, Person, Post, Reply, Topic, Note, Choice, Preview, Community, TitleView } from "../data.slint";
 import { Tap, Icon, Button, ButtonKind, Rule, Loading, Trouble, Empty, Segmented, SearchBox, FocusRing, Kicker, Avatar, Pill, Dot, Grain, Scroller, Select, Chip, IconButton } from "../widgets.slint";
 import { TextLink } from "../anime.slint";
 
@@ -137,7 +137,7 @@ component Head inherits VerticalLayout {
 
 // Somewhere to write: a line until you start, then room to say more, the
 // words as they'll read once posted, and the way to send them.
-component Writing inherits Rectangle {
+export component Writing inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <string> action: "Send";
@@ -170,8 +170,10 @@ component Writing inherits Rectangle {
         padding-top: 12px;
         padding-bottom: 10px;
         spacing: 10px;
-        Rectangle {
-            height: max(root.open && root.roomy ? 70px : root.open ? 44px : 22px, input.preferred-height);
+        editor := Flickable {
+            interactive: false;
+            height: clamp(input.preferred-height, root.open && root.roomy ? 70px : root.open ? 44px : 22px, root.roomy ? 220px : 120px);
+            content-height: max(self.height, input.preferred-height);
             animate height { duration: Theme.calm; easing: ease-out; }
             if root.text.is-empty: Text {
                 x: 0;
@@ -185,9 +187,10 @@ component Writing inherits Rectangle {
             input := TextInput {
                 x: 0;
                 y: 0;
-                width: parent.width;
-                height: parent.height;
+                width: editor.width;
+                height: editor.content-height;
                 text <=> root.text;
+                read-only: root.busy;
                 single-line: false;
                 wrap: word-wrap;
                 color: Theme.ink;
@@ -195,6 +198,13 @@ component Writing inherits Rectangle {
                 selection-background-color: Theme.accent-soft;
                 selection-foreground-color: Theme.ink;
                 edited => { root.edited(self.text); }
+                cursor-position-changed(p) => {
+                    if (p.y + editor.content-y < 0px) {
+                        editor.content-y = -p.y;
+                    } else if (p.y + 24px + editor.content-y > editor.height) {
+                        editor.content-y = max(editor.height - editor.content-height, editor.height - p.y - 24px);
+                    }
+                }
                 key-pressed(e) => {
                     if (e.text == Key.Return && e.modifiers.control) {
                         root.send(self.text);
@@ -276,8 +286,8 @@ component Writing inherits Rectangle {
         if root.open: HorizontalLayout {
             spacing: 10px;
             Text {
-                text: "Ctrl+Enter sends. AniList's markup works: __bold__, _italics_, ~!a spoiler!~";
-                color: Theme.ink-4;
+                text: "Ctrl+Enter to send    ·    __bold__    _italics_    ~!spoiler!~";
+                color: Theme.ink-3;
                 font-size: Theme.t-tiny;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
@@ -570,12 +580,19 @@ component Stream inherits VerticalLayout {
 
 // A thread in the register: its title, its first lines, who answered last, and
 // how much has been said.
-component ThreadRow inherits Tap {
+export component ThreadRow inherits Tap {
     in property <Topic> t;
+    in property <bool> on-title;
     height: lay.preferred-height;
     accessible-role: button;
     accessible-label: root.t.title;
-    clicked => { Social.open-topic(root.t.id); }
+    clicked => {
+        if (root.on-title) {
+            Community.open-discussion(root.t.id);
+        } else {
+            Social.open-topic(root.t.id);
+        }
+    }
     Rectangle {
         x: -14px;
         width: parent.width + 28px;
@@ -595,7 +612,7 @@ component ThreadRow inherits Tap {
         spacing: 16px;
         VerticalLayout {
             alignment: start;
-            if root.t.cover-url != "": Rectangle {
+            if !root.on-title && root.t.cover-url != "": Rectangle {
                 width: 40px;
                 height: 56px;
                 border-radius: 4px;
@@ -608,7 +625,7 @@ component ThreadRow inherits Tap {
                     image-fit: cover;
                 }
             }
-            if root.t.cover-url == "": Ringed { p: root.t.who; size: 40px; }
+            if root.on-title || root.t.cover-url == "": Ringed { p: root.t.who; size: 40px; }
         }
         VerticalLayout {
             spacing: 6px;
@@ -633,15 +650,15 @@ component ThreadRow inherits Tap {
             }
             if root.t.snippet != "" && !root.t.spoiler: Text {
                 text: root.t.snippet;
-                color: Theme.ink-3;
+                color: root.on-title ? Theme.ink-2 : Theme.ink-3;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
                 max-lines: 2;
                 overflow: elide;
             }
             if root.t.spoiler: Text {
-                text: "Talks about an episode: its first lines stay hidden.";
-                color: Theme.ink-4;
+                text: "Preview hidden for spoilers";
+                color: Theme.ink-3;
                 font-size: Theme.t-small;
                 font-italic: true;
             }
@@ -652,8 +669,8 @@ component ThreadRow inherits Tap {
                     color: Theme.ink-3;
                     vertical-alignment: center;
                 }
-                if root.t.show-title != "": Text {
-                    text: root.t.show-title;
+                if root.on-title || root.t.show-title != "": Text {
+                    text: root.on-title ? root.t.who.name : root.t.show-title;
                     color: Theme.ink-3;
                     font-size: Theme.t-tiny;
                     vertical-alignment: center;
@@ -661,7 +678,7 @@ component ThreadRow inherits Tap {
                 }
                 Text {
                     text: root.t.last;
-                    color: Theme.ink-4;
+                    color: root.on-title ? Theme.ink-3 : Theme.ink-4;
                     font-size: Theme.t-tiny;
                     vertical-alignment: center;
                     overflow: elide;
@@ -692,13 +709,13 @@ component ThreadRow inherits Tap {
             }
             Text {
                 text: root.t.replies == "1" ? "reply" : "replies";
-                color: Theme.ink-4;
+                color: root.on-title ? Theme.ink-3 : Theme.ink-4;
                 font-size: Theme.t-tiny;
                 horizontal-alignment: right;
             }
             Text {
                 text: root.t.views + " read";
-                color: Theme.ink-4;
+                color: root.on-title ? Theme.ink-3 : Theme.ink-4;
                 font-size: Theme.t-tiny;
                 horizontal-alignment: right;
             }
@@ -1323,7 +1340,7 @@ component OpenTopic inherits VerticalLayout {
             }
         }
     }
-    if Social.topic.show-title != "": about := Tap {
+    if Social.topic.show-title != "" && (!Social.from-title || Social.topic.show-id != TitleView.id): about := Tap {
         height: 44px;
         accessible-role: button;
         accessible-label: Social.topic.show-title;
@@ -1468,7 +1485,7 @@ component ReplyRow inherits Rectangle {
                 if Social.reading == "topic" && Social.connected && !Social.topic.locked: VerticalLayout {
                     alignment: center;
                     TextLink {
-                        text: "Answer";
+                        text: "Reply";
                         tint: Theme.ink-3;
                         clicked => { Social.reply-to(root.r.id); }
                     }
@@ -1479,7 +1496,7 @@ component ReplyRow inherits Rectangle {
     }
 }
 
-component Reader inherits Rectangle {
+export component Reader inherits Rectangle {
     in property <bool> overlay;          // over the list, on a narrow window
     background: Theme.panel;
     Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
@@ -1533,7 +1550,7 @@ component Reader inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            if Social.reading == "topic" && Social.connected: VerticalLayout {
+            if Social.reading == "topic" && Social.topic.id > 0 && Social.connected: VerticalLayout {
                 alignment: center;
                 Button {
                     text: Social.topic.followed ? "Following" : "Follow the thread";
@@ -1558,6 +1575,12 @@ component Reader inherits Rectangle {
         sc := Scroller {
             vertical-stretch: 1;
             near-end => { Social.more-replies(); }
+            property <int> nudged: Nav.nudge-tick;
+            changed nudged => {
+                if (Social.from-title) {
+                    self.viewport-y = clamp(self.viewport-y - Nav.nudge, self.visible-height - self.viewport-height, 0px);
+                }
+            }
             VerticalLayout {
                 padding-left: 28px;
                 padding-right: 28px;
@@ -1589,17 +1612,29 @@ component Reader inherits Rectangle {
                         Rectangle { height: 1px; background: Theme.rule; }
                     }
                 }
-                if Social.reader-error != "": Trouble { message: Social.reader-error; }
+                if Social.reader-error != "": Trouble {
+                    message: Social.reader-error;
+                    action: Social.reading == "topic" ? "Retry" : "";
+                    act => { Social.retry-comments(); }
+                }
                 if Social.replies-loading && Social.replies.length == 0: Loading { label: "Asking AniList"; }
                 VerticalLayout {
                     spacing: 0;
                     for r in Social.replies: ReplyRow { r: r; }
                 }
                 if Social.replies-loading && Social.replies.length > 0: Loading { label: "More"; }
+                if Social.replies-more && !Social.replies-loading && Social.reader-error.is-empty: HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "More comments";
+                        kind: ButtonKind.outline;
+                        clicked => { Social.more-replies(); }
+                    }
+                }
             }
         }
         // the answer box, at the foot
-        if Social.connected && !(Social.reading == "topic" && Social.topic.locked): Rectangle {
+        if Social.connected && (Social.reading != "topic" || (Social.topic.id > 0 && !Social.topic.locked)): Rectangle {
             height: box.preferred-height;
             background: Theme.panel;
             Rectangle {
@@ -1622,7 +1657,7 @@ component Reader inherits Rectangle {
                         vertical-alignment: center;
                     }
                     TextLink {
-                        text: "Not them";
+                        text: "Cancel";
                         tint: Theme.ink-3;
                         clicked => { Social.cancel-reply-to(); }
                     }
@@ -1630,15 +1665,26 @@ component Reader inherits Rectangle {
                 }
                 Writing {
                     text <=> Social.draft;
-                    placeholder: Social.reading == "topic" ? "Add to the thread" : "Write a reply";
-                    action: "Reply";
+                    property <string> target: Social.replying-to;
+                    changed target => { if (!self.target.is-empty) { self.focus-it(); } }
+                    placeholder: Social.reading == "topic" && self.target.is-empty ? "Write a comment on AniList" : "Write a reply";
+                    action: Social.reading == "topic" && self.target.is-empty ? "Post comment" : "Reply";
                     preview: Social.draft-preview;
-                    preview-max: 180px;
+                    preview-max: min(180px, root.height * 0.18);
                     edited(t) => { Social.preview-edited("reply", t); }
                     preview-link(l) => { Social.preview-link("reply", l); }
                     busy: Social.sending;
                     send(t) => { Social.reply(t); }
                 }
+            }
+        }
+        if Social.from-title && !Social.connected && !Social.topic.locked: HorizontalLayout {
+            padding: 14px;
+            alignment: center;
+            Button {
+                text: "Link AniList to comment";
+                kind: ButtonKind.outline;
+                clicked => { Nav.go("settings:anime"); }
             }
         }
         if Social.reading == "topic" && Social.topic.locked: Text {

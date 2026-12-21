@@ -1636,7 +1636,66 @@ component FilmsPage inherits Column {
     Head {
         number: "07";
         title: "Films";
-        blurb: "Every film on Wikipedia and Wikidata. Tubcal reads them itself, with no key and no account; your lists and what you watch are kept on this computer.";
+        blurb: "Browse the movie catalogue, Wikipedia and Wikidata. Tubcal keeps your lists and what you watch on this computer.";
+    }
+    Group {
+        title: "MOVIE CATALOGUE";
+        Wide {
+            first: true;
+            label: "Movie API address or export file";
+            hint: FilmPrefs.catalogue-override
+                ? "The catalogue is set by TUBCAL_MOVIE_API_URL or TUBCAL_MOVIES_FILE."
+                : "Enter an HTTPS address, a local server address or the full path to movies.json. Leave blank for automatic discovery.";
+            if !FilmPrefs.catalogue-override: HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.catalogue;
+                    placeholder: "http://127.0.0.1:5000";
+                    accepted(t) => { FilmPrefs.save-catalogue(t); }
+                }
+                Button {
+                    text: FilmPrefs.checking-catalogue ? "Checking…" : "Save";
+                    busy: FilmPrefs.checking-catalogue;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.save-catalogue(FilmPrefs.catalogue); }
+                }
+            }
+        }
+    }
+    Group {
+        title: "STREAMS";
+        Row {
+            first: true;
+            label: "Disable P2P";
+            hint: "Stop active peer transfers, hide torrent sources and skip YTS. Direct streams, local files and Internet Archive films still work.";
+            Switch {
+                on: FilmPrefs.disable-p2p;
+                toggled(v) => { FilmPrefs.set-disable-p2p(v); }
+            }
+        }
+        Wide {
+            label: "Stremio movie add-on";
+            hint: FilmPrefs.stremio-override
+                ? "The add-on is set by TUBCAL_STREMIO_ADDON_URL."
+                : "Watch checks this add-on first. Enter a trusted manifest URL or leave blank for Public Domain Movies. Custom URLs are saved locally in plain text.";
+            if !FilmPrefs.stremio-override: HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.stremio-addon;
+                    placeholder: "https://example.org/manifest.json";
+                    secret: true;
+                    accepted(t) => { FilmPrefs.save-stremio(t); }
+                }
+                Button {
+                    text: FilmPrefs.checking-stremio ? "Checking…" : "Save";
+                    busy: FilmPrefs.checking-stremio;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.save-stremio(FilmPrefs.stremio-addon); }
+                }
+            }
+        }
     }
     Group {
         title: "YOUR LISTS";
@@ -1720,7 +1779,7 @@ component FilmsPage inherits Column {
         }
     }
     Text {
-        text: "Films, people and dates come from Wikidata (CC0) and English Wikipedia, whose words are under the Creative Commons Attribution-ShareAlike licence (CC BY-SA 4.0). Pictures come from Wikipedia and Wikimedia Commons, each under its own licence.";
+        text: "Catalogue entries and their pictures come from your movie API or export. Other films, people and dates come from Wikidata (CC0) and English Wikipedia (CC BY-SA 4.0). Pictures from Wikipedia and Wikimedia Commons each have their own licence.";
         color: Theme.ink-4;
         font-size: Theme.t-tiny;
         wrap: word-wrap;
@@ -3093,7 +3152,7 @@ component Sections inherits Rectangle {
             number: "07";
             icon: Icons.film;
             rail: root.rail;
-            state: "From Wikipedia" + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
+            state: (Films.catalogue-ready ? "Movie catalogue" : "From Wikipedia") + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
         }
         Section {
             key: "read";

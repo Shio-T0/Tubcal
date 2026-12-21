@@ -698,6 +698,15 @@ export global Anime {
     in-out property <int> focus-search;
 }
 
+// One release in a title's prequel and sequel chain.
+export struct SeasonRelease {
+    show: Show,
+    year: string,
+    date: string,
+    status: string,
+    info: string,
+}
+
 // A title's own page.
 export global TitleView {
     in property <int> id;
@@ -753,8 +762,13 @@ export global TitleView {
     in property <[Show]> related;
     in property <[Show]> recommended;
 
-    // the page's parts, as the big picture shows them
-    in-out property <string> section: "episodes";   // episodes | more | about
+    in property <[SeasonRelease]> seasons;
+    in property <bool> seasons-loading;
+    in property <string> seasons-error;
+    callback retry-seasons();
+
+    in property <string> section: "episodes";   // episodes | more | about | community | seasons
+    callback select-section(string);
     in property <string> meta;           // "2011 · TV · 13 episodes · 24 min"
     in property <string> desc;           // the story's first paragraph, plain
     in property <string> status-label;   // "Watching", for the list button
@@ -1155,6 +1169,24 @@ export struct Preview {
     showing: bool,          // and that part is shown here
 }
 
+// The title's discussions have their own list and share Social's reader.
+export global Community {
+    in property <[Topic]> discussions;
+    in property <bool> discussions-loading;
+    in property <bool> discussions-more;
+    in property <string> discussions-error;
+    in property <string> discussion-sort: "active";
+    callback sort-discussions(string);
+    callback more-discussions();
+    callback open-discussion(int);
+    in-out property <bool> composing;
+    in-out property <string> subject;
+    in-out property <string> message;
+    in property <Preview> message-preview;
+    in property <bool> posting;
+    callback post-discussion();
+}
+
 export global Social {
     in property <bool> connected: true;
     in property <string> view: "circle";      // circle | everyone | forum | inbox | people
@@ -1194,6 +1226,7 @@ export global Social {
     in property <string> people-note;
     // the reader beside the list
     in property <string> reading;             // "" | post | topic
+    in property <bool> from-title;
     in property <Post> post;
     in property <[image]> pictures;           // the open post's, all of them
     in property <[string]> picture-urls;
@@ -1212,7 +1245,7 @@ export global Social {
     callback more();
     callback refresh();
     callback post-status(string);
-    callback preview-edited(string, string);     // which box ("status" | "reply"), its words
+    callback preview-edited(string, string);     // which box ("status" | "reply" | "thread"), its words
     callback preview-link(string, string);       // which box, the link pressed in its preview
     callback open-post(int);
     callback open-topic(int);
@@ -1225,6 +1258,7 @@ export global Social {
     callback reply-to(int);
     callback cancel-reply-to();
     callback more-replies();
+    callback retry-comments();
     callback set-category(string);
     callback set-sort(string);
     callback search-forum(string);

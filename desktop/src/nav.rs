@@ -79,6 +79,11 @@ pub fn go(route: &str) {
 }
 
 pub fn back() -> bool {
+    let social = ui().global::<crate::Social>();
+    if ui().global::<Nav>().get_page() == "title" && social.get_from_title() {
+        social.invoke_close_reader();
+        return true;
+    }
     let prev = STACK.with(|s| {
         let mut s = s.borrow_mut();
         if s.len() < 2 {

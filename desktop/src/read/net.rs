@@ -37,14 +37,12 @@ pub fn user_agent() -> String {
 fn agent() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| {
-        ureq::Agent::config_builder()
+        tubcal_backend::public_https_agent(ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(60)))
             .max_redirects(5)
-            .user_agent(user_agent())
-            .build()
-            .into()
+            .user_agent(user_agent()))
     })
 }
 
@@ -227,20 +225,8 @@ fn remember(key: &str, at: i64, body: &Value) {
 pub fn put(key: &str, body: &Value) {
     let at = crate::fmt::now();
     remember(key, at, body);
-    let path = disk_path(key);
-    if let Some(dir) = path.parent() {
-        if std::fs::create_dir_all(dir).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-            }
-            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let tmp = path.with_extension(format!("tmp{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-            if std::fs::write(&tmp, serde_json::to_vec(&json!({ "at": at, "body": body })).unwrap_or_default()).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-            }
-        }
+    if let Ok(bytes) = serde_json::to_vec(&json!({ "at": at, "body": body })) {
+        let _ = crate::local::write_private(&disk_path(key), &bytes, false);
     }
 }
 

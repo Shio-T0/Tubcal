@@ -10,6 +10,12 @@ pub fn api() -> &'static Backend {
     API.get().expect("database open before rooms start")
 }
 
+pub fn set_p2p_disabled(disabled: bool) {
+    if let Some(backend) = API.get() {
+        backend.set_p2p_disabled(disabled);
+    }
+}
+
 fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("TUBCAL_DATA_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
@@ -48,6 +54,7 @@ pub fn init(private: bool) -> Result<(), String> {
         })
         .unwrap_or_default();
     let backend = Backend::open(&data_dir(), tool, private)?;
+    backend.set_p2p_disabled(crate::films::store::p2p_disabled());
     if API.set(backend).is_ok() {
         #[cfg(target_os = "linux")]
         api().start_notifications();

@@ -11,9 +11,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// A film as any list carries it.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct Film {
-    /// Its Wikidata item: 163038 for Q163038.
+    /// A Wikidata item (positive) or an IMDb title from movie_api (negative).
     pub id: i64,
     pub title: String,
     /// English Wikipedia's article on it ("" none).
@@ -397,6 +397,9 @@ pub struct Details {
     pub box_office: String,
     /// The certificate in a country: (country item, certificate).
     pub certificates: Vec<(i64, String)>,
+    /// The movie catalogue does not specify a country for its certificate.
+    pub catalogue_certificate: String,
+    pub streams: Vec<super::movie_api::Stream>,
     /// What critics' sites make of it: (site, score).
     pub scores: Vec<(String, String)>,
     pub awards: Vec<String>,
@@ -587,6 +590,8 @@ pub fn details(id: i64, e: &Value, names: &HashMap<i64, Label>) -> Details {
         archive: texts(e, "P724"),
         trailer: texts(e, "P1651").into_iter().find(|k| k.len() == 11 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or_default(),
         free: String::new(),
+        catalogue_certificate: String::new(),
+        streams: Vec::new(),
     }
 }
 

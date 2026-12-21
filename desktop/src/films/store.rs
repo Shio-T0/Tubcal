@@ -4,9 +4,8 @@
 //! your folders, and the room's choices. It names films, so it stays here:
 //! nothing of it goes to the server. It's written readable by you alone.
 //!
-//! Films are their Wikidata items. A file from before (when the room read
-//! TMDB, whose numbers mean other films) keeps its folders and choices and
-//! lets the rest go.
+//! Positive ids are Wikidata items, negative ids are IMDb titles. The old
+//! TMDB format used different numbers. Keep its folders and choices.
 //!
 //! It sits behind one lock: the folder scan and the player's places are
 //! written off the interface thread too.
@@ -77,7 +76,7 @@ pub struct Local {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Data {
-    /// "wikidata": the films below are Wikidata's items.
+    /// "wikidata": positive ids are Wikidata items, not the old TMDB numbers.
     #[serde(default)]
     pub ids: String,
     /// Film id → each time you finished it (unix seconds).
@@ -94,6 +93,8 @@ pub struct Data {
     /// Look on the Internet Archive for films free to watch.
     #[serde(default = "yes")]
     pub archive: bool,
+    #[serde(default)]
+    pub disable_p2p: bool,
     /// A film you've watched comes off your watchlist.
     #[serde(default = "yes")]
     pub off_watchlist: bool,
@@ -127,6 +128,7 @@ impl Default for Data {
             folders: Vec::new(),
             files: Vec::new(),
             archive: true,
+            disable_p2p: false,
             off_watchlist: true,
             watchlist: Vec::new(),
             favourites: Vec::new(),
@@ -158,35 +160,26 @@ fn lock() -> MutexGuard<'static, Option<Data>> {
                 f.id = 0;
                 f.unknown = false;
             }
-            save_data(&data);
+            let _ = save_data(&data);
         }
         *g = Some(data);
     }
     g
 }
 
-fn write_private(path: &PathBuf, bytes: &[u8]) {
-    let dir = state_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let tmp = path.with_extension("json.tmp");
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::remove_file(&tmp);
-        let ok = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(bytes)).is_ok();
-        if ok {
-            let _ = std::fs::rename(&tmp, path);
-        }
-    }
-    #[cfg(not(unix))]
-    if std::fs::write(&tmp, bytes).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
-    }
+fn save_data(d: &Data) -> std::io::Result<()> {
+    crate::local::write_private(&data_path(), &serde_json::to_vec_pretty(d)?, false)
 }
 
-fn save_data(d: &Data) {
-    write_private(&data_path(), &serde_json::to_vec_pretty(d).unwrap_or_default());
+pub fn p2p_disabled() -> bool {
+    read(|d| d.disable_p2p)
+}
+
+pub(super) fn set_p2p_disabled(disabled: bool) -> std::io::Result<()> {
+    let mut g = lock();
+    let data = g.as_mut().unwrap();
+    data.disable_p2p = disabled;
+    save_data(data)
 }
 
 /// Read, and perhaps change, what's kept; a change is written at once.
@@ -199,7 +192,7 @@ pub fn change<R>(f: impl FnOnce(&mut Data) -> R) -> R {
     let mut g = lock();
     let d = g.as_mut().unwrap();
     let r = f(d);
-    save_data(d);
+    let _ = save_data(d);
     r
 }
 
@@ -290,13 +283,15 @@ pub fn brief(id: i64) -> Option<Brief> {
 }
 
 pub fn remember(id: i64, b: Brief) {
-    if id <= 0 || b.title.is_empty() {
+    if id == 0 || b.title.is_empty() {
         return;
     }
     let same = read(|d| {
         d.briefs.get(&id).is_some_and(|o| {
             o.title == b.title
                 && (b.poster.is_empty() || o.poster == b.poster)
+                && (b.still.is_empty() || o.still == b.still)
+                && (b.genres.is_empty() || o.genres == b.genres)
                 && (b.runtime == 0 || o.runtime == b.runtime)
                 && (b.director.is_empty() || o.director == b.director)
                 && (b.year.is_empty() || o.year == b.year)

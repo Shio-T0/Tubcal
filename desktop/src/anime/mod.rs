@@ -234,6 +234,7 @@ fn load_home_rows() {
 pub fn account_changed() {
     refresh();
     social::account_changed();
+    title::account_changed();
 }
 
 fn refresh() {
@@ -255,6 +256,7 @@ fn refresh() {
         match nav::current().as_str() {
             "anime-week" => load_week(),
             "anime-season" => load_season(),
+            route if route.starts_with("title:") => title::refresh_section(),
             "anime" => {
                 load_seasonal();
                 load_trending();

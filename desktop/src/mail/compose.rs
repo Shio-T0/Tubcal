@@ -122,7 +122,17 @@ impl Draft {
 
 pub fn new_id() -> String {
     use base64::Engine;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(super::oauth::random(12))
+    match super::oauth::random(12) {
+        Ok(bytes) => base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes),
+        // Draft and message IDs only need uniqueness. This fallback is never
+        // used for sign-in state or a PKCE verifier.
+        Err(_) => {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            format!("{}-{n}", t.as_nanos())
+        }
+    }
 }
 
 // ── replies and forwards ────────────────────────────────────────────────────

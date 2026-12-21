@@ -107,15 +107,29 @@ pub fn copy(text: &str) {
     }
 }
 
-/// Only web addresses go to the browser (a link from a comment could be anything).
-pub fn open_web(url: &str) {
-    let ok = url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-    if !ok {
-        return;
+fn web_address(input: &str) -> Option<url::Url> {
+    if input.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        return None;
     }
-    if open::that_detached(url).is_err() {
+    let url = url::Url::parse(input).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.has_host() && url.username().is_empty() && url.password().is_none()).then_some(url)
+}
+
+/// Pass the checked, canonical web address to the OS, including for links
+/// from mail, comments and provider responses.
+pub fn open_web(url: &str) {
+    let Some(address) = web_address(url) else { return };
+    if open::that_detached(address.as_str()).is_err() {
         toast::bad("No browser answered.");
     }
+}
+
+#[test]
+fn external_links_are_web_addresses_without_credentials() {
+    for bad in ["file:///tmp/file", "data:text/plain,x", "https://name@example.org", "https://example.org/\n", "https://example.org/\u{202e}test"] {
+        assert!(web_address(bad).is_none());
+    }
+    assert_eq!(web_address("https://example.org/a b?lang=pt#x").unwrap().as_str(), "https://example.org/a%20b?lang=pt#x");
 }
 
 pub fn web_of(item: &Value) -> Option<String> {

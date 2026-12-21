@@ -1,15 +1,8 @@
-//! Films: any film on Wikipedia and Wikidata, your lists, and the films that
-//! play here: those the Internet Archive streams freely and the files in your
-//! own folders, plus trailers through the YouTube player.
+//! Films reads a movie catalogue (`movie_api`), Wikipedia and Wikidata
+//! (`wiki`, `lookup`), the Internet Archive (`ia`) and your folders (`library`).
+//! Watch history and lists are kept on this computer (`store`).
 //!
-//! Like the News room, this room doesn't go through the Tubcal server:
-//! Wikipedia and Wikidata (`wiki`, `lookup`), the Internet Archive (`ia`) and
-//! your folders (`library`) are read by the app itself, and what you've
-//! watched and your lists are kept on this computer (`store`). No key and no
-//! account. The server is asked only for what every room shares: pictures
-//! (through its guarded `/api/img`) and Saved.
-//!
-//! A film is its Wikidata item (`film:163038` is Q163038).
+//! Positive ids are Wikidata items. Catalogue titles use negative IMDb numbers.
 //!
 //! Routes: `films` (tonight), `films-calendar`, `films-years`, `films-list`
 //! (`films-list:<shelf>`), `films-search`, `film:<id>`, `film-person:<id>`,
@@ -19,6 +12,7 @@ pub mod ia;
 pub mod library;
 mod lists;
 pub mod lookup;
+mod movie_api;
 mod people;
 pub mod prefs;
 pub mod shape;
@@ -61,6 +55,8 @@ pub(crate) struct Data {
     pub archive: HashMap<i64, String>,
     // tonight
     pub features: Vec<F>,
+    pub trending: Vec<F>,
+    pub tonight_token: u64,
     pub free: Vec<F>,
     pub free_asked: bool,
     pub lately: Vec<F>,
@@ -301,6 +297,12 @@ pub(crate) fn marks_changed() {
 pub(crate) fn remember_films(films: &[F]) {
     with(|d| {
         for f in films {
+            if f.id < 0 {
+                // A catalogue page provides a complete snapshot, including
+                // corrected titles, runtimes and artwork after a refresh.
+                d.known.insert(f.id, f.clone());
+                continue;
+            }
             match d.known.get_mut(&f.id) {
                 Some(k) => {
                     for (mine, theirs) in [(&mut k.poster, &f.poster), (&mut k.still, &f.still), (&mut k.year, &f.year), (&mut k.wiki, &f.wiki), (&mut k.maker, &f.maker), (&mut k.date, &f.date)] {
@@ -438,7 +440,7 @@ pub fn refresh() {
 pub(crate) fn toggle_watchlist(id: i64, on: Option<bool>) {
     let was = listed(id);
     let now = on.unwrap_or(!was);
-    if was == now || id <= 0 {
+    if was == now || id == 0 {
         return;
     }
     let f = known_or_brief(id);
@@ -532,12 +534,40 @@ fn tonight(again: bool) {
         side();
         return;
     }
-    with(|d| d.tonight_at = fmt::now());
+    let token = with(|d| {
+        d.tonight_at = fmt::now();
+        d.tonight_token += 1;
+        d.tonight_token
+    });
     if f.get_features().row_count() == 0 {
         f.set_tonight_loading(true);
     }
     f.set_error("".into());
+    f.set_catalogue_error("".into());
     lay_tonight();
+    // Catalogue results can be shown while Wikimedia is still loading.
+    pool::bg(
+        movie_api::trending,
+        move |result| {
+            if with(|d| d.tonight_token) != token {
+                return;
+            }
+            match result {
+                Ok(mut films) => {
+                    films.truncate(14);
+                    remember_films(&films);
+                    if !films.is_empty() {
+                        lists::catalogue_ready();
+                        fl().set_tonight_loading(false);
+                        fl().set_error("".into());
+                    }
+                    with(|d| d.trending = films);
+                    lay_tonight();
+                }
+                Err(e) => fl().set_catalogue_error(e.into()),
+            }
+        },
+    );
     let country = prefs::region_item(&region());
     pool::bg(
         move || -> Result<(Vec<(F, i64)>, Vec<F>, bool), String> {
@@ -559,7 +589,10 @@ fn tonight(again: bool) {
             lately.truncate(14);
             Ok((chart, lately, here))
         },
-        |res| {
+        move |res| {
+            if with(|d| d.tonight_token) != token {
+                return;
+            }
             let f = fl();
             f.set_tonight_loading(false);
             match res {
@@ -574,7 +607,9 @@ fn tonight(again: bool) {
                     lay_tonight();
                 }
                 Err(e) => {
-                    f.set_error(e.into());
+                    if with(|d| d.trending.is_empty()) {
+                        f.set_error(e.into());
+                    }
                     lay_tonight();
                 }
             }
@@ -587,10 +622,15 @@ fn tonight(again: bool) {
 pub(crate) fn lay_tonight() {
     let f = fl();
     // tonight's film: from your watchlist when there is one (not seen yet),
-    // else what's free here, else the week's most read
+    // then the catalogue, what's free here and the week's most read
     let watchlist = lists::watchlist_films();
     let mut pool_of: Vec<F> = watchlist.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect();
     let from_list = !pool_of.is_empty();
+    let trending = with(|d| d.trending.clone());
+    f.set_trending(model(rows_of(&trending, |_| String::new())));
+    if pool_of.is_empty() {
+        pool_of = trending.iter().filter(|x| !store::watched(x.id) && (!x.poster.is_empty() || !x.still.is_empty())).cloned().collect();
+    }
     if pool_of.is_empty() {
         pool_of = with(|d| d.free.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect());
     }
@@ -599,12 +639,11 @@ pub(crate) fn lay_tonight() {
     }
     pool_of.sort_by_key(|x| day_hash(x.id));
     pool_of.truncate(5);
-    let ids: Vec<i64> = pool_of.iter().map(|x| x.id).collect();
-    let same = with(|d| d.features.iter().map(|x| x.id).collect::<Vec<_>>()) == ids && f.get_features().row_count() == ids.len();
-    with(|d| d.features = pool_of.clone());
+    let same = with(|d| d.features == pool_of) && f.get_features().row_count() == pool_of.len();
     if !same {
+        with(|d| d.features = pool_of.clone());
         f.set_features(model(rows_of(&pool_of, |_| String::new())));
-        if f.get_feature_at() as usize >= ids.len() {
+        if f.get_feature_at() as usize >= pool_of.len() {
             f.set_feature_at(0);
         }
     }
@@ -659,7 +698,7 @@ pub(crate) fn lay_tonight() {
 /// Who tonight's films star and how their articles start (a record and an
 /// intro each, kept a day).
 fn features_in_full(films: Vec<F>) {
-    let want: Vec<F> = films.into_iter().filter(|x| with(|d| !d.leads.contains_key(&x.id))).collect();
+    let want: Vec<F> = films.into_iter().filter(|x| x.id > 0 && with(|d| !d.leads.contains_key(&x.id))).collect();
     if want.is_empty() {
         return;
     }
@@ -964,7 +1003,20 @@ pub fn key(text: &str) -> bool {
 // ── Saved ───────────────────────────────────────────────────────────────────
 
 pub(crate) fn saved_id(id: i64) -> String {
+    if let Some(imdb) = movie_api::imdb(id) {
+        return format!("imdb:film:{imdb}");
+    }
     format!("wikidata:film:Q{id}")
+}
+
+pub(crate) fn film_url(f: &F) -> String {
+    if let Some(imdb) = movie_api::imdb(f.id) {
+        format!("https://www.imdb.com/title/{imdb}/")
+    } else if f.wiki.is_empty() {
+        format!("https://www.wikidata.org/wiki/Q{}", f.id)
+    } else {
+        shape::article_url(&f.wiki)
+    }
 }
 
 /// A film as Saved keeps it.
@@ -977,12 +1029,11 @@ pub(crate) fn saved_item(f: &F) -> Value {
         (false, true) => maker,
         _ => year.clone(),
     };
-    let url = if f.wiki.is_empty() { format!("https://www.wikidata.org/wiki/Q{}", f.id) } else { shape::article_url(&f.wiki) };
     json!({
         "id": saved_id(f.id),
-        "platform": "wikidata",
+        "platform": if f.id < 0 { "imdb" } else { "wikidata" },
         "title": f.title,
-        "url": url,
+        "url": film_url(f),
         "thumbnail": f.poster,
         "source": source,
         "published_at": 0,
@@ -998,6 +1049,10 @@ pub fn saved_changed(id: &str) {
 /// by its TMDB number).
 pub fn open_saved(item: &Value) -> bool {
     let extra = item.at("extra");
+    if let Some(id) = item.s("id").strip_prefix("imdb:film:").and_then(movie_api::film_id) {
+        nav::go(&format!("film:{id}"));
+        return true;
+    }
     if let Some(id) = extra.i("film_id").filter(|i| *i > 0).or_else(|| item.s("id").strip_prefix("wikidata:film:").map(shape::qid).filter(|i| *i > 0)) {
         nav::go(&format!("film:{id}"));
         return true;
@@ -1017,3 +1072,6 @@ pub fn open_saved(item: &Value) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod catalogue_test;

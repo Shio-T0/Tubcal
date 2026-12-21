@@ -80,12 +80,21 @@ pub fn play(f: &shape::Film, minutes: i64, source: Source) {
     }
 }
 
+/// Keep the chosen address in the player only. Saved and the diary need
+/// the same film identity whichever language or quality was chosen.
+pub fn play_stream(f: &shape::Film, minutes: i64, stream: tubcal_backend::MovieStream) {
+    let mut item = super::saved_item(f);
+    item["extra"]["length_seconds"] = json!(minutes * 60);
+    item["extra"]["from"] = json!("movie_api");
+    crate::player::play_movie(item, start_at(f.id), stream);
+}
+
 /// The player's progress (every few seconds, on pause, at the end).
 pub fn progress(item: &Value, pos: f64, dur: f64) {
     if crate::local::private() {
         return;
     }
-    let Some(id) = item.at("extra").i("film_id").filter(|i| *i > 0) else { return };
+    let Some(id) = item.at("extra").i("film_id").filter(|i| *i != 0) else { return };
     if dur <= 0.0 {
         return;
     }

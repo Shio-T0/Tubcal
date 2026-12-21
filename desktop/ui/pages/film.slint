@@ -9,7 +9,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Choice, Nav, Stat } from "../data.slint";
-import { Tap, Icon, IconButton, Button, ButtonKind, CircleButton, Card, Rule, Loading, Trouble, Empty, Segmented, FocusRing, Kicker, Pill, Figures, Tabs, Ghost, Avatar } from "../widgets.slint";
+import { Tap, Scroller, Icon, IconButton, Button, ButtonKind, CircleButton, Card, Rule, Loading, Trouble, Empty, Segmented, FocusRing, Kicker, Pill, Figures, Tabs, Ghost, Avatar, MoreLink } from "../widgets.slint";
 import { Measure, Page, WidePage } from "../room.slint";
 import { Film, FilmSource, CreditLine, FilmFact, WorkYear, Films, FilmView, FilmPersonView, SetView } from "../films/data.slint";
 import { Frame, Caption, Mark, Reel, Sleeve, SleeveGrid, StillGrid, StillCard, FilmLine, Programme, Stars, FaceGrid, GhostSleeves } from "../films/parts.slint";
@@ -164,10 +164,152 @@ component SourceLine inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Button {
-                text: root.s.kind == "trailer" ? "Watch" : "Play";
+                text: root.s.kind == "trailer" ? "Watch trailer" : "Play";
                 icon: Icons.play-fill;
                 kind: root.best ? ButtonKind.primary : ButtonKind.soft;
                 clicked => { FilmView.play(root.s.key); }
+            }
+        }
+    }
+}
+
+// The main action starts a Stremio result. The chevron is always manual.
+// Closing the popup or leaving this film cancels a pending one-click start.
+component WatchButton inherits Rectangle {
+    in property <bool> align-right;
+    property <int> watch-id;
+    property <bool> idle: !FilmView.sources-loading && !FilmView.loading;
+    property <bool> ready: root.watch-id != 0 && root.watch-id == FilmView.id && menu.is-open
+        && root.idle && !FilmView.stremio-key.is-empty;
+    changed ready => {
+        if (root.ready) {
+            root.watch-id = 0;
+            menu.close();
+            FilmView.play(FilmView.stremio-key);
+        }
+    }
+    height: 46px;
+    border-radius: 23px;
+    background: main.down || arrow.down ? Theme.paper-2 : main.hovered || arrow.hovered ? Theme.paper.mix(Theme.paper-2, 50%) : Theme.paper;
+    animate background { duration: Theme.quick; }
+    HorizontalLayout {
+        main := Tap {
+            horizontal-stretch: 1;
+            accessible-role: button;
+            accessible-label: "Watch";
+            active: root.idle;
+            clicked => {
+                if (!FilmView.stremio-key.is-empty) {
+                    FilmView.play(FilmView.stremio-key);
+                    return;
+                }
+                root.watch-id = FilmView.id;
+                FilmView.find-streams();
+                menu.show();
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { source: Icons.play-fill; size: 16px; tint: Theme.paper-ink; } }
+                Text { text: "Watch"; color: Theme.paper-ink; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            }
+            FocusRing { shown: main.has-focus; radius: 23px; }
+        }
+        VerticalLayout { alignment: center; Rectangle { width: 1px; height: 22px; background: Theme.paper-ink.transparentize(75%); } }
+        arrow := Tap {
+            width: 46px;
+            accessible-role: combobox;
+            accessible-label: "Choose stream quality";
+            active: root.idle;
+            clicked => {
+                root.watch-id = 0;
+                if (FilmView.stream-choices.length == 0) { FilmView.find-streams(); }
+                menu.show();
+            }
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: menu.is-open ? Icons.chevron-up : Icons.chevron-down;
+                size: 16px;
+                tint: Theme.paper-ink;
+            }
+            FocusRing { shown: arrow.has-focus; radius: 23px; }
+        }
+    }
+    menu := PopupWindow {
+        x: root.align-right ? root.width - self.width : 0;
+        y: root.height + 5px;
+        width: 332px;
+        height: 312px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.rule;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #0000004d;
+            drop-shadow-offset-y: 6px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    height: 28px;
+                    Kicker { text: FilmView.sources-loading && root.watch-id != 0 ? "WATCH" : "STREAM QUALITY"; }
+                    if !FilmView.sources-loading && (!FilmView.stream-notice.is-empty || FilmView.stream-choices.length == 0): MoreLink {
+                        text: "Film settings";
+                        clicked => { menu.close(); Films.setup(); }
+                    }
+                }
+                if FilmView.sources-loading: VerticalLayout {
+                    alignment: center;
+                    Loading { label: root.watch-id != 0 ? "Checking Stremio…" : "Checking available qualities"; }
+                }
+                if !FilmView.sources-loading && FilmView.stream-choices.length == 0: VerticalLayout {
+                    alignment: center;
+                    padding: 12px;
+                    spacing: 12px;
+                    Text { text: FilmView.not-here; color: Theme.ink-2; wrap: word-wrap; }
+                    Button { text: "Try again"; kind: ButtonKind.soft; clicked => { FilmView.find-streams(); } }
+                }
+                if !FilmView.sources-loading && !FilmView.stream-notice.is-empty: Text {
+                    text: FilmView.stream-notice;
+                    font-size: Theme.t-small;
+                    color: Theme.ink-2;
+                    wrap: word-wrap;
+                }
+                if !FilmView.sources-loading && FilmView.stream-choices.length > 0: Scroller {
+                    clip: true;
+                    vertical-stretch: 1;
+                    for choice in FilmView.stream-choices: row := Tap {
+                        height: 56px;
+                        accessible-role: button;
+                        accessible-label: choice.label + " " + choice.note;
+                        clicked => { menu.close(); FilmView.play(choice.key); }
+                        Rectangle { border-radius: Theme.radius; background: row.hovered ? Theme.hover : transparent; }
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 14px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                horizontal-stretch: 1;
+                                Text { text: choice.label; font-weight: 600; color: Theme.ink; overflow: elide; }
+                                Text { text: choice.note; font-size: Theme.t-tiny; color: Theme.ink-3; overflow: elide; }
+                            }
+                            VerticalLayout { alignment: center; Icon { source: Icons.play-fill; size: 14px; tint: Theme.ink-2; } }
+                        }
+                        FocusRing { shown: row.has-focus; }
+                    }
+                }
+                if FilmView.has-p2p && !FilmView.sources-loading: Text {
+                    text: "P2P shares your IP with peers. Only stream films you have permission to watch.";
+                    font-size: Theme.t-tiny;
+                    color: Theme.ink-2;
+                    wrap: word-wrap;
+                }
             }
         }
     }
@@ -182,7 +324,7 @@ component Ticket inherits Card {
         padding: 22px;
         spacing: 14px;
         // play
-        if !FilmView.best.is-empty: pb := Tap {
+        if !FilmView.best.is-empty && !FilmView.best.starts-with("stream:"): pb := Tap {
             height: 48px;
             clicked => { FilmView.play(""); }
             Rectangle {
@@ -198,22 +340,22 @@ component Ticket inherits Card {
             }
             FocusRing { shown: pb.has-focus; radius: 24px; }
         }
-        if FilmView.best.is-empty && FilmView.sources-loading: HorizontalLayout {
-            height: 48px;
-            alignment: center;
-            Text { text: "Looking for a way to play it…"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        if FilmView.show-watch && (FilmView.best.is-empty || FilmView.best.starts-with("stream:")): WatchButton {
+            align-right: true;
         }
-        if FilmView.best.is-empty && !FilmView.sources-loading: VerticalLayout {
-            spacing: 4px;
-            Caption { text: "NOT FREE TO WATCH HERE"; }
-            Text {
-                text: "Where it might be streaming near you: see Watch.";
-                color: Theme.ink-2;
-                font-size: Theme.t-small;
-                wrap: word-wrap;
-            }
+        if FilmView.show-watch && (FilmView.best.is-empty || FilmView.best.starts-with("stream:")): Text {
+            text: FilmView.watch-hint;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
         }
-        if !FilmView.play-note.is-empty: Text {
+        if !FilmView.show-watch && FilmView.best.is-empty: Text {
+            text: FilmView.sources-loading ? "Checking film sources…" : "See Watch for streaming options near you.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+        if !FilmView.play-note.is-empty && !FilmView.best.starts-with("stream:"): Text {
             text: FilmView.play-note;
             color: Theme.ink-3;
             font-size: Theme.t-small;
@@ -322,13 +464,28 @@ component WatchPart inherits VerticalLayout {
     spacing: Theme.s6;
     VerticalLayout {
         Programme { title: "Here"; blurb: "Ways to watch it in Tubcal."; }
-        if FilmView.sources-loading: Loading { label: "Asking the Internet Archive and your folders"; }
-        if !FilmView.sources-loading && FilmView.sources.length == 0: Text {
-            text: FilmView.not-here;
-            color: Theme.ink-3;
-            wrap: word-wrap;
+        if FilmView.show-watch: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.s4;
+            padding-bottom: Theme.s3;
+            WatchButton { width: 188px; }
+            Text {
+                text: FilmView.watch-hint;
+                font-size: Theme.t-small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
         }
-        for s[i] in FilmView.sources: SourceLine { s: s; first: i == 0; best: s.key == FilmView.best; }
+        if !FilmView.sources-loading && FilmView.best.is-empty && !FilmView.has-p2p: HorizontalLayout {
+            spacing: Theme.s3;
+            padding-bottom: Theme.s3;
+            Text { text: FilmView.not-here; color: Theme.ink-3; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+            Button { text: "Film settings"; kind: ButtonKind.soft; clicked => { Films.setup(); } }
+        }
+        for s[i] in FilmView.sources: VerticalLayout {
+            if s.kind != "stream" && s.kind != "p2p": SourceLine { s: s; first: i == 0; best: s.key == FilmView.best; }
+        }
     }
     if !FilmView.elsewhere.is-empty: VerticalLayout {
         Programme { title: "Elsewhere"; blurb: "JustWatch lists the services that stream, rent or sell it where you are."; }
@@ -493,9 +650,9 @@ component PicturesPart inherits VerticalLayout {
             }
         }
     }
-    if FilmView.stills.length == 0 && FilmView.posters.length == 0: Text { text: "Its Wikipedia article has no pictures."; color: Theme.ink-3; }
+    if FilmView.stills.length == 0 && FilmView.posters.length == 0: Text { text: "No pictures available."; color: Theme.ink-3; }
     if FilmView.stills.length > 0 || FilmView.posters.length > 0: Text {
-        text: "From its Wikipedia article. Each picture's licence is on its own page there.";
+        text: FilmView.id < 0 ? FilmView.source-note : "From its Wikipedia article. Each picture's licence is on its own page there.";
         color: Theme.ink-4;
         font-size: Theme.t-tiny;
     }
@@ -509,7 +666,7 @@ export component FilmPage inherits WidePage {
         Rectangle { height: root.top; }
         if FilmView.loading && FilmView.film.title.is-empty: VerticalLayout {
             Screen { gutter: root.gutter; }
-            Loading { label: "Reading Wikipedia"; }
+            Loading { label: FilmView.id < 0 ? "Reading the movie catalogue" : "Reading Wikipedia"; }
         }
         if !FilmView.error.is-empty: HorizontalLayout {
             padding-left: root.gutter;
@@ -560,7 +717,7 @@ export component FilmPage inherits WidePage {
                         wrap: word-wrap;
                     }
                     Text {
-                        text: FilmView.overview.is-empty ? (FilmView.loading ? "" : "English Wikipedia has no article on it yet.") : FilmView.overview;
+                        text: FilmView.overview.is-empty ? (FilmView.loading ? "" : "No synopsis available.") : FilmView.overview;
                         color: Theme.ink-2;
                         font-size: Theme.t-lead;
                         wrap: word-wrap;
@@ -574,7 +731,11 @@ export component FilmPage inherits WidePage {
                 spacing: 0;
                 HorizontalLayout {
                     Tabs {
-                        options: [
+                        options: FilmView.id < 0 ? [
+                            { key: "watch", label: "Watch" },
+                            { key: "details", label: "Details" },
+                            { key: "pictures", label: "Pictures" },
+                        ] : [
                             { key: "watch", label: "Watch" },
                             { key: "story", label: "Story" },
                             { key: "credits", label: "Credits" },

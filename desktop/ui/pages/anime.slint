@@ -13,6 +13,7 @@ import { CharacterPage, PersonPage } from "people.slint";
 import { StudioPage } from "studio.slint";
 import { ProfilePage } from "profile.slint";
 import { SocialPage } from "social.slint";
+import { CommunityPart, SeasonsPart, DiscussionSheet } from "title.slint";
 import { Cover, Tape, PosterGrid, EpisodeRow, ShowLine, CastCard, PosterRail, WideRail, TopTenRail, Bar, PageHead, Heading, TextLink, HeartButton, GenrePicker, FilterLine } from "../anime.slint";
 
 // ── the bar across the top ──────────────────────────────────────────────────
@@ -1642,10 +1643,13 @@ component AboutPart inherits HorizontalLayout {
 }
 
 component TitlePage inherits WidePage {
+    scroll-keys: !Social.from-title;
     property <[Choice]> parts: [
         { key: "episodes", label: "Episodes", note: TitleView.show.left > 0 && TitleView.on-list ? TitleView.show.left + " new" : "" },
         { key: "more", label: "More like this" },
         { key: "about", label: "Details" },
+        { key: "community", label: "Community" },
+        { key: "seasons", label: "Seasons" },
     ];
     if TitleView.show.title.is-empty: Rectangle {
         height: clamp(root.width * 0.4, 460px, 600px);
@@ -1675,7 +1679,7 @@ component TitlePage inherits WidePage {
                 Tabs {
                     options: root.parts;
                     current: TitleView.section;
-                    picked(k) => { TitleView.section = k; }
+                    picked(k) => { TitleView.select-section(k); }
                 }
             }
             Rule { }
@@ -1683,6 +1687,8 @@ component TitlePage inherits WidePage {
         if !TitleView.show.title.is-empty && TitleView.section == "episodes": EpisodesPart { }
         if !TitleView.show.title.is-empty && TitleView.section == "more": MorePart { }
         if !TitleView.show.title.is-empty && TitleView.section == "about": AboutPart { wide: root.width >= 1100px; }
+        if !TitleView.show.title.is-empty && TitleView.section == "community": CommunityPart { }
+        if !TitleView.show.title.is-empty && TitleView.section == "seasons": SeasonsPart { }
     }
 }
 
@@ -1730,4 +1736,5 @@ export component AnimeRoom inherits Rectangle {
         gutter: root.gutter;
         solid: root.over-picture ? clamp(-Nav.scroll-y / 220px, 0, 1) : 1;
     }
+    if Nav.page == "title" && TitleView.section == "community" && Social.from-title: DiscussionSheet { }
 }

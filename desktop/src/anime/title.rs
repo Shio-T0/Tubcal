@@ -12,6 +12,9 @@ use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod community;
+mod seasons;
+
 const PAGE: i64 = 50;
 
 #[derive(Default)]
@@ -21,6 +24,9 @@ struct T {
     page: i64, // the first episode of the page shown; 0 = the page you're on
     spoilers: bool,
     episodes_error: String,
+    epoch: u64,
+    series: seasons::Series,
+    discussions: community::Discussions,
 }
 
 thread_local! {
@@ -37,6 +43,12 @@ fn here() -> i64 {
 
 pub fn init() {
     let t = tv();
+    t.on_select_section(|section| {
+        tv().set_section(section);
+        show_section();
+    });
+    t.on_retry_seasons(seasons::show);
+    community::init();
     t.on_toggle_save(|| {
         let id = here();
         let Some(m) = super::media(id) else { return };
@@ -78,18 +90,50 @@ pub fn init() {
     });
 }
 
+fn show_section() {
+    match tv().get_section().as_str() {
+        "community" => community::show(),
+        "seasons" => seasons::show(),
+        _ => {}
+    }
+}
+
+pub(super) fn refresh_section() {
+    match tv().get_section().as_str() {
+        "community" => community::first_page(),
+        "seasons" if !tv().get_seasons_loading() => {
+            S.with(|s| s.borrow_mut().series = seasons::Series::default());
+            seasons::show();
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn account_changed() {
+    S.with(|s| {
+        let mut s = s.borrow_mut();
+        s.epoch += 1;
+        s.series = seasons::Series::default();
+    });
+    tv().set_seasons_loading(false);
+    community::reset();
+    tv().set_signed_in(false);
+}
+
 /// Open a title's page.
 pub fn open(id: i64, again: bool) {
     let same = here() == id;
     if !same {
         S.with(|s| {
             let mut s = s.borrow_mut();
-            s.id = id;
-            s.page = 0;
-            s.spoilers = false;
-            s.episodes_error.clear();
+            *s = T { id, epoch: s.epoch + 1, token: s.token, ..T::default() };
         });
+        community::reset();
         let t = tv();
+        t.set_seasons(ModelRc::default());
+        t.set_seasons_loading(false);
+        t.set_seasons_error("".into());
+        t.set_loading(false);
         t.set_id(id as i32);
         t.set_error("".into());
         t.set_banner(Image::default());
@@ -123,6 +167,7 @@ pub fn open(id: i64, again: bool) {
     } else {
         super::ask_episodes(id);
     }
+    show_section();
 }
 
 fn load(id: i64) {
@@ -564,6 +609,9 @@ pub fn list_changed() {
         tv().set_show(super::show_for(&m, false));
         fill_record(&m);
         build_episodes();
+        if tv().get_section() == "seasons" && tv().get_seasons_error().is_empty() {
+            seasons::show();
+        }
     }
 }
 

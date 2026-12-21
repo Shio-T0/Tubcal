@@ -6,7 +6,15 @@ use cache::Cache;
 mod db;
 mod episodes;
 mod media;
+mod movie;
+pub use movie::{MoviePlayback, MovieStream, MovieSubtitle};
 mod net;
+pub use net::{public as public_ip, public_https_agent, video_api as public_video_api};
+/// Preflight validation for artwork. The HTTP client also checks DNS results
+/// and each redirect before connecting.
+pub fn public_media_url(address: &str) -> Option<url::Url> {
+    net::validate(address).ok()
+}
 mod oauth;
 pub use oauth::redirect_uri;
 mod youtube;
@@ -95,6 +103,7 @@ struct State {
     youtube_login: youtube::Login,
     youtube_fallback: Mutex<Option<Arc<youtube::Sources>>>,
     media: media::Relay,
+    movie_peers: Mutex<tokio_util::sync::CancellationToken>,
     oauth: oauth::Login,
     ytdlp: PathBuf,
     video_locks: Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>,
@@ -114,6 +123,7 @@ impl Backend {
             youtube_login: youtube::Login::open(dir),
             youtube_fallback: Mutex::default(),
             media: Default::default(),
+            movie_peers: Default::default(),
             video_locks: Default::default(),
             oauth: Default::default(),
             ytdlp,

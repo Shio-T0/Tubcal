@@ -2166,13 +2166,23 @@ fn files_dir() -> std::path::PathBuf {
 
 /// Files that run code when opened: saved, never opened from here.
 fn runs_code(name: &str) -> bool {
-    let low = name.to_ascii_lowercase();
+    let low = name.trim_end_matches(|c: char| c == '.' || c.is_whitespace()).to_ascii_lowercase();
     [
         ".exe", ".bat", ".cmd", ".com", ".msi", ".scr", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".hta", ".lnk", ".jar", ".sh", ".desktop", ".appimage", ".run", ".py", ".pl", ".reg", ".iso",
         ".dmg", ".app", ".deb", ".rpm", ".docm", ".xlsm", ".pptm", ".svg", ".html", ".htm", ".xhtml",
+        ".command", ".scpt", ".pkg", ".url", ".website", ".webloc", ".shortcut", ".application", ".gadget", ".cpl", ".msc", ".msix", ".msp",
+        ".vbe", ".ws", ".wsh", ".sct", ".psm1", ".psd1", ".bash", ".zsh", ".fish", ".svgz", ".mht", ".mhtml",
     ]
     .iter()
     .any(|e| low.ends_with(e))
+}
+
+#[test]
+fn executable_mail_attachments_are_save_only() {
+    for name in ["notes.Cmd. ", "invoice.pdf.url", "shortcut.desktop", "setup.command", "image.svgz"] {
+        assert!(runs_code(&parse::safe_name(name)));
+    }
+    assert!(!runs_code(&parse::safe_name("résumé.pdf")));
 }
 
 fn file(id: i64, part: usize, save: bool) {

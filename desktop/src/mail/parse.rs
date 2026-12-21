@@ -332,9 +332,26 @@ fn default_name(mime: &str) -> String {
 /// to start.
 pub fn safe_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let cleaned: String = base.chars().filter(|c| !c.is_control()).map(|c| if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
-    let cleaned = cleaned.trim().trim_start_matches('.').trim().to_string();
-    if cleaned.is_empty() { "attachment".into() } else { cleaned.chars().take(180).collect() }
+    let cleaned: String = base.chars()
+        .filter(|c| !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
+    let name = cleaned.trim_matches(|c: char| c.is_whitespace() || c == '.');
+    if name.is_empty() {
+        return "attachment".into();
+    }
+    // Keep the extension visible and intact for the save-only check, even
+    // when the original has a very long or multibyte filename.
+    let suffix = name.rfind('.').map(|i| &name[i..]).unwrap_or("");
+    if suffix.len() > 180 {
+        return "attachment".into();
+    }
+    let stem = &name[..name.len() - suffix.len()];
+    let short = &stem[..stem.floor_char_boundary(180 - suffix.len())];
+    let first = short.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let reserved = matches!(first.as_str(), "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$")
+        || first.strip_prefix("COM").or_else(|| first.strip_prefix("LPT")).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    format!("{}{suffix}", if reserved || short.is_empty() { "attachment" } else { short })
 }
 
 /// The bytes of one part (an attachment, an inline picture).
@@ -609,6 +626,16 @@ pub fn search_text(l: &Letter) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attachment_names_preserve_the_real_extension() {
+        assert_eq!(safe_name("../NUL.txt"), "attachment.txt");
+        assert_eq!(safe_name("a/.. .."), "attachment");
+        assert_eq!(safe_name("réunion.pdf"), "réunion.pdf");
+        assert_eq!(safe_name("a\u{202e}b.CMD. "), "ab.CMD");
+        let long = safe_name(&format!("{}.exe", "雨".repeat(200)));
+        assert!(long.len() <= 180 && long.ends_with(".exe"));
+    }
 
     #[test]
     fn short_names() {
