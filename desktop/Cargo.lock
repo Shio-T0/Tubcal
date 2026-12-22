@@ -7137,7 +7137,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tubcal-backend"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7155,7 +7155,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-core"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -7182,7 +7182,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-desktop"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -7191,7 +7191,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-mpv"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "glow",
  "libc",
@@ -7200,7 +7200,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_anilist"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7216,7 +7216,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_anime"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7232,7 +7232,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_films"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "chrono",
  "rfd",
@@ -7248,7 +7248,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_mail"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -7277,7 +7277,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_news"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "chrono",
  "dom_query",
@@ -7295,7 +7295,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_p2p"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "fs4",
@@ -7312,7 +7312,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_player"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "rfd",
  "serde_json",
@@ -7325,7 +7325,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_podcasts"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7349,7 +7349,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_read"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "chrono",
  "dom_query",
@@ -7366,7 +7366,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_videos"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "anyhow",
  "chrono",
