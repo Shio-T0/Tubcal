@@ -23,12 +23,17 @@ import { MailRoom, SourceSheet } from "pages/mail.slint";
 import { ComposeSheet } from "pages/compose.slint";
 import { Mail, Compose } from "mail/data.slint";
 import { BoxIcon } from "mail/parts.slint";
+import { PodcastsRoom } from "pages/podcasts.slint";
+import { ListeningView, PodStrip } from "pages/listening.slint";
+import { Podcasts, Sound } from "podcasts/data.slint";
+import { Art } from "podcasts/parts.slint";
 
 export { Theme, ThemeChoice }
 export * from "data.slint";
 export { Film, FilmDay, FilmYear, FilmPerson, CreditLine, FilmFact, FilmSource, DiaryLine, DiaryMonth, FilmBar, WorkLine, WorkYear, FolderFile, Films, FilmView, FilmPersonView, SetView, FilmPrefs } from "films/data.slint";
 export { ReadBook, ReadChapter, ReadPage, ReadBlock, ReadShelf, ReadSource, Read, ReadPrefs } from "read/data.slint";
 export { MailBox, MailRow, MailFile, MailLetter, Recipient, Suggestion, MailAccountRow, Mail, Compose, MailPrefs } from "mail/data.slint";
+export { PodEpisode, PodShow, PodFound, PodFoundEpisode, PodMark, PodChapter, PodLine, Sea, Sound, Podcasts, PodPrefs } from "podcasts/data.slint";
 
 export global Side {
     in property <[Channel]> channels;
@@ -169,6 +174,13 @@ component Sidebar inherits Rectangle {
             clicked => { Nav.go("read"); }
         }
         Place {
+            text: "Podcasts";
+            icon: Icons.waves;
+            on: Nav.section == "podcasts";
+            note: Podcasts.fresh-count > 0 ? "\{Podcasts.fresh-count}" : "";
+            clicked => { Nav.go("podcasts"); }
+        }
+        Place {
             text: "News";
             icon: Icons.newspaper;
             on: Nav.section == "news";
@@ -189,7 +201,7 @@ component Sidebar inherits Rectangle {
             clicked => { Nav.go("saved"); }
         }
         // your channels, for a quick jump
-        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.channels.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Nav.section != "podcasts" && Side.channels.length > 0: VerticalLayout {
             padding-top: 22px;
             spacing: 2px;
             vertical-stretch: 1;
@@ -501,6 +513,72 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
+        // your shows, while you're listening
+        if Nav.section == "podcasts" && Podcasts.shows.length > 0: VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead {
+                text: "SHOWS";
+                count: Podcasts.shows.length;
+                IconButton {
+                    icon: Icons.plus;
+                    label: "Find a show";
+                    size: 24px;
+                    icon-size: 14px;
+                    tint: Theme.ink-3;
+                    clicked => { Nav.go("podcasts-find"); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    VerticalLayout {
+                        alignment: start;
+                        for s in Podcasts.shows: sl := Tap {
+                            height: 40px;
+                            clicked => { Podcasts.open-show(s.id); }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                background: Nav.page == "podcast" && Podcasts.show.id == s.id ? Theme.panel : sl.hovered ? Theme.hover : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 11px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Art { width: 26px; height: 26px; radius: 4px; picture: s.picture; name: s.title; }
+                                }
+                                Text {
+                                    text: s.title;
+                                    color: sl.hovered || s.fresh > 0 ? Theme.ink : Theme.ink-2;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if s.trouble: VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.gold; }
+                                }
+                                if s.fresh > 0: VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: s.fresh; tint: Theme.shu; fill: Theme.shu-soft; }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: 28px;
+                    background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+                }
+            }
+        }
         // the boxes and your folders, in the mail
         if Nav.section == "mail": VerticalLayout {
             padding-top: 22px;
@@ -616,9 +694,9 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
-        if (Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0) || (Nav.section == "news" && News.feeds.length == 0) || (Nav.section == "films" && Films.side.length == 0) || (Nav.section == "read" && Read.side.length == 0): Rectangle { vertical-stretch: 1; }
+        if (Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Nav.section != "podcasts" && Side.channels.length == 0) || (Nav.section == "anime" && Anime.side.length == 0) || (Nav.section == "news" && News.feeds.length == 0) || (Nav.section == "films" && Films.side.length == 0) || (Nav.section == "read" && Read.side.length == 0) || (Nav.section == "podcasts" && Podcasts.shows.length == 0): Rectangle { vertical-stretch: 1; }
         // a week of watching
-        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Side.week.length > 0: VerticalLayout {
+        if Nav.section != "anime" && Nav.section != "news" && Nav.section != "films" && Nav.section != "read" && Nav.section != "mail" && Nav.section != "podcasts" && Side.week.length > 0: VerticalLayout {
             padding-top: 12px;
             padding-bottom: 12px;
             padding-left: 12px;
@@ -724,6 +802,9 @@ export component AppWindow inherits Window {
     callback key(string, bool, bool, bool) -> bool;
     public function take-keys() { keys.focus(); }
 
+    // a player along the bottom: a video, else a podcast
+    property <bool> strip: (Player.active && !Player.expanded) || (Sound.active && !Player.active && Nav.page != "listening");
+
     keys := FocusScope {
         key-pressed(e) => {
             if (root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt)) {
@@ -737,13 +818,13 @@ export component AppWindow inherits Window {
                 x: 0;
                 y: 0;
                 width: 252px;
-                height: parent.height - (Player.active && !Player.expanded ? 76px : 0px);
+                height: parent.height - (root.strip ? 76px : 0px);
             }
             Rectangle {
                 x: 252px;
                 y: 0;
                 width: parent.width - 252px;
-                height: parent.height - (Player.active && !Player.expanded ? 76px : 0px);
+                height: parent.height - (root.strip ? 76px : 0px);
                 // the paper's grain, on the bare page only: cards and pictures sit on it
                 Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
                 if Nav.page == "today" || Nav.page == "latest" || Nav.page == "live" || Nav.page == "history" || Nav.page == "search": VideosRoom { }
@@ -758,6 +839,7 @@ export component AppWindow inherits Window {
                 if Nav.section == "read" && Nav.page != "book" && Nav.page != "reading": ReadRoom { }
                 if Nav.page == "book": BookPage { }
                 if Nav.section == "mail": MailRoom { }
+                if Nav.section == "podcasts" && Nav.page != "listening": PodcastsRoom { width: parent.width; height: parent.height; }
                 if Mail.source != "": SourceSheet { }
                 if Compose.open: ComposeSheet { }
             }
@@ -765,9 +847,21 @@ export component AppWindow inherits Window {
                 y: parent.height - self.height;
                 width: parent.width;
             }
+            if Sound.active && !Player.active && Nav.page != "listening": PodStrip {
+                x: 0;
+                y: parent.height - self.height;
+                width: parent.width;
+            }
             if AddChannel.open: AddChannelSheet { }
             // a chapter fills the window
             if Nav.page == "reading": ReaderView {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+            // an episode does too
+            if Nav.page == "listening": ListeningView {
                 x: 0;
                 y: 0;
                 width: parent.width;
@@ -781,7 +875,7 @@ export component AppWindow inherits Window {
         }
         if AppState.toast-shown: Toast {
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - (Player.active && !Player.expanded ? 96px : 28px);
+            y: parent.height - self.height - (root.strip ? 96px : 28px);
             text: AppState.toast;
             action: AppState.toast-action;
             bad: AppState.toast-bad;

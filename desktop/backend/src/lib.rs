@@ -17,6 +17,7 @@ pub fn public_media_url(address: &str) -> Option<url::Url> {
 }
 mod oauth;
 pub use oauth::redirect_uri;
+pub mod podcasts;
 mod youtube;
 
 use anyhow::{Result, bail, ensure};

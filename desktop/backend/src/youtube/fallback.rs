@@ -5,7 +5,8 @@ use url::Url;
 
 const INVIDIOUS: &str = "https://yt.chocolatemoo53.com";
 const PIPED: &str = "https://pipedapi.kavin.rocks";
-const BUDGET: Duration = Duration::from_millis(3500);
+const BUDGET: Duration = Duration::from_secs(5);
+const INVIDIOUS_TIMEOUT: Duration = Duration::from_millis(3500);
 
 pub(crate) struct Sources {
     custom: Option<Url>,
@@ -59,10 +60,20 @@ impl Backend {
             return false;
         };
         let current = || self.sources().is_some_and(|s| Arc::ptr_eq(&s, &sources));
-        let result = sources.find(id, meta.b("unrestricted"), |url, timeout| {
+        let fetch = |url: &str, timeout| {
             ensure!(current(), "Video sources changed.");
             (sources.fetch)(url, timeout)
-        });
+        };
+        let result = if meta.b("can_try_piped") {
+            sources.piped(
+                id,
+                meta.b("unrestricted"),
+                BUDGET - INVIDIOUS_TIMEOUT,
+                fetch,
+            )
+        } else {
+            sources.find(id, meta.b("unrestricted"), fetch)
+        };
         let Some((name, video)) = result else {
             return false;
         };
@@ -82,6 +93,7 @@ impl Backend {
         }
         meta["streams"] = Value::Array(streams);
         meta["stream_source"] = json!(name);
+        meta["can_try_piped"] = json!(name == "Invidious" && sources.custom.is_none());
         meta.as_object_mut().unwrap().remove("stream_error");
         true
     }
@@ -106,7 +118,7 @@ impl Sources {
         let first = if self.custom.is_some() {
             BUDGET
         } else {
-            BUDGET / 2
+            INVIDIOUS_TIMEOUT
         };
         let start = Instant::now();
         let url = format!("{origin}/api/v1/videos/{id}?local=true");
@@ -120,11 +132,21 @@ impl Sources {
                 return Some(("Invidious", video));
             }
         }
-        if self.custom.is_some() {
+        let remaining = BUDGET.checked_sub(start.elapsed())?;
+        self.piped(id, unrestricted, remaining, fetch)
+    }
+
+    fn piped(
+        &self,
+        id: &str,
+        unrestricted: bool,
+        timeout: Duration,
+        mut fetch: impl FnMut(&str, Duration) -> Result<Value>,
+    ) -> Option<(&'static str, Value)> {
+        if self.custom.is_some() || !video_id(id) {
             return None;
         }
-        let remaining = BUDGET.checked_sub(start.elapsed())?;
-        let data = fetch(&format!("{PIPED}/streams/{id}"), remaining).ok()?;
+        let data = fetch(&format!("{PIPED}/streams/{id}"), timeout).ok()?;
         // Piped does not always return an age rating. In that case only
         // proceed when YouTube itself reported an unrestricted video.
         if !unrestricted && data.i("ageLimit") != Some(0) {
@@ -296,12 +318,96 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_only_video_retains_alternate_encodings_per_track() {
+        let dir = crate::tests::Temp::new();
+        let app = dir.open();
+        configure(&app, |_, _| {
+            let mut video = invidious();
+            video["formatStreams"] = json!([]);
+            video["adaptiveFormats"] = json!([
+                {"type":"audio/mp4","bitrate":"50149","url":"/videoplayback?itag=139"},
+                {"type":"audio/mp4","bitrate":"130496","url":"/videoplayback?itag=140"},
+                {"type":"audio/webm","bitrate":"133649","url":"/videoplayback?itag=251"},
+                {"type":"video/webm","qualityLabel":"1080p","url":"/videoplayback?itag=248"},
+                {"type":"video/mp4","qualityLabel":"1080p","bitrate":"4405403","url":"/videoplayback?itag=137"},
+                {"type":"video/mp4","qualityLabel":"1080p","bitrate":"4230038","url":"/videoplayback?itag=399"},
+                {"type":"video/mp4","qualityLabel":"720p","url":"/videoplayback?itag=136"}
+            ]);
+            Ok(video)
+        });
+        let mut data = json!({});
+        let relay = &app.0.media;
+        assert!(app.try_alternative(ID, &mut data, relay));
+        let streams = data.list("streams");
+        assert_eq!(streams.len(), 2);
+        let url = |itag| format!("{INVIDIOUS}/videoplayback?itag={itag}");
+        assert_eq!(
+            relay.backup_urls(streams[0].s("url")),
+            [url(137), url(399), url(248)]
+        );
+        assert_eq!(relay.backup_urls(streams[1].s("url")), [url(136)]);
+        assert_eq!(
+            relay.backup_urls(streams[0].s("audio_url")),
+            [url(140), url(139), url(251)]
+        );
+        assert_eq!(streams[0]["audio_url"], streams[1]["audio_url"]);
+        assert!(!data.to_string().contains(INVIDIOUS));
+    }
+
+    #[test]
+    fn failed_invidious_start_can_advance_to_piped_once_for_a_checked_video() {
+        let dir = crate::tests::Temp::new();
+        let app = dir.open();
+        configure(&app, |url, limit| {
+            if url == format!("{INVIDIOUS}/api/v1/videos/{ID}?local=true") {
+                return Ok(invidious());
+            }
+            assert_eq!(url, format!("{PIPED}/streams/{ID}"));
+            assert_eq!(limit, BUDGET - INVIDIOUS_TIMEOUT);
+            Ok(piped())
+        });
+        let last = format!("{PATH}?fallback=piped");
+        let checked = |unrestricted| {
+            app.0
+                .videos
+                .get(format!("video/{ID}"), 300, || {
+                    Ok(json!({"can_fallback":true,"unrestricted":unrestricted}))
+                })
+                .unwrap();
+            let first = app.get(&format!("{PATH}?fallback=1")).unwrap();
+            assert_eq!(first["stream_source"], "Invidious");
+            assert!(first.b("can_try_piped"));
+        };
+        assert!(app.get(&last).is_err());
+        checked(true);
+        assert!(
+            app.get("/youtube/stream/xxxxxxxxxxx?fallback=piped")
+                .is_err()
+        );
+        let data = app.get(&last).unwrap();
+        assert_eq!(data["stream_source"], "Piped");
+        assert!(!data.b("can_try_piped"));
+        assert!(app.get(&last).is_err());
+        // Piped omitted its age rating and YouTube didn't confirm age 0.
+        checked(false);
+        assert!(app.get(&last).is_err());
+        checked(true);
+        app.set_private(true);
+        assert!(app.get(&last).is_err());
+        app.set_private(false);
+        checked(true);
+        app.set_youtube_fallback(true, "https://alt.example.org")
+            .unwrap();
+        assert!(app.get(&last).is_err());
+    }
+
+    #[test]
     fn second_provider_only_after_failure_and_within_budget() {
         let app = crate::tests::Temp::new();
         let app = app.open();
         configure(&app, |url, limit| {
             if url == format!("{INVIDIOUS}/api/v1/videos/{ID}?local=true") {
-                assert_eq!(limit, BUDGET / 2);
+                assert_eq!(limit, INVIDIOUS_TIMEOUT);
                 bail!("Server unavailable");
             }
             assert_eq!(url, format!("{PIPED}/streams/{ID}"));

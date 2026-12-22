@@ -10,7 +10,8 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const SECTIONS: [&str; 11] = ["appearance", "playback", "subtitles", "videos", "anime", "news", "films", "read", "mail", "keys", "about"];
+pub const SECTIONS: [&str; 12] =
+    ["appearance", "playback", "subtitles", "videos", "anime", "news", "films", "read", "podcasts", "mail", "keys", "about"];
 
 /// The languages a subtitle track can be asked for (the web's SUBTITLE_LANGS).
 const LANGS: [(&str, &str); 13] = [
@@ -289,6 +290,7 @@ pub fn open(section: &str) {
         "news" => crate::news::settings_shown(),
         "films" => crate::films::prefs::settings_shown(),
         "read" => crate::read::settings_shown(),
+        "podcasts" => crate::podcasts::settings_shown(),
         "mail" => crate::mail::prefs::shown(),
         "about" => about(),
         _ => {}

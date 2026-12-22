@@ -1070,6 +1070,7 @@ fn open() {
         "article" if crate::news::open_saved(&item) => {}
         "film" if crate::films::open_saved(&item) => {}
         "book" if crate::read::open_saved(&item) => {}
+        "podcast" if crate::podcasts::open_saved(&item) => {}
         "subreddit" => actions::open_web(&format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
         _ => match web_url(&item) {
             Some(u) => actions::open_web(&u),

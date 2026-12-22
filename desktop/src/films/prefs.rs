@@ -63,6 +63,13 @@ pub fn region_item(code: &str) -> Option<i64> {
     REGIONS.iter().find(|(c, ..)| c.eq_ignore_ascii_case(code)).map(|(.., q)| *q)
 }
 
+/// The countries listed, by code, as a list names them.
+pub fn regions() -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = REGIONS.iter().map(|(c, n, _)| (c.to_string(), capital(n))).collect();
+    all.sort_by(|a, b| a.1.trim_start_matches("The ").cmp(b.1.trim_start_matches("The ")));
+    all
+}
+
 fn fp() -> FilmPrefs<'static> {
     ui().global::<FilmPrefs>()
 }

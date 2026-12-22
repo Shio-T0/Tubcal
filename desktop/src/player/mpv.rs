@@ -59,20 +59,38 @@ fn cstr(s: &str) -> CString {
 }
 
 impl Mpv {
+    /// A player for sound alone (the podcasts). An episode is small beside a
+    /// video, so all of it that fits is read ahead: a short break in the
+    /// connection isn't heard.
+    pub fn sound() -> Result<Mpv, String> {
+        Self::start(&[
+            ("vid", "no"),
+            ("vo", "null"),
+            ("audio-display", "no"),
+            ("config", "no"),
+            ("load-scripts", "no"),
+            ("osc", "no"),
+            ("input-default-bindings", "no"),
+            ("terminal", "no"),
+            ("ytdl", "no"),
+            ("sid", "no"),
+            ("keep-open", "no"),
+            ("idle", "yes"),
+            ("audio-client-name", "Tubcal"),
+            ("title", "Tubcal"),
+            ("cache", "yes"),
+            ("demuxer-max-bytes", "150MiB"),
+            ("demuxer-max-back-bytes", "50MiB"),
+            ("network-timeout", "30"),
+            ("save-position-on-quit", "no"),
+            ("resume-playback", "no"),
+        ])
+    }
+
     pub fn new() -> Result<Mpv, String> {
-        // mpv refuses to run unless numbers are formatted the C way
-        #[cfg(unix)]
-        unsafe {
-            libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
-        }
-        let h = unsafe { sys::mpv_create() };
-        if h.is_null() {
-            return Err("mpv couldn't start".into());
-        }
-        let m = Mpv { h };
         let verbose = std::env::var("TUBCAL_MPV_LOG").is_ok_and(|v| v == "1");
         let hwdec = std::env::var("TUBCAL_HWDEC").unwrap_or_else(|_| "auto-safe".into());
-        let opts: &[(&str, &str)] = &[
+        Self::start(&[
             ("vo", "libmpv"),
             ("config", "no"),            // not the user's mpv.conf: its scripts would draw on our picture
             ("load-scripts", "no"),
@@ -106,7 +124,20 @@ impl Mpv {
             ("save-position-on-quit", "no"),
             ("resume-playback", "no"),
             ("video-sync", "audio"),
-        ];
+        ])
+    }
+
+    fn start(opts: &[(&str, &str)]) -> Result<Mpv, String> {
+        // mpv refuses to run unless numbers are formatted the C way
+        #[cfg(unix)]
+        unsafe {
+            libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+        }
+        let h = unsafe { sys::mpv_create() };
+        if h.is_null() {
+            return Err("mpv couldn't start".into());
+        }
+        let m = Mpv { h };
         for (k, v) in opts {
             let (k, v) = (cstr(k), cstr(v));
             unsafe { sys::mpv_set_option_string(m.h, k.as_ptr(), v.as_ptr()) };

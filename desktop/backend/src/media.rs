@@ -19,8 +19,9 @@ struct Server {
 #[derive(Clone)]
 enum File {
     Static(Arc<String>),
-    Audio(Arc<Audio>),
+    Backup(Arc<BackupTrack>),
     Torrent(Weak<OnceLock<movie::Torrent>>),
+    Episode(Arc<podcasts::Track>),
     Remote {
         url: String,
         referer: String,
@@ -45,13 +46,31 @@ impl Drop for MovieLinks {
     }
 }
 
-// A provider may advertise several audio encodings with a dead first link.
-// Select on the first real request. Pin that file for all subsequent ranges.
-struct Audio {
+// An API listing doesn't guarantee the media URL works. Try encodings on
+// the first request only. Later byte ranges must refer to the same file.
+struct BackupTrack {
     urls: Vec<String>,
     selected: Mutex<Option<usize>>,
 }
-impl Audio {
+impl BackupTrack {
+    fn new<'a>(candidates: impl Iterator<Item = &'a str>) -> Result<Self> {
+        let mut urls = Vec::new();
+        for url in candidates {
+            if !urls.iter().any(|u| u == url) {
+                net::validate(url)?;
+                urls.push(url.to_owned());
+                if urls.len() == 3 {
+                    break;
+                }
+            }
+        }
+        ensure!(!urls.is_empty(), "Missing backup track.");
+        Ok(Self {
+            urls,
+            selected: Mutex::default(),
+        })
+    }
+
     fn open<T>(&self, mut fetch: impl FnMut(&str) -> Result<T>) -> Result<T> {
         let mut selected = self.selected.lock().unwrap();
         if let Some(index) = *selected {
@@ -64,7 +83,7 @@ impl Audio {
                 return Ok(response);
             }
         }
-        bail!("The backup source did not return an audio track.")
+        bail!("The backup source did not return a playable track.")
     }
 }
 impl Relay {
@@ -130,18 +149,25 @@ impl Relay {
         self.start()?
             .store(File::Torrent(Arc::downgrade(slot)), ext)
     }
-    pub fn backup_audio(&self, urls: Vec<String>) -> Result<String> {
-        ensure!((1..=2).contains(&urls.len()), "Invalid audio choices.");
-        for url in &urls {
-            net::validate(url)?;
-        }
-        self.start()?.store(
-            File::Audio(Arc::new(Audio {
-                urls,
-                selected: Mutex::default(),
-            })),
-            "audio",
-        )
+    pub fn backup_track<'a>(&self, urls: impl Iterator<Item = &'a str>) -> Result<String> {
+        let track = BackupTrack::new(urls)?;
+        self.start()?.store(File::Backup(Arc::new(track)), "media")
+    }
+    /// A podcast episode's audio. `home` is the feed's own host when the feed
+    /// is one you added yourself.
+    pub fn episode(&self, url: &str, home: Option<String>) -> Result<String> {
+        let track = podcasts::Track::new(url, home);
+        self.start()?.store(File::Episode(Arc::new(track)), "audio")
+    }
+    #[cfg(test)]
+    pub fn backup_urls(&self, local: &str) -> Vec<String> {
+        let server = self.start().unwrap();
+        let files = server.files.lock().unwrap();
+        let path = Url::parse(local).unwrap();
+        let File::Backup(track) = &files[path.path()].1 else {
+            panic!("Expected a backup track")
+        };
+        track.urls.clone()
     }
     pub fn master(&self, url: &str, referer: &str) -> Result<(String, String)> {
         let server = self.start()?;
@@ -329,7 +355,10 @@ impl Server {
             .lock()
             .unwrap()
             .get(&r.path)
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(6 * 3600))
+            // an episode can wait paused for days
+            .filter(|(at, f)| {
+                matches!(f, File::Episode(_)) || at.elapsed() < Duration::from_secs(6 * 3600)
+            })
             .map(|(_, f)| f.clone());
         let Some(file) = file else {
             return Ok(reject(s)?);
@@ -345,13 +374,17 @@ impl Server {
                 };
                 return movie.serve(s, &r.range, r.head, HEADERS);
             }
-            File::Audio(audio) => {
+            File::Episode(track) => {
+                let response = track.open(&r.range)?;
+                return Self::send_media(s, r.head, response);
+            }
+            File::Backup(track) => {
                 let range = if r.range.is_empty() {
                     "bytes=0-"
                 } else {
                     &r.range
                 };
-                let resp = audio.open(|url| {
+                let resp = track.open(|url| {
                     let resp = net::get(url, "", Some(range))?;
                     let mime = resp
                         .headers()
@@ -360,10 +393,11 @@ impl Server {
                         .unwrap_or_default();
                     ensure!(
                         matches!(resp.status().as_u16(), 200 | 206)
+                            && resp.body().content_length() != Some(0)
                             && (mime.starts_with("audio/")
                                 || mime.starts_with("video/")
                                 || mime.starts_with("application/octet-stream")),
-                        "Unexpected audio response."
+                        "Unexpected media response."
                     );
                     Ok(resp)
                 })?;
@@ -426,24 +460,28 @@ impl Server {
 mod tests {
     use super::*;
     #[test]
-    fn backup_audio_retries_only_before_first_success() {
-        let audio = Audio {
-            urls: vec!["first".into(), "second".into()],
-            selected: Mutex::default(),
-        };
+    fn backup_track_retries_distinct_urls_only_before_first_success() {
+        let urls = [
+            "https://example.org/first",
+            "https://example.org/second",
+            "https://example.org/third",
+            "https://example.org/fourth",
+        ];
+        let track = BackupTrack::new(std::iter::once(urls[0]).chain(urls)).unwrap();
+        assert_eq!(track.urls, urls[..3]);
         let mut attempts = vec![];
-        audio
+        track
             .open(|url| {
                 attempts.push(url.to_string());
-                ensure!(url == "second", "Unavailable");
+                ensure!(url == urls[2], "Unavailable");
                 Ok(())
             })
             .unwrap();
-        assert_eq!(attempts, ["first", "second"]);
+        assert_eq!(attempts, urls[..3]);
         assert!(
-            audio
+            track
                 .open::<()>(|url| {
-                    assert_eq!(url, "second");
+                    assert_eq!(url, urls[2]);
                     bail!("A later range failed")
                 })
                 .is_err()

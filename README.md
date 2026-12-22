@@ -1,6 +1,7 @@
 # Tubcal
 
-Tubcal is a Rust desktop app for YouTube, anime, films, reading, news and mail.
+Tubcal is a Rust desktop app for YouTube, anime, films, podcasts, reading, news
+and mail.
 It uses Slint for the interface, libmpv for playback and SQLite for local data.
 
 [Desktop tour](https://shio-t0.github.io/Tubcal/) · [Releases](https://github.com/Shio-T0/Tubcal/releases) · [License](LICENSE)
@@ -45,6 +46,31 @@ if there is no installed database or explicit override. A release build uses
 only the installed location or your override.
 
 The Android, terminal and web clients and their Python API have been retired.
+
+## Podcasts
+
+Find a show by name, subject or person in **Podcasts → Find**, or paste its
+feed's address. To bring shows from another podcast app, export an OPML file
+there and choose **Bring an OPML file**. Tubcal can write one too.
+
+The first page has the episode to go on with, new episodes by day and what's up
+next. Open an episode to see it by itself: the horizon is the episode from start
+to end, and you can drag along it. The panel beside it has the show's notes,
+chapters, the transcript if the show publishes one, and the moments you marked.
+
+- Press `m` while listening to mark a moment. The mark starts five seconds
+  before you pressed, and you can write a note with it. **Moments** lists them
+  all.
+- Speed, skipping silences, evening out voices and seconds to skip at the start
+  or end are set for each show, on its page.
+- Episodes stream. **Keep** saves one in `podcasts/` beside the database, and a
+  show can keep its newest episodes by itself.
+- Skipping silences and evening out voices need libmpv built with FFmpeg's
+  `silencedetect` and `speechnorm` filters. The library in the macOS package has
+  neither, so those two switches do nothing there and Tubcal says so.
+
+Shows, episodes, your place in each, the queue, marks and transcripts are in
+`tubcal.db`. The keys are under **Settings → Keys**.
 
 ## Films catalogue
 
@@ -207,12 +233,14 @@ Tubcal tries YouTube first. If a public video returns no playable formats,
 the session expires, or playback still fails after retries, Tubcal can ask
 [Invidious](https://docs.invidious.io/api/) and then
 [Piped](https://docs.piped.video/docs/api-documentation/) for streams. The
-two API requests share a 3.5-second timeout. Public servers can be offline
-or decline requests. If neither provides a usable track, you can retry in
-Tubcal or open the video on YouTube.
+two API requests share a five-second timeout. Tubcal tries up to three
+encodings per backup track at startup. If Invidious lists streams but
+playback fails to start, Tubcal can still try Piped.
 
 In **Settings → Videos → Backup playback**, you can switch this off or save
-an HTTPS Invidious server address to use it exclusively. Clear the address
+an HTTPS Invidious server address to use it exclusively. The server must
+allow anonymous access to its video API and media streams. A server that
+works in a browser may require sign-in for its API. Clear the address
 and save to restore the public defaults (`yt.chocolatemoo53.com` and
 `pipedapi.kavin.rocks`). Each service contacted sees your IP address and the
 video ID. Tubcal never sends your Google session to either service. Backup
@@ -238,6 +266,12 @@ lookup for videos identified as private, unlisted, or restricted.
   also check the public addresses they connect to over HTTPS. If you have
   configured a proxy for these clients, the proxy resolves destinations.
   News can read a local feed you add.
+- A search in Podcasts sends its words and your chosen country to Apple's
+  podcast directory, without an account or key. Feeds, pictures, transcripts
+  and episodes come from each show's own hosts, which can see your network
+  address and which episode you play. Many shows count downloads through other
+  companies' redirects in the episode's address; Tubcal follows them. What you
+  listen to, mark and write is not sent anywhere.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.
   Settings, film records and mail credentials are written to a separate
   temporary file before replacing the previous one. Protect the profile

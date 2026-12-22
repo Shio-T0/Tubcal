@@ -10,6 +10,14 @@ const RECONNECT: &str =
 const NO_FORMATS: &str = "YouTube didn't return a playable format. Try again later.";
 const STOPPED: &str = "The stream stopped. Try again, or watch it on YouTube.";
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Lookup {
+    Normal,
+    Refresh,
+    Backup,
+    Piped,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Issue {
     message: &'static str,
@@ -238,7 +246,7 @@ impl Backend {
         lock
     }
 
-    pub(super) fn video(&self, id: &str, refresh: bool, fallback: bool) -> Result<Value> {
+    pub(super) fn video(&self, id: &str, lookup: Lookup) -> Result<Value> {
         ensure!(video_id(id), "Invalid video ID.");
         let lock = self.video_lock(id);
         let _guard = lock.lock().unwrap();
@@ -246,8 +254,17 @@ impl Backend {
         let (cache, relay) = session
             .as_ref()
             .map_or((&self.0.videos, &self.0.media), |s| (&s.videos, &s.media));
-        let key = format!("video/{id}");
-        if refresh {
+        let fallback = matches!(lookup, Lookup::Backup | Lookup::Piped);
+        // A failed Invidious startup may advance to Piped once. Keep only
+        // eligibility in the same session cache, never the failed streams.
+        let pending = format!("piped/{id}");
+        let key = if lookup == Lookup::Piped {
+            pending.clone()
+        } else {
+            cache.remove(&pending);
+            format!("video/{id}")
+        };
+        if lookup == Lookup::Refresh {
             cache.remove(&key);
         }
         let mut data = cache.get(key.clone(), 300, || {
@@ -280,10 +297,15 @@ impl Backend {
         // result must never satisfy the next click on Try again.
         if data.list("streams").is_empty() || fallback || !data.s("stream_source").is_empty() {
             cache.remove(&key);
-            if data.b("can_fallback") {
+            if data.b("can_fallback") || lookup == Lookup::Piped {
                 self.try_alternative(id, &mut data, relay);
             }
             ensure!(!fallback || !data.s("stream_source").is_empty(), STOPPED);
+            if data.b("can_try_piped") {
+                cache.get(pending, 300, || {
+                    Ok(json!({"unrestricted":data.b("unrestricted"), "can_try_piped":true}))
+                })?;
+            }
         }
         if let Some(session) = &session {
             ensure!(
@@ -302,13 +324,16 @@ impl Backend {
         formats: &[Value],
         backup: bool,
     ) -> Result<Vec<Value>> {
-        let audio = formats.iter().filter(|f| {
-            f.s("vcodec") == "none"
-                && f.s("acodec") != "none"
-                && f.s("protocol") == "https"
-                && !f.b("has_drm")
-                && net::validate(f.s("url")).is_ok()
-        });
+        let mut audio: Vec<_> = formats
+            .iter()
+            .filter(|f| {
+                f.s("vcodec") == "none"
+                    && f.s("acodec") != "none"
+                    && f.s("protocol") == "https"
+                    && !f.b("has_drm")
+                    && net::validate(f.s("url")).is_ok()
+            })
+            .collect();
         let rank = |f: &&Value| {
             (
                 f.i("language_preference").unwrap_or(0),
@@ -316,19 +341,11 @@ impl Backend {
                 f.i("abr"),
             )
         };
-        let audio = if let Some(best) = audio.clone().max_by_key(rank) {
-            if backup {
-                let mut urls = vec![best.s("url").to_owned()];
-                if let Some(other) = audio
-                    .filter(|f| f.s("url") != best.s("url"))
-                    .max_by_key(rank)
-                {
-                    urls.push(other.s("url").to_owned());
-                }
-                Some(relay.backup_audio(urls)?)
-            } else {
-                Some(relay.register(best.s("url"), "", false)?)
-            }
+        let audio = if backup && !audio.is_empty() {
+            audio.sort_by_key(|f| Reverse(rank(f)));
+            Some(relay.backup_track(audio.iter().map(|f| f.s("url")))?)
+        } else if let Some(best) = audio.into_iter().max_by_key(rank) {
+            Some(relay.register(best.s("url"), "", false)?)
         } else {
             None
         };
@@ -350,19 +367,27 @@ impl Backend {
                 continue;
             }
             let rank = (!split, !hls, f.s("ext") == "mp4", f.i("tbr"));
-            if sizes.get(&height).is_none_or(|(old, _)| rank > *old) {
-                sizes.insert(height, (rank, f));
-            }
+            sizes.entry(height).or_insert_with(Vec::new).push((rank, f));
         }
         let mut streams = vec![];
-        for (height, (_, f)) in sizes.into_iter().rev() {
+        for (height, mut choices) in sizes.into_iter().rev() {
+            choices.sort_by_key(|(rank, _)| Reverse(*rank));
+            let (_, f) = choices[0];
             let hls = f.s("protocol").starts_with("m3u8");
-            let url = relay.register(f.s("url"), "", hls)?;
-            let audio_url = if f.s("acodec") == "none" {
-                audio.as_deref()
+            let split = f.s("acodec") == "none";
+            let url = if backup {
+                // A video-only file and a muxed file require different mpv
+                // audio settings, even when they have the same resolution.
+                relay.backup_track(
+                    choices
+                        .iter()
+                        .filter(|(_, track)| (track.s("acodec") == "none") == split)
+                        .map(|(_, track)| track.s("url")),
+                )?
             } else {
-                None
+                relay.register(f.s("url"), "", hls)?
             };
+            let audio_url = if split { audio.as_deref() } else { None };
             streams.push(json!({
                 "height": height, "quality": format!("{height}p"), "itag": f["format_id"],
                 "kind": if hls { "hls" } else { "mp4" }, "url": url, "audio_url": audio_url

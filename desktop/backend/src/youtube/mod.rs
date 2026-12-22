@@ -219,8 +219,17 @@ impl Backend {
     pub(super) fn youtube(&self, p: &[&str], q: &Query) -> Result<Value> {
         let next = q.arg("continuation");
         match p {
-            ["video", id] => self.video(id, false, false),
-            ["stream", id] => self.video(id, q.arg("refresh") == "1", q.arg("fallback") == "1"),
+            ["video", id] => self.video(id, extract::Lookup::Normal),
+            ["stream", id] => {
+                let lookup = match (q.arg("refresh"), q.arg("fallback")) {
+                    ("1", "1" | "piped") => bail!("Invalid playback request."),
+                    ("1", _) => extract::Lookup::Refresh,
+                    (_, "1") => extract::Lookup::Backup,
+                    (_, "piped") => extract::Lookup::Piped,
+                    _ => extract::Lookup::Normal,
+                };
+                self.video(id, lookup)
+            }
             ["search"] => innertube::search(q.arg("q"), q.page(), next),
             ["related", id] => innertube::related(id, next),
             ["comments", id] => self.comments(id, q, false),

@@ -1,0 +1,339 @@
+// The Podcasts room's shapes, and what its pages ask the host to do. The host
+// (src/podcasts) keeps the truth in Tubcal's database: the shows you follow,
+// where you stopped, what's up next, the moments you marked.
+
+import { Choice, NewsBlock } from "../data.slint";
+
+// An episode wherever it's listed.
+export struct PodEpisode {
+    id: int,
+    show-id: int,
+    title: string,
+    show: string,
+    gist: string,           // the beginning of its notes, on one line
+    picture: image,
+    picture-url: string,
+    head: string,           // the day it begins, shown as a heading above it
+    day: string,            // "14 Dec"
+    age: string,            // "2 days ago"
+    length: string,         // "1 h 12 min"
+    left: string,           // "23 min left", once you've begun
+    seconds: float,         // how long it is
+    position: float,        // where you stopped, in seconds
+    progress: float,        // the same, 0..1
+    label: string,          // "Season 2, episode 7", "Trailer"
+    heard: bool,
+    fresh: bool,
+    queued: bool,
+    saved: bool,
+    kept: bool,             // on this computer
+    keeping: float,         // -1 when it isn't being fetched, else 0..1
+    size: string,           // "48 MB"
+    marks: int,
+    transcript: bool,
+    here: bool,             // it's the one in the player
+}
+
+export struct PodShow {
+    id: int,
+    title: string,
+    author: string,
+    picture: image,
+    picture-url: string,
+    fresh: int,
+    note: string,           // "New today", "3 days ago"
+    trouble: bool,          // its feed couldn't be read last time
+}
+
+// A show in Apple's directory.
+export struct PodFound {
+    feed: string,
+    title: string,
+    author: string,
+    picture: image,
+    picture-url: string,
+    note: string,           // "History, 412 episodes"
+    rank: int,              // its place in the chart, 0 in a search
+    followed: bool,
+    busy: bool,
+}
+
+// An episode in Apple's directory.
+export struct PodFoundEpisode {
+    title: string,
+    show: string,
+    about: string,
+    picture: image,
+    picture-url: string,
+    note: string,           // "3 days ago, 48 min"
+    busy: bool,
+}
+
+export struct PodMark {
+    id: int,
+    episode: int,
+    seconds: float,
+    at: string,             // "1:02:44"
+    x: float,               // where in the episode, 0..1
+    note: string,
+    said: string,           // what was being said
+    made: string,           // "Yesterday"
+    title: string,
+    show: string,
+    picture: image,
+    picture-url: string,
+    first: bool,            // the first of its episode in the list
+    editing: bool,
+}
+
+export struct PodChapter {
+    start: float,
+    x: float,
+    at: string,
+    title: string,
+    link: string,
+}
+
+// A few sentences of a transcript.
+export struct PodLine {
+    start: float,           // negative when the transcript has no times
+    at: string,
+    who: string,
+    text: string,
+    hit: bool,              // it has the words you're looking for
+}
+
+// The sea behind the room. The page says how it should look; the host paints
+// it into `picture` before the window is drawn.
+export global Sea {
+    in property <image> picture;
+    in property <bool> ready;            // false: this window can't paint it
+    in-out property <length> width;
+    in-out property <length> height;
+    in-out property <length> horizon;
+    in-out property <length> moon-x;
+    in-out property <length> moon-y;
+    in-out property <length> moon-r: 30px;
+    in-out property <float> glow: 1;     // the moon's light, 0..1
+}
+
+// What's in the player.
+export global Sound {
+    in property <bool> active;
+    in property <PodEpisode> episode;
+    in property <bool> loading;
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <bool> ended;
+    in property <string> error;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> buffered;        // how far it's here, in seconds
+    in property <string> chapter;
+    in property <int> chapter-index: -1;
+    in property <int> line-index: -1;    // the line of the transcript being said
+    in property <string> time;           // "12:40"
+    in property <string> time-left;      // "48 min left"
+    in property <string> ends;           // "Ends at 23:40"
+    in property <float> speed: 1;
+    in property <string> speed-text: "1×";
+    in property <bool> trim;             // silences are skipped
+    in property <bool> even;             // voices are evened out
+    in property <string> trimmed;        // "Silences skipped: 2 min 10 s so far"
+    in property <float> volume: 1;
+    in property <string> sleep;          // "" when it's off
+    in property <string> sleep-key;      // off | 15 | 30 | 60 | end | chapter
+
+    callback toggle();
+    callback seek(float);                // to a second
+    callback seek-by(float);
+    callback step-chapter(int);
+    callback set-speed(float);
+    callback set-trim(bool);
+    callback set-even(bool);
+    callback set-volume(float);
+    callback set-sleep(string);
+    callback next();
+    callback close();
+    callback mark();
+    callback open();                     // its own page
+    callback retry();
+    // the host works these out: "1:02:44"
+    pure callback clock(float) -> string;
+}
+
+export global Podcasts {
+    // the room as a whole
+    in property <int> fresh-count;
+    in property <[PodShow]> shows;
+    in property <bool> loaded;           // the lists have been read once
+    in property <bool> checking;         // feeds are being looked at
+    callback refresh();
+
+    // Listen
+    in property <bool> has-hero;
+    in property <PodEpisode> hero;       // where you stopped, or the newest
+    in property <string> hero-line;      // "You stopped here yesterday"
+    in property <[PodEpisode]> started;  // the others you're part way through
+    in property <[PodEpisode]> new-ones;
+    in property <int> new-total;
+    in property <string> longest: "any"; // any | 20 | 40 | 60: only this long
+    in property <[PodEpisode]> queue;
+    in property <string> queue-note;     // "3 h 12 min"
+    callback set-longest(string);
+    callback clear-new();
+    callback clear-queue();
+    callback queue-move(int, int);       // from, to
+
+    // one episode, anywhere
+    callback play(int);
+    callback play-at(int, float);
+    callback open-episode(int);
+    callback open-show(int);
+    callback enqueue(int);               // or take it out of the queue
+    callback play-next(int);
+    callback heard(int, bool);           // true: heard
+    callback aside(int);                 // out of what's new
+    callback restart(int);               // from the beginning
+    callback keep(int);                  // on this computer, stop, or take it off
+    callback save(int);
+
+    // Shows
+    in property <string> shows-order: "recent"; // recent | name
+    callback order-shows(string);
+
+    // Marked moments
+    in property <[PodMark]> marks;
+    in property <string> marks-find;
+    in property <int> marks-total;
+    callback find-marks(string);
+    callback edit-mark(int);
+    callback note-mark(int, string);
+    callback drop-mark(int);
+    callback copy-mark(int);
+
+    // On this computer
+    in property <[PodEpisode]> kept;
+    in property <string> kept-line;
+    callback open-folder();
+
+    // Find
+    in property <string> find-text;
+    in property <string> find-what: "shows"; // shows | episodes
+    in property <bool> finding;
+    in property <string> find-error;
+    in property <string> find-note;      // what the list is
+    in property <[Choice]> genres;
+    in property <string> genre: "0";
+    in property <[Choice]> countries;
+    in property <string> country;
+    in property <string> country-name;
+    in property <[PodFound]> found;
+    in property <[PodFoundEpisode]> found-episodes;
+    in property <string> address;        // what you typed, when it's a feed's address
+    in property <bool> address-busy;
+    in property <string> address-error;
+    in property <string> opml-note;
+    in property <int> focus-find;
+    callback find(string, bool);         // the words; true: now
+    callback pick-what(string);
+    callback pick-genre(string);
+    callback pick-country(string);
+    callback open-found(string);         // a feed
+    callback follow-found(string);
+    callback open-found-episode(int);
+    callback open-address();
+    callback import-opml();
+    callback export-opml();
+
+    // a show's page
+    in property <PodShow> show;
+    in property <bool> show-busy;
+    in property <string> show-error;
+    in property <bool> show-followed;
+    in property <[NewsBlock]> show-about;
+    in property <string> show-line;      // "412 episodes, the newest 3 days ago"
+    in property <string> show-site;
+    in property <string> show-feed;
+    in property <[PodEpisode]> episodes;
+    in property <int> episodes-total;
+    in property <bool> only-unheard;
+    in property <bool> oldest-first;
+    in-out property <string> episodes-find;
+    in property <float> show-speed: 1;
+    in property <string> show-speed-text;
+    in property <bool> show-trim;
+    in property <bool> show-even;
+    in property <bool> show-own;         // it plays its own way, not as usual
+    in property <int> skip-start;
+    in property <int> skip-end;
+    in property <string> keep-newest: "0";
+    in property <string> keep-newest-text;
+    in property <int> focus-episodes;
+    callback follow();
+    callback set-only-unheard(bool);
+    callback set-oldest-first(bool);
+    callback find-episodes(string);
+    callback more-episodes();
+    callback set-show-speed(float);
+    callback set-show-trim(bool);
+    callback set-show-even(bool);
+    callback set-skip-start(int);
+    callback set-skip-end(int);
+    callback set-keep-newest(string);
+    callback as-usual();
+    callback all-heard();
+    callback copy-feed();
+    callback play-newest();
+
+    // an episode's page
+    in property <PodEpisode> open;
+    in property <bool> open-busy;
+    in property <string> open-error;
+    in property <string> date-line;      // "Monday 14 December 2026, 1 h 12 min"
+    in property <[NewsBlock]> notes;
+    in property <[PodChapter]> chapters;
+    in property <[PodMark]> open-marks;
+    in property <[PodLine]> lines;
+    in property <string> lines-state;    // "" | loading | none | error
+    in property <string> lines-error;
+    in property <bool> lines-timed;
+    in property <int> lines-hits;
+    in property <int> line-goto: -1;     // the line to bring into view
+    in property <int> line-goto-tick;
+    in-out property <string> panel: "about"; // about | chapters | transcript | marks | sound | "" (closed)
+    in-out property <string> lines-find;
+    callback open-panel(string);
+    callback find-line(string);
+    callback next-hit(int);
+    callback web-page();
+    callback link(string);
+}
+
+export global PodPrefs {
+    in property <float> speed: 1;
+    in property <string> speed-text: "1×";
+    in property <bool> trim;
+    in property <bool> even;
+    in property <int> back: 15;
+    in property <int> ahead: 30;
+    in property <string> after: "queue"; // stop | queue | show
+    in property <string> every: "60";    // minutes between looks at the feeds
+    in property <bool> drop-heard;       // kept episodes go once you've heard them
+    in property <bool> moving: true;     // the sea moves
+    in property <string> folder;
+    in property <string> kept-line;
+    in property <[Choice]> countries;
+    in property <string> country;
+    in property <string> country-name;
+    callback set-speed(float);
+    callback set-trim(bool);
+    callback set-even(bool);
+    callback set-back(string);
+    callback set-ahead(string);
+    callback set-after(string);
+    callback set-every(string);
+    callback set-drop-heard(bool);
+    callback set-moving(bool);
+    callback forget();
+}

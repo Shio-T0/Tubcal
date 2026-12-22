@@ -142,6 +142,7 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
             "f" => "films",
             "r" => "read",
             "m" => "mail",
+            "d" => "podcasts",
             "," => "settings",
             _ => return false,
         };
@@ -168,17 +169,24 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
     if section == "read" && crate::read::key(text) {
         return true;
     }
+    if section == "podcasts" && crate::podcasts::key(text) {
+        return true;
+    }
     if section == "mail" && crate::mail::key(text, shift) {
         return true;
     }
     if section == "settings" {
-        // 1–9, 0 for the tenth and - for the eleventh
+        // 1–9, then 0, - and = for the tenth to the twelfth
         if let Some(n) = text.parse::<usize>().ok().filter(|n| (0..=9).contains(n)).map(|n| if n == 0 { 10 } else { n }) {
             crate::settings::open_nth(n);
             return true;
         }
         if text == "-" {
             crate::settings::open_nth(11);
+            return true;
+        }
+        if text == "=" {
+            crate::settings::open_nth(12);
             return true;
         }
     }
@@ -242,6 +250,7 @@ fn browse(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         "4" => nav::go("history"),
         "r" => ui().global::<Videos>().invoke_refresh(),
         "t" => cycle_theme(),
+        " " | "p" if !pl.get_active() && crate::podcasts::sound_key(text) => {}
         "p" if pl.get_active() => pl.set_expanded(true),
         " " if pl.get_active() => player::toggle_pause(),
         t if is(t, Key::DownArrow) => nav::scroll_by(90.0),

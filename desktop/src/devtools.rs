@@ -119,6 +119,23 @@ fn run(line: &str) {
         "tab" => ui().global::<Player>().set_tab(arg.into()),
         "episode" => crate::anime::play_episode(nums.first().copied().unwrap_or(0.0) as i64, nums.get(1).copied().unwrap_or(1.0) as i64),
         "quality" => ui().global::<Player>().invoke_pick_quality(arg.into()),
+        // podcast play <id> [seconds], podcast probe, podcast follow <address>
+        "podcast" => {
+            let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+            let n = |i: usize| rest.split_whitespace().nth(i).and_then(|n| n.parse::<f64>().ok());
+            match what {
+                "play" => crate::podcasts::sound::play(n(0).unwrap_or(0.0) as i64, n(1)),
+                "seek" => crate::podcasts::sound::seek_to(n(0).unwrap_or(0.0)),
+                "find" => ui().global::<crate::Podcasts>().invoke_find(rest.into(), true),
+                "address" => ui().global::<crate::Podcasts>().invoke_open_address(),
+                "panel" => ui().global::<crate::Podcasts>().invoke_open_panel(rest.into()),
+                "volume" => crate::podcasts::sound::set_volume(n(0).unwrap_or(0.0)),
+                _ => {
+                    eprintln!("tubcal-drive: {}", crate::podcasts::sound::probe());
+                    eprintln!("tubcal-drive: {}", crate::podcasts::sea::probe());
+                }
+            }
+        }
         "probe" => eprintln!("tubcal-drive: {}", player::probe()),
         "shot" => match w.take_snapshot() {
             Ok(px) => {

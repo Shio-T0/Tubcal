@@ -152,15 +152,30 @@ enum Attempt {
     Reopen,
     Refresh,
     Alternative,
+    LastBackup,
 }
 
 impl YoutubeStart {
+    fn backup(self) -> bool {
+        matches!(self.attempt, Attempt::Alternative | Attempt::LastBackup)
+    }
+
+    fn query(self) -> &'static str {
+        match self.attempt {
+            Attempt::LastBackup => "?fallback=piped",
+            Attempt::Alternative => "?fallback=1",
+            Attempt::Refresh => "?refresh=1",
+            Attempt::Initial | Attempt::Reopen => "",
+        }
+    }
+
     fn next(self) -> Option<Self> {
         let attempt = match self.attempt {
             Attempt::Initial => Attempt::Reopen,
             Attempt::Reopen => Attempt::Refresh,
             Attempt::Refresh => Attempt::Alternative,
-            Attempt::Alternative => return None,
+            Attempt::Alternative => Attempt::LastBackup,
+            Attempt::LastBackup => return None,
         };
         Some(Self { attempt, ..self })
     }
@@ -333,6 +348,9 @@ pub fn init(window: &AppWindow) {
     let weak = window.as_weak();
     let _ = window.window().set_rendering_notifier(move |state, api| match state {
         slint::RenderingState::RenderingSetup => {
+            if let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                crate::podcasts::sea::setup(get_proc_address);
+            }
             if let (slint::GraphicsAPI::NativeOpenGL { get_proc_address }, Some(m)) = (api, mpv()) {
                 match GlRender::new(m, get_proc_address) {
                     Ok(r) => RENDER.with(|x| *x.borrow_mut() = Some(r)),
@@ -341,6 +359,7 @@ pub fn init(window: &AppWindow) {
             }
         }
         slint::RenderingState::BeforeRendering => {
+            crate::podcasts::sea::paint();
             let Some(w) = weak.upgrade() else { return };
             let pl = w.global::<Player>();
             if !pl.get_active() {
@@ -375,6 +394,7 @@ pub fn init(window: &AppWindow) {
             });
         }
         slint::RenderingState::RenderingTeardown => {
+            crate::podcasts::sea::teardown();
             RENDER.with(|r| r.borrow_mut().take());
         }
         _ => {}
@@ -794,6 +814,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
         toast::bad("Videos can't play: libmpv isn't available on this computer.");
         return;
     };
+    crate::podcasts::sound::video_started();
     post_progress(false);
     store::remember(&item);
     let kind = kind_of(&item);
@@ -1022,7 +1043,8 @@ fn start_youtube(data: &Value, position: f64) {
     S.with(|s| {
         let mut s = s.borrow_mut();
         if !source.is_empty() {
-            s.youtube_start = Some(YoutubeStart { position, attempt: Attempt::Alternative });
+            let attempt = if data.b("can_try_piped") { Attempt::Alternative } else { Attempt::LastBackup };
+            s.youtube_start = Some(YoutubeStart { position, attempt });
         }
         if let Some(pl) = s.playing.as_mut() {
             pl.alternative = !source.is_empty();
@@ -1038,14 +1060,14 @@ fn start_youtube(data: &Value, position: f64) {
 
 fn retry_youtube_start(start: YoutubeStart, error: &str) {
     eprintln!("tubcal: YouTube start failed ({:?}): {error}", start.attempt);
-    let Some(next) = start.next().filter(|n| n.attempt != Attempt::Alternative || alternatives_enabled()) else {
+    let Some(next) = start.next().filter(|n| !n.backup() || alternatives_enabled()) else {
         fail("The stream stopped. Try again, or watch it on YouTube.");
         return;
     };
     let token = current_token();
     S.with(|s| s.borrow_mut().youtube_start = Some(next));
-    p().set_stage(if next.attempt == Attempt::Alternative { "Trying another source" } else { "Reconnecting" }.into());
-    if matches!(next.attempt, Attempt::Refresh | Attempt::Alternative) {
+    p().set_stage(if next.backup() { "Trying another source" } else { "Reconnecting" }.into());
+    if next.attempt != Attempt::Reopen {
         let vid = S.with(|s| s.borrow().playing.as_ref().map(|pl| pl.vid.clone()));
         if let Some(vid) = vid {
             load_youtube(token, vid, Some(next), None);
@@ -2087,9 +2109,8 @@ fn load_youtube(token: u64, vid: String, start: Option<YoutubeStart>, resolved: 
         }
         return;
     }
-    let refresh = start.is_some_and(|s| s.attempt == Attempt::Refresh);
-    let alternative = start.is_some_and(|s| s.attempt == Attempt::Alternative);
-    if !refresh && !alternative {
+    let query = start.map_or("", YoutubeStart::query);
+    if query.is_empty() {
         p().set_meta_loading(true);
     }
     let apply = move |res: Result<Value, String>| {
@@ -2109,7 +2130,7 @@ fn load_youtube(token: u64, vid: String, start: Option<YoutubeStart>, resolved: 
         };
         if let Some(start) = start {
             start_youtube(&meta, start.position);
-            if refresh || alternative {
+            if !query.is_empty() {
                 return;
             }
         }
@@ -2193,7 +2214,6 @@ fn load_youtube(token: u64, vid: String, start: Option<YoutubeStart>, resolved: 
         apply(result);
     } else {
         let endpoint = if start.is_some() { "stream" } else { "video" };
-        let query = if alternative { "?fallback=1" } else if refresh { "?refresh=1" } else { "" };
         pool::interactive(move || api().get(&format!("/youtube/{endpoint}/{}{query}", seg(&vid))), apply);
     }
 }
@@ -2781,8 +2801,13 @@ mod tests {
         assert_eq!(refresh.position, initial.position);
         let alternative = refresh.next().unwrap();
         assert_eq!(alternative.attempt, Attempt::Alternative);
+        assert_eq!(alternative.query(), "?fallback=1");
         assert_eq!(alternative.position, initial.position);
-        assert!(alternative.next().is_none());
+        let last = alternative.next().unwrap();
+        assert_eq!(last.attempt, Attempt::LastBackup);
+        assert_eq!(last.query(), "?fallback=piped");
+        assert_eq!(last.position, initial.position);
+        assert!(last.next().is_none());
     }
 
     #[test]

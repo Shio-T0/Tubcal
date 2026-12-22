@@ -53,6 +53,9 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
   [AWS-LC](https://github.com/aws/aws-lc) (aws-lc-rs/aws-lc-sys: ISC, Apache-2.0,
   MIT and BSD-3-Clause parts, with code from OpenSSL and BoringSSL), with
   webpki-roots (Mozilla's root certificates, CDLA-Permissive-2.0).
+- For the Podcasts room: [quick-xml](https://github.com/tafia/quick-xml) (MIT) to
+  read feeds and OPML files, and encoding_rs (as above) for feeds that aren't in
+  UTF-8.
 - For the Mail room, which talks to your mail servers itself:
   [imap](https://github.com/jonhoo/rust-imap) and imap-proto (MIT or Apache-2.0);
   [mail-parser](https://github.com/stalwartlabs/mail-parser) and
@@ -148,7 +151,10 @@ whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
   copies none of it into its files; it is read when the room asks for it. The room's
   "Look it up on JustWatch" button only opens [JustWatch](https://www.justwatch.com)'s
   search in the browser.
-- Free films in that room play from the [Internet Archive](https://archive.org):
+- The Podcasts room looks shows up in [Apple's podcast directory](https://podcasts.apple.com)
+  through its public search. Episodes, pictures, notes and transcripts come from
+  each show's own feed and belong to the show. Tubcal includes none of them.
+- Free films in the Films room play from the [Internet Archive](https://archive.org):
   only films Wikidata records as in the public domain or under a Creative Commons
   licence, or released 96 or more years ago (in the public domain in the United
   States), and then only Archive items that mark themselves public domain or

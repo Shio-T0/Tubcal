@@ -83,6 +83,39 @@ fn line(text: &str) -> String {
     out
 }
 
+/// Times ("12:34") in Markdown that's already written, made live. What's in a
+/// link stays that link.
+pub fn times(md: &str) -> String {
+    let b = md.as_bytes();
+    let mut out = String::with_capacity(md.len());
+    let (mut i, mut from) = (0, 0);
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'[' => {
+                // on to the end of its (target)
+                let end = md[i..].find("](").and_then(|n| md[i + n..].find(')').map(|m| i + n + m + 1));
+                i = end.unwrap_or(i + 1);
+            }
+            c if c.is_ascii_digit() => {
+                let n = md[i..].bytes().take_while(|c| c.is_ascii_digit() || *c == b':').count();
+                let part = &md[i..i + n];
+                let joined = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b':' | b'/' | b'.' | b'-'));
+                let core = part.trim_end_matches(':');
+                if let Some(t) = timestamp(core).filter(|_| !joined(i.checked_sub(1).and_then(|p| b.get(p))) && !b.get(i + n).is_some_and(u8::is_ascii_alphanumeric)) {
+                    out.push_str(&md[from..i]);
+                    out.push_str(&link(core, &format!("t:{t}")));
+                    from = i + core.len();
+                }
+                i += n;
+            }
+            _ => i += 1,
+        }
+    }
+    out.push_str(&md[from..]);
+    out
+}
+
 /// Keep consecutive lines (such as a timestamp list) together. Separate
 /// paragraphs so the player can give each one a little breathing room.
 pub fn paragraphs(text: &str) -> Vec<slint::StyledText> {
@@ -234,5 +267,13 @@ mod tests {
             styled("[https://example\\.com](https://example.com)"),
         ]);
         assert!(paragraphs("  \n\t\n").is_empty());
+    }
+
+    #[test]
+    fn times_in_written_notes_are_made_live_once() {
+        assert_eq!(times("0:00 Intro, 1:02:03: tea \\(12:34\\)"), "[0:00](t:0) Intro, [1:02:03](t:3723): tea \\([12:34](t:754)\\)");
+        for same in ["[12:34](https://a.org/?t=12:34) on", "v1:23", "at 25:71", "10:30am", "2026-12:30", "a 5 b", "é 12", "\\[1:2"] {
+            assert_eq!(times(same), same);
+        }
     }
 }

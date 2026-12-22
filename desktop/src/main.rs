@@ -24,6 +24,7 @@ mod mail;
 mod nav;
 mod news;
 mod player;
+mod podcasts;
 mod pool;
 mod read;
 mod rich;
@@ -67,6 +68,7 @@ fn start_backend() {
                     news::start();
                     films::start();
                     read::start();
+                    podcasts::start();
                     mail::start();
                     ui().invoke_take_keys();
                     update::start();
@@ -131,6 +133,7 @@ fn main() -> anyhow::Result<()> {
         anime::minute();
         films::minute();
         read::minute();
+        podcasts::minute();
         mail::minute();
     });
 
@@ -144,6 +147,7 @@ fn main() -> anyhow::Result<()> {
     news::init();
     films::init();
     read::init();
+    podcasts::init();
     mail::init();
 
     let act = window.global::<Act>();
@@ -193,6 +197,7 @@ fn main() -> anyhow::Result<()> {
     start_backend();
     window.run()?;
     player::shutdown();
+    podcasts::shutdown();
     update::on_exit();
     Ok(())
 }
