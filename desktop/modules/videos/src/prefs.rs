@@ -5,6 +5,7 @@ use crate::settings::put;
 use crate::{Prefs, local, modules, player, pool, store, toast};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 fn p() -> Prefs<'static> {
@@ -12,11 +13,35 @@ fn p() -> Prefs<'static> {
 }
 
 /// yt-dlp: it came with this module. A build from the repository uses the
-/// system's when there's none beside it.
+/// system's when there's none beside it. Empty when there's none at all.
 pub fn ytdlp() -> PathBuf {
+    find_ytdlp(modules::folder("youtube-tools"), &std::env::var_os("PATH").unwrap_or_default())
+}
+
+/// Always a whole path: the extractor runs nothing else, and looks for Node beside it.
+fn find_ytdlp(ours: Option<PathBuf>, path: &OsStr) -> PathBuf {
     let name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
-    let ours = modules::folder("youtube-tools").into_iter().flat_map(|d| [d.join(name), d.join("bin").join(name)]).find(|p| p.is_file());
-    ours.unwrap_or_else(|| PathBuf::from(name))
+    let ours = ours.into_iter().flat_map(|d| [d.join(name), d.join("bin").join(name)]);
+    let system = std::env::split_paths(path).map(|d| d.join(name));
+    ours.chain(system).find(|p| p.is_absolute() && p.is_file()).unwrap_or_default()
+}
+
+#[test]
+fn ytdlp_is_ours_then_the_systems_and_always_a_whole_path() {
+    let name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+    let dir = std::env::temp_dir().join(format!("tubcal-find-ytdlp-{}", std::process::id()));
+    let (ours, system) = (dir.join("ours"), dir.join("system"));
+    for d in [&ours, &system] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let path = std::env::join_paths([PathBuf::from("relative"), dir.join("nothing"), system.clone()]).unwrap();
+    assert_eq!(find_ytdlp(Some(ours.clone()), &path), PathBuf::new());
+    std::fs::write(system.join(name), "").unwrap();
+    assert_eq!(find_ytdlp(Some(ours.clone()), &path), system.join(name));
+    assert_eq!(find_ytdlp(None, &path), system.join(name));
+    std::fs::write(ours.join(name), "").unwrap();
+    assert_eq!(find_ytdlp(Some(ours.clone()), &path), ours.join(name));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 pub fn init() {
