@@ -164,6 +164,30 @@ jobs:
       - name: Check them on a Mac, with no module, one and all
         run: python desktop/bundle.py check build/stage
 
+      # The check above opens the modules without a window. This opens the window,
+      # and keeps a picture of it with the run.
+      - name: The window opens with modules in it
+        run: |
+          export HOME="$RUNNER_TEMP/window" TUBCAL_UPDATES=0
+          export TUBCAL_MODULES_DIR="$HOME/modules" TUBCAL_MODULES_FROM="$PWD/build/stage/parts"
+          mkdir -p -m 700 "$HOME"
+          build/stage/core/Tubcal --modules podcasts,news,films
+          build/stage/core/Tubcal >"$HOME/log" 2>&1 &
+          app=$!
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/window.png" || true
+          kill -0 $app || { echo "::error::Tubcal ended by itself"; cat "$HOME/log"; exit 1; }
+          kill $app
+          cat "$HOME/log"
+          ! grep "couldn't be opened\|can't show video" "$HOME/log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-window
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:

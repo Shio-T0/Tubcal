@@ -335,7 +335,8 @@ def macho(path):
 
 def macho_needs(path):
     out = subprocess.run(["otool", "-L", str(path)], capture_output=True, text=True, check=True).stdout
-    return [line.strip().split(" ")[0] for line in out.splitlines()[1:]]
+    # a heading for each processor the file is for, and its libraries indented under it
+    return sorted({line.strip().split(" ")[0] for line in out.splitlines() if line.startswith("\t")})
 
 
 def settle_macos(path, own_folder=False):
