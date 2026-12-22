@@ -207,11 +207,12 @@ jobs:
           # and a .pkg that installs it. Nothing is signed by an Apple developer ID (bundle.py gave
           # each program the ad-hoc signature Apple Silicon wants), so macOS asks
           # once before the .pkg opens.
+          # Info.plist names the bundle too: vpk takes --plist or --bundleId, not both.
           sed "s/@VERSION@/$VERSION/" desktop/macos/Info.plist > build/Info.plist
           plutil -lint build/Info.plist
           vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage/core --mainExe Tubcal \
             --packTitle Tubcal --packAuthors Tubcal --icon desktop/macos/tubcal.icns \
-            --bundleId io.github.shio-t0.tubcal --plist build/Info.plist --runtime osx-arm64 --channel osx-arm64 \
+            --plist build/Info.plist --runtime osx-arm64 --channel osx-arm64 \
             --noPortable --outputDir build/releases
           ls -la build/releases
           shopt -s nullglob
