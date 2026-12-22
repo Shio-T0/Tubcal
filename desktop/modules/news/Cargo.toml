@@ -1,0 +1,26 @@
+[package]
+name = "tubcal_news"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The News room"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+chrono.workspace = true
+dom_query.workspace = true
+dom_smoothie.workspace = true
+feed-rs.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+url.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

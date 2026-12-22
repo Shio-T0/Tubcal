@@ -1,0 +1,513 @@
+// Settings: your mail accounts.
+
+import { Button, ButtonKind, Column, Field, FocusRing, Group, Head, Icon, IconButton, Icons, Kicker, Lines, Row, Rule, Segmented, Select, Shell, Step, Switch, Tap, Theme, Wide } from "@TcCore";
+import { MailAccountRow, MailPrefs } from "data.slint";
+
+// A kind of account to add.
+component KindTile inherits Tap {
+    in property <string> title;
+    in property <string> line;
+    in property <image> icon;
+    height: 74px;
+    // all four the same width, whatever their words
+    preferred-width: 100px;
+    min-width: 0;
+    horizontal-stretch: 1;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 20px; tint: Theme.ink-2; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.title; color: Theme.ink; font-weight: 500; }
+            Text { text: root.line; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
+        }
+    }
+}
+
+// An account in the list.
+component AccountLine inherits Rectangle {
+    in property <MailAccountRow> a;
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> only;
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 18px;
+        padding-top: 15px;
+        padding-bottom: 15px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: !root.a.on ? Theme.rule-strong : root.a.bad ? Theme.shu : Theme.moss;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.a.address; color: root.a.on ? Theme.ink : Theme.ink-3; font-weight: 500; overflow: elide; min-width: 0; }
+                Text {
+                    text: root.a.kind == "gmail" ? "Gmail" : root.a.kind == "outlook" ? "Outlook" : root.a.kind == "proton" ? "Proton Mail" : "IMAP";
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.a.state;
+                color: root.a.bad ? Theme.shu : Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        if !root.only: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 0;
+                IconButton { icon: Icons.chevron-up; label: "Higher in the list"; size: 26px; icon-size: 14px; active: !root.first; clicked => { MailPrefs.move-account(root.a.id, -1); } }
+                IconButton { icon: Icons.chevron-down; label: "Lower in the list"; size: 26px; icon-size: 14px; active: !root.last; clicked => { MailPrefs.move-account(root.a.id, 1); } }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch { on: root.a.on; toggled(v) => { MailPrefs.set-on("on:" + root.a.id, v); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button { text: "Change"; small: true; kind: ButtonKind.soft; clicked => { MailPrefs.edit-account(root.a.id); } }
+        }
+    }
+}
+
+// One of the two servers: its name, port and how it's secured.
+component ServerRow inherits Wide {
+    in-out property <string> host;
+    in-out property <string> port;
+    in property <string> sec;
+    callback sec-picked(string);
+    HorizontalLayout {
+        spacing: 8px;
+        Field { text <=> root.host; placeholder: "imap.example.org"; width: 230px; }
+        Field { text <=> root.port; placeholder: "993"; width: 70px; }
+        Segmented {
+            options: [
+                { key: "tls", label: "TLS" },
+                { key: "starttls", label: "STARTTLS" },
+                { key: "none", label: "None" },
+            ];
+            current: root.sec;
+            picked(k) => { root.sec-picked(k); }
+        }
+    }
+}
+
+component AccountForm inherits VerticalLayout {
+    property <string> kind: MailPrefs.kind;
+    property <bool> fresh: MailPrefs.edit == "new";
+    spacing: 34px;
+    Group {
+        title: (root.fresh ? "A NEW " : "") + (root.kind == "gmail" ? "GMAIL ACCOUNT" : root.kind == "outlook" ? "OUTLOOK ACCOUNT" : root.kind == "proton" ? "PROTON MAIL ACCOUNT" : "MAIL ACCOUNT");
+        if !MailPrefs.kind-note.is-empty: HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 17px;
+            padding-bottom: 4px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                Icon { source: Icons.info; size: 15px; tint: Theme.mist; }
+            }
+            Text { text: MailPrefs.kind-note; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        Wide {
+            first: true;
+            label: "Address";
+            addr := Field {
+                width: 340px;
+                text <=> MailPrefs.address;
+                placeholder: root.kind == "gmail" ? "you@gmail.com" : root.kind == "outlook" ? "you@outlook.com" : root.kind == "proton" ? "you@proton.me" : "you@example.org";
+                accepted => { MailPrefs.address-edited(self.text); }
+                changed text => { MailPrefs.address-edited(self.text); }
+            }
+        }
+        Wide {
+            label: "Your name";
+            hint: "The name your mail goes out under.";
+            Field { width: 340px; text <=> MailPrefs.name; placeholder: "Your name"; }
+        }
+        if root.kind != "outlook": Wide {
+            label: root.kind == "gmail" ? "App password" : root.kind == "proton" ? "Bridge password" : "Password";
+            hint: MailPrefs.has-password ? "Kept. Type a new one only to change it." : "";
+            Field { width: 340px; text <=> MailPrefs.password; secret: true; placeholder: MailPrefs.has-password ? "••••••••" : ""; }
+        }
+        if root.kind == "outlook": Wide {
+            label: "Signing in with Microsoft";
+            hint: "Microsoft lets an app read Outlook and Hotmail mail only through an app registration. Making one is free and takes a few minutes, once.";
+            VerticalLayout {
+                spacing: 16px;
+                Step {
+                    number: "1";
+                    title: "Register an app";
+                    hint: "At entra.microsoft.com: App registrations, then New registration. Any name. Supported accounts: personal Microsoft accounts (or any, with personal ones). Then Authentication, Add a platform, Mobile and desktop applications, with the address http://localhost.";
+                    HorizontalLayout {
+                        alignment: start;
+                        Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { MailPrefs.set("open-entra", ""); } }
+                    }
+                }
+                Step {
+                    number: "2";
+                    title: "Its Application (client) ID";
+                    hint: "On the app's Overview page. It isn't a secret.";
+                    Field { width: 340px; text <=> MailPrefs.client-id; placeholder: "00000000-0000-0000-0000-000000000000"; }
+                }
+                Step {
+                    number: "3";
+                    title: MailPrefs.signed-in ? "Signed in" : "Sign in";
+                    hint: MailPrefs.signed-in ? "Tubcal keeps Microsoft's sign-in, not your password. Sign in again if Microsoft asks." : "Save first. Microsoft's page opens in your browser and sends you back here.";
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Button {
+                            text: MailPrefs.signed-in ? "Sign in again" : "Sign in with Microsoft";
+                            kind: MailPrefs.signed-in ? ButtonKind.soft : ButtonKind.primary;
+                            busy: MailPrefs.sign-in-state == "waiting";
+                            active: !root.fresh && MailPrefs.sign-in-state != "waiting";
+                            small: true;
+                            clicked => { MailPrefs.sign-in(); }
+                        }
+                    }
+                }
+            }
+        }
+        Wide {
+            label: "Servers";
+            hint: root.kind == "gmail" || root.kind == "outlook" ? "Set for you." : root.kind == "proton" ? "Bridge's own, on this computer. If Bridge shows other ports, change them here." : "Filled in from the address. Your provider's help pages say what they should be.";
+            Button {
+                text: MailPrefs.servers-open ? "Hide them" : "Show them";
+                small: true;
+                icon: MailPrefs.servers-open ? Icons.chevron-up : Icons.chevron-down;
+                clicked => { MailPrefs.servers-open = !MailPrefs.servers-open; }
+            }
+        }
+        if MailPrefs.servers-open && root.kind != "gmail" && root.kind != "outlook": ServerRow {
+            label: "Incoming (IMAP)";
+            host <=> MailPrefs.imap-host;
+            port <=> MailPrefs.imap-port;
+            sec: MailPrefs.imap-sec;
+            sec-picked(k) => { MailPrefs.imap-sec = k; }
+        }
+        if MailPrefs.servers-open && root.kind != "gmail" && root.kind != "outlook": ServerRow {
+            label: "Outgoing (SMTP)";
+            host <=> MailPrefs.smtp-host;
+            port <=> MailPrefs.smtp-port;
+            sec: MailPrefs.smtp-sec;
+            sec-picked(k) => { MailPrefs.smtp-sec = k; }
+        }
+        if MailPrefs.servers-open && root.kind != "outlook": Wide {
+            label: "Sign-in name";
+            hint: "Only if it isn't the address.";
+            Field { width: 340px; text <=> MailPrefs.login; placeholder: MailPrefs.address; }
+        }
+        if MailPrefs.servers-open && (root.kind == "gmail" || root.kind == "outlook"): Wide {
+            label: root.kind == "gmail" ? "imap.gmail.com and smtp.gmail.com, over TLS." : "outlook.office365.com and smtp-mail.outlook.com, over TLS.";
+        }
+        if root.kind == "imap": Row {
+            label: "Keep a copy of what you send in Sent";
+            hint: "Most servers want this. Some (Gmail, Outlook, Yahoo) keep one themselves, and a second would show twice.";
+            Switch { on: MailPrefs.save-sent; toggled(v) => { MailPrefs.save-sent = v; } }
+        }
+        // what the last check found
+        if !MailPrefs.check-words.is-empty: HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: start;
+                if MailPrefs.check-state == "checking": Icon { source: Icons.loader-circle; size: 16px; tint: Theme.ink-3; }
+                if MailPrefs.check-state == "ok": Icon { source: Icons.check; size: 16px; tint: Theme.moss; }
+                if MailPrefs.check-state == "bad": Icon { source: Icons.triangle-alert; size: 16px; tint: Theme.shu; }
+                if MailPrefs.check-state == "": Icon { source: Icons.info; size: 16px; tint: Theme.mist; }
+            }
+            VerticalLayout {
+                spacing: 10px;
+                horizontal-stretch: 1;
+                Text {
+                    text: MailPrefs.check-words;
+                    color: MailPrefs.check-state == "bad" ? Theme.shu : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+                if !MailPrefs.fingerprint.is-empty: VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Its certificate's fingerprint (Bridge shows the same one under its settings, if you'd like to compare):\n" + MailPrefs.fingerprint;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-tiny;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button { text: "Trust this certificate"; icon: Icons.lock; small: true; kind: ButtonKind.soft; clicked => { MailPrefs.trust(); } }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: 18px;
+            padding-left: 22px;
+            spacing: 8px;
+            Button { text: "Save"; kind: ButtonKind.primary; clicked => { MailPrefs.save(); } }
+            Button { text: "Check it"; kind: ButtonKind.soft; busy: MailPrefs.check-state == "checking"; clicked => { MailPrefs.test(); } }
+            Button { text: root.fresh ? "Cancel" : "Done"; clicked => { MailPrefs.cancel(); } }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.fresh: Button { text: "Remove"; kind: ButtonKind.danger; clicked => { MailPrefs.remove(MailPrefs.edit); } }
+        }
+    }
+    if root.kind != "outlook": Group {
+        title: "SENDING";
+        Wide {
+            first: true;
+            label: "Signature";
+            hint: "Put under what you write, after a line with two dashes. The composer can leave it out of one mail.";
+            Lines { width: 420px; text <=> MailPrefs.signature; placeholder: "Your name\nA line about you"; }
+        }
+        Wide {
+            label: "Other addresses";
+            hint: "Addresses this account can also send from (aliases), with commas between them. The composer offers them under From.";
+            Field { width: 420px; text <=> MailPrefs.aliases; placeholder: "Name <other@example.org>, …"; }
+        }
+        Wide {
+            label: "Its name in the sidebar";
+            hint: "With more than one account. The address, if left empty.";
+            Field { width: 260px; text <=> MailPrefs.label; placeholder: "Work"; }
+        }
+        HorizontalLayout {
+            padding: 18px;
+            padding-left: 22px;
+            alignment: start;
+            Button { text: "Save"; kind: ButtonKind.soft; clicked => { MailPrefs.save(); } }
+        }
+    }
+    if root.kind == "outlook": Group {
+        title: "SENDING";
+        Wide {
+            first: true;
+            label: "Signature";
+            hint: "Put under what you write, after a line with two dashes.";
+            Lines { width: 420px; text <=> MailPrefs.signature; placeholder: "Your name"; }
+        }
+        Wide {
+            label: "Its name in the sidebar";
+            Field { width: 260px; text <=> MailPrefs.label; placeholder: "Work"; }
+        }
+        HorizontalLayout {
+            padding: 18px;
+            padding-left: 22px;
+            alignment: start;
+            Button { text: "Save"; kind: ButtonKind.soft; clicked => { MailPrefs.save(); } }
+        }
+    }
+}
+
+export component MailSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Mail";
+        blurb: "Your mail accounts, read and written here. Tubcal talks to your mail servers itself and keeps a copy of your mail on this computer.";
+    }
+    if MailPrefs.edit != "": AccountForm { }
+    if MailPrefs.edit == "": Group {
+        title: "ACCOUNTS";
+        note: MailPrefs.secrets-place;
+        if MailPrefs.accounts.length == 0: HorizontalLayout {
+            padding: 22px;
+            Text { text: "No accounts yet. Add one below."; color: Theme.ink-3; font-size: Theme.t-small; }
+        }
+        for a[i] in MailPrefs.accounts: AccountLine {
+            a: a;
+            first: i == 0;
+            last: i == MailPrefs.accounts.length - 1;
+            only: MailPrefs.accounts.length == 1;
+        }
+    }
+    if MailPrefs.edit == "": VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            padding-left: 4px;
+            Kicker { text: "ADD AN ACCOUNT"; strong: true; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "Gmail"; line: "With an app password"; icon: Icons.mail; clicked => { MailPrefs.add("gmail"); } }
+            KindTile { title: "Outlook or Hotmail"; line: "Signing in with Microsoft"; icon: Icons.mail; clicked => { MailPrefs.add("outlook"); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "Proton Mail"; line: "Through Proton Mail Bridge"; icon: Icons.lock; clicked => { MailPrefs.add("proton"); } }
+            KindTile { title: "Another account"; line: "Any server with IMAP"; icon: Icons.at-sign; clicked => { MailPrefs.add("imap"); } }
+        }
+    }
+    Group {
+        title: "READING";
+        Row {
+            first: true;
+            label: "Pictures from the web";
+            hint: "A picture a mail fetches from the web tells its sender you opened it, and when. Held back, each mail offers to show them.";
+            Segmented {
+                options: [
+                    { key: "ask", label: "Held back" },
+                    { key: "always", label: "Shown" },
+                ];
+                current: MailPrefs.pictures;
+                picked(k) => { MailPrefs.set("pictures", k); }
+            }
+        }
+        Row {
+            label: "Mail as it was laid out";
+            hint: "Its own columns, colours removed so it reads in the app's. Off, only its words.";
+            Switch { on: MailPrefs.formatted; toggled(v) => { MailPrefs.set-on("formatted", v); } }
+        }
+        Row {
+            label: "The inbox in three";
+            hint: "People, Newsletters and Notifications, sorted by what the mail's own headers say (no AI). Each conversation can be moved to another pile for good.";
+            Switch { on: MailPrefs.piles; toggled(v) => { MailPrefs.set-on("piles", v); } }
+        }
+        Row {
+            label: "Mark read when opened";
+            Switch { on: MailPrefs.mark-read; toggled(v) => { MailPrefs.set-on("mark_read", v); } }
+        }
+        Row {
+            label: "After archiving or deleting";
+            Segmented {
+                options: [
+                    { key: "next", label: "The next one" },
+                    { key: "list", label: "The list" },
+                ];
+                current: MailPrefs.after;
+                picked(k) => { MailPrefs.set("after", k); }
+            }
+        }
+    }
+    Group {
+        title: "WRITING";
+        Row {
+            first: true;
+            label: "Time to take a mail back";
+            hint: "A mail waits this long in the outbox after Send, with Undo on the screen.";
+            Segmented {
+                options: [
+                    { key: "0", label: "None" },
+                    { key: "5", label: "5 s" },
+                    { key: "10", label: "10 s" },
+                    { key: "20", label: "20 s" },
+                    { key: "30", label: "30 s" },
+                ];
+                current: "\{MailPrefs.undo-send}";
+                picked(k) => { MailPrefs.set("undo_send", k); }
+            }
+        }
+        Row {
+            label: "Quote the mail you answer";
+            hint: "Under your reply, folded in the composer.";
+            Switch { on: MailPrefs.quote; toggled(v) => { MailPrefs.set-on("quote", v); } }
+        }
+        Row {
+            label: "Plain text by default";
+            hint: "Without formatting. The composer can switch one mail either way.";
+            Switch { on: MailPrefs.plain-default; toggled(v) => { MailPrefs.set-on("plain_default", v); } }
+        }
+        Row {
+            label: "Drafts on the server too";
+            hint: "Kept in the account's Drafts when you close the composer, so your phone has them.";
+            Switch { on: MailPrefs.drafts-on-server; toggled(v) => { MailPrefs.set-on("drafts_on_server", v); } }
+        }
+    }
+    Group {
+        title: "NEW MAIL";
+        Row {
+            first: true;
+            label: "Look for new mail";
+            hint: "At once means the server tells Tubcal as soon as mail comes (IMAP IDLE), while the app is open.";
+            Select {
+                options: [
+                    { key: "push", label: "At once" },
+                    { key: "5", label: "Every 5 minutes" },
+                    { key: "15", label: "Every 15 minutes" },
+                    { key: "60", label: "Every hour" },
+                ];
+                current: MailPrefs.check;
+                text: MailPrefs.check == "push" ? "At once" : MailPrefs.check == "60" ? "Every hour" : "Every \{MailPrefs.check} minutes";
+                picked(k) => { MailPrefs.set("check", k); }
+            }
+        }
+        Row {
+            label: "Notifications";
+            hint: "A desktop notice when new mail comes and you're not in the Mail room.";
+            Segmented {
+                options: [
+                    { key: "people", label: "From people" },
+                    { key: "all", label: "All mail" },
+                    { key: "none", label: "None" },
+                ];
+                current: MailPrefs.notify;
+                picked(k) => { MailPrefs.set("notify", k); }
+            }
+        }
+        Row {
+            label: "Who and what, in the notice";
+            hint: "Off, it says only that mail came: for a screen others can see.";
+            dim: MailPrefs.notify == "none";
+            Switch { on: MailPrefs.notify-words; active: MailPrefs.notify != "none"; toggled(v) => { MailPrefs.set-on("notify_words", v); } }
+        }
+    }
+    Group {
+        title: "ON THIS COMPUTER";
+        Row {
+            first: true;
+            label: "Keep a copy of";
+            hint: "Search and reading without a connection work on what's kept. Older mail stays on the server.";
+            Select {
+                options: [
+                    { key: "3m", label: "The last three months" },
+                    { key: "1y", label: "The last year" },
+                    { key: "all", label: "All of it" },
+                    { key: "open", label: "Only what you open" },
+                ];
+                current: MailPrefs.keep;
+                text: MailPrefs.keep == "1y" ? "The last year" : MailPrefs.keep == "all" ? "All of it" : MailPrefs.keep == "open" ? "Only what you open" : "The last three months";
+                picked(k) => { MailPrefs.set("keep", k); }
+            }
+        }
+        Row {
+            label: "The copy";
+            hint: MailPrefs.store-size;
+            Button { text: "Forget it"; small: true; kind: ButtonKind.danger; clicked => { MailPrefs.clear-copy(); } }
+        }
+    }
+}

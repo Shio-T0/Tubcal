@@ -1,0 +1,173 @@
+// Settings: the Videos room.
+
+import { Button, ButtonKind, Column, Field, Group, Head, IconButton, Icons, Prefs, Row, Shell, Switch, Theme, Wide } from "@TcCore";
+import { Videos } from "data.slint";
+
+// An hour of the day, a step back or on at a time.
+component Hour inherits HorizontalLayout {
+    in property <int> hour;
+    in property <string> label;
+    callback step(int);
+    spacing: 0px;
+    IconButton {
+        icon: Icons.chevron-left;
+        label: "An hour earlier";
+        size: 28px;
+        icon-size: 15px;
+        clicked => { root.step(-1); }
+    }
+    Text {
+        text: (root.hour < 10 ? "0" : "") + root.hour + ":00";
+        width: 50px;
+        color: Theme.ink;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-label: root.label;
+    }
+    IconButton {
+        icon: Icons.chevron-right;
+        label: "An hour later";
+        size: 28px;
+        icon-size: 15px;
+        clicked => { root.step(1); }
+    }
+}
+
+export component VideosPage inherits Column {
+    pure function hh(h: int) -> string {
+        (h < 10 ? "0" : "") + h + ":00"
+    }
+    Head {
+        number: Shell.section-number;
+        title: "Videos";
+        blurb: "YouTube, from the channels you follow.";
+    }
+    Group {
+        title: "YOUTUBE ACCOUNT";
+        note: Prefs.youtube-busy ? "" : Prefs.private ? "Private · anonymous" : Prefs.youtube-connected ? "Connected" : "Optional";
+        Row {
+            first: true;
+            label: Prefs.youtube-busy
+                ? (Prefs.youtube-connected ? "Signing out…" : "Finish signing in on YouTube")
+                : Prefs.youtube-connected ? "YouTube session saved" : "Sign in for playback";
+            hint: Prefs.youtube-busy
+                ? (Prefs.youtube-connected ? "Removing the local session." : "Use the separate Firefox window for YouTube only. When YouTube shows your account, close that window so Tubcal can check the session.")
+                : Prefs.private ? "Private mode keeps playback anonymous. Turn it off under Playback to use a YouTube account."
+                : Prefs.youtube-connected ? "Only video playback uses this session. Signing out closes the current YouTube video and removes Tubcal’s Firefox profile."
+                : "Sign in on YouTube in a separate Firefox window, then close it. Tubcal uses that session for playback. Your usual browser profile stays separate.";
+            Button {
+                text: Prefs.youtube-connected ? "Sign out" : "Sign in";
+                icon: Prefs.youtube-connected ? Icons.log-out : Icons.external-link;
+                kind: Prefs.youtube-connected ? ButtonKind.outline : ButtonKind.soft;
+                active: !Prefs.youtube-busy && (Prefs.youtube-connected || !Prefs.private);
+                busy: Prefs.youtube-busy;
+                clicked => {
+                    if Prefs.youtube-connected { Prefs.sign-out-youtube(); }
+                    else { Prefs.sign-in-youtube(); }
+                }
+            }
+        }
+        if !Prefs.youtube-error.is-empty: Text {
+            text: Prefs.youtube-error;
+            color: Theme.shu;
+            wrap: word-wrap;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+        }
+        if !Prefs.youtube-connected && !Prefs.private: Row {
+            label: "Before you connect";
+            hint: "yt-dlp checks sign-in using your subscriptions feed. Tubcal doesn’t import it. YouTube can associate playback with your account and may restrict accounts that use yt-dlp.";
+        }
+    }
+    Group {
+        title: "BACKUP PLAYBACK";
+        note: Prefs.private ? "Off in private mode" : "";
+        Row {
+            first: true;
+            label: "Try another source if YouTube fails";
+            hint: (Prefs.invidious-instance.is-empty ? "Tubcal tries Invidious, then Piped." : "Tubcal tries only your Invidious server.") + " Each service you contact can see your IP address and the video ID. Your Google session stays in Tubcal.";
+            Switch {
+                on: Prefs.video-fallback && !Prefs.private;
+                active: !Prefs.private;
+                toggled(v) => { Prefs.set-video-fallback(v, Prefs.invidious-instance); }
+            }
+        }
+        if Prefs.video-fallback && !Prefs.private: Wide {
+            label: "Invidious server (optional)";
+            hint: "Use a server you trust. Clear this field and save to restore the public services.";
+            HorizontalLayout {
+                spacing: 10px;
+                instance := Field {
+                    preferred-width: 360px;
+                    text: Prefs.invidious-instance;
+                    placeholder: "https://invidious.example.org";
+                    horizontal-stretch: 1;
+                    accepted(address) => { Prefs.set-video-fallback(true, address); }
+                }
+                Button {
+                    text: "Save";
+                    kind: ButtonKind.outline;
+                    active: instance.text != Prefs.invidious-instance;
+                    clicked => { Prefs.set-video-fallback(true, instance.text); }
+                }
+            }
+        }
+    }
+    Group {
+        title: "LATEST";
+        Row {
+            first: true;
+            label: "Hide what you've watched";
+            hint: "Latest leaves out videos you've finished. The same switch is at the top of Latest.";
+            Switch {
+                on: Videos.hide-watched;
+                toggled(v) => { Videos.toggle-hide-watched(); }
+            }
+        }
+    }
+    if Prefs.alerts-here: Group {
+        title: "GOING LIVE";
+        Row {
+            first: true;
+            label: "Tell me before a stream";
+            hint: "A notification about ten minutes before a channel you follow goes live. Alerts run while Tubcal is open.";
+            Switch {
+                on: Prefs.alerts;
+                toggled(v) => { Prefs.set-alerts(v); }
+            }
+        }
+        Row {
+            dim: !Prefs.alerts;
+            label: "Quiet hours";
+            hint: Prefs.quiet ? "No notifications from " + root.hh(Prefs.quiet-from) + " to " + root.hh(Prefs.quiet-to) + "." : "Notifications at any hour.";
+            Switch {
+                on: Prefs.quiet;
+                active: Prefs.alerts;
+                toggled(v) => { Prefs.set-quiet(v, Prefs.quiet-from, Prefs.quiet-to); }
+            }
+        }
+        if Prefs.quiet: Rectangle {
+            height: hours.preferred-height;
+            hours := HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                alignment: end;
+                Text { text: "From"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                Hour {
+                    hour: Prefs.quiet-from;
+                    label: "Quiet from";
+                    step(d) => { Prefs.set-quiet(true, Math.mod(Prefs.quiet-from + d + 24, 24), Prefs.quiet-to); }
+                }
+                Text { text: "to"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                Hour {
+                    hour: Prefs.quiet-to;
+                    label: "Quiet until";
+                    step(d) => { Prefs.set-quiet(true, Prefs.quiet-from, Math.mod(Prefs.quiet-to + d + 24, 24)); }
+                }
+            }
+        }
+    }
+}

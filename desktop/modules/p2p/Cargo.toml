@@ -1,0 +1,23 @@
+[package]
+name = "tubcal_p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Films from other people's computers (BitTorrent)"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+anyhow.workspace = true
+fs4.workspace = true
+librqbit.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+slint.workspace = true

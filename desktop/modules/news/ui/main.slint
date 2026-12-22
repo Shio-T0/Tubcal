@@ -1,0 +1,109 @@
+// The News module: the room, its settings and its corner of the sidebar.
+
+import { Icon, IconButton, Icons, Nav, Pill, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { News } from "data.slint";
+import { NewsRoom, ReaderRoom, Seal } from "news.slint";
+import { NewsPage } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: News.unread > 0 ? "\{News.unread}" : "";
+    out property <bool> side: News.feeds.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: News.feeds.length == 0 ? "No feeds yet" : News.feeds.length == 1 ? "One feed" : "\{News.feeds.length} feeds";
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "news" && Nav.page != "story": NewsRoom { x: 0px; }
+    if Nav.page == "story": ReaderRoom { x: 0px; }
+}
+
+// Your feeds, while you read the news.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead {
+            text: "FEEDS";
+            count: News.feeds.length;
+            IconButton {
+                icon: Icons.plus;
+                label: "Add a feed";
+                size: 24px;
+                icon-size: 14px;
+                tint: Theme.ink-3;
+                clicked => { Nav.go("settings:news"); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for f in News.feeds: ft := Tap {
+                        height: 36px;
+                        clicked => { News.open-feed(f.id); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: News.view == "feed" && News.feed.id == f.id && Nav.page == "feed" ? Theme.panel : ft.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            VerticalLayout {
+                                alignment: center;
+                                Seal { letter: f.seal; tint: f.tint; size: 20px; }
+                            }
+                            Text {
+                                text: f.name;
+                                color: ft.hovered || f.unread > 0 ? Theme.ink : Theme.ink-2;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if f.bad: VerticalLayout {
+                                alignment: center;
+                                Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.shu; }
+                            }
+                            if f.unread > 0: VerticalLayout {
+                                alignment: center;
+                                Pill { text: f.unread; tint: Theme.shu; fill: Theme.shu-soft; }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    NewsPage { x: 0px; }
+}

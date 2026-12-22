@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 #
-# Build Tubcal's desktop app for Linux the way its AppImage needs it: the app and
+# Build Tubcal for Linux the way a release needs it: the program, its modules and
 # its libmpv, in a container with glibc 2.28 (manylinux_2_28: AlmaLinux 8, GCC 14),
-# so both run on any distro from about 2019 on. Needs Docker (Podman's `docker`
+# so they run on any distro from about 2019 on. Needs Docker (Podman's `docker`
 # works too).
 #
 #   desktop/linux/build.sh
-#       → desktop/target/linux/tubcal-desktop     the app
-#         desktop/target/linux/mpv/libmpv.so.2    its mpv (linux/libmpv.sh)
+#       → desktop/target/linux/build/             the program, libtubcal_core.so,
+#                                                 every module, Rust's libstd
+#         desktop/target/linux/mpv/libmpv.so.2    mpv (linux/libmpv.sh)
 #
 # libmpv is built once (about 15 minutes) and kept until linux/libmpv.sh changes;
 # Rust and the crates are kept in desktop/target/linux too. Then:
-#   python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop \
-#       --mpv desktop/target/linux/mpv --out BUILD/stage
+#   python desktop/bundle.py stage --build desktop/target/linux/build \
+#       --std desktop/target/linux/build --mpv desktop/target/linux/mpv --out BUILD/stage
 # The release workflow (.github/workflows/desktop.yml) does the same, then packs the
 # AppImage with Velopack.
 set -euo pipefail
@@ -53,11 +54,12 @@ fi
 export PATH=$CARGO_HOME/bin:$PATH
 rustup -q update stable >/dev/null 2>&1 || true
 
-say "the app ($(cargo --version))"
+say "Tubcal ($(cargo --version))"
 cd desktop
-CARGO_TARGET_DIR=$OUT/target TUBCAL_MPV_LIB_DIR=$OUT/mpv CARGO_TERM_COLOR=never \
-  cargo build --release --locked --quiet
-cp "$OUT/target/release/tubcal-desktop" "$OUT/tubcal-desktop"
-strip "$OUT/tubcal-desktop"
-say "$OUT/tubcal-desktop: $(du -h "$OUT/tubcal-desktop" | cut -f1), glibc $(objdump -T "$OUT/tubcal-desktop" |
-  grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+# the whole workspace at once: the modules fit only the core they were built with
+CARGO_TARGET_DIR=$OUT/target CARGO_TERM_COLOR=never cargo build --release --locked --quiet
+rm -rf "$OUT/build"
+mkdir "$OUT/build"
+cp "$OUT/target/release/tubcal-desktop" "$OUT"/target/release/libtubcal_*.so \
+  "$(rustc --print target-libdir)"/libstd-*.so "$OUT/build/"
+say "$(cd "$OUT/build" && ls | tr '\n' ' ')"

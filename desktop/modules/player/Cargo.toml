@@ -1,0 +1,21 @@
+[package]
+name = "tubcal_player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The player: videos, episodes and films, in the window"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+serde_json.workspace = true
+rfd.workspace = true
+url.workspace = true
+tubcal-mpv.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

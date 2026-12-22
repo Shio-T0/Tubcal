@@ -1,0 +1,656 @@
+// How a film looks wherever it's listed. Films are pictures first: a still
+// sits in a dark frame with square corners, like a print on a light box, and
+// a poster stands as a sleeve. Titles are set in the display serif, facts in
+// small spaced capitals under them, the way a programme sets them. A film's
+// length is drawn as a line (a reel): its length against four hours, filled
+// as far as you got.
+
+import { FocusRing, Ghost, Icon, IconButton, Icons, Kicker, Tap, Theme } from "@TcCore";
+import { Film, FilmPerson, Films } from "data.slint";
+
+// A picture in a dark frame. `dim`: a film you've seen sits back a little.
+export component Frame inherits Rectangle {
+    in property <image> source;
+    in property <bool> hovered;
+    in property <bool> dim;
+    in property <length> radius: 2px;
+    border-radius: root.radius;
+    clip: true;
+    background: Theme.stage-panel;
+    Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        opacity: root.dim && !root.hovered ? 0.62 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.hovered ? 1.025 : 1;
+        animate opacity { duration: Theme.calm; }
+        animate transform-scale { duration: Theme.slow; easing: ease-out; }
+    }
+    @children
+    // the print's edge
+    Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: #ffffff12;
+    }
+}
+
+// A quiet line in small spaced capitals: what a picture is, under it.
+export component Caption inherits Text {
+    color: Theme.ink-3;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.3px;
+    overflow: elide;
+}
+
+// A small mark on a picture: white on a dark wash.
+export component Mark inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint: #ffffff;
+    height: 20px;
+    width: lay.preferred-width;
+    border-radius: 2px;
+    background: #000000b8;
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 7px;
+        spacing: 5px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 11px; tint: root.tint; }
+        }
+        Text {
+            text: root.text.to-uppercase();
+            color: root.tint;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A film's length as a line against four hours, filled as far as you got.
+export component Reel inherits Rectangle {
+    in property <int> minutes;
+    in property <float> progress;
+    in property <bool> seen;
+    in property <length> full: 200px;      // four hours
+    property <length> span: min(root.width, root.full * min(1, root.minutes / 240));
+    height: 3px;
+    if root.minutes > 0: Rectangle {
+        x: 0;
+        width: root.span;
+        border-radius: 1.5px;
+        background: Theme.rule-strong;
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.seen ? 1 : clamp(root.progress, 0, 1));
+            border-radius: 1.5px;
+            background: root.seen ? Theme.moss : Theme.ink-2;
+        }
+    }
+}
+
+// A film's poster, standing like a sleeve on a shelf: the poster, its title in
+// the serif, the year and a line under it.
+export component Sleeve inherits Tap {
+    in property <Film> f;
+    in property <bool> numbered;          // its rank in the corner
+    in property <bool> actions: true;
+    out property <length> text-height: 66px;
+    height: self.width * 1.5 + 12px + self.text-height;
+    accessible-role: button;
+    accessible-label: root.f.title;
+    clicked => { Films.open(root.f.id); }
+    Frame {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: floor(root.width * 1.5 / 1px) * 1px;
+        source: root.f.poster;
+        hovered: root.hovered;
+        dim: root.f.watched;
+        drop-shadow-blur: root.hovered ? 14px : 6px;
+        drop-shadow-offset-y: root.hovered ? 6px : 2px;
+        drop-shadow-color: Theme.shadow;
+        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.calm; }
+        if root.f.poster.width == 0: Text {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: root.f.title;
+            color: Theme.stage-ink-2;
+            font-family: Theme.display;
+            font-size: 17px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.f.progress > 0 && !root.f.watched: Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: #00000070;
+            Rectangle { x: 0; width: parent.width * root.f.progress; background: #ece7dd; }
+        }
+        if root.f.watched: Mark {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            icon: Icons.check;
+            tint: #c9d3b6;
+            text: root.f.stars.is-empty ? "Seen" : root.f.stars;
+        }
+        if root.f.plays && !root.f.watched: Mark {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            icon: Icons.play-fill;
+            text: "Plays here";
+        }
+        // its place in a chart, on a tab in the corner
+        if root.numbered && root.f.rank > 0: Rectangle {
+            x: 0;
+            y: 0;
+            width: max(30px, rk.preferred-width + 16px);
+            height: 32px;
+            background: #000000c0;
+            rk := Text {
+                text: root.f.rank;
+                font-family: Theme.display;
+                font-size: 18px;
+                color: #ffffff;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if root.actions && (root.hovered || root.f.listed): IconButton {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            size: 30px;
+            icon-size: 15px;
+            icon: root.f.listed ? Icons.bookmark-fill : Icons.bookmark-plus;
+            label: root.f.listed ? "On your watchlist" : "Put it on your watchlist";
+            tint: #fff;
+            hover-bg: #000000a0;
+            Rectangle {
+                z: -1;
+                border-radius: 15px;
+                background: #00000080;
+            }
+            clicked => { Films.toggle-list(root.f.id); }
+        }
+        FocusRing { shown: root.has-focus; radius: 2px; }
+    }
+    VerticalLayout {
+        x: 0;
+        y: root.width * 1.5 + 12px;
+        width: root.width;
+        height: root.text-height;
+        spacing: 3px;
+        alignment: start;
+        Text {
+            text: root.f.title;
+            color: root.f.watched ? Theme.ink-2 : Theme.ink;
+            font-family: Theme.display;
+            font-size: 15.5px;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+        Caption {
+            text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line)).to-uppercase();
+        }
+        if !root.f.note.is-empty: Text {
+            text: root.f.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+        }
+    }
+}
+
+// Sleeves in an even grid. `rows` keeps it to that many.
+export component SleeveGrid inherits Rectangle {
+    in property <[Film]> items;
+    in property <length> min-tile: 150px;
+    in property <length> gap: 22px;
+    in property <length> row-gap: 30px;
+    in property <int> rows: 0;
+    in property <bool> numbered;
+    out property <int> columns: max(2, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile: (self.width - (columns - 1) * gap) / columns;
+    property <length> tile-h: tile * 1.5 + 12px + 66px;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * root.row-gap);
+    for f[i] in root.items: Sleeve {
+        f: f;
+        numbered: root.numbered;
+        visible: root.rows == 0 || i < root.rows * root.columns;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + root.row-gap);
+        width: root.tile;
+    }
+}
+
+// A still with its caption under it, for a contact sheet.
+export component StillCard inherits Tap {
+    in property <Film> f;
+    in property <float> ratio: 16 / 9;
+    height: floor(self.width / root.ratio / 1px) * 1px + 70px;
+    accessible-role: button;
+    accessible-label: root.f.title;
+    clicked => {
+        if (root.f.route != "") {
+            Films.go-to(root.f.route);
+        } else {
+            Films.open(root.f.id);
+        }
+    }
+    Frame {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: floor(root.width / root.ratio / 1px) * 1px;
+        source: root.f.still.width > 0 ? root.f.still : root.f.poster;
+        hovered: root.hovered;
+        dim: root.f.watched;
+        if root.f.still.width == 0 && root.f.poster.width == 0: Text {
+            x: 16px;
+            width: parent.width - 32px;
+            height: parent.height;
+            text: root.f.title;
+            color: Theme.stage-ink-3;
+            font-family: Theme.display;
+            font-size: 20px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.f.plays: Mark {
+            x: 8px;
+            y: 8px;
+            icon: Icons.play-fill;
+            text: root.f.minutes > 0 ? (root.f.minutes >= 60 ? floor(root.f.minutes / 60) + "h " + mod(root.f.minutes, 60) + "m" : root.f.minutes + "m") : "Plays here";
+        }
+        if root.f.progress > 0 && !root.f.watched: Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: #00000070;
+            Rectangle { x: 0; width: parent.width * root.f.progress; background: #ece7dd; }
+        }
+        FocusRing { shown: root.has-focus; radius: 2px; }
+    }
+    VerticalLayout {
+        x: 0;
+        y: floor(root.width / root.ratio / 1px) * 1px + 11px;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 3px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.f.title;
+                color: root.f.watched ? Theme.ink-2 : Theme.ink;
+                font-family: Theme.display;
+                font-size: 16px;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        Caption { text: (root.f.year + (root.f.line.is-empty ? "" : " · " + root.f.line)).to-uppercase(); }
+        if !root.f.note.is-empty: Text {
+            text: root.f.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+        }
+    }
+}
+
+export component StillGrid inherits Rectangle {
+    in property <[Film]> items;
+    in property <length> min-tile: 260px;
+    in property <length> gap: 22px;
+    in property <length> row-gap: 26px;
+    in property <int> rows: 0;
+    out property <int> columns: max(2, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile: (self.width - (columns - 1) * gap) / columns;
+    property <length> tile-h: floor(tile * 9 / 16 / 1px) * 1px + 70px;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * root.row-gap);
+    for f[i] in root.items: StillCard {
+        f: f;
+        visible: root.rows == 0 || i < root.rows * root.columns;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + root.row-gap);
+        width: root.tile;
+    }
+}
+
+// A film as a line in a ledger: a small poster, the title and its facts, and
+// on the right its length as a reel, with the rating.
+export component FilmLine inherits Tap {
+    in property <Film> f;
+    in property <bool> first;
+    in property <string> lead;            // a figure before it (a rank, a day)
+    in property <string> lead-note;       // under the figure
+    in property <bool> play;              // a play button on the right
+    height: 78px;
+    accessible-role: button;
+    accessible-label: root.f.title;
+    clicked => { Films.open(root.f.id); }
+    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.rule; }
+    Rectangle {
+        y: 1px;
+        height: parent.height - 1px;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; radius: 2px; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 16px;
+        if !root.lead.is-empty: VerticalLayout {
+            width: 44px;
+            alignment: center;
+            Text {
+                text: root.lead;
+                font-family: Theme.display;
+                font-size: 26px;
+                color: Theme.ink-2;
+                horizontal-alignment: center;
+            }
+            if !root.lead-note.is-empty: Caption {
+                text: root.lead-note.to-uppercase();
+                horizontal-alignment: center;
+            }
+        }
+        Frame {
+            width: 39px;
+            source: root.f.poster;
+            hovered: root.hovered;
+            dim: root.f.watched;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: root.f.title;
+                    color: Theme.ink;
+                    font-family: Theme.display;
+                    font-size: 17px;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: root.f.year;
+                    color: Theme.ink-3;
+                    font-family: Theme.display;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                if root.f.listed: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.bookmark-fill; size: 12px; tint: Theme.ink-3; }
+                }
+                if root.f.watched: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Caption { text: root.f.line.to-uppercase(); }
+            if !root.f.note.is-empty: Text {
+                text: root.f.note;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            width: 150px;
+            alignment: center;
+            spacing: 7px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                if !root.f.stars.is-empty: Text {
+                    text: root.f.stars;
+                    color: Theme.gold;
+                    font-size: Theme.t-small;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Reel {
+                    width: 150px;
+                    full: 150px;
+                    minutes: root.f.minutes;
+                    progress: root.f.progress;
+                    seen: root.f.watched;
+                }
+            }
+        }
+        if root.play: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.play-fill;
+                label: "Play it";
+                size: 34px;
+                icon-size: 15px;
+                clicked => { Films.play(root.f.id); }
+            }
+        }
+    }
+}
+
+// A programme's heading: its number, the title in the serif, a rule running to
+// the right edge, and perhaps a link at its end.
+export component Programme inherits Rectangle {
+    in property <string> number;
+    in property <string> title;
+    in property <string> blurb;
+    in property <string> link;
+    callback link-clicked();
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 6px;
+        padding-bottom: Theme.s4;
+        HorizontalLayout {
+            spacing: 14px;
+            if !root.number.is-empty: Text {
+                text: root.number;
+                font-family: Theme.display;
+                font-size: 15px;
+                color: Theme.ink-4;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.title;
+                font-family: Theme.display;
+                font-size: 25px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                padding-top: 4px;
+                Rectangle { height: 1px; background: Theme.rule-strong; }
+            }
+            if !root.link.is-empty: lk := Tap {
+                width: ll.preferred-width;
+                clicked => { root.link-clicked(); }
+                ll := HorizontalLayout {
+                    spacing: 6px;
+                    Kicker {
+                        text: root.link.to-uppercase();
+                        color: lk.hovered ? Theme.ink : Theme.ink-3;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.arrow-right;
+                            size: 13px;
+                            tint: lk.hovered ? Theme.ink : Theme.ink-3;
+                        }
+                    }
+                }
+                FocusRing { shown: lk.has-focus; radius: 4px; }
+            }
+        }
+        if !root.blurb.is-empty: Text {
+            text: root.blurb;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Ten steps out of ten, drawn as five stars with halves. Pointing shows what a
+// press would give; pressing the rating you have takes it off.
+export component Stars inherits Rectangle {
+    in property <int> value;              // 0..10
+    in property <bool> active: true;
+    in property <length> size: 22px;
+    callback rated(int);
+    property <int> hover: -1;
+    property <int> shown: root.hover >= 0 ? root.hover : root.value;
+    width: 5 * root.size + 4 * 4px;
+    height: root.size;
+    for i in 5: Rectangle {
+        x: i * (root.size + 4px);
+        width: root.size;
+        height: root.size;
+        // the empty star, then the filled one clipped to what's given
+        Icon { source: Icons.star; size: root.size; tint: Theme.rule-strong; }
+        Rectangle {
+            x: 0;
+            width: root.shown >= (i + 1) * 2 ? root.size : root.shown == i * 2 + 1 ? root.size / 2 : 0px;
+            clip: true;
+            Icon { x: 0; source: Icons.star-fill; size: root.size; tint: root.hover >= 0 ? Theme.ink-2 : Theme.gold; }
+        }
+    }
+    if root.active: TouchArea {
+        mouse-cursor: pointer;
+        moved => {
+            root.hover = clamp(ceil(self.mouse-x / (root.width / 10)), 1, 10);
+        }
+        changed has-hover => {
+            if (!self.has-hover) {
+                root.hover = -1;
+            } else {
+                root.hover = clamp(ceil(self.mouse-x / (root.width / 10)), 1, 10);
+            }
+        }
+        clicked => {
+            let v = clamp(ceil(self.mouse-x / (root.width / 10)), 1, 10);
+            root.rated(v == root.value ? 0 : v);
+        }
+    }
+}
+
+// Someone in the credits: their picture upright, the name, the part.
+export component FaceCard inherits Tap {
+    in property <FilmPerson> p;
+    height: self.width * 1.5 + 54px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { Films.go-to("film-person:" + root.p.id); }
+    Frame {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: floor(root.width * 1.5 / 1px) * 1px;
+        source: root.p.face;
+        hovered: root.hovered;
+        // no picture: a quiet figure, since the name is right under it
+        if root.p.face.width == 0: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.user;
+            size: min(40px, parent.width / 3);
+            tint: Theme.stage-ink-3;
+            opacity: 0.5;
+        }
+        if root.p.seen > 0: Mark {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            icon: Icons.check;
+            tint: #c9d3b6;
+            text: root.p.seen + " seen";
+        }
+        FocusRing { shown: root.has-focus; radius: 2px; }
+    }
+    VerticalLayout {
+        x: 0;
+        y: root.width * 1.5 + 9px;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: root.p.name;
+            color: Theme.ink;
+            font-size: Theme.t-small;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.p.role;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+            wrap: word-wrap;
+            max-lines: 2;
+        }
+    }
+}
+
+export component FaceGrid inherits Rectangle {
+    in property <[FilmPerson]> items;
+    in property <length> min-tile: 112px;
+    in property <length> gap: 18px;
+    in property <int> rows: 0;
+    out property <int> columns: max(3, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile: (self.width - (columns - 1) * gap) / columns;
+    property <length> tile-h: tile * 1.5 + 54px;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * 22px);
+    for p[i] in root.items: FaceCard {
+        p: p;
+        visible: root.rows == 0 || i < root.rows * root.columns;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + 22px);
+        width: root.tile;
+    }
+}
+
+// Sleeves on their way.
+export component GhostSleeves inherits Rectangle {
+    in property <int> count: 6;
+    in property <length> gap: 22px;
+    property <length> tile: (self.width - (root.count - 1) * root.gap) / root.count;
+    height: root.tile * 1.5 + 60px;
+    for i in root.count: Rectangle {
+        x: i * (root.tile + root.gap);
+        width: root.tile;
+        Ghost { y: 0; height: root.tile * 1.5; radius: 2px; }
+        Ghost { y: root.tile * 1.5 + 14px; height: 12px; width: parent.width * 0.8; radius: 6px; }
+        Ghost { y: root.tile * 1.5 + 34px; height: 10px; width: parent.width * 0.5; radius: 5px; }
+    }
+}

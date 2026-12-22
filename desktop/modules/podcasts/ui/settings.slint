@@ -1,0 +1,122 @@
+// Settings: the Podcasts room.
+
+import { Button, ButtonKind, Column, Group, Head, IconButton, Icons, Row, Segmented, Select, Shell, Switch, Theme } from "@TcCore";
+import { PodPrefs, Podcasts } from "data.slint";
+
+export component PodcastSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Podcasts";
+        blurb: "The shows you follow, where you stopped in each episode and the moments you marked are in Tubcal's database on this computer. Finding a show asks Apple's directory; the episodes come from the shows themselves.";
+    }
+    Group {
+        title: "LISTENING";
+        note: "How a show plays until you set it on the show's own page.";
+        Row {
+            first: true;
+            label: "Speed";
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout { alignment: center; IconButton { icon: Icons.minus; label: "Slower"; clicked => { PodPrefs.set-speed(PodPrefs.speed - 0.1); } } }
+                Text { width: 48px; text: PodPrefs.speed-text; color: Theme.ink; font-size: Theme.t-body; horizontal-alignment: center; vertical-alignment: center; }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.plus; label: "Faster"; clicked => { PodPrefs.set-speed(PodPrefs.speed + 0.1); } } }
+            }
+        }
+        Row {
+            label: "Skip silences";
+            hint: "Pauses longer than a breath go by at three times the speed.";
+            Switch { on: PodPrefs.trim; toggled(v) => { PodPrefs.set-trim(v); } }
+        }
+        Row {
+            label: "Even out voices";
+            hint: "A quiet guest comes up to a loud host. Music is brought up the same way, so leave it off for shows made of music.";
+            Switch { on: PodPrefs.even; toggled(v) => { PodPrefs.set-even(v); } }
+        }
+        Row {
+            label: "Back by";
+            Segmented {
+                options: [{ key: "5", label: "5 s" }, { key: "10", label: "10 s" }, { key: "15", label: "15 s" }, { key: "30", label: "30 s" }];
+                current: PodPrefs.back;
+                picked(k) => { PodPrefs.set-back(k); }
+            }
+        }
+        Row {
+            label: "Ahead by";
+            Segmented {
+                options: [{ key: "15", label: "15 s" }, { key: "30", label: "30 s" }, { key: "45", label: "45 s" }, { key: "60", label: "1 min" }];
+                current: PodPrefs.ahead;
+                picked(k) => { PodPrefs.set-ahead(k); }
+            }
+        }
+        Row {
+            label: "When an episode ends";
+            Select {
+                options: [{ key: "queue", label: "Play what's up next" }, { key: "show", label: "Up next, else the show's next one" }, { key: "stop", label: "Stop" }];
+                current: PodPrefs.after;
+                text: PodPrefs.after == "stop" ? "Stop" : PodPrefs.after == "show" ? "Up next, else the show's next one" : "Play what's up next";
+                picked(k) => { PodPrefs.set-after(k); }
+            }
+        }
+    }
+    Group {
+        title: "THE SEA";
+        Row {
+            first: true;
+            label: "Moving water";
+            hint: "Off, the sea behind the room is a still picture. It's always still with animations turned off in Appearance.";
+            Switch { on: PodPrefs.moving; toggled(v) => { PodPrefs.set-moving(v); } }
+        }
+    }
+    Group {
+        title: "NEW EPISODES";
+        Row {
+            first: true;
+            label: "Look for new episodes";
+            hint: "Of the shows you follow, while Tubcal is open.";
+            Select {
+                options: [{ key: "30", label: "Every half hour" }, { key: "60", label: "Every hour" }, { key: "180", label: "Every three hours" }, { key: "1440", label: "Once a day" }, { key: "never", label: "Only when I ask" }];
+                current: PodPrefs.every;
+                text: PodPrefs.every == "30" ? "Every half hour" : PodPrefs.every == "180" ? "Every three hours" : PodPrefs.every == "1440" ? "Once a day" : PodPrefs.every == "never" ? "Only when I ask" : "Every hour";
+                picked(k) => { PodPrefs.set-every(k); }
+            }
+        }
+        Row {
+            label: "The directory's country";
+            hint: "Whose list of popular shows you see, and whose shows a search finds.";
+            Select {
+                options: PodPrefs.countries;
+                current: PodPrefs.country;
+                text: PodPrefs.country-name;
+                picked(k) => { Podcasts.pick-country(k); }
+            }
+        }
+    }
+    Group {
+        title: "ON THIS COMPUTER";
+        Row {
+            first: true;
+            label: "Kept episodes";
+            hint: PodPrefs.kept-line;
+            Button { text: "Open the folder"; icon: Icons.folder; small: true; kind: ButtonKind.outline; clicked => { Podcasts.open-folder(); } }
+        }
+        Row {
+            label: "Remove them once you've heard them";
+            hint: "Your place, your marked moments and the episode itself stay.";
+            Switch { on: PodPrefs.drop-heard; toggled(v) => { PodPrefs.set-drop-heard(v); } }
+        }
+        Row {
+            label: "Shows in one file";
+            hint: Podcasts.opml-note.is-empty ? "An OPML file, which other podcast apps read and write." : Podcasts.opml-note;
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: "Bring one"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.import-opml(); } }
+                Button { text: "Save yours"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.export-opml(); } }
+            }
+        }
+        Row {
+            label: "Forget what I've heard";
+            hint: "Every place you stopped at and every heard mark. Your shows and marked moments stay.";
+            Button { text: "Forget"; small: true; kind: ButtonKind.danger; clicked => { PodPrefs.forget(); } }
+        }
+    }
+}

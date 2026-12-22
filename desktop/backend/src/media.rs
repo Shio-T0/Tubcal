@@ -11,17 +11,24 @@ use url::Url;
 const RELAY_WORKERS: usize = 12;
 
 #[derive(Default)]
-pub(super) struct Relay(Mutex<Option<Arc<Server>>>);
+pub struct Relay(Mutex<Option<Arc<Server>>>);
 struct Server {
     addr: String,
     files: Mutex<HashMap<String, (Instant, File)>>,
 }
+/// Something a module streams to the player its own way.
+pub trait Track: Send + Sync {
+    /// Write the whole answer, headers included.
+    fn serve(&self, to: &mut TcpStream, asked: &Request) -> Result<()>;
+    /// It can wait paused for days (an episode of a podcast).
+    fn lasting(&self) -> bool {
+        false
+    }
+}
 #[derive(Clone)]
 enum File {
     Static(Arc<String>),
-    Backup(Arc<BackupTrack>),
-    Torrent(Weak<OnceLock<movie::Torrent>>),
-    Episode(Arc<podcasts::Track>),
+    Track(Arc<dyn Track>),
     Remote {
         url: String,
         referer: String,
@@ -32,7 +39,7 @@ enum File {
 /// A catalogue URL (including any signed query) and all nested playlist
 /// resources live only for this playback. The relay never owns the session.
 #[derive(Default)]
-pub(super) struct MovieLinks {
+pub struct MovieLinks {
     server: OnceLock<Weak<Server>>,
     bytes: std::sync::atomic::AtomicUsize,
 }
@@ -46,46 +53,6 @@ impl Drop for MovieLinks {
     }
 }
 
-// An API listing doesn't guarantee the media URL works. Try encodings on
-// the first request only. Later byte ranges must refer to the same file.
-struct BackupTrack {
-    urls: Vec<String>,
-    selected: Mutex<Option<usize>>,
-}
-impl BackupTrack {
-    fn new<'a>(candidates: impl Iterator<Item = &'a str>) -> Result<Self> {
-        let mut urls = Vec::new();
-        for url in candidates {
-            if !urls.iter().any(|u| u == url) {
-                net::validate(url)?;
-                urls.push(url.to_owned());
-                if urls.len() == 3 {
-                    break;
-                }
-            }
-        }
-        ensure!(!urls.is_empty(), "Missing backup track.");
-        Ok(Self {
-            urls,
-            selected: Mutex::default(),
-        })
-    }
-
-    fn open<T>(&self, mut fetch: impl FnMut(&str) -> Result<T>) -> Result<T> {
-        let mut selected = self.selected.lock().unwrap();
-        if let Some(index) = *selected {
-            drop(selected);
-            return fetch(&self.urls[index]);
-        }
-        for (index, url) in self.urls.iter().enumerate() {
-            if let Ok(response) = fetch(url) {
-                *selected = Some(index);
-                return Ok(response);
-            }
-        }
-        bail!("The backup source did not return a playable track.")
-    }
-}
 impl Relay {
     fn start(&self) -> Result<Arc<Server>> {
         let mut slot = self.0.lock().unwrap();
@@ -145,29 +112,9 @@ impl Relay {
         links.server.get_or_init(|| Arc::downgrade(&server));
         server.remote(url, "", playlist, Some(links))
     }
-    pub fn torrent(&self, slot: &Arc<OnceLock<movie::Torrent>>, ext: &str) -> Result<String> {
-        self.start()?
-            .store(File::Torrent(Arc::downgrade(slot)), ext)
-    }
-    pub fn backup_track<'a>(&self, urls: impl Iterator<Item = &'a str>) -> Result<String> {
-        let track = BackupTrack::new(urls)?;
-        self.start()?.store(File::Backup(Arc::new(track)), "media")
-    }
-    /// A podcast episode's audio. `home` is the feed's own host when the feed
-    /// is one you added yourself.
-    pub fn episode(&self, url: &str, home: Option<String>) -> Result<String> {
-        let track = podcasts::Track::new(url, home);
-        self.start()?.store(File::Episode(Arc::new(track)), "audio")
-    }
-    #[cfg(test)]
-    pub fn backup_urls(&self, local: &str) -> Vec<String> {
-        let server = self.start().unwrap();
-        let files = server.files.lock().unwrap();
-        let path = Url::parse(local).unwrap();
-        let File::Backup(track) = &files[path.path()].1 else {
-            panic!("Expected a backup track")
-        };
-        track.urls.clone()
+    /// A module's own track. `ext` is what the player sees at the end of its address.
+    pub fn add(&self, track: Arc<dyn Track>, ext: &str) -> Result<String> {
+        self.start()?.store(File::Track(track), ext)
     }
     pub fn master(&self, url: &str, referer: &str) -> Result<(String, String)> {
         let server = self.start()?;
@@ -178,12 +125,14 @@ impl Relay {
         ))
     }
 }
-pub(super) struct Request {
+pub struct Request {
     pub path: String,
-    range: String,
-    head: bool,
+    /// "bytes=…", or empty for all of it.
+    pub range: String,
+    /// Only the headers were asked for.
+    pub head: bool,
 }
-pub(super) fn request(stream: &mut TcpStream, addr: &str, oauth: bool) -> Result<Request> {
+pub fn request(stream: &mut TcpStream, addr: &str, oauth: bool) -> Result<Request> {
     let mut buf = [0; 16384];
     let mut used = 0;
     let start = Instant::now();
@@ -243,10 +192,11 @@ pub(super) fn request(stream: &mut TcpStream, addr: &str, oauth: bool) -> Result
         });
     }
 }
-pub(super) fn reject(s: &mut TcpStream) -> std::io::Result<()> {
+pub fn reject(s: &mut TcpStream) -> std::io::Result<()> {
     s.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 }
-const HEADERS: &str = "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n";
+/// What every answer to the player carries.
+pub const HEADERS: &str = "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n";
 impl Server {
     fn store(&self, file: File, ext: &str) -> Result<String> {
         let key = format!("/{}.{ext}", secret()?);
@@ -355,9 +305,9 @@ impl Server {
             .lock()
             .unwrap()
             .get(&r.path)
-            // an episode can wait paused for days
             .filter(|(at, f)| {
-                matches!(f, File::Episode(_)) || at.elapsed() < Duration::from_secs(6 * 3600)
+                matches!(f, File::Track(t) if t.lasting())
+                    || at.elapsed() < Duration::from_secs(6 * 3600)
             })
             .map(|(_, f)| f.clone());
         let Some(file) = file else {
@@ -365,44 +315,7 @@ impl Server {
         };
         let text = match file {
             File::Static(t) => t,
-            File::Torrent(slot) => {
-                let Some(slot) = slot.upgrade() else {
-                    return Ok(reject(s)?);
-                };
-                let Some(movie) = slot.get() else {
-                    return Ok(reject(s)?);
-                };
-                return movie.serve(s, &r.range, r.head, HEADERS);
-            }
-            File::Episode(track) => {
-                let response = track.open(&r.range)?;
-                return Self::send_media(s, r.head, response);
-            }
-            File::Backup(track) => {
-                let range = if r.range.is_empty() {
-                    "bytes=0-"
-                } else {
-                    &r.range
-                };
-                let resp = track.open(|url| {
-                    let resp = net::get(url, "", Some(range))?;
-                    let mime = resp
-                        .headers()
-                        .get("content-type")
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or_default();
-                    ensure!(
-                        matches!(resp.status().as_u16(), 200 | 206)
-                            && resp.body().content_length() != Some(0)
-                            && (mime.starts_with("audio/")
-                                || mime.starts_with("video/")
-                                || mime.starts_with("application/octet-stream")),
-                        "Unexpected media response."
-                    );
-                    Ok(resp)
-                })?;
-                return Self::send_media(s, r.head, resp);
-            }
+            File::Track(track) => return track.serve(s, &r),
             File::Remote {
                 url,
                 referer,
@@ -418,7 +331,7 @@ impl Server {
                 } else {
                     drop(owner);
                     let response = net::get(&url, &referer, Some(&r.range))?;
-                    return Self::send_media(s, r.head, response);
+                    return send_media(s, r.head, response);
                 }
             }
         };
@@ -432,61 +345,34 @@ impl Server {
         }
         Ok(())
     }
-    fn send_media(
-        s: &mut TcpStream,
-        head: bool,
-        mut resp: ureq::http::Response<ureq::Body>,
-    ) -> Result<()> {
-        let status = resp.status().as_u16();
-        ensure!(matches!(status, 200 | 206), "Unexpected media response.");
-        write!(
-            s,
-            "HTTP/1.1 {status} OK\r\n{HEADERS}Content-Type: application/octet-stream\r\n"
-        )?;
-        for name in ["content-length", "content-range", "accept-ranges"] {
-            if let Some(v) = resp.headers().get(name) {
-                write!(s, "{name}: {}\r\n", v.to_str()?)?
-            }
+}
+/// Pass a site's answer on to the player.
+pub fn send_media(
+    s: &mut TcpStream,
+    head: bool,
+    mut resp: ureq::http::Response<ureq::Body>,
+) -> Result<()> {
+    let status = resp.status().as_u16();
+    ensure!(matches!(status, 200 | 206), "Unexpected media response.");
+    write!(
+        s,
+        "HTTP/1.1 {status} OK\r\n{HEADERS}Content-Type: application/octet-stream\r\n"
+    )?;
+    for name in ["content-length", "content-range", "accept-ranges"] {
+        if let Some(v) = resp.headers().get(name) {
+            write!(s, "{name}: {}\r\n", v.to_str()?)?
         }
-        write!(s, "\r\n")?;
-        if !head {
-            std::io::copy(&mut resp.body_mut().as_reader(), s)?;
-        }
-        Ok(())
     }
+    write!(s, "\r\n")?;
+    if !head {
+        std::io::copy(&mut resp.body_mut().as_reader(), s)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn backup_track_retries_distinct_urls_only_before_first_success() {
-        let urls = [
-            "https://example.org/first",
-            "https://example.org/second",
-            "https://example.org/third",
-            "https://example.org/fourth",
-        ];
-        let track = BackupTrack::new(std::iter::once(urls[0]).chain(urls)).unwrap();
-        assert_eq!(track.urls, urls[..3]);
-        let mut attempts = vec![];
-        track
-            .open(|url| {
-                attempts.push(url.to_string());
-                ensure!(url == urls[2], "Unavailable");
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(attempts, urls[..3]);
-        assert!(
-            track
-                .open::<()>(|url| {
-                    assert_eq!(url, urls[2]);
-                    bail!("A later range failed")
-                })
-                .is_err()
-        );
-    }
     #[test]
     fn nonblocking_stream_waits_for_the_rest_of_the_headers() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();

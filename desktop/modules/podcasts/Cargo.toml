@@ -1,0 +1,32 @@
+[package]
+name = "tubcal_podcasts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Podcasts room"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+encoding_rs.workspace = true
+fs4.workspace = true
+glow.workspace = true
+html-escape.workspace = true
+open.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+rfd.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+tubcal-mpv.workspace = true
+ureq.workspace = true
+url.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

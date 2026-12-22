@@ -1,0 +1,672 @@
+// The Podcasts room's own pieces: the sea it's set against, words for the way
+// around it, a wave that shows how far you've listened, and an episode's line.
+
+import { FocusRing, Grain, Icon, IconButton, Icons, Player, Tap, Theme } from "@TcCore";
+import { PodEpisode, Podcasts, Sea, Sound } from "data.slint";
+
+// Tones of the room's own: greys, a step stronger than the page's own inks where
+// they're read over water.
+export global Shore {
+    out property <color> line: Theme.dark ? #ebe7df1c : #2a2b2e20;       // hairlines
+    out property <color> line-2: Theme.dark ? #ebe7df38 : #2a2b2e40;
+    out property <color> foam: Theme.dark ? #d8d4cb : #45443f;           // what's been heard
+    out property <color> light: Theme.dark ? #ebe7df : #26282b;          // what you press, what plays
+    out property <color> wash: Theme.dark ? #ebe7df0d : #2a2b2e0c;       // under the pointer
+    out property <color> wash-2: Theme.dark ? #ebe7df1a : #2a2b2e17;
+    out property <color> mist: Theme.dark ? #1b1b1ddb : #f0ede6de;       // a sheet over the sea
+    out property <color> ink: Theme.dark ? #ebe7df : #222326;
+    out property <color> ink-2: Theme.dark ? #bab6ae : #46443f;
+    out property <color> ink-3: Theme.dark ? #97938b : #57544d;
+    out property <color> ink-4: Theme.dark ? #6e6b65 : #8b877e;
+    out property <length> title: 26px;
+}
+
+// ── the sea ─────────────────────────────────────────────────────────────────
+
+// Says how the sea should look; the host paints it. Where the window can't be
+// painted with OpenGL, a plain evening or morning stands in.
+export component SeaView inherits Rectangle {
+    in property <length> horizon: self.height * 0.62;
+    in property <length> moon-x: self.width * 0.75;
+    in property <length> moon-y: self.height * 0.25;
+    in property <length> moon-r: 30px;
+    in property <float> glow: 1;
+    // how much of the page's own paper lies over the water
+    in property <float> paper: 0.42;
+    clip: true;
+    background: Theme.dark ? @linear-gradient(180deg, #0d0d0d 0%, #373737 100%) : @linear-gradient(180deg, #c9c9c9 0%, #e9e9e9 100%);
+    function tell() {
+        Sea.width = root.width;
+        Sea.height = root.height;
+        Sea.horizon = root.horizon;
+        Sea.moon-x = root.moon-x;
+        Sea.moon-y = root.moon-y;
+        Sea.moon-r = root.moon-r;
+        Sea.glow = root.glow;
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+    changed horizon => { root.tell(); }
+    changed moon-x => { root.tell(); }
+    changed moon-y => { root.tell(); }
+    changed moon-r => { root.tell(); }
+    changed glow => { root.tell(); }
+    if Sea.ready: Image {
+        width: parent.width;
+        height: parent.height;
+        source: Sea.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    if !Sea.ready: Rectangle {
+        Rectangle {
+            x: root.moon-x - root.moon-r;
+            y: root.moon-y - root.moon-r;
+            width: root.moon-r * 2;
+            height: root.moon-r * 2;
+            border-radius: root.moon-r;
+            background: Theme.dark ? #f5f5f5 : #ffffff;
+        }
+        Rectangle {
+            y: root.horizon;
+            height: parent.height - root.horizon;
+            background: Theme.dark ? @linear-gradient(180deg, #2a2a2a 0%, #0a0a0a 100%) : @linear-gradient(180deg, #c8c8c8 0%, #9c9c9c 100%);
+        }
+    }
+    // the same page the other rooms are on, part see-through
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        opacity: root.paper;
+    }
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+}
+
+// ── a wave ──────────────────────────────────────────────────────────────────
+
+component Stirred inherits Path {
+    in property <color> tint;
+    in property <bool> bold;
+    // a path is made smaller to leave room for its stroke: give it that room
+    property <length> pen: root.bold ? 1.8px : 1.3px;
+    y: -root.pen / 2;
+    width: 1600px + root.pen;
+    height: 10px + root.pen;
+    viewbox-width: 1600;
+    viewbox-height: 10;
+    stroke: root.tint;
+    stroke-width: root.pen;
+    fill: transparent;
+    commands: "M 0 5 Q 5 1.6 10 5 Q 15 8.4 20 5 Q 25 1.6 30 5 Q 35 8.4 40 5 Q 45 1.6 50 5 Q 55 8.4 60 5 Q 65 1.6 70 5 Q 75 8.4 80 5 Q 85 1.6 90 5 Q 95 8.4 100 5 Q 105 1.6 110 5 Q 115 8.4 120 5 Q 125 1.6 130 5 Q 135 8.4 140 5 Q 145 1.6 150 5 Q 155 8.4 160 5 Q 165 1.6 170 5 Q 175 8.4 180 5 Q 185 1.6 190 5 Q 195 8.4 200 5 Q 205 1.6 210 5 Q 215 8.4 220 5 Q 225 1.6 230 5 Q 235 8.4 240 5 Q 245 1.6 250 5 Q 255 8.4 260 5 Q 265 1.6 270 5 Q 275 8.4 280 5 Q 285 1.6 290 5 Q 295 8.4 300 5 Q 305 1.6 310 5 Q 315 8.4 320 5 Q 325 1.6 330 5 Q 335 8.4 340 5 Q 345 1.6 350 5 Q 355 8.4 360 5 Q 365 1.6 370 5 Q 375 8.4 380 5 Q 385 1.6 390 5 Q 395 8.4 400 5 Q 405 1.6 410 5 Q 415 8.4 420 5 Q 425 1.6 430 5 Q 435 8.4 440 5 Q 445 1.6 450 5 Q 455 8.4 460 5 Q 465 1.6 470 5 Q 475 8.4 480 5 Q 485 1.6 490 5 Q 495 8.4 500 5 Q 505 1.6 510 5 Q 515 8.4 520 5 Q 525 1.6 530 5 Q 535 8.4 540 5 Q 545 1.6 550 5 Q 555 8.4 560 5 Q 565 1.6 570 5 Q 575 8.4 580 5 Q 585 1.6 590 5 Q 595 8.4 600 5 Q 605 1.6 610 5 Q 615 8.4 620 5 Q 625 1.6 630 5 Q 635 8.4 640 5 Q 645 1.6 650 5 Q 655 8.4 660 5 Q 665 1.6 670 5 Q 675 8.4 680 5 Q 685 1.6 690 5 Q 695 8.4 700 5 Q 705 1.6 710 5 Q 715 8.4 720 5 Q 725 1.6 730 5 Q 735 8.4 740 5 Q 745 1.6 750 5 Q 755 8.4 760 5 Q 765 1.6 770 5 Q 775 8.4 780 5 Q 785 1.6 790 5 Q 795 8.4 800 5 Q 805 1.6 810 5 Q 815 8.4 820 5 Q 825 1.6 830 5 Q 835 8.4 840 5 Q 845 1.6 850 5 Q 855 8.4 860 5 Q 865 1.6 870 5 Q 875 8.4 880 5 Q 885 1.6 890 5 Q 895 8.4 900 5 Q 905 1.6 910 5 Q 915 8.4 920 5 Q 925 1.6 930 5 Q 935 8.4 940 5 Q 945 1.6 950 5 Q 955 8.4 960 5 Q 965 1.6 970 5 Q 975 8.4 980 5 Q 985 1.6 990 5 Q 995 8.4 1000 5 Q 1005 1.6 1010 5 Q 1015 8.4 1020 5 Q 1025 1.6 1030 5 Q 1035 8.4 1040 5 Q 1045 1.6 1050 5 Q 1055 8.4 1060 5 Q 1065 1.6 1070 5 Q 1075 8.4 1080 5 Q 1085 1.6 1090 5 Q 1095 8.4 1100 5 Q 1105 1.6 1110 5 Q 1115 8.4 1120 5 Q 1125 1.6 1130 5 Q 1135 8.4 1140 5 Q 1145 1.6 1150 5 Q 1155 8.4 1160 5 Q 1165 1.6 1170 5 Q 1175 8.4 1180 5 Q 1185 1.6 1190 5 Q 1195 8.4 1200 5 Q 1205 1.6 1210 5 Q 1215 8.4 1220 5 Q 1225 1.6 1230 5 Q 1235 8.4 1240 5 Q 1245 1.6 1250 5 Q 1255 8.4 1260 5 Q 1265 1.6 1270 5 Q 1275 8.4 1280 5 Q 1285 1.6 1290 5 Q 1295 8.4 1300 5 Q 1305 1.6 1310 5 Q 1315 8.4 1320 5 Q 1325 1.6 1330 5 Q 1335 8.4 1340 5 Q 1345 1.6 1350 5 Q 1355 8.4 1360 5 Q 1365 1.6 1370 5 Q 1375 8.4 1380 5 Q 1385 1.6 1390 5 Q 1395 8.4 1400 5 Q 1405 1.6 1410 5 Q 1415 8.4 1420 5 Q 1425 1.6 1430 5 Q 1435 8.4 1440 5 Q 1445 1.6 1450 5 Q 1455 8.4 1460 5 Q 1465 1.6 1470 5 Q 1475 8.4 1480 5 Q 1485 1.6 1490 5 Q 1495 8.4 1500 5 Q 1505 1.6 1510 5 Q 1515 8.4 1520 5 Q 1525 1.6 1530 5 Q 1535 8.4 1540 5 Q 1545 1.6 1550 5 Q 1555 8.4 1560 5 Q 1565 1.6 1570 5 Q 1575 8.4 1580 5 Q 1585 1.6 1590 5 Q 1595 8.4 1600 5";
+}
+
+// How far along: what you've heard has been stirred, what's left lies still.
+export component WaveLine inherits Rectangle {
+    in property <float> share;
+    in property <color> tint: Shore.foam;
+    in property <bool> bold;
+    property <length> at: self.width * max(0, min(1, root.share));
+    height: 10px;
+    accessible-role: progress-indicator;
+    accessible-value: root.share;
+    Rectangle {
+        x: root.at;
+        y: 5px - self.height / 2;
+        width: parent.width - root.at;
+        height: 1px;
+        background: Shore.line-2;
+    }
+    Rectangle {
+        x: 0;
+        width: root.at;
+        height: parent.height;
+        clip: true;
+        Stirred { x: 0; tint: root.tint; bold: root.bold; }
+        if root.at > 1600px: Stirred { x: 1600px; tint: root.tint; bold: root.bold; }
+        if root.at > 3200px: Stirred { x: 3200px; tint: root.tint; bold: root.bold; }
+    }
+}
+
+// ── words to press ──────────────────────────────────────────────────────────
+
+// A word, underlined with one stroke of the brush when it's where you are.
+export component Word inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    in property <length> size: 17px;
+    in property <string> count;
+    in property <bool> plain;            // a small choice, in the text's own letters
+    height: 34px;
+    width: lay.preferred-width;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    lay := HorizontalLayout {
+        spacing: 6px;
+        Text {
+            text: root.text;
+            font-family: root.plain ? Theme.sans : Theme.display;
+            font-size: root.size;
+            color: root.on ? Shore.ink : root.hovered || root.has-focus ? Shore.ink-2 : Shore.ink-3;
+            vertical-alignment: center;
+            animate color { duration: Theme.quick; }
+        }
+        if !root.count.is-empty: Text {
+            text: root.count;
+            font-size: Theme.t-tiny;
+            color: Theme.shu;
+            vertical-alignment: center;
+        }
+    }
+    Path {
+        x: 0;
+        y: parent.height - 7px;
+        width: parent.width;
+        height: 6px;
+        viewbox-width: 100;
+        viewbox-height: 6;
+        opacity: root.on ? 1 : 0;
+        fill: root.plain ? Shore.ink-3 : Shore.light;
+        stroke-width: 0;
+        commands: "M 0 3.2 C 18 0.6 34 1.4 52 2.8 C 70 4.1 86 3.4 100 1.2 C 88 4.6 70 5.4 52 4.1 C 34 2.9 18 2.4 0 3.2 Z";
+        animate opacity { duration: Theme.calm; }
+    }
+    FocusRing { shown: root.has-focus; x: -7px; width: parent.width + 14px; }
+}
+
+// What the small text buttons of the room look like: a word and nothing else.
+export component Quiet inherits Tap {
+    in property <string> text;
+    in property <image> icon;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.down ? Shore.wash-2 : root.hovered ? Shore.wash : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 15px; tint: root.active ? (root.hovered ? Shore.ink : Shore.ink-2) : Shore.ink-4; }
+        }
+        Text {
+            text: root.text;
+            color: root.active ? (root.hovered ? Shore.ink : Shore.ink-2) : Shore.ink-4;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A button drawn on the sky: an outline, filled when it's the
+// thing to press.
+export component Lantern inherits Tap {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 46px;
+    in property <length> icon-size: 19px;
+    in property <bool> lit;              // the one to press
+    in property <bool> on;
+    width: size;
+    height: size;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.lit ? (root.down ? Shore.light.mix(Shore.ink, 88%) : Shore.light)
+            : root.on ? Shore.wash-2 : root.down ? Shore.wash-2 : root.hovered ? Shore.wash : transparent;
+        border-width: root.lit ? 0px : 1px;
+        border-color: root.on ? Shore.light.with-alpha(0.55) : root.hovered ? Shore.ink-3 : Shore.line-2;
+        animate background, border-color { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; }
+    }
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        tint: root.lit ? Theme.on-accent : root.on ? Shore.light : root.hovered ? Shore.ink : Shore.ink-2;
+    }
+}
+
+// Back or ahead by so many seconds.
+export component Leap inherits Lantern {
+    in property <int> seconds;
+    in property <bool> back;
+    icon: root.back ? Icons.rotate-ccw : Icons.rotate-cw;
+    icon-size: self.size * 0.62;
+    label: root.back ? "Back \{root.seconds} seconds" : "Ahead \{root.seconds} seconds";
+    Text {
+        text: root.seconds;
+        color: root.hovered ? Shore.ink : Shore.ink-2;
+        font-size: root.size * 0.2;
+        font-weight: 600;
+    }
+}
+
+// ── a picture ───────────────────────────────────────────────────────────────
+
+export component Art inherits Rectangle {
+    in property <image> picture;
+    in property <string> name;
+    in property <length> radius: 5px;
+    border-radius: root.radius;
+    clip: true;
+    background: Theme.sunken;
+    accessible-role: image;
+    accessible-label: root.name;
+    if root.picture.width == 0: Icon { source: Icons.waves; size: root.height * 0.42; tint: Shore.ink-4; }
+    if root.picture.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.picture;
+        image-fit: cover;
+    }
+}
+
+// ── an episode's line ───────────────────────────────────────────────────────
+
+component Fact inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> tint: Shore.ink-3;
+    spacing: 4px;
+    VerticalLayout {
+        alignment: center;
+        Icon { source: root.icon; size: 13px; tint: root.tint; }
+    }
+    if !root.text.is-empty: Text { text: root.text; color: Shore.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+}
+
+component Act2 inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+    alignment: center;
+    IconButton {
+        icon: root.icon;
+        label: root.label;
+        size: 34px;
+        icon-size: 16px;
+        tint: Shore.ink-2;
+        hover-bg: Shore.wash-2;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EpisodeLine inherits Rectangle {
+    in property <PodEpisode> e;
+    in property <bool> with-show: true;  // its show is named, and its picture shown
+    in property <bool> in-queue;         // its place in the queue can be changed
+    in property <bool> in-new;           // it can be set aside
+    in property <bool> kept;             // it's listed for being on this computer
+    in property <bool> slim: self.width < 560px;
+    callback up();
+    callback down();
+    property <bool> begun: root.e.progress > 0 && !root.e.heard;
+    property <float> share: root.e.here && Sound.duration > 0 ? Sound.position / Sound.duration : root.e.progress;
+    property <bool> over: ta.has-hover || fs.has-focus;
+    height: 74px;
+    accessible-role: list-item;
+    accessible-label: root.e.title;
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return) {
+                Podcasts.open-episode(root.e.id);
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Podcasts.open-episode(root.e.id); }
+        Rectangle {
+            x: -12px;
+            width: parent.width + 24px;
+            y: 3px;
+            height: parent.height - 6px;
+            border-radius: 10px;
+            background: ta.pressed ? Shore.wash-2 : root.over ? Shore.wash : transparent;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: fs.has-focus; radius: 10px; }
+        }
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            spacing: 16px;
+            // the picture plays it
+            VerticalLayout {
+                alignment: center;
+                play := Tap {
+                    width: root.with-show ? 46px : 34px;
+                    height: self.width;
+                    accessible-role: button;
+                    accessible-label: root.e.here && !Sound.paused ? "Pause" : "Play " + root.e.title;
+                    clicked => { Podcasts.play(root.e.id); }
+                    if root.with-show: Art {
+                        width: parent.width;
+                        height: parent.height;
+                        picture: root.e.picture;
+                        name: root.e.show;
+                        opacity: root.e.heard && !root.over ? 0.55 : 1;
+                    }
+                    if root.with-show: Rectangle {
+                        border-radius: 5px;
+                        background: #0e0f10a8;
+                        opacity: root.over || root.e.here ? 1 : 0;
+                        animate opacity { duration: Theme.quick; }
+                        Icon {
+                            source: root.e.here && !Sound.paused ? Icons.pause-fill : Icons.play-fill;
+                            size: 17px;
+                            tint: #f4efe4;
+                        }
+                    }
+                    if !root.with-show: Rectangle {
+                        border-radius: self.width / 2;
+                        border-width: 1px;
+                        border-color: root.e.here ? Shore.light : root.over ? Shore.ink-3 : Shore.line-2;
+                        background: play.hovered ? Shore.wash-2 : transparent;
+                        animate border-color { duration: Theme.quick; }
+                        Icon {
+                            x: (parent.width - self.width) / 2 + (root.e.here && !Sound.paused ? 0px : 1px);
+                            source: root.e.here && !Sound.paused ? Icons.pause-fill : Icons.play-fill;
+                            size: 13px;
+                            tint: root.e.here ? Shore.light : root.over ? Shore.ink : Shore.ink-2;
+                        }
+                    }
+                    FocusRing { shown: play.has-focus; radius: root.with-show ? 5px : self.width / 2; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 9px;
+                    if root.e.fresh && !root.in-new: VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.shu; }
+                    }
+                    Text {
+                        text: root.e.title;
+                        color: root.e.here ? Shore.light : root.e.heard ? Shore.ink-3 : Shore.ink;
+                        font-family: Theme.serif;
+                        font-size: 15px;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    if root.begun || root.e.here: VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            WaveLine { width: root.slim ? 72px : 120px; share: root.share; }
+                        }
+                    }
+                    if root.with-show: Text {
+                        text: root.e.show;
+                        color: Shore.ink-2;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                        max-width: root.slim ? root.width * 0.5 : 240px;
+                    }
+                    Text {
+                        text: root.e.gist;
+                        color: Shore.ink-3;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+            // how long, and what's done with it; what you can do takes their
+            // place under the pointer
+            Rectangle {
+                width: acts.preferred-width > 176px ? acts.preferred-width : 176px;
+                facts := HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    opacity: root.over ? 0 : 1;
+                    animate opacity { duration: Theme.quick; }
+                    if root.e.marks > 0: Fact { icon: Icons.bookmark; text: root.e.marks; }
+                    if root.e.keeping >= 0: Text { text: "\{round(root.e.keeping * 100)}%"; color: Shore.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+                    if root.e.kept && !root.kept: Fact { icon: Icons.download; }
+                    if root.e.queued && !root.in-queue: Fact { icon: Icons.list-ordered; }
+                    if root.e.heard: Fact { icon: Icons.check; tint: Theme.moss; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        width: 92px;
+                        Text {
+                            text: root.kept ? root.e.size : root.begun && !root.e.left.is-empty ? root.e.left : root.e.length;
+                            color: root.begun ? Shore.ink-2 : Shore.ink-3;
+                            font-size: Theme.t-small;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                        if !root.with-show: Text {
+                            text: root.e.day;
+                            color: Shore.ink-3;
+                            font-size: Theme.t-tiny;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+                acts := HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: self.preferred-width;
+                    spacing: 0px;
+                    alignment: end;
+                    opacity: root.over ? 1 : 0;
+                    animate opacity { duration: Theme.quick; }
+                    if root.in-queue: Act2 { icon: Icons.chevron-up; label: "Earlier"; clicked => { root.up(); } }
+                    if root.in-queue: Act2 { icon: Icons.chevron-down; label: "Later"; clicked => { root.down(); } }
+                    if root.in-new: Act2 { icon: Icons.moon; label: "Set aside: not for me"; clicked => { Podcasts.aside(root.e.id); } }
+                    if !root.in-queue && !root.kept: Act2 {
+                        icon: root.e.heard ? Icons.rotate-ccw : Icons.check;
+                        label: root.e.heard ? "Not heard yet" : "Heard";
+                        clicked => { Podcasts.heard(root.e.id, !root.e.heard); }
+                    }
+                    Act2 {
+                        icon: root.e.keeping >= 0 ? Icons.x : root.e.kept ? Icons.trash-2 : Icons.download;
+                        label: root.e.keeping >= 0 ? "Stop fetching" : root.e.kept ? "Take off this computer" : "Keep on this computer";
+                        clicked => { Podcasts.keep(root.e.id); }
+                    }
+                    Act2 {
+                        icon: root.e.queued ? Icons.minus : Icons.list-plus;
+                        label: root.e.queued ? "Out of the queue" : "Up next";
+                        clicked => { Podcasts.enqueue(root.e.id); }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Shore.line;
+    }
+}
+
+// ── a heading, a well for words, and a page with nothing on it ──────────────
+
+export component Heading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> note;
+    spacing: 14px;
+    height: 44px;
+    Text {
+        text: root.text;
+        font-family: Theme.display;
+        font-size: 22px;
+        color: Shore.ink;
+        vertical-alignment: center;
+    }
+    if !root.note.is-empty: Text {
+        text: root.note;
+        color: Shore.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 14px;
+            @children
+        }
+    }
+}
+
+// A line to write on, with nothing round it but the line.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> big;
+    in property <int> focus-tick;
+    out property <bool> focused: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    changed focus-tick => { input.focus(); }
+    height: root.big ? 58px : 34px;
+    HorizontalLayout {
+        spacing: root.big ? 16px : 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.search; size: root.big ? 21px : 15px; tint: input.has-focus ? Shore.ink-2 : Shore.ink-3; }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Shore.ink-3;
+                font-family: root.big ? Theme.display : Theme.sans;
+                font-size: root.big ? 24px : Theme.t-body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                text <=> root.text;
+                color: Shore.ink;
+                font-family: root.big ? Theme.serif : Theme.sans;
+                font-size: root.big ? 22px : Theme.t-body;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Shore.wash-2;
+                selection-foreground-color: Shore.ink;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        if (!root.text.is-empty) {
+                            root.text = "";
+                            root.edited("");
+                        } else {
+                            Player.take-keys();
+                        }
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        if !root.text.is-empty: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.x;
+                label: "Clear";
+                size: 28px;
+                icon-size: 14px;
+                tint: Shore.ink-3;
+                hover-bg: Shore.wash-2;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                    input.focus();
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: input.has-focus ? Shore.ink-3 : Shore.line-2;
+        animate background { duration: Theme.quick; }
+    }
+}
+
+export component Still inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 10px;
+    padding-top: 48px;
+    padding-bottom: 40px;
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: 24px;
+        color: Shore.ink;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        Rectangle { horizontal-stretch: 1; min-width: 0px; }
+        Text {
+            width: min(460px, root.width);
+            text: root.text;
+            color: Shore.ink-2;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Rectangle { horizontal-stretch: 1; min-width: 0px; }
+    }
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 12px;
+        spacing: 12px;
+        @children
+    }
+}
+
+// A switch between two small numbers: "−  1.25×  +".
+export component Stepper inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> label;
+    in property <length> middle: 62px;
+    callback down();
+    callback up();
+    spacing: 2px;
+    VerticalLayout {
+        alignment: center;
+        IconButton { icon: Icons.minus; label: "Less: " + root.label; size: 30px; icon-size: 14px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { root.down(); } }
+    }
+    HorizontalLayout {
+        width: root.middle;
+        Text {
+            text: root.text;
+            color: Shore.ink;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton { icon: Icons.plus; label: "More: " + root.label; size: 30px; icon-size: 14px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { root.up(); } }
+    }
+}

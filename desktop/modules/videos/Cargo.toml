@@ -1,0 +1,25 @@
+[package]
+name = "tubcal_videos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Videos room, and where YouTube comes from"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+feed-rs.workspace = true
+html-escape.workspace = true
+open.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+url.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

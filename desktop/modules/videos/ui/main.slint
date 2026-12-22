@@ -1,0 +1,144 @@
+// The Videos module: the room, its settings and its corner of the sidebar.
+
+import { Act, Avatar, IconButton, Icons, Kicker, Nav, Pill, Prefs, Scroller, SideHead, Tap, Theme, WeekChart } from "@TcCore";
+import { AddChannel, Side, Videos } from "data.slint";
+import { AddChannelSheet, ChannelPage, PlaylistPage, VideosRoom } from "pages.slint";
+import { VideosPage } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Videos.fresh-count > 0 ? "\{Videos.fresh-count}" : "";
+    out property <bool> side: Side.channels.length > 0 || Side.week.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: (Prefs.youtube-connected && !Prefs.private ? "YouTube connected" : Videos.hide-watched ? "Watched hidden" : "Watched shown") + (Prefs.alerts-here ? (Prefs.alerts ? " · live alerts" : " · no alerts") : "");
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.page == "today" || Nav.page == "latest" || Nav.page == "live" || Nav.page == "history" || Nav.page == "search": VideosRoom { x: 0px; }
+    if Nav.page == "channel": ChannelPage { x: 0px; }
+    if Nav.page == "playlist": PlaylistPage { x: 0px; }
+}
+
+// Your channels, for a quick jump, and a week of watching.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        if Side.channels.length > 0: VerticalLayout {
+            padding-top: 22px;
+            spacing: 2px;
+            vertical-stretch: 1;
+            SideHead {
+                text: "CHANNELS";
+                count: Side.channels.length;
+                IconButton {
+                    icon: Icons.plus;
+                    label: "Follow a channel";
+                    size: 24px;
+                    icon-size: 14px;
+                    tint: Theme.ink-3;
+                    clicked => { Videos.add-channel(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for c in Side.channels: ct := Tap {
+                        height: 36px;
+                        clicked => { Act.open-channel(c.id); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: ct.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Avatar { source: c.avatar; name: c.name; size: 24px; }
+                            }
+                            Text {
+                                text: c.name;
+                                color: ct.hovered || c.fresh > 0 ? Theme.ink : Theme.ink-2;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if c.fresh > 0: VerticalLayout {
+                                alignment: center;
+                                Pill { text: c.fresh; tint: Theme.shu; fill: Theme.shu-soft; }
+                            }
+                            if c.fresh == 0 && !c.when.is-empty: Text {
+                                text: c.when;
+                                color: Theme.ink-4;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            // the list fades out where it's cut off
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+            }
+        }
+        if Side.channels.length == 0: Rectangle { vertical-stretch: 1; }
+        // a week of watching
+        if Side.week.length > 0: VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Rectangle { height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                padding-top: 4px;
+                Kicker { text: "THIS WEEK"; horizontal-stretch: 1; }
+                Text {
+                    text: Side.week-note;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+            }
+            WeekChart { days: Side.week; bars: 34px; }
+        }
+    }
+}
+
+// Over the whole window, when it's open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if AddChannel.open: AddChannelSheet { x: 0px; }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    VideosPage { x: 0px; }
+}

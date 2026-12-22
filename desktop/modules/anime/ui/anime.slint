@@ -1,0 +1,1737 @@
+// The anime room, laid out as a film app: a slim bar across the top, a big
+// picture of one title with the way to play it, then rows that run sideways.
+// A title opens as a details screen: its picture behind it, what it is, the
+// way to play it, then its episodes, what's like it and the facts.
+
+import { Act, Avatar, BackLink, Breathing, Button, ButtonKind, Card, Chip, Choice, ChoiceList, CircleButton, Dot, Empty, Figures, FocusRing, Ghost, Grain, Icon, Icons, Kicker, Loading, Measure, Nav, Page, Pill, Rule, SearchBox, Segmented, Tabs, Tap, Theme, Trouble, WeekChart, WidePage } from "@TcCore";
+import { BrowsePage } from "browse.slint";
+import { AirDay, Airing, Anime, Browse, DayPart, Show, Social, StudioView, TitleView } from "data.slint";
+import { Bar, CastCard, Cover, EpisodeRow, FilterLine, GenrePicker, Heading, HeartButton, PageHead, PosterGrid, PosterRail, ShowLine, Tape, TextLink, TopTenRail, WideRail } from "parts.slint";
+import { CharacterPage, PersonPage } from "people.slint";
+import { ProfilePage } from "profile.slint";
+import { SocialPage } from "social.slint";
+import { StudioPage } from "studio.slint";
+import { CommunityPart, DiscussionSheet, SeasonsPart } from "title.slint";
+
+// ── the bar across the top ──────────────────────────────────────────────────
+
+component TopNav inherits Rectangle {
+    in property <length> gutter;
+    in property <float> solid;           // 0 over a picture, 1 over the page
+    property <[Choice]> views: [
+        { key: "anime", label: "Home" },
+        { key: "anime-week", label: "This week", note: Anime.today-count > 0 ? "\{Anime.today-count} today" : "" },
+        { key: "anime-season", label: "Seasons" },
+        { key: "anime-list", label: "My list" },
+        { key: "anime-browse", label: "Browse" },
+        { key: "anime-social", label: "Social", note: Social.unread > 0 ? "\{Social.unread} new" : "" },
+    ];
+    property <int> focus-tick: Anime.focus-search;
+    changed focus-tick => {
+        search.focus-it();
+    }
+    // the bar stays from page to page: a page you open doesn't type into it
+    property <string> page: Nav.page;
+    changed page => {
+        if (root.page != "anime-browse") {
+            search.blur-it();
+        }
+    }
+    // on a narrow window the room's name goes, and the search box waits as
+    // its icon until it's wanted
+    property <bool> narrow: root.width < 1180px;
+    height: Bar.height;
+    Rectangle {
+        background: Theme.bg;
+        opacity: root.solid;
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.rule;
+        opacity: root.solid;
+    }
+    HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s5;
+        if !root.narrow: Text {
+            text: "Anime";
+            font-family: Theme.display;
+            font-size: 26px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        // a hairline between the room's name and its tabs
+        if !root.narrow: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1px;
+                height: 22px;
+                background: Theme.rule-strong;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tabs {
+                options: root.views;
+                current: Nav.page;
+                picked(k) => {
+                    Anime.query = "";
+                    Nav.go(k);
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Anime.refreshing && !root.narrow: Breathing { label: "Refreshing"; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+            width: search.width;
+            height: search.height;
+            search := SearchBox {
+                x: 0;
+                y: 0;
+                width: self.focused || !Anime.query.is-empty ? (root.narrow ? 220px : 320px) : root.narrow ? 44px : 240px;
+                hint-key: root.narrow ? "" : "/";
+                placeholder: Nav.page != "anime-browse" || Browse.kind == "titles" ? "Search anime"
+                    : Browse.kind == "characters" ? "Search characters"
+                    : Browse.kind == "studios" ? "Search studios" : "Search people";
+                text <=> Anime.query;
+                animate width { duration: Theme.calm; easing: ease-out; }
+                accepted(t) => { Anime.search(t); }
+                edited(t) => {
+                    if (t.is-empty) {
+                        Anime.search("");
+                    }
+                }
+            }
+            // folded to its icon: a press opens it
+            if root.narrow && !search.focused && Anime.query.is-empty: TouchArea {
+                mouse-cursor: pointer;
+                clicked => { search.focus-it(); }
+            }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            CircleButton {
+                icon: Icons.refresh-cw;
+                label: "Read it all again";
+                filled: false;
+                size: 36px;
+                clicked => { Anime.refresh(); }
+            }
+        }
+        if !Anime.viewer.is-empty: VerticalLayout {
+            alignment: center;
+            me := Tap {
+                width: 36px;
+                height: 36px;
+                accessible-role: button;
+                accessible-label: "Your profile";
+                clicked => { Nav.go("user:" + Anime.viewer); }
+                Rectangle {
+                    border-radius: 18px;
+                    border-width: 2px;
+                    border-color: me.hovered ? Theme.ink-2 : transparent;
+                }
+                Avatar { x: 2px; y: 2px; source: Anime.viewer-face; name: Anime.viewer; size: 32px; }
+            }
+        }
+    }
+}
+
+// ── home ────────────────────────────────────────────────────────────────────
+
+// One title in the big picture at the top, a few in turn. Its words keep to
+// the measure (`gutter`); the picture and the arrows go with the rows, which
+// run from the page's edge (`edge`).
+component Hero inherits Rectangle {
+    in property <length> gutter;
+    in property <length> edge: Measure.side;
+    // how much further left the rows start than the words
+    property <length> shift: max(0px, root.gutter - root.edge);
+    property <int> count: Anime.featured.length;
+    property <int> at: root.count > 0 ? mod(Anime.feature-at, root.count) : 0;
+    property <Show> s: Anime.featured[root.at];
+    property <length> words-w: min(600px, root.width * 0.5);
+    height: floor(clamp(root.width * 0.42, 460px, 620px) / 1px) * 1px;
+    clip: true;
+    background: Theme.panel;
+    ta := TouchArea {
+        // every picture, one over another, the one featured faded in
+        for f[i] in Anime.featured: Rectangle {
+            opacity: i == root.at ? 1 : 0;
+            animate opacity { duration: 700ms; easing: ease-in-out; }
+            // moved left as far as the rows are: a wide picture is cut to the
+            // height, so widening it to the left only moves it
+            if f.banner.width > 0: Image {
+                x: -2 * root.shift;
+                source: f.banner;
+                width: parent.width + 2 * root.shift;
+                height: parent.height;
+                image-fit: cover;
+            }
+            // no wide picture: the cover, standing on the right
+            if f.banner.width == 0: Rectangle {
+                height: parent.height * 0.72;
+                width: self.height / 1.5;
+                x: parent.width - root.gutter - self.width - root.shift;
+                y: (parent.height - self.height) / 2 + 24px;
+                border-radius: Theme.radius-l;
+                background: Theme.sunken;
+                drop-shadow-blur: 30px;
+                drop-shadow-color: #00000060;
+                drop-shadow-offset-y: 12px;
+                Cover { source: f.cover; radius: Theme.radius-l; }
+            }
+        }
+        // the page's colour over it, so the words read in either scheme
+        Rectangle {
+            background: @linear-gradient(90deg, Theme.bg 0%, Theme.bg.transparentize(0.35) 28%, Theme.bg.transparentize(1) 58%);
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, Theme.bg.transparentize(1) 52%, Theme.bg 95%);
+        }
+        Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+        Rectangle {
+            y: 0;
+            height: 150px;
+            background: @linear-gradient(180deg, Theme.bg.transparentize(0.12) 0%, Theme.bg.transparentize(0.5) 45%, Theme.bg.transparentize(1) 100%);
+        }
+        words := VerticalLayout {
+            x: root.gutter;
+            y: root.height - self.height - 64px;
+            width: root.words-w;
+            height: self.preferred-height;
+            spacing: 12px;
+            Text {
+                text: root.s.kicker.to-uppercase();
+                color: Theme.ink-2;
+                font-size: Theme.t-kicker;
+                font-weight: 700;
+                letter-spacing: Theme.kicker-spacing;
+                overflow: elide;
+            }
+            Text {
+                text: root.s.title;
+                font-family: Theme.display;
+                font-size: root.s.title.character-count > 30 ? 42px : 54px;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if !root.s.mean.is-empty: HorizontalLayout {
+                    spacing: 5px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.star; size: 14px; tint: Theme.gold; }
+                    }
+                    Text { text: root.s.mean; color: Theme.gold; font-size: Theme.t-small; font-weight: 600; vertical-alignment: center; }
+                }
+                Text {
+                    text: root.s.note;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if !root.s.desc.is-empty: Text {
+                text: root.s.desc;
+                color: Theme.ink-2;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 3;
+            }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 10px;
+                alignment: start;
+                if root.s.next-n > 0: Button {
+                    text: (root.s.resume > 0 ? "Resume episode " : "Play episode ") + root.s.next-n;
+                    icon: Icons.play-fill;
+                    kind: ButtonKind.primary;
+                    big: true;
+                    caps: true;
+                    clicked => { Anime.play-next(root.s.id); }
+                }
+                if root.s.next-n == 0 && root.s.status == "" && Anime.connected: Button {
+                    text: "Plan to watch";
+                    icon: Icons.bookmark-plus;
+                    kind: ButtonKind.primary;
+                    big: true;
+                    caps: true;
+                    clicked => { Anime.plan(root.s.id); }
+                }
+                Button {
+                    text: "Details";
+                    icon: Icons.info;
+                    kind: ButtonKind.soft;
+                    big: true;
+                    caps: true;
+                    clicked => { Anime.open(root.s.id); }
+                }
+            }
+        }
+        // which one of how many, and the way to the others
+        if root.count > 1: HorizontalLayout {
+            x: root.width - root.edge - self.width;
+            y: root.height - 64px - self.height;
+            width: self.preferred-width;
+            height: 36px;
+            spacing: 6px;
+            CircleButton {
+                icon: Icons.chevron-left;
+                label: "The one before";
+                filled: false;
+                size: 36px;
+                clicked => { Anime.feature-at = mod(root.at + root.count - 1, root.count); }
+            }
+            for i in root.count: dot := Tap {
+                width: i == root.at ? 26px : 12px;
+                accessible-role: button;
+                accessible-label: "Title " + (i + 1);
+                clicked => { Anime.feature-at = i; }
+                animate width { duration: Theme.calm; }
+                Rectangle {
+                    x: 2px;
+                    width: parent.width - 4px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: i == root.at ? Theme.ink : dot.hovered ? Theme.ink-3 : Theme.rule-strong;
+                }
+            }
+            CircleButton {
+                icon: Icons.chevron-right;
+                label: "The next one";
+                filled: false;
+                size: 36px;
+                clicked => { Anime.feature-at = mod(root.at + 1, root.count); }
+            }
+        }
+    }
+    Timer {
+        interval: 9s;
+        running: root.count > 1 && !ta.has-hover && Nav.page == "anime" && !Theme.still;
+        triggered => { Anime.feature-at = mod(root.at + 1, root.count); }
+    }
+}
+
+component Home inherits WidePage {
+    // the rows start at the page's edge; the big picture's words keep to the measure
+    property <length> edge: Measure.side;
+    if Anime.featured.length > 0: Hero { gutter: root.gutter; }
+    if Anime.featured.length == 0: Rectangle {
+        height: clamp(root.width * 0.42, 460px, 620px);
+        background: Theme.panel;
+        Grain { }
+        VerticalLayout {
+            x: root.gutter;
+            y: parent.height - self.height - 64px;
+            width: min(600px, parent.width * 0.5);
+            height: self.preferred-height;
+            spacing: 14px;
+            if Anime.loading: Ghost { height: 14px; width: 160px; }
+            if Anime.loading: Ghost { height: 52px; width: 420px; }
+            if Anime.loading: Ghost { height: 60px; }
+            if Anime.loading: Breathing { label: "Reading your list"; }
+        }
+    }
+    if Anime.error != "": HorizontalLayout {
+        padding-left: root.edge;
+        padding-right: root.edge;
+        Trouble { message: Anime.error; }
+    }
+    if !Anime.connected: HorizontalLayout {
+        padding-left: root.edge;
+        padding-right: root.edge;
+        Card {
+            height: link.preferred-height;
+            link := HorizontalLayout {
+                padding: Theme.s5;
+                spacing: Theme.s5;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.library; size: 26px; tint: Theme.ink-2; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: "Your AniList isn't linked"; color: Theme.ink; font-size: Theme.t-body; font-weight: 600; }
+                    Text {
+                        text: "Link it in Tubcal's settings, and this page fills with what you're watching and what's next.";
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button { text: "Open the settings"; kind: ButtonKind.outline; clicked => { Anime.connect(); } }
+                }
+            }
+        }
+    }
+    if Anime.going.length > 0: WideRail {
+        title: "Continue watching";
+        note: Anime.going.length == 1 ? "1 title with an episode out" : Anime.going.length + " titles with an episode out";
+        items: Anime.going;
+        gutter: root.edge;
+    }
+    if Anime.airing-soon.length > 0: PosterRail {
+        title: "Airing this week";
+        note: "Yours, as they come out";
+        link: "The week";
+        items: Anime.airing-soon;
+        gutter: root.edge;
+        badge: false;
+        link-clicked => { Nav.go("anime-week"); }
+    }
+    if Anime.top-season.length > 0: TopTenRail {
+        title: "Top 10 this season";
+        note: Anime.season-label + ", by how many have it on their list";
+        items: Anime.top-season;
+        gutter: root.edge;
+    }
+    if Anime.planned.length > 0: PosterRail {
+        title: "Your plan";
+        note: "Out now, the newest added first";
+        link: "All of it";
+        items: Anime.planned;
+        gutter: root.edge;
+        badge: false;
+        link-clicked => {
+            Anime.set-shelf("PLANNING");
+            Nav.go("anime-list");
+        }
+    }
+    if Anime.sequels.length > 0: PosterRail {
+        title: "What comes next";
+        note: "Sequels and side stories to titles you finished";
+        items: Anime.sequels;
+        gutter: root.edge;
+    }
+    for r in Anime.genre-rows: PosterRail {
+        title: r.title;
+        note: r.note;
+        link: "More";
+        items: r.items;
+        gutter: root.edge;
+        link-clicked => { Anime.pick-genre(r.key); }
+    }
+    if Anime.trending.length > 0: PosterRail {
+        title: "Trending on AniList";
+        note: "What people are watching this week";
+        items: Anime.trending;
+        gutter: root.edge;
+    }
+    if Anime.stalled.length > 0: WideRail {
+        title: "Left a while ago";
+        note: "On Watching, untouched for a month or more";
+        items: Anime.stalled;
+        gutter: root.edge;
+        tile: 260px;
+    }
+}
+
+// ── this week ───────────────────────────────────────────────────────────────
+//
+// Seven days along the top, each with its own little line of the day: a mark
+// where each episode airs, the four parts of the day ruled in, and now, today.
+// Under them the day you picked, in four columns: night, morning, afternoon
+// and evening, each a lane read from the top, with a line where now is.
+
+// A day as a line from midnight to midnight: a tick for each airing, yours
+// taller and darker, the parts ruled in, and now in vermilion.
+component DayLine inherits Rectangle {
+    in property <[Airing]> items;
+    in property <float> now: -1;
+    in property <bool> on;
+    in property <bool> mine-only;
+    height: 18px;
+    property <color> base: root.on ? Theme.paper-ink : Theme.ink;
+    // the line
+    Rectangle {
+        y: parent.height - 4px;
+        height: 1px;
+        background: root.base;
+        opacity: 0.18;
+    }
+    // the parts: night | morning | afternoon | evening
+    for q in 3: Rectangle {
+        x: parent.width * (q + 1) / 4;
+        y: parent.height - 7px;
+        width: 1px;
+        height: 7px;
+        background: root.base;
+        opacity: 0.22;
+    }
+    for a in root.items: Rectangle {
+        x: clamp(parent.width * a.at - 1px, 0px, parent.width - 2px);
+        y: parent.height - 4px - self.height;
+        width: 2px;
+        height: a.mine ? 11px : 6px;
+        border-radius: 1px;
+        background: root.base;
+        opacity: a.mine ? (a.out ? 0.5 : 0.95) : (a.out ? 0.18 : 0.38);
+    }
+    if root.now >= 0: Rectangle {
+        x: clamp(parent.width * root.now - 1px, 0px, parent.width - 2px);
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        border-radius: 1px;
+        background: Theme.shu;
+    }
+}
+
+component DayTile inherits Tap {
+    in property <AirDay> d;
+    in property <bool> on;
+    in property <bool> show-mine;
+    in property <bool> compact;          // little room: "Sat", "19 Dec", the count alone
+    height: 112px;
+    accessible-role: tab;
+    accessible-label: root.d.label + " " + root.d.date;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.paper : root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.on ? Theme.paper : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    VerticalLayout {
+        padding: root.compact ? 11px : 14px;
+        padding-bottom: 12px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.compact ? root.d.short : root.d.label;
+                font-family: Theme.display;
+                font-size: root.compact ? 19px : 21px;
+                color: root.on ? Theme.paper-ink : Theme.ink;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            // (narrow, the label already says "Today")
+            if root.d.today && !root.compact: VerticalLayout {
+                alignment: center;
+                Dot { tint: Theme.shu; }
+            }
+        }
+        Text {
+            text: root.compact ? root.d.short-date : root.d.date;
+            color: root.on ? Theme.paper-ink-2 : Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+        }
+        Rectangle { vertical-stretch: 1; }
+        Text {
+            text: root.d.items.length == 0 ? (root.compact ? "—" : "Nothing")
+                : root.compact ? root.d.items.length + (root.show-mine && root.d.mine > 0 ? " · " + root.d.mine : "")
+                : root.d.items.length + (root.d.items.length == 1 ? " episode" : " episodes") + (root.show-mine && root.d.mine > 0 ? " · " + root.d.mine + " yours" : "");
+            color: root.on ? Theme.paper-ink : root.d.items.length == 0 ? Theme.ink-4 : Theme.ink-2;
+            font-size: Theme.t-tiny;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Rectangle { height: 4px; }
+        DayLine {
+            items: root.d.items;
+            now: root.d.now;
+            on: root.on;
+        }
+    }
+}
+
+// Where now is, between what has aired and what hasn't.
+component NowLine inherits HorizontalLayout {
+    in property <string> time;
+    spacing: 8px;
+    height: 22px;
+    Text {
+        text: "Now · " + root.time;
+        color: Theme.shu;
+        font-size: Theme.t-tiny;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Theme.shu; opacity: 0.7; }
+    }
+}
+
+// An episode in a lane: its time over its title, the cover beside them. Yours
+// sit on a card; the rest are quieter lines. Out already: the cover fades and
+// a press on it plays the episode.
+component AirCard inherits Tap {
+    in property <Airing> a;
+    in property <bool> today;
+    height: 88px;
+    accessible-role: button;
+    accessible-label: root.a.title + ", episode " + root.a.episode + ", " + root.a.time;
+    clicked => { Anime.open(root.a.show); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.a.mine ? (root.hovered ? Theme.panel-2 : Theme.panel) : root.hovered ? Theme.hover : transparent;
+        border-width: root.a.mine ? 1px : 0px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+        cover := Tap {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: root.a.out && root.a.mine ? "Play episode " + root.a.episode : root.a.title;
+            clicked => {
+                if (root.a.out && root.a.mine) {
+                    Anime.play-episode(root.a.show, root.a.episode);
+                } else {
+                    Anime.open(root.a.show);
+                }
+            }
+            Cover {
+                width: parent.width;
+                height: parent.height;
+                source: root.a.cover;
+                hovered: root.hovered;
+                radius: 5px;
+                opacity: root.a.out && !root.hovered ? 0.55 : 1;
+                animate opacity { duration: Theme.quick; }
+            }
+            if root.a.out && root.a.mine: Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: #000000a0;
+                opacity: cover.hovered ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+                Icon { source: Icons.play-fill; size: 13px; tint: #ffffff; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.a.time;
+                    color: root.a.out ? Theme.ink-4 : root.today ? Theme.shu : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if root.a.out: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
+                }
+                if !root.a.out && root.a.left != "": Text {
+                    text: root.a.left;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.a.title;
+                color: root.a.mine ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                font-weight: root.a.mine ? 500 : 400;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            Text {
+                text: "Episode " + root.a.episode + (root.a.total > 0 ? " of " + root.a.total : "") + (root.a.mine ? "  ·  " + root.a.shelf : "");
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// A part of the day as a lane: its name, its hours and how many, then its
+// episodes from the top, and where now is when it's now.
+component PartLane inherits Rectangle {
+    in property <DayPart> p;
+    in property <bool> today;
+    in property <bool> mine-only;
+    property <image> icon: root.p.key == "night" ? Icons.moon-star : root.p.key == "morning" ? Icons.sunrise : root.p.key == "afternoon" ? Icons.sun : Icons.sunset;
+    border-radius: Theme.radius-xl;
+    background: root.p.now ? Theme.surface : transparent;
+    border-width: 1px;
+    border-color: root.p.now ? Theme.rule-strong : Theme.rule;
+    lay := VerticalLayout {
+        padding: 12px;
+        padding-top: 14px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 9px;
+            padding-left: 4px;
+            padding-right: 4px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: root.icon; size: 17px; tint: root.p.now ? Theme.ink : Theme.ink-3; }
+            }
+            Text {
+                text: root.p.label;
+                font-family: Theme.display;
+                font-size: 20px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+            if root.p.now: VerticalLayout {
+                alignment: center;
+                Pill { text: "NOW"; tint: Theme.shu; fill: Theme.shu-soft; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.p.items.length == 0 ? "" : root.p.items.length;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 4px;
+            Text {
+                text: root.p.hours + (!root.mine-only && root.p.mine > 0 ? "  ·  " + root.p.mine + " yours" : "");
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+            }
+        }
+        Rectangle { height: 4px; }
+        for a[i] in root.p.items: VerticalLayout {
+            spacing: 8px;
+            if root.p.now && i == root.p.now-at: NowLine { time: root.p.now-time; }
+            AirCard { a: a; today: root.today; }
+        }
+        if root.p.now && root.p.now-at >= root.p.items.length: NowLine { time: root.p.now-time; }
+        if root.p.items.length == 0: Rectangle {
+            height: 64px;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: Theme.rule;
+            Text {
+                text: root.mine-only ? "None of yours" : "Nothing airs";
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component Week inherits VerticalLayout {
+    in property <length> span: 1100px;   // the width the page has (the layout can't ask itself)
+    property <int> day: Anime.week.length > 0 ? min(Anime.week-day, Anime.week.length - 1) : 0;
+    property <int> lanes: root.span >= 860px ? 4 : root.span >= 520px ? 2 : 1;
+    spacing: Theme.s5;
+    PageHead {
+        title: "This week";
+        line: "The next seven days, in your time, by the part of the day.";
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                options: [
+                    { key: "mine", label: "Yours · " + Anime.week-yours },
+                    { key: "all", label: "Everything · " + Anime.week-all },
+                ];
+                current: Anime.week-mine ? "mine" : "all";
+                picked(k) => { Anime.set-week-mine(k == "mine"); }
+            }
+        }
+    }
+    if Anime.week-error != "": Trouble { message: Anime.week-error; }
+    if Anime.week.length > 0: HorizontalLayout {
+        spacing: 10px;
+        for d[i] in Anime.week: DayTile {
+            d: d;
+            compact: root.span < 1000px;
+            show-mine: !Anime.week-mine;
+            on: i == root.day;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            min-width: 0px;
+            clicked => { Anime.week-day = i; }
+        }
+    }
+    if Anime.week-loading && Anime.week.length == 0: Loading { label: "Reading the week's programme"; }
+    if Anime.week.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        HorizontalLayout {
+            spacing: Theme.s4;
+            Heading {
+                horizontal-stretch: 1;
+                title: Anime.week[root.day].label == "Today" || Anime.week[root.day].label == "Tomorrow"
+                    ? Anime.week[root.day].label + ", " + Anime.week[root.day].date
+                    : Anime.week[root.day].label + " " + Anime.week[root.day].date;
+                note: Anime.week[root.day].items.length == 0 ? "" : Anime.week[root.day].items.length == 1 ? "1 episode" : Anime.week[root.day].items.length + " episodes";
+            }
+            // the next of yours, wherever in the week it is
+            if Anime.week-next.show != 0: next := Tap {
+                width: min(380px, root.span * 0.45, nl.preferred-width + 28px);
+                height: 46px;
+                accessible-role: button;
+                accessible-label: "Next of yours: " + Anime.week-next.title;
+                clicked => {
+                    if (Anime.week-day != Anime.week-next-on) {
+                        Anime.week-day = Anime.week-next-on;
+                    } else {
+                        Anime.open(Anime.week-next.show);
+                    }
+                }
+                Rectangle {
+                    border-radius: 23px;
+                    background: next.hovered ? Theme.panel-2 : Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.rule;
+                    FocusRing { shown: next.has-focus; radius: 23px; }
+                }
+                nl := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 18px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 15px;
+                            clip: true;
+                            background: Theme.sunken;
+                            Image { width: parent.width; height: parent.height; source: Anime.week-next.cover; image-fit: cover; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: "NEXT OF YOURS · " + (Anime.week-next.left != "" ? Anime.week-next.left : Anime.week-next-day + " at " + Anime.week-next.time).to-uppercase();
+                            color: Theme.shu;
+                            font-size: Theme.t-kicker;
+                            font-weight: 600;
+                            letter-spacing: 1.2px;
+                        }
+                        Text {
+                            text: Anime.week-next.title + " · ep " + Anime.week-next.episode;
+                            color: Theme.ink;
+                            font-size: Theme.t-small;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+        if root.lanes == 4: HorizontalLayout {
+            spacing: 14px;
+            for p in Anime.week[root.day].parts: PartLane {
+                p: p;
+                today: root.day == 0;
+                mine-only: Anime.week-mine;
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+            }
+        }
+        if root.lanes == 2: VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 14px;
+                PartLane { p: Anime.week[root.day].parts[0]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+                PartLane { p: Anime.week[root.day].parts[1]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                PartLane { p: Anime.week[root.day].parts[2]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+                PartLane { p: Anime.week[root.day].parts[3]; today: root.day == 0; mine-only: Anime.week-mine; horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; }
+            }
+        }
+        if root.lanes == 1: VerticalLayout {
+            spacing: 14px;
+            for p in Anime.week[root.day].parts: PartLane {
+                p: p;
+                today: root.day == 0;
+                mine-only: Anime.week-mine;
+            }
+        }
+    }
+}
+
+// ── the seasons ─────────────────────────────────────────────────────────────
+
+component Season inherits VerticalLayout {
+    spacing: Theme.s6;
+    HorizontalLayout {
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            CircleButton {
+                icon: Icons.chevron-left;
+                label: "The season before";
+                filled: false;
+                size: 38px;
+                clicked => { Anime.step-season(-1); }
+            }
+        }
+        Text {
+            text: Anime.season-label;
+            font-family: Theme.display;
+            font-size: 40px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            CircleButton {
+                icon: Icons.chevron-right;
+                label: "The season after";
+                filled: false;
+                size: 38px;
+                clicked => { Anime.step-season(1); }
+            }
+        }
+        if Anime.season-now: VerticalLayout {
+            alignment: center;
+            Pill { text: "NOW"; tint: Theme.paper-ink; fill: Theme.paper; }
+        }
+        if Anime.season-loading: Breathing { }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                options: [
+                    { key: "all", label: "All" },
+                    { key: "TV", label: "TV" },
+                    { key: "MOVIE", label: "Films" },
+                    { key: "ONA", label: "Online" },
+                    { key: "SHORT", label: "Shorts" },
+                ];
+                current: Anime.season-format;
+                picked(k) => { Anime.set-season-format(k); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                options: [
+                    { key: "popular", label: "Popular" },
+                    { key: "score", label: "Score" },
+                    { key: "start", label: "Start date" },
+                ];
+                current: Anime.season-sort;
+                picked(k) => { Anime.set-season-sort(k); }
+            }
+        }
+    }
+    if Anime.season-error != "": Trouble { message: Anime.season-error; }
+    if Anime.season-loading && Anime.season.length == 0: VerticalLayout {
+        spacing: Theme.s4;
+        HorizontalLayout {
+            spacing: 20px;
+            for i in 6: Ghost { height: 240px; }
+        }
+        Breathing { label: "Reading the season"; }
+    }
+    if Anime.season.length > 0: VerticalLayout {
+        Heading {
+            title: Anime.season-now ? "New this season" : "New that season";
+            note: Anime.season.length + " titles · yours are marked on the cover";
+        }
+        PosterGrid { items: Anime.season; }
+    }
+    if Anime.leftovers.length > 0: VerticalLayout {
+        Heading {
+            title: "Still airing";
+            note: "Began earlier and carry on through " + Anime.season-label;
+        }
+        PosterGrid { items: Anime.leftovers; }
+    }
+    if !Anime.season-loading && Anime.season.length == 0 && Anime.leftovers.length == 0 && Anime.season-error == "": Empty {
+        icon: Icons.calendar-days;
+        title: "Nothing here";
+        body: "AniList has nothing of this kind for " + Anime.season-label + ".";
+    }
+}
+
+// ── my list ─────────────────────────────────────────────────────────────────
+
+// How your scores spread, 1 to 10.
+component HowYouScore inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        Kicker { text: "HOW YOU SCORE"; horizontal-stretch: 1; }
+        Text { text: Anime.scores-note; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+    }
+    WeekChart { days: Anime.scores; bars: 52px; }
+}
+
+// How your list is ordered, and how it looks.
+component ListOrder inherits HorizontalLayout {
+    in property <bool> apart;            // on a line of its own: one at each end
+    spacing: Theme.s3;
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            options: [
+                { key: "recent", label: "Last touched" },
+                { key: "title", label: "Title" },
+                { key: "score", label: "Your score" },
+                { key: "year", label: "Year" },
+            ];
+            current: Anime.list-sort;
+            picked(k) => { Anime.set-list-sort(k); }
+        }
+    }
+    if root.apart: Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            options: [{ key: "posters", label: "Covers" }, { key: "rows", label: "Register" }];
+            current: Anime.list-view;
+            picked(k) => { Anime.set-list-view(k); }
+        }
+    }
+}
+
+component Library inherits VerticalLayout {
+    in property <length> span: 1100px;   // the width the page has
+    spacing: Theme.s5;
+    PageHead {
+        title: "My list";
+        line: Anime.viewer.is-empty ? "Your list on AniList." : Anime.viewer + "'s list on AniList, as it stands now.";
+    }
+    if !Anime.connected: Empty {
+        icon: Icons.library;
+        title: "Link your AniList";
+        body: "Your list lives on AniList. Link the account in Tubcal's settings to see it here.";
+        action: "Open the settings";
+        act => { Anime.connect(); }
+    }
+    if Anime.connected && Anime.loading && Anime.shelves.length == 0: Loading { label: "Reading your list"; }
+    // all told: what you've watched, and how you score
+    // with little room the scores go under the figures
+    if Anime.ledger.length > 0: Card {
+        height: ledger.preferred-height;
+        ledger := VerticalLayout {
+            padding: Theme.s6;
+            spacing: Theme.s6;
+            HorizontalLayout {
+                spacing: Theme.s7;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.s3;
+                    horizontal-stretch: 1;
+                    Kicker { text: "ALL TOLD"; }
+                    Figures { stats: Anime.ledger; size: 32px; }
+                }
+                if root.span >= 1000px && Anime.scores.length > 0: HowYouScore { width: 300px; }
+            }
+            if root.span < 1000px && Anime.scores.length > 0: HowYouScore { }
+        }
+    }
+    if Anime.shelves.length > 0: VerticalLayout {
+        spacing: Theme.s4;
+        FlexboxLayout {
+            spacing-horizontal: Theme.s2;
+            spacing-vertical: Theme.s2;
+            for c in Anime.shelves: Chip {
+                text: c.label;
+                count-text: c.note;
+                on: c.key == Anime.shelf;
+                clicked => { Anime.set-shelf(c.key); }
+            }
+        }
+        // narrowing it down on the left, its order and look on the right;
+        // with little room the order and look go on a line of their own
+        HorizontalLayout {
+            spacing: Theme.s3;
+            SearchBox {
+                width: 260px;
+                placeholder: "Find on this shelf";
+                hint-key: "/";
+                text <=> Anime.list-filter;
+                edited(t) => { Anime.set-list-filter(t); }
+                property <int> ask: Anime.focus-list-find;
+                changed ask => { self.focus-it(); }
+            }
+            GenrePicker {
+                genres: Anime.list-genres;
+                text: Anime.list-genre-words;
+                any: Anime.list-genre-words != "Genres";
+                pick(g) => { Anime.pick-list-genre(g); }
+                clear => { Anime.pick-list-genre(""); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.span >= 1080px: ListOrder { }
+        }
+        if root.span < 1080px: ListOrder { apart: true; }
+        if Anime.list-narrowed: FilterLine {
+            count: Anime.list-count;
+            elsewhere: Anime.list-elsewhere;
+            go(k) => { Anime.set-shelf(k); }
+            clear => { Anime.clear-list-filters(); }
+        }
+        Rule { }
+    }
+    if Anime.shelves.length > 0 && Anime.shelf-items.length == 0: Empty {
+        icon: Icons.library;
+        title: !Anime.list-narrowed ? "Nothing on this shelf" : Anime.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : "Nothing on your list matches";
+        action: Anime.list-narrowed ? "Clear filters" : "";
+        action-icon: Icons.close;
+        act => { Anime.clear-list-filters(); }
+    }
+    if Anime.list-view == "posters": PosterGrid { items: Anime.shelf-items; badge: false; }
+    if Anime.list-view == "rows" && Anime.shelf-items.length > 0: VerticalLayout {
+        // the register's column heads
+        HorizontalLayout {
+            spacing: Theme.s4;
+            padding-bottom: 4px;
+            Rectangle { width: 37px; }
+            Kicker { text: "TITLE"; horizontal-stretch: 1; }
+            Kicker { text: "WHAT"; width: 150px; }
+            Kicker { text: "EPISODES"; width: 150px; }
+            Kicker { text: "SCORE"; width: 60px; horizontal-alignment: center; }
+            Kicker { text: "TOUCHED"; width: 120px; horizontal-alignment: right; }
+        }
+        for s in Anime.shelf-items: ShowLine { s: s; }
+    }
+}
+
+// ── a title ─────────────────────────────────────────────────────────────────
+
+// Which shelf it's on, as a menu under the list button.
+component ShelfMenu inherits PopupWindow {
+    width: 240px;
+    ChoiceList {
+        width: 240px;
+        heading: "ON YOUR LIST";
+        options: TitleView.statuses;
+        current: TitleView.status;
+        picked(k) => {
+            if (k == "REMOVE") {
+                TitleView.remove();
+            } else {
+                TitleView.set-status(k);
+            }
+        }
+    }
+}
+
+// The picture behind it, the cover, what it is and the way to play it.
+component TitleHero inherits Rectangle {
+    in property <length> gutter;
+    property <Show> s: TitleView.show;
+    property <bool> has-banner: TitleView.banner.width > 0;
+    property <length> cover-w: min(210px, root.width * 0.17);
+    height: floor(max(clamp(root.width * 0.4, 460px, 600px), words.preferred-height + Bar.height + 70px) / 1px) * 1px;
+    clip: true;
+    background: Theme.panel;
+    if root.has-banner: Image {
+        source: TitleView.banner;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg 0%, Theme.bg.transparentize(0.1) 45%, Theme.bg.transparentize(1) 90%);
+        opacity: root.has-banner ? 1 : 0.6;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg.transparentize(1) 40%, Theme.bg 95%);
+    }
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle {
+        y: 0;
+        height: 150px;
+        background: @linear-gradient(180deg, Theme.bg.transparentize(0.12) 0%, Theme.bg.transparentize(0.5) 45%, Theme.bg.transparentize(1) 100%);
+    }
+    Rectangle {
+        x: root.gutter;
+        y: Bar.height + 14px;
+        width: 220px;
+        height: 34px;
+        BackLink { }
+    }
+    words := HorizontalLayout {
+        x: root.gutter;
+        y: root.height - self.height - 40px;
+        width: root.width - 2 * root.gutter;
+        height: self.preferred-height;
+        spacing: Theme.s6;
+        VerticalLayout {
+            alignment: end;
+            Rectangle {
+                width: root.cover-w;
+                height: root.cover-w * 1.5;
+                border-radius: Theme.radius-l;
+                background: Theme.bg;
+                drop-shadow-blur: 28px;
+                drop-shadow-color: #00000070;
+                drop-shadow-offset-y: 10px;
+                Cover { source: TitleView.cover; radius: Theme.radius-l; }
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            spacing: 10px;
+            horizontal-stretch: 1;
+            Text {
+                text: TitleView.kicker.to-uppercase();
+                color: Theme.ink-2;
+                font-size: Theme.t-kicker;
+                font-weight: 700;
+                letter-spacing: Theme.kicker-spacing;
+                overflow: elide;
+            }
+            Text {
+                text: root.s.title;
+                font-family: Theme.display;
+                font-size: root.s.title.character-count > 34 ? 38px : 48px;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            if !root.s.native.is-empty && root.s.native != root.s.title: Text {
+                text: root.s.native;
+                font-family: Theme.serif;
+                font-size: Theme.t-lead;
+                color: Theme.ink-3;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                if !root.s.mean.is-empty: HorizontalLayout {
+                    spacing: 5px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.star; size: 14px; tint: Theme.gold; }
+                    }
+                    Text { text: root.s.mean; color: Theme.gold; font-size: Theme.t-small; font-weight: 600; vertical-alignment: center; }
+                }
+                Text {
+                    text: TitleView.meta;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.s.airing != "": HorizontalLayout {
+                    spacing: 5px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.calendar-clock; size: 14px; tint: Theme.mist; }
+                    }
+                    Text { text: "Next: " + root.s.airing; color: Theme.mist; font-size: Theme.t-small; font-weight: 600; vertical-alignment: center; }
+                }
+            }
+            if !TitleView.desc.is-empty: Text {
+                text: TitleView.desc;
+                width: min(self.preferred-width, 620px);
+                color: Theme.ink-2;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 3;
+            }
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 10px;
+                alignment: start;
+                if root.s.next-n > 0: Button {
+                    text: (root.s.resume > 0 ? "Resume episode " : "Play episode ") + root.s.next-n;
+                    icon: Icons.play-fill;
+                    kind: ButtonKind.primary;
+                    caps: true;
+                    big: true;
+                    clicked => { TitleView.play(root.s.next-n); }
+                }
+                if root.s.next-n == 0 && TitleView.episodes.length > 0 && root.s.status == "COMPLETED": Button {
+                    text: "Watch again from 1";
+                    icon: Icons.rotate-ccw;
+                    kind: ButtonKind.outline;
+                    caps: true;
+                    big: true;
+                    clicked => { TitleView.play(1); }
+                }
+                // on your list: which shelf, and a menu to move it; else the way onto it
+                Rectangle {
+                    width: TitleView.signed-in ? shelf.preferred-width : 0px;
+                    height: 44px;
+                    visible: TitleView.signed-in;
+                    shelf := Button {
+                        x: 0;
+                        y: 0;
+                        text: TitleView.on-list ? TitleView.status-label : "Plan to watch";
+                        icon: TitleView.on-list ? Icons.check : Icons.bookmark-plus;
+                        kind: TitleView.on-list || root.s.next-n > 0 ? ButtonKind.soft : ButtonKind.primary;
+                        caps: true;
+                        big: true;
+                        busy: TitleView.busy;
+                        clicked => {
+                            if (TitleView.on-list) {
+                                menu.show();
+                            } else {
+                                TitleView.set-status("PLANNING");
+                            }
+                        }
+                    }
+                    menu := ShelfMenu {
+                        x: 0;
+                        y: shelf.height + 6px;
+                    }
+                }
+                // the heart waits for the full record: a list's copy doesn't say
+                if TitleView.signed-in && TitleView.fav-known: VerticalLayout {
+                    alignment: center;
+                    HeartButton {
+                        size: 44px;
+                        on: TitleView.favourite;
+                        busy: TitleView.fav-busy;
+                        clicked => { TitleView.toggle-favourite(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    CircleButton {
+                        icon: TitleView.saved ? Icons.bookmark-fill : Icons.bookmark;
+                        label: TitleView.saved ? "Saved" : "Save";
+                        filled: false;
+                        size: 44px;
+                        clicked => { TitleView.toggle-save(); }
+                    }
+                }
+                if !TitleView.web.is-empty: VerticalLayout {
+                    alignment: center;
+                    CircleButton {
+                        icon: Icons.external-link;
+                        label: "Open on AniList";
+                        filled: false;
+                        size: 44px;
+                        clicked => { Act.open-web(TitleView.web); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The marks of your score; point at one to see it, press to give it.
+component ScoreMarks inherits HorizontalLayout {
+    in property <int> cells;
+    in property <int> at;
+    callback picked(int);
+    property <int> hover: -1;
+    property <int> lit: root.hover >= 0 ? root.hover + 1 : root.at;
+    spacing: 4px;
+    for i in root.cells: Tap {
+        height: 22px;
+        horizontal-stretch: 1;
+        clicked => { root.picked(i + 1); }
+        changed hovered => {
+            if (self.hovered) {
+                root.hover = i;
+            } else if (root.hover == i) {
+                root.hover = -1;
+            }
+        }
+        Rectangle {
+            y: 5px;
+            height: 12px;
+            border-radius: 3px;
+            background: i < root.lit ? Theme.gold : Theme.rule;
+            opacity: root.hover >= 0 && i < root.lit ? 0.7 : 1;
+            animate background { duration: Theme.quick; }
+        }
+    }
+}
+
+// Where you are with it, on one line: how many seen, the tape, your score.
+component YourPlace inherits Card {
+    property <Show> s: TitleView.show;
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding: Theme.s5;
+        spacing: Theme.s6;
+        VerticalLayout {
+            alignment: center;
+            spacing: 0;
+            Kicker { text: "WATCHED"; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: root.s.watched;
+                    font-family: Theme.display;
+                    font-size: 32px;
+                    color: Theme.ink;
+                }
+                Text {
+                    text: root.s.total > 0 ? "of " + root.s.total : root.s.aired > 0 ? "of " + root.s.aired + " out" : "";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    vertical-alignment: bottom;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                CircleButton {
+                    icon: Icons.minus;
+                    label: "One less watched";
+                    filled: false;
+                    size: 34px;
+                    clicked => { TitleView.step(-1); }
+                }
+                CircleButton {
+                    icon: Icons.plus;
+                    label: "One more watched";
+                    filled: false;
+                    size: 34px;
+                    clicked => { TitleView.step(1); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            horizontal-stretch: 1;
+            Tape {
+                watched: root.s.watched;
+                aired: root.s.aired;
+                total: root.s.total;
+                resume: root.s.resume;
+                airing: root.s.airing != "";
+                cell-h: 9px;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: TitleView.dates;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if TitleView.busy: Breathing { }
+            }
+        }
+        Rectangle { width: 1px; background: Theme.rule; }
+        VerticalLayout {
+            alignment: center;
+            width: 250px;
+            spacing: 8px;
+            HorizontalLayout {
+                Kicker { text: "YOUR SCORE"; horizontal-stretch: 1; vertical-alignment: center; }
+                Text {
+                    text: TitleView.score-text;
+                    font-family: Theme.display;
+                    font-size: Theme.t-h3;
+                    color: TitleView.score-at > 0 ? Theme.gold : Theme.ink-4;
+                }
+            }
+            ScoreMarks {
+                cells: TitleView.score-cells;
+                at: TitleView.score-at;
+                picked(i) => { TitleView.set-score(i); }
+            }
+        }
+    }
+}
+
+// What AniList knows of it, as a short table.
+component FactsCard inherits Card {
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        padding: Theme.s5;
+        spacing: 9px;
+        Kicker { text: "THE FACTS"; }
+        Rectangle { height: 2px; }
+        for f in TitleView.facts: HorizontalLayout {
+            spacing: Theme.s3;
+            Text {
+                text: f.label;
+                width: 92px;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+            }
+            if f.label != "Studio" || TitleView.studios.length == 0: Text {
+                text: f.value;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            // the studios open their own pages
+            if f.label == "Studio" && TitleView.studios.length > 0: FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing-horizontal: 10px;
+                spacing-vertical: 2px;
+                for st in TitleView.studios: TextLink {
+                    text: st.label;
+                    clicked => { Nav.go("studio:" + st.key); }
+                }
+            }
+        }
+    }
+}
+
+// The cast, two to a row.
+component CastGrid inherits Rectangle {
+    property <length> gap: Theme.s3;
+    property <int> columns: self.width > 640px ? 2 : 1;
+    property <length> each: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <int> rows: ceil(TitleView.cast.length / root.columns);
+    height: max(0px, root.rows * 68px + (root.rows - 1) * root.gap);
+    for c[i] in TitleView.cast: CastCard {
+        c: c;
+        x: mod(i, root.columns) * (root.each + root.gap);
+        y: floor(i / root.columns) * (68px + root.gap);
+        width: root.each;
+    }
+}
+
+component EpisodesPart inherits VerticalLayout {
+    spacing: Theme.s3;
+    HorizontalLayout {
+        spacing: Theme.s3;
+        if TitleView.pages.length > 1: FlexboxLayout {
+            spacing-horizontal: 6px;
+            spacing-vertical: 6px;
+            horizontal-stretch: 1;
+            for p in TitleView.pages: Chip {
+                text: p.label;
+                on: p.key == TitleView.page;
+                clicked => { TitleView.set-page(p.key); }
+            }
+        }
+        if TitleView.pages.length <= 1: Text {
+            text: TitleView.episodes-note;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: start;
+            Segmented {
+                options: [{ key: "sub", label: "Subtitled" }, { key: "dub", label: "Dubbed" }];
+                current: TitleView.audio;
+                picked(k) => { TitleView.set-audio(k); }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            Button {
+                text: TitleView.spoilers ? "Hide later titles" : "Show every title";
+                icon: TitleView.spoilers ? Icons.eye-off : Icons.eye;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { TitleView.toggle-spoilers(); }
+            }
+        }
+    }
+    if TitleView.pages.length > 1 && !TitleView.episodes-note.is-empty: Text {
+        text: TitleView.episodes-note;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+    }
+    if TitleView.episodes-loading: VerticalLayout {
+        spacing: 8px;
+        for i in 5: Ghost { height: 52px; radius: Theme.radius; }
+        Breathing { label: "Looking for the episodes (the first time takes a while)"; }
+    }
+    for e in TitleView.episodes: EpisodeRow {
+        e: e;
+        play => { TitleView.play(e.n); }
+    }
+}
+
+component MorePart inherits VerticalLayout {
+    spacing: Theme.s7;
+    if TitleView.related.length > 0: VerticalLayout {
+        Heading { title: "In the same story"; note: "Prequels, sequels and side stories"; }
+        PosterGrid { items: TitleView.related; min-tile: 150px; }
+    }
+    if TitleView.recommended.length > 0: VerticalLayout {
+        Heading { title: "If you liked it"; note: "What people on AniList recommend after this one"; }
+        PosterGrid { items: TitleView.recommended; min-tile: 150px; }
+    }
+    if TitleView.related.length == 0 && TitleView.recommended.length == 0: Empty {
+        icon: Icons.layers;
+        title: "Nothing to suggest yet";
+        body: "AniList has no related titles or recommendations for this one.";
+    }
+}
+
+component AboutPart inherits HorizontalLayout {
+    in property <bool> wide;
+    spacing: Theme.s7;
+    VerticalLayout {
+        spacing: Theme.s7;
+        horizontal-stretch: 1;
+        VerticalLayout {
+            spacing: Theme.s3;
+            Heading { title: "The story"; }
+            StyledText {
+                text: TitleView.description;
+                default-color: Theme.ink-2;
+                default-font-size: Theme.t-body;
+                link-color: Theme.ink;
+            }
+            if TitleView.genres.length > 0: FlexboxLayout {
+                padding-top: Theme.s2;
+                spacing-horizontal: 6px;
+                spacing-vertical: 6px;
+                for g in TitleView.genres: Chip {
+                    text: g;
+                    clicked => { Anime.pick-genre(g); }
+                }
+            }
+            if TitleView.tags.length > 0: FlexboxLayout {
+                spacing-horizontal: 14px;
+                spacing-vertical: 4px;
+                for t in TitleView.tags: Text {
+                    text: "#" + t;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                }
+            }
+        }
+        if !root.wide: FactsCard { }
+        if TitleView.cast.length > 0: VerticalLayout {
+            Heading { title: "Cast"; note: "The main characters, with their voices"; }
+            CastGrid { }
+        }
+    }
+    if root.wide: VerticalLayout {
+        width: 320px;
+        alignment: start;
+        FactsCard { }
+    }
+}
+
+component TitlePage inherits WidePage {
+    scroll-keys: !Social.from-title;
+    property <[Choice]> parts: [
+        { key: "episodes", label: "Episodes", note: TitleView.show.left > 0 && TitleView.on-list ? TitleView.show.left + " new" : "" },
+        { key: "more", label: "More like this" },
+        { key: "about", label: "Details" },
+        { key: "community", label: "Community" },
+        { key: "seasons", label: "Seasons" },
+    ];
+    if TitleView.show.title.is-empty: Rectangle {
+        height: clamp(root.width * 0.4, 460px, 600px);
+        background: Theme.panel;
+        VerticalLayout {
+            x: root.gutter;
+            y: parent.height - self.height - 40px;
+            width: min(600px, parent.width * 0.5);
+            height: self.preferred-height;
+            spacing: 14px;
+            if TitleView.loading: Ghost { height: 52px; width: 420px; }
+            if TitleView.loading: Ghost { height: 60px; }
+            if TitleView.loading: Breathing { label: "Reading the title"; }
+        }
+    }
+    if !TitleView.show.title.is-empty: TitleHero { gutter: root.gutter; }
+    VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: Theme.s6;
+        if TitleView.error != "": Trouble { message: TitleView.error; }
+        if !TitleView.show.title.is-empty && TitleView.signed-in && TitleView.on-list: YourPlace { }
+        if !TitleView.show.title.is-empty: VerticalLayout {
+            spacing: 0;
+            HorizontalLayout {
+                alignment: start;
+                Tabs {
+                    options: root.parts;
+                    current: TitleView.section;
+                    picked(k) => { TitleView.select-section(k); }
+                }
+            }
+            Rule { }
+        }
+        if !TitleView.show.title.is-empty && TitleView.section == "episodes": EpisodesPart { }
+        if !TitleView.show.title.is-empty && TitleView.section == "more": MorePart { }
+        if !TitleView.show.title.is-empty && TitleView.section == "about": AboutPart { wide: root.width >= 1100px; }
+        if !TitleView.show.title.is-empty && TitleView.section == "community": CommunityPart { }
+        if !TitleView.show.title.is-empty && TitleView.section == "seasons": SeasonsPart { }
+    }
+}
+
+// ── the room: its pages, and the bar over them ──────────────────────────────
+
+export component AnimeRoom inherits Rectangle {
+    property <length> gutter: max(Measure.side, (root.width - Measure.max) / 2);
+    // on home and a title's page the bar sits on the picture until you scroll
+    property <bool> over-picture: Nav.page == "anime" || Nav.page == "title";
+    if Nav.page == "anime": Home { }
+    if Nav.page == "anime-week": Page {
+        top: Bar.height + Theme.s6;
+        Week { span: root.width - 2 * root.gutter; }
+    }
+    if Nav.page == "anime-season": Page {
+        top: Bar.height + Theme.s6;
+        Season { }
+    }
+    if Nav.page == "anime-list": Page {
+        top: Bar.height + Theme.s6;
+        Library { span: root.width - 2 * root.gutter; }
+    }
+    if Nav.page == "anime-browse": BrowsePage {
+        top: Bar.height;
+        narrow: root.width < 1000px;
+    }
+    if Nav.page == "anime-social": SocialPage {
+        top: Bar.height;
+    }
+    if Nav.page == "title": TitlePage { }
+    if Nav.page == "character": CharacterPage { }
+    if Nav.page == "person": PersonPage { }
+    if Nav.page == "studio": StudioPage {
+        near-end => {
+            if (StudioView.more && !StudioView.loading-more) {
+                StudioView.more-works();
+            }
+        }
+    }
+    if Nav.page == "user": ProfilePage {
+        top: Bar.height;
+    }
+    TopNav {
+        y: 0;
+        gutter: root.gutter;
+        solid: root.over-picture ? clamp(-Nav.scroll-y / 220px, 0, 1) : 1;
+    }
+    if Nav.page == "title" && TitleView.section == "community" && Social.from-title: DiscussionSheet { }
+}

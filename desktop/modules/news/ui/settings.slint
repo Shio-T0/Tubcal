@@ -1,0 +1,239 @@
+// Settings: your feeds.
+
+import { Button, ButtonKind, Column, Field, Group, Head, Icon, IconButton, Icons, Row, Rule, Segmented, Select, Shell, Switch, Theme, Wide } from "@TcCore";
+import { News, NewsFeed } from "data.slint";
+import { Seal } from "news.slint";
+
+// A feed you read: its seal and name, its address, how the last look went,
+// and the ways to rename it, move it in the paper, or let it go.
+component FeedRow inherits Rectangle {
+    in property <NewsFeed> f;
+    in property <bool> first;
+    in property <bool> top;
+    in property <bool> bottom;
+    property <bool> naming: News.renaming == root.f.id;
+    property <bool> going: News.removing == root.f.id;
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 16px;
+        padding-top: 15px;
+        padding-bottom: 15px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Seal { letter: root.f.seal; tint: root.f.tint; size: 30px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            if !root.naming: Text {
+                text: root.f.name;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if root.naming: HorizontalLayout {
+                spacing: 8px;
+                name := Field {
+                    horizontal-stretch: 1;
+                    text <=> News.rename-text;
+                    placeholder: "Its own name";
+                    accepted(t) => { News.renamed(root.f.id, t); }
+                    init => { self.take-focus(); }
+                }
+                Button { text: "Keep"; small: true; kind: ButtonKind.primary; clicked => { News.renamed(root.f.id, News.rename-text); } }
+                Button { text: "Cancel"; small: true; kind: ButtonKind.quiet; clicked => { News.rename(""); } }
+            }
+            Text {
+                text: root.f.url;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            Text {
+                text: root.f.note;
+                color: root.f.bad ? Theme.shu : Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        if !root.naming: HorizontalLayout {
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.chevron-up; label: "Earlier in the paper"; size: 30px; icon-size: 15px; active: !root.top; tint: root.top ? Theme.ink-4 : Theme.ink-2; clicked => { News.move(root.f.id, -1); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.chevron-down; label: "Later in the paper"; size: 30px; icon-size: 15px; active: !root.bottom; tint: root.bottom ? Theme.ink-4 : Theme.ink-2; clicked => { News.move(root.f.id, 1); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.pencil; label: "Rename it"; size: 30px; icon-size: 15px; clicked => { News.rename(root.f.id); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: root.going ? "Remove it" : "";
+                    icon: Icons.trash-2;
+                    small: true;
+                    kind: root.going ? ButtonKind.danger : ButtonKind.quiet;
+                    clicked => { News.remove(root.f.id); }
+                }
+            }
+        }
+    }
+}
+
+export component NewsPage inherits Column {
+    property <int> focus-tick: News.focus-add;
+    changed focus-tick => { address.take-focus(); }
+    Head {
+        number: Shell.section-number;
+        title: "News";
+        blurb: "Any site's feed, laid out as a paper. Tubcal reads the feeds itself, straight from each site.";
+    }
+    Group {
+        title: "ADD A FEED";
+        Wide {
+            first: true;
+            label: "The address of a feed, or of a site";
+            hint: "Tubcal finds a site's feed by itself. An OPML file from another feed reader brings all of its feeds: give the file's path, or its address.";
+            HorizontalLayout {
+                spacing: 10px;
+                address := Field {
+                    width: 360px;
+                    text <=> News.add-text;
+                    placeholder: "news.ycombinator.com";
+                    accepted(t) => { News.add(t); }
+                }
+                Button {
+                    text: "Add";
+                    icon: Icons.plus;
+                    kind: ButtonKind.primary;
+                    busy: News.add-state == "adding";
+                    clicked => { News.add(News.add-text); }
+                }
+            }
+        }
+        if !News.add-note.is-empty: Rectangle {
+            height: note.preferred-height;
+            note := HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 1px;
+                    if News.add-state == "adding": Icon { source: Icons.loader-circle; size: 15px; tint: Theme.ink-3; }
+                    if News.add-state == "done": Icon { source: Icons.check; size: 15px; tint: Theme.moss; }
+                    if News.add-state == "failed": Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
+                }
+                Text {
+                    text: News.add-note;
+                    color: News.add-state == "failed" ? Theme.shu : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+    if News.feeds.length > 0: Group {
+        title: "YOUR FEEDS";
+        note: News.feeds.length == 1 ? "One feed" : "\{News.feeds.length} feeds, in the paper's order";
+        for f[i] in News.feeds: FeedRow {
+            f: f;
+            first: i == 0;
+            top: i == 0;
+            bottom: i == News.feeds.length - 1;
+        }
+    }
+    Group {
+        title: "READING";
+        Row {
+            first: true;
+            label: "Look for new stories";
+            hint: "While Tubcal is open. r looks at once, in the paper.";
+            Select {
+                options: News.every-options;
+                current: News.every;
+                heading: "LOOK FOR NEW STORIES";
+                text: News.every == "15" ? "Every 15 minutes" : News.every == "60" ? "Every hour" : News.every == "180" ? "Every three hours" : News.every == "never" ? "Only when I ask" : "Every half hour";
+                picked(k) => { News.set-every(k); }
+            }
+        }
+        Wide {
+            label: "The whole article";
+            hint: "Many feeds carry only a headline or a few lines. Tubcal can fetch the article's page and keep only its text and pictures.";
+            Segmented {
+                options: News.whole-options;
+                current: News.whole;
+                picked(k) => { News.set-whole(k); }
+            }
+        }
+        Row {
+            label: "Read ahead";
+            hint: "For feeds that carry only headlines, Tubcal fetches the newest stories' pages before you open them: the paper gets their pictures and first lines, and they open at once. Those sites see the visit when Tubcal makes it.";
+            Switch {
+                on: News.ahead;
+                toggled(v) => { News.set-ahead(v); }
+            }
+        }
+        Row {
+            label: "Keep stories";
+            hint: "A story that has left its feed stays this long. Saved ones stay on Saved.";
+            Select {
+                options: News.keep-options;
+                current: News.keep;
+                heading: "KEEP STORIES";
+                text: News.keep == "7" ? "A week" : News.keep == "90" ? "Three months" : "A month";
+                picked(k) => { News.set-keep(k); }
+            }
+        }
+        Wide {
+            label: "Text in the reader";
+            hint: "The reader's Aa button changes it too.";
+            Segmented {
+                options: [{ key: "0", label: "Smaller" }, { key: "1", label: "Usual" }, { key: "2", label: "Larger" }];
+                current: News.text-size;
+                picked(k) => { News.set-text-size(k.to-float()); }
+            }
+        }
+    }
+    if News.ideas.length > 0: Group {
+        title: "IDEAS TO START WITH";
+        for f[i] in News.ideas: Row {
+            first: i == 0;
+            label: f.name;
+            hint: f.note;
+            Button {
+                text: "Add";
+                icon: Icons.plus;
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { News.add-idea(f.url); }
+            }
+        }
+    }
+    if News.feeds.length > 0: Group {
+        title: "ANOTHER READER";
+        Row {
+            first: true;
+            label: "Your feeds as an OPML file";
+            hint: News.opml-note.is-empty ? "Most feed readers take one. It goes in your Downloads folder." : News.opml-note;
+            Button {
+                text: "Save the file";
+                icon: Icons.folder;
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { News.export-opml(); }
+            }
+        }
+    }
+}

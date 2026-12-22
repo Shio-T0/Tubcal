@@ -1,0 +1,18 @@
+[package]
+name = "tubcal-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Tubcal: videos, anime, films, books, podcasts, news and mail in one window"
+
+[[bin]]
+name = "tubcal-desktop"
+path = "src/main.rs"
+
+[dependencies]
+tubcal-core.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+embed-resource = "3.0"

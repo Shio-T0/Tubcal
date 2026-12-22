@@ -1,0 +1,24 @@
+[package]
+name = "tubcal_films"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Films room"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+chrono.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+url.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

@@ -1,0 +1,128 @@
+// The Podcasts module: the room, its player, its settings and its corner of the sidebar.
+
+import { Icon, IconButton, Icons, Nav, Pill, Player, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { Podcasts, Sound } from "data.slint";
+import { ListeningView, PodStrip } from "listening.slint";
+import { Art } from "parts.slint";
+import { PodcastsRoom } from "podcasts.slint";
+import { PodcastSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Podcasts.fresh-count > 0 ? "\{Podcasts.fresh-count}" : "";
+    out property <bool> side: Podcasts.shows.length > 0;
+    out property <bool> strip: Sound.active && !Player.active && Nav.page != "listening";
+    out property <string> state: Podcasts.shows.length == 0 ? "No shows yet" : Podcasts.shows.length == 1 ? "One show" : "\{Podcasts.shows.length} shows";
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed strip => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "podcasts" && Nav.page != "listening": PodcastsRoom { x: 0px; width: parent.width; height: parent.height; }
+}
+
+// Your shows.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead {
+            text: "SHOWS";
+            count: Podcasts.shows.length;
+            IconButton {
+                icon: Icons.plus;
+                label: "Find a show";
+                size: 24px;
+                icon-size: 14px;
+                tint: Theme.ink-3;
+                clicked => { Nav.go("podcasts-find"); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for s in Podcasts.shows: sl := Tap {
+                        height: 40px;
+                        clicked => { Podcasts.open-show(s.id); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: Nav.page == "podcast" && Podcasts.show.id == s.id ? Theme.panel : sl.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            VerticalLayout {
+                                alignment: center;
+                                Art { width: 26px; height: 26px; radius: 4px; picture: s.picture; name: s.title; }
+                            }
+                            Text {
+                                text: s.title;
+                                color: sl.hovered || s.fresh > 0 ? Theme.ink : Theme.ink-2;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if s.trouble: VerticalLayout {
+                                alignment: center;
+                                Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.gold; }
+                            }
+                            if s.fresh > 0: VerticalLayout {
+                                alignment: center;
+                                Pill { text: s.fresh; tint: Theme.shu; fill: Theme.shu-soft; }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+// Over the whole window, when it's open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // an episode fills the window
+    if Nav.page == "listening": ListeningView { x: 0; y: 0; width: parent.width; height: parent.height; }
+}
+
+// Along the window's foot, while something plays.
+export component StripView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Sound.active && !Player.active && Nav.page != "listening": PodStrip { x: 0; y: 0; width: parent.width; }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    PodcastSettings { x: 0px; }
+}

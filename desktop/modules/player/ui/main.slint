@@ -1,0 +1,55 @@
+// The player: videos, episodes and films, over the window or along its foot.
+
+import { Act, Player, Prefs, Theme } from "@TcCore";
+import { Strip, Theatre } from "player.slint";
+import { PlaybackPage, SubtitlesPage } from "settings.slint";
+
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: "";
+    out property <bool> side: false;
+    out property <bool> strip: Player.active && !Player.expanded;
+    out property <string> state: (Player.speed == 1 ? "Normal speed" : "\{Player.speed}×") + " · " + (Prefs.quality >= 2160 ? "4K" : "\{Prefs.quality}p") + (Prefs.private ? " · private" : "");
+    out property <string> state-2: (Prefs.sub-show ? "" : "Off at the start · ") + "\{round(Prefs.sub-size * 100)}% · " + (Prefs.sub-edge == "outline" ? "outlined" : Prefs.sub-edge == "shadow" ? "shadowed" : "no edge");
+    callback told();
+    changed strip => { root.told(); }
+    changed state => { root.told(); }
+    changed state-2 => { root.told(); }
+}
+
+// Over the whole window, when it's open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Player.active && Player.expanded: Theatre {
+        opacity: 1;
+        // the player's keys go to the player, even if a field under it had them
+        init => { Act.take-keys(); }
+    }
+}
+
+// Along the window's foot, while something plays.
+export component StripView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Player.active && !Player.expanded: Strip { x: 0; y: 0; width: parent.width; }
+}
+
+export component PlaybackView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    PlaybackPage { x: 0px; }
+}
+
+export component SubtitlesView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    SubtitlesPage { x: 0px; }
+}

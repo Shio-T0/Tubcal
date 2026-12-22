@@ -1,34 +1,45 @@
 #![recursion_limit = "256"]
 //! Private desktop backend. Route names are internal messages. No API socket.
-mod anilist;
-mod cache;
-use cache::Cache;
+//! The core keeps what every room shares: the settings, what you saved, how far
+//! you got, the media relay and the checked downloads. Everything about one
+//! service comes with its module, as a `Service` added at the start.
+pub mod cache;
 mod db;
-mod episodes;
-mod media;
-mod movie;
+pub mod media;
+pub mod movie;
 pub use movie::{MoviePlayback, MovieStream, MovieSubtitle};
-mod net;
+pub mod net;
 pub use net::{public as public_ip, public_https_agent, video_api as public_video_api};
 /// Preflight validation for artwork. The HTTP client also checks DNS results
 /// and each redirect before connecting.
 pub fn public_media_url(address: &str) -> Option<url::Url> {
     net::validate(address).ok()
 }
-mod oauth;
-pub use oauth::redirect_uri;
-pub mod podcasts;
-mod youtube;
+
+/// What a module's own half of the backend is built with.
+pub mod kit {
+    pub use crate::cache::Cache;
+    pub use crate::{
+        Backend, Get, Params, Query, ReadError, Service, id, media, net, now, query, secret, seg,
+        split,
+    };
+    pub use anyhow::{Result, bail, ensure};
+    pub use serde_json::{Value, json};
+    pub use std::collections::HashMap;
+    pub use std::path::{Path, PathBuf};
+    pub use std::sync::{Arc, Mutex};
+    pub use std::time::{Duration, Instant};
+}
 
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-type Query = HashMap<String, String>;
-trait Params {
+pub type Query = HashMap<String, String>;
+pub trait Params {
     fn arg(&self, key: &str) -> &str;
     fn number(&self, key: &str) -> Option<i64>;
     fn page(&self) -> i64 {
@@ -43,17 +54,17 @@ impl Params for Query {
         self.arg(key).parse().ok()
     }
 }
-fn now() -> i64 {
+pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
-fn id(s: &str) -> Result<i64> {
+pub fn id(s: &str) -> Result<i64> {
     s.parse::<i32>()
         .ok()
         .filter(|n| *n > 0)
         .map(i64::from)
         .ok_or_else(|| anyhow::anyhow!("Invalid ID."))
 }
-fn split(path: &str) -> (&str, Query) {
+pub fn split(path: &str) -> (&str, Query) {
     let (path, q) = path.split_once('?').unwrap_or((path, ""));
     (
         path,
@@ -62,7 +73,7 @@ fn split(path: &str) -> (&str, Query) {
             .collect(),
     )
 }
-fn secret() -> Result<String> {
+pub fn secret() -> Result<String> {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("Randomness unavailable."))?;
@@ -75,7 +86,7 @@ pub struct ReadError {
     pub message: String,
     pub retry_after: Option<Duration>,
     pub previous_page: Option<Arc<Value>>,
-    rate_limited: bool,
+    pub rate_limited: bool,
 }
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -94,43 +105,81 @@ impl From<anyhow::Error> for ReadError {
     }
 }
 
+/// A module's half of the backend: the requests it answers, and what it wants
+/// to hear about. Called from any thread.
+pub trait Service: Send + Sync {
+    /// The answer, or None when the request isn't this service's.
+    fn answer(
+        &self,
+        app: &Backend,
+        method: &str,
+        parts: &[&str],
+        q: &Query,
+        b: &Value,
+    ) -> Option<Result<Value>>;
+    /// Forget what was fetched for `scope` ("anime", "youtube").
+    fn forget(&self, _scope: &str) {}
+    /// You got this far in something (never in a private session).
+    fn watched(&self, _app: &Backend, _item: &str, _position: f64, _duration: f64) {}
+    /// What it keeps in the database, for Settings' line about it.
+    fn counts(&self, _app: &Backend, _into: &mut serde_json::Map<String, Value>) {}
+}
+
 #[derive(Clone)]
 pub struct Backend(Arc<State>);
 struct State {
     db: Mutex<rusqlite::Connection>,
     file: PathBuf,
-    anime: Cache,
-    videos: Cache,
-    youtube_login: youtube::Login,
-    youtube_fallback: Mutex<Option<Arc<youtube::Sources>>>,
+    services: RwLock<Vec<Arc<dyn Service>>>,
     media: media::Relay,
-    movie_peers: Mutex<tokio_util::sync::CancellationToken>,
-    oauth: oauth::Login,
-    ytdlp: PathBuf,
-    video_locks: Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>,
     private: std::sync::atomic::AtomicBool,
-    sync: Mutex<std::collections::HashSet<(i64, i64)>>,
+}
+/// A `Backend` that doesn't keep the database open.
+#[derive(Clone)]
+pub struct WeakBackend(std::sync::Weak<State>);
+impl WeakBackend {
+    pub fn upgrade(&self) -> Option<Backend> {
+        self.0.upgrade().map(Backend)
+    }
 }
 impl Backend {
-    pub fn open(dir: &Path, ytdlp: PathBuf, private: bool) -> Result<Self, String> {
+    pub fn open(dir: &Path, private: bool) -> Result<Self, String> {
         let file = dir.join("tubcal.db");
         let db = db::open(&file)
             .map_err(|e| format!("Cannot open the private Tubcal database ({e})."))?;
         Ok(Self(Arc::new(State {
             db: Mutex::new(db),
             file,
-            anime: Cache::default(),
-            videos: Cache::default(),
-            youtube_login: youtube::Login::open(dir),
-            youtube_fallback: Mutex::default(),
+            services: Default::default(),
             media: Default::default(),
-            movie_peers: Default::default(),
-            video_locks: Default::default(),
-            oauth: Default::default(),
-            ytdlp,
             private: private.into(),
-            sync: Default::default(),
         })))
+    }
+    /// A module joins in: `schema` makes its tables, if it has any.
+    pub fn add(&self, schema: &str, service: Arc<dyn Service>) -> Result<(), String> {
+        if !schema.is_empty() {
+            let mut db = self.db();
+            let made = db.transaction().and_then(|tx| {
+                tx.execute_batch(schema)?;
+                tx.commit()
+            });
+            made.map_err(|e| format!("Cannot prepare the Tubcal database ({e})."))?;
+        }
+        self.0.services.write().unwrap().push(service);
+        Ok(())
+    }
+    pub fn downgrade(&self) -> WeakBackend {
+        WeakBackend(Arc::downgrade(&self.0))
+    }
+    /// The database's own file. Modules keep their folders beside it.
+    pub fn file(&self) -> &Path {
+        &self.0.file
+    }
+    pub fn media(&self) -> &media::Relay {
+        &self.0.media
+    }
+    fn services(&self) -> Vec<Arc<dyn Service>> {
+        self.0.services.read().unwrap().clone()
     }
     pub fn set_private(&self, on: bool) {
         // Serialize the change with history/progress writes already underway.
@@ -139,7 +188,7 @@ impl Backend {
             .private
             .store(on, std::sync::atomic::Ordering::Release)
     }
-    fn private(&self) -> bool {
+    pub fn private(&self) -> bool {
         self.0.private.load(std::sync::atomic::Ordering::Acquire)
     }
     pub fn get_page(&self, path: &str) -> Result<Value, ReadError> {
@@ -173,29 +222,18 @@ impl Backend {
             .map(|s| percent_encoding::percent_decode_str(s).decode_utf8())
             .collect::<Result<Vec<_>, _>>()?;
         let refs = parts.iter().map(|s| s.as_ref()).collect::<Vec<&str>>();
-        match (method, refs.as_slice()) {
-            ("POST", ["refresh"]) => {
-                match q.arg("scope") {
-                    "anime" => self.0.anime.clear(),
-                    "youtube" => self.clear_youtube_cache(),
-                    _ => bail!("Unknown scope."),
-                }
-                Ok(json!({}))
+        if let ("POST", ["refresh"]) = (method, refs.as_slice()) {
+            for service in self.services() {
+                service.forget(q.arg("scope"));
             }
-            (_, ["oauth", rest @ ..]) => self.oauth(method, rest, b),
-            ("GET", ["anime", "episodes", media]) => self.episodes(id(media)?),
-            ("GET", ["anime", "stream", key]) => self.episode_stream(key),
-            (_, ["anime", rest @ ..]) => self.anilist(method, rest, &q, b),
-            ("GET", ["youtube", "continue"]) => self.resume(),
-            ("GET", ["youtube", rest @ ..]) => self.youtube(rest, &q),
-            ("GET", ["feed", "youtube"]) => self.feed(false),
-            ("POST", ["subscriptions"]) => {
-                ensure!(b.s("platform") == "youtube", "Expected a YouTube channel.");
-                let channel = self.resolve_channel(b.s("input").trim())?;
-                self.subscribe(&channel)
-            }
-            (_, p) => self.local(method, p, &q, b),
+            return Ok(json!({}));
         }
+        for service in self.services() {
+            if let Some(answer) = service.answer(self, method, &refs, &q, b) {
+                return answer;
+            }
+        }
+        self.local(method, &refs, b)
     }
     pub fn bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let (route, q) = split(path);
@@ -274,6 +312,27 @@ impl Get for Value {
     }
     fn at(&self, key: &str) -> &Value {
         self.get(key).unwrap_or(&NULL)
+    }
+}
+
+/// A throwaway data folder, for every module's tests.
+#[doc(hidden)]
+pub mod testing {
+    use super::*;
+    pub struct Temp(pub PathBuf);
+    impl Temp {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("tubcal-{}", secret().unwrap())))
+        }
+        pub fn open(&self) -> Backend {
+            Backend::open(&self.0, false).unwrap()
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }
 

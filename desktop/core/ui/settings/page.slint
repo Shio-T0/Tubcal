@@ -1,0 +1,1073 @@
+// Settings: one section at a time in the middle, on a quiet column, and the
+// sections down a panel of their own against the window's right edge. Each
+// switch saves as you change it; nothing waits for an OK. A room's section
+// comes with its module.
+
+import { Theme, ThemeChoice } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice, Nav, Prefs, AppState, Shell, Section, Modules, ModuleLine } from "../data.slint";
+import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
+import { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from "parts.slint";
+
+// The app in small, in one of its two palettes (the colours of theme.slint,
+// written out: the page itself may be in the other one).
+component Miniature inherits Rectangle {
+    in property <bool> evening;
+    property <color> side: root.evening ? #18191b : #e6e1d8;
+    property <color> page: root.evening ? #1d1e21 : #eeeae2;
+    property <color> card: root.evening ? #26282b : #f7f5f0;
+    property <color> line: root.evening ? #34363a : #dcd5c9;
+    property <color> ink: root.evening ? #ebe7df : #222326;
+    property <color> faint: root.evening ? #4a4944 : #c4beb3;
+    property <color> paper: root.evening ? #e6e1d7 : #26282b;
+    property <color> shu: root.evening ? #d28a72 : #ad563d;
+    property <length> left: root.width * 0.27;
+    background: root.page;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.left;
+        height: root.height;
+        background: root.side;
+        Rectangle {
+            x: 9px;
+            y: 11px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            border-width: 1.3px;
+            border-color: root.shu;
+        }
+        for i in 4: Rectangle {
+            x: 9px;
+            y: 30px + i * 11px;
+            width: (parent.width - 18px) * (i == 0 ? 1 : 0.72);
+            height: 4px;
+            border-radius: 2px;
+            background: i == 0 ? root.ink.transparentize(25%) : root.faint;
+        }
+    }
+    Rectangle { x: root.left; width: 1px; background: root.line; }
+    // a heading, a line under it, two cards and the one thing to press
+    Rectangle {
+        x: root.left + 12px;
+        y: 12px;
+        width: root.width * 0.34;
+        height: 6px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    Rectangle {
+        x: root.left + 12px;
+        y: 23px;
+        width: root.width * 0.2;
+        height: 4px;
+        border-radius: 2px;
+        background: root.faint;
+    }
+    for i in 2: Rectangle {
+        x: root.left + 12px + i * (root.width - root.left - 30px) / 2 + i * 6px;
+        y: 37px;
+        width: (root.width - root.left - 30px) / 2;
+        height: root.height - 50px;
+        border-radius: 4px;
+        background: root.card;
+        border-width: 1px;
+        border-color: root.line;
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height * 0.42;
+            border-radius: 2px;
+            background: root.line;
+        }
+        Rectangle {
+            x: 6px;
+            y: parent.height * 0.42 + 11px;
+            width: parent.width * 0.6;
+            height: 3px;
+            border-radius: 1.5px;
+            background: root.ink.transparentize(40%);
+        }
+        if i == 0: Rectangle {
+            x: 6px;
+            y: parent.height - 11px;
+            width: 18px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.paper;
+        }
+        if i == 1: Rectangle {
+            x: parent.width - 11px;
+            y: 9px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.shu;
+        }
+    }
+}
+
+// One of the three ways to colour the app, as a card you choose.
+component Look inherits Tap {
+    in property <ThemeChoice> choice;
+    in property <string> label;
+    in property <string> note;
+    property <bool> on: Theme.choice == root.choice;
+    accessible-role: radio-button;
+    accessible-checked: root.on;
+    accessible-label: root.label;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 12px;
+        Rectangle {
+            height: 104px;
+            Rectangle {
+                border-radius: 10px;
+                clip: true;
+                if root.choice != ThemeChoice.dark: Miniature { evening: false; }
+                if root.choice == ThemeChoice.dark: Miniature { evening: true; }
+                // auto: the evening comes in from the right
+                if root.choice == ThemeChoice.auto: Rectangle {
+                    x: parent.width / 2;
+                    width: parent.width / 2;
+                    clip: true;
+                    Miniature { x: -parent.x; width: parent.width * 2; evening: true; }
+                }
+            }
+            Rectangle {
+                border-radius: 10px;
+                border-width: root.on ? 2px : 1px;
+                border-color: root.on ? Theme.ink : root.hovered ? Theme.rule-strong : Theme.rule;
+                animate border-color { duration: Theme.quick; }
+            }
+            FocusRing {
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
+                shown: root.has-focus;
+                radius: 13px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 9px;
+            padding-left: 2px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    border-width: root.on ? 4.5px : 1.5px;
+                    border-color: root.on ? Theme.ink : Theme.rule-strong;
+                    animate border-width { duration: Theme.quick; }
+                }
+            }
+            Text {
+                text: root.label;
+                color: root.on ? Theme.ink : Theme.ink-2;
+                font-weight: root.on ? 600 : 400;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        Text {
+            text: root.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+        }
+    }
+    clicked => { Prefs.set-theme(root.choice == ThemeChoice.auto ? "auto" : root.choice == ThemeChoice.light ? "light" : "dark"); }
+}
+
+component AppearancePage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Appearance";
+        blurb: "How Tubcal looks on this computer.";
+    }
+    Group {
+        title: "COLOURS";
+        pad: 6px;
+        HorizontalLayout {
+            padding: 16px;
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 18px;
+            Look {
+                choice: ThemeChoice.auto;
+                label: "By the time of day";
+                note: "Daylight from 06:30, evening from 19:00.";
+                horizontal-stretch: 1;
+            }
+            Look {
+                choice: ThemeChoice.light;
+                label: "Daylight";
+                note: "Washi paper and charcoal ink.";
+                horizontal-stretch: 1;
+            }
+            Look {
+                choice: ThemeChoice.dark;
+                label: "Evening";
+                note: "Charcoal, with bone-coloured ink.";
+                horizontal-stretch: 1;
+            }
+        }
+    }
+    Group {
+        title: "MOTION";
+        Row {
+            first: true;
+            label: "Keep everything still";
+            hint: "No fades, slides or breathing dots. The web pages follow this too.";
+            Switch {
+                on: Prefs.still;
+                toggled(v) => { Prefs.set-still(v); }
+            }
+        }
+    }
+}
+
+// A key, or keys, and what they do. `join` says how the keys go together:
+// "" one after the other, "/" either, "–" a range, "+" held together.
+component KeyRow inherits Rectangle {
+    in property <[string]> keys;
+    in property <string> join;
+    in property <string> text;
+    height: 38px;
+    HorizontalLayout {
+        x: 22px;
+        width: 100px;
+        spacing: 4px;
+        alignment: start;
+        for k[i] in root.keys: HorizontalLayout {
+            spacing: 4px;
+            if i > 0 && !root.join.is-empty: Text {
+                text: root.join;
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Keycap { text: k; }
+            }
+        }
+    }
+    Text {
+        x: 132px;
+        width: parent.width - self.x - 12px;
+        text: root.text;
+        color: Theme.ink-2;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Two of them side by side, in even halves.
+component Keys inherits Rectangle {
+    in property <[string]> a;
+    in property <string> a-join;
+    in property <string> a-text;
+    in property <[string]> b;
+    in property <string> b-join;
+    in property <string> b-text;
+    height: 38px;
+    KeyRow { x: 0; width: parent.width / 2; keys: root.a; join: root.a-join; text: root.a-text; }
+    KeyRow { x: parent.width / 2; width: parent.width / 2; keys: root.b; join: root.b-join; text: root.b-text; }
+}
+
+component KeysPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Keys";
+        blurb: "Tubcal answers the keyboard as well as the mouse. While you type in a field, these keys type.";
+    }
+    Group {
+        title: "MOVING AROUND";
+        pad: 8px;
+        for i in ceil(Shell.letters.length / 2): Keys {
+            a: ["g", Shell.letters[2 * i].key];
+            a-text: Shell.letters[2 * i].text;
+            b: 2 * i + 1 < Shell.letters.length ? ["g", Shell.letters[2 * i + 1].key] : [];
+            b-text: 2 * i + 1 < Shell.letters.length ? Shell.letters[2 * i + 1].text : "";
+        }
+        Keys {
+            a: ["1", "9"]; a-join: "–"; a-text: "The room's own pages; here, a section";
+            b: ["/"]; b-text: "Search";
+        }
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "Scroll down, up";
+            b: ["d", "u"]; b-join: "/"; b-text: "A page down, up";
+        }
+        Keys {
+            a: ["g", "g"]; a-text: "To the top";
+            b: ["G"]; b-text: "To the bottom";
+        }
+        Keys {
+            a: ["Esc", "Alt ←"]; a-join: "/"; a-text: "Back";
+            b: ["r"]; b-text: "Look for new things";
+        }
+        Keys {
+            a: ["t"]; a-text: "Change the colours";
+            b: ["p"]; b-text: "Open the player";
+        }
+    }
+    if AppState.has-mail: Group {
+        title: "IN THE MAIL";
+        pad: 8px;
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "Next, previous conversation";
+            b: ["Enter"]; b-text: "Open it";
+        }
+        Keys {
+            a: ["c"]; a-text: "Write a mail";
+            b: ["Ctrl", "Enter"]; b-join: "+"; b-text: "Send it, in the composer";
+        }
+        Keys {
+            a: ["r"]; a-text: "Reply";
+            b: ["a"]; b-text: "Reply to all";
+        }
+        Keys {
+            a: ["f"]; a-text: "Forward";
+            b: ["e"]; b-text: "Archive";
+        }
+        Keys {
+            a: ["#"]; a-text: "Move to the bin";
+            b: ["!"]; b-text: "Spam, or not spam";
+        }
+        Keys {
+            a: ["s"]; a-text: "Star";
+            b: ["U"]; b-text: "Read or unread";
+        }
+        Keys {
+            a: ["z"]; a-text: "Snooze";
+            b: ["v"]; b-text: "Move to a folder";
+        }
+        Keys {
+            a: ["x"]; a-text: "Choose it (X: a run)";
+            b: ["1", "3"]; b-join: "–"; b-text: "People, Newsletters, Notifications";
+        }
+        Keys {
+            a: ["Space"]; a-text: "Read on";
+            b: ["R"]; b-text: "Look for new mail";
+        }
+        Keys {
+            a: ["+", "-"]; a-join: "/"; a-text: "Larger, smaller words";
+            b: ["Esc"]; b-text: "Close it";
+        }
+    }
+    if AppState.has-player: Group {
+        title: "WHILE SOMETHING PLAYS";
+        pad: 8px;
+        Keys {
+            a: ["Space", "k"]; a-join: "/"; a-text: "Pause, play";
+            b: ["j", "l"]; b-join: "/"; b-text: "10 seconds back, on";
+        }
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "5 seconds back, on";
+            b: ["↑", "↓"]; b-join: "/"; b-text: "Louder, quieter";
+        }
+        Keys {
+            a: ["0", "9"]; a-join: "–"; a-text: "Jump to 0–90%";
+            b: ["Ctrl", "← →"]; b-join: "+"; b-text: "Chapters";
+        }
+        Keys {
+            a: ["m"]; a-text: "Sound off, on";
+            b: ["f", "F11"]; b-join: "/"; b-text: "Full screen";
+        }
+        Keys {
+            a: ["c"]; a-text: "Subtitles";
+            b: ["<", ">"]; b-join: "/"; b-text: "Slower, faster";
+        }
+        Keys {
+            a: ["N"]; a-text: "The next one";
+            b: ["z"]; b-text: "Sleep timer";
+        }
+        Keys {
+            a: ["Esc"]; a-text: "To the corner";
+            b: ["q"]; b-text: "Stop and close";
+        }
+        Keys {
+            a: ["s"]; a-text: "Skip an episode's opening or ending";
+        }
+    }
+    Group {
+        title: "IN SAVED";
+        pad: 8px;
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "The next one, the one before";
+            b: ["Enter", "o"]; b-join: "/"; b-text: "Play it, or open it";
+        }
+        Keys {
+            a: ["x"]; a-text: "Done, or not done after all";
+            b: ["n"]; b-text: "Write a note";
+        }
+        Keys {
+            a: ["d", "d"]; a-text: "Take it off Saved";
+            b: ["y"]; b-text: "Copy its link";
+        }
+        Keys {
+            a: ["1", "3"]; a-join: "–"; a-text: "To do, done, all";
+            b: ["f"]; b-text: "Videos, anime, elsewhere";
+        }
+        Keys {
+            a: ["s"]; a-text: "Newest or oldest first";
+            b: ["a"]; b-text: "Play it next";
+        }
+        Keys {
+            a: ["w"]; a-text: "Its own page on the web";
+            b: ["/"]; b-text: "Find in Saved";
+        }
+    }
+    if AppState.has-news: Group {
+        title: "IN THE NEWS";
+        pad: 8px;
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "The next story, the one before";
+            b: ["Enter", "o"]; b-join: "/"; b-text: "Read it; in the reader, the original";
+        }
+        Keys {
+            a: ["Space"]; a-text: "Read on, then the next unread";
+            b: ["J", "K"]; b-join: "/"; b-text: "The next feed, the one before";
+        }
+        Keys {
+            a: ["m"]; a-text: "Read, or unread after all";
+            b: ["A"]; b-text: "Mark them all read";
+        }
+        Keys {
+            a: ["s"]; a-text: "Save it";
+            b: ["c"]; b-text: "Its discussion";
+        }
+        Keys {
+            a: ["l"]; a-text: "The reader's other stories";
+            b: ["+", "−"]; b-join: "/"; b-text: "Larger, smaller text";
+        }
+        Keys {
+            a: ["1", "2"]; a-join: "/"; a-text: "Front page, latest";
+            b: ["g", "n"]; b-text: "The news, from anywhere";
+        }
+        Keys {
+            a: ["u"]; a-text: "Only what's unread";
+            b: ["r"]; b-text: "Look for new stories";
+        }
+    }
+    if AppState.has-films: Group {
+        title: "IN THE FILMS";
+        pad: 8px;
+        Keys {
+            a: ["1", "5"]; a-join: "–"; a-text: "The room's five pages";
+            b: ["/"]; b-text: "Search films";
+        }
+        Keys {
+            a: ["h", "l"]; a-join: "/"; a-text: "Tonight's films, weeks, years";
+            b: ["r"]; b-text: "Read it all again";
+        }
+        Keys {
+            a: ["p"]; a-text: "On a film's page, play it";
+            b: ["T"]; b-text: "Its trailer";
+        }
+        Keys {
+            a: ["w"]; a-text: "On your watchlist, or off it";
+            b: ["m"]; b-text: "Watched, in the diary";
+        }
+    }
+    if AppState.has-read: Group {
+        title: "IN READ";
+        pad: 8px;
+        Keys {
+            a: ["1", "3"]; a-join: "–"; a-text: "Your desk, Find, your list";
+            b: ["/"]; b-text: "Search every site";
+        }
+        Keys {
+            a: ["Space"]; a-text: "On a book's page, read on";
+            b: ["[", "]"]; b-join: "/"; b-text: "The contents, a page back or on";
+        }
+    }
+    if AppState.has-read: Group {
+        title: "WHILE YOU READ";
+        pad: 8px;
+        Keys {
+            a: ["Space"]; a-text: "A page on, or a screen down";
+            b: ["←", "→"]; b-join: "/"; b-text: "Pages, the way the book goes";
+        }
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "A little down, up";
+            b: ["[", "]"]; b-join: "/"; b-text: "The chapter before, after";
+        }
+        Keys {
+            a: ["d"]; a-text: "Two pages, or one";
+            b: ["R"]; b-text: "Right to left, or left to right";
+        }
+        Keys {
+            a: ["+", "-"]; a-join: "/"; a-text: "Text larger, smaller";
+            b: ["t"]; b-text: "Paper, sepia, night";
+        }
+        Keys {
+            a: ["f"]; a-text: "Full screen";
+            b: ["Esc"]; b-text: "Back to the contents";
+        }
+    }
+    if AppState.has-podcasts: Group {
+        title: "IN PODCASTS";
+        pad: 8px;
+        Keys {
+            a: ["1", "5"]; a-join: "–"; a-text: "Listen, shows, moments, kept, find";
+            b: ["/"]; b-text: "Find a show (on a show: an episode)";
+        }
+        Keys {
+            a: ["Space"]; a-text: "Play or pause, from any room";
+            b: ["p"]; b-text: "The episode playing, by itself";
+        }
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "Back, ahead";
+            b: ["[", "]"]; b-join: "/"; b-text: "The chapter before, after";
+        }
+        Keys {
+            a: ["<", ">"]; a-join: "/"; a-text: "Slower, faster";
+            b: ["m"]; b-text: "Mark this moment";
+        }
+        Keys {
+            a: ["z"]; a-text: "The sleep timer: 15, 30, 60 minutes, off";
+            b: ["N"]; b-text: "What's up next";
+        }
+        Keys {
+            a: ["a"]; a-text: "The episode in front of you, up next";
+            b: ["s"]; b-text: "Save it";
+        }
+        Keys {
+            a: ["r"]; a-text: "Look for new episodes";
+            b: ["x"]; b-text: "Stop and close the player";
+        }
+    }
+    if AppState.has-anime: Group {
+        title: "IN THE ANIME";
+        pad: 8px;
+        Keys {
+            a: ["1", "6"]; a-join: "–"; a-text: "Home, week, seasons, list, browse, social";
+            b: ["/"]; b-text: "Search titles (on your list: find on the shelf)";
+        }
+        Keys {
+            a: ["h", "l"]; a-join: "/"; a-text: "A day of the week, a part of a profile";
+            b: ["m"]; b-text: "The week: yours, or everything";
+        }
+    }
+}
+
+// ── modules ─────────────────────────────────────────────────────────────────
+
+// One module: add it, or take it off.
+component ModuleRow inherits Rectangle {
+    in property <ModuleLine> m;
+    in property <bool> first;
+    property <bool> asked: Modules.asking == root.m.id;
+    height: col.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    if root.m.busy: Rectangle {
+        x: 22px;
+        y: parent.height - 2px;
+        width: (parent.width - 44px) * root.m.progress;
+        height: 2px;
+        background: Theme.ink-2;
+        animate width { duration: Theme.calm; }
+    }
+    col := VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 17px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: root.m.icon; size: 20px; tint: root.m.here ? Theme.ink : Theme.ink-4; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.m.name;
+                    color: root.m.here ? Theme.ink : Theme.ink-2;
+                    font-weight: 500;
+                }
+                Text {
+                    text: root.m.words;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.m.size + (root.m.with.is-empty ? "" : " · " + root.m.with);
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                }
+                if !root.m.trouble.is-empty: Text {
+                    text: root.m.trouble;
+                    color: Theme.shu;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                if root.m.here && !root.asked && !Modules.from-source: Button {
+                    text: "Take off";
+                    small: true;
+                    kind: ButtonKind.quiet;
+                    active: !Modules.busy;
+                    clicked => { Modules.ask(root.m.id); }
+                }
+                if !root.m.here && !Modules.from-source: Button {
+                    text: root.m.busy ? "\{round(root.m.progress * 100)}%" : root.m.waiting ? "Next" : "Add";
+                    icon: Icons.plus;
+                    small: true;
+                    kind: ButtonKind.outline;
+                    busy: root.m.busy;
+                    active: !root.m.busy && !root.m.waiting;
+                    clicked => { Modules.add(root.m.id); }
+                }
+            }
+        }
+        // are you sure, and what about what it kept
+        if root.asked: Rectangle {
+            height: ask.preferred-height;
+            border-radius: Theme.radius-l;
+            background: Theme.sunken;
+            ask := VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: "Take \{Modules.asking-name} off this computer? Tubcal restarts to do it." + Modules.asking-also;
+                    color: Theme.ink;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+                if !Modules.asking-data.is-empty: HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            on: Modules.with-data;
+                            toggled(v) => { Modules.with-data = v; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: "Delete what it kept, too";
+                            color: Theme.ink;
+                            font-size: Theme.t-small;
+                        }
+                        Text {
+                            text: Modules.with-data
+                                ? Modules.asking-data + " This can't be undone."
+                                : Modules.asking-data + " It stays, for if you add it again.";
+                            color: Theme.ink-3;
+                            font-size: Theme.t-tiny;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Button {
+                        text: Modules.with-data ? "Take it off and delete" : "Take it off";
+                        small: true;
+                        kind: ButtonKind.danger;
+                        clicked => { Modules.remove(); }
+                    }
+                    Button {
+                        text: "Keep it";
+                        small: true;
+                        clicked => { Modules.asking = ""; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ModulesPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Modules";
+        blurb: Modules.from-source ? "This copy was built from the repository, and has the modules that were built with it." : "What's in this copy of Tubcal. A room that isn't here isn't on this computer at all; Add downloads it from Tubcal's releases on GitHub.";
+    }
+    if !Modules.trouble.is-empty: Text {
+        text: Modules.trouble;
+        color: Theme.shu;
+        wrap: word-wrap;
+    }
+    Group {
+        for m[i] in Modules.lines: ModuleRow { m: m; first: i == 0; }
+    }
+}
+
+// A place on this computer, and a way to open it.
+component Place inherits Row {
+    in property <string> key;
+    Button {
+        text: "Open";
+        icon: Icons.folder;
+        kind: ButtonKind.outline;
+        small: true;
+        clicked => { Prefs.open-folder(root.key); }
+    }
+}
+
+component AboutPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "About";
+        blurb: "This copy of Tubcal, where it keeps your things, and its licence.";
+    }
+    // the plate
+    Rectangle {
+        height: plate.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.paper;
+        plate := HorizontalLayout {
+            padding: 26px;
+            spacing: 20px;
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: 46px;
+                    height: 46px;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
+                    stroke: Theme.shu;
+                    stroke-width: 3.6px;
+                    fill: transparent;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Tubcal";
+                    font-family: Theme.display;
+                    font-size: Theme.t-h2;
+                    color: Theme.paper-ink;
+                }
+                Text {
+                    text: "The desktop app, version " + Prefs.version;
+                    color: Theme.paper-ink-2;
+                    font-size: Theme.t-small;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "Free software\nGPL-3.0-or-later";
+                    color: Theme.paper-ink-2;
+                    font-size: Theme.t-tiny;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+    }
+    // with the player here, this is in its section
+    if !AppState.has-player: Group {
+        title: "PRIVACY";
+        PrivateRow { first: true; }
+    }
+    Group {
+        title: "LOCAL BACKEND";
+        note: Prefs.server-note;
+        Row {
+            first: true;
+            label: Prefs.server;
+            hint: "Settings, history and saved items stay on this computer. Online services receive requests directly.";
+        }
+    }
+    Group {
+        title: "WHERE YOUR THINGS ARE";
+        Place {
+            first: true;
+            key: "data";
+            label: "Your data";
+            hint: Prefs.data-file + (Prefs.data-note.is-empty ? "" : "\n" + Prefs.data-note);
+        }
+        Place {
+            key: "state";
+            label: "This app's own";
+            hint: Prefs.state-dir + "\nThe colours, which uploads you've seen, the pages' views.";
+        }
+        Place {
+            key: "cache";
+            label: "Pictures";
+            hint: Prefs.cache-dir + (Prefs.cache-note.is-empty ? "" : "\n" + Prefs.cache-note);
+        }
+    }
+    if Prefs.can-update: Group {
+        title: "UPDATES";
+        Row {
+            first: true;
+            label: "Update by itself";
+            hint: "Every six hours Tubcal looks on GitHub for a new version and puts it in when you close it.";
+            Switch {
+                on: Prefs.updates;
+                toggled(v) => { Prefs.set-updates(v); }
+            }
+        }
+        Row {
+            label: "Look now";
+            hint: Prefs.update-note;
+            Button {
+                text: "Look";
+                icon: Icons.refresh-cw;
+                kind: ButtonKind.outline;
+                small: true;
+                busy: Prefs.update-busy;
+                clicked => { Prefs.check-updates(); }
+            }
+        }
+    }
+    Group {
+        title: "LICENCE";
+        Row {
+            first: true;
+            label: "GNU General Public License";
+            hint: "Version 3 or later. You may share and change Tubcal under its terms. It comes with no warranty.";
+            Button {
+                text: "Read";
+                icon: Icons.book-open;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Prefs.read("licence"); }
+            }
+        }
+        Row {
+            label: "The work of others";
+            hint: "Slint, libmpv, the Lucide icons, Gilda Display and other libraries, with their licences.";
+            Button {
+                text: "Read";
+                icon: Icons.book-open;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Prefs.read("notices"); }
+            }
+        }
+    }
+}
+
+// A long text to read (the licence), over the section it came from.
+component Reader inherits Column {
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Back to About";
+            icon: Icons.arrow-left;
+            small: true;
+            clicked => { Prefs.close-reading(); }
+        }
+    }
+    Text {
+        text: Prefs.reading-title;
+        font-family: Theme.display;
+        font-size: Theme.t-h2;
+        color: Theme.ink;
+    }
+    Rectangle {
+        height: body.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        body := VerticalLayout {
+            padding: 28px;
+            Text {
+                text: Prefs.reading;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component SectionLine inherits Tap {
+    in property <string> key;
+    in property <string> text;
+    in property <string> state;
+    in property <string> number;
+    in property <image> icon;
+    in property <bool> rail;
+    property <bool> on: Prefs.section == root.key && Prefs.reading.is-empty;
+    height: root.rail ? 46px : 58px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.on;
+    clicked => { Prefs.open(root.key); }
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 1px : 0px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    // the mark on the edge that faces the page
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: root.on ? 26px : 0px;
+        border-radius: 1px;
+        background: Theme.ink;
+        animate height { duration: Theme.calm; easing: ease-out; }
+    }
+    if root.rail: Icon {
+        source: root.icon;
+        size: 19px;
+        tint: root.on ? Theme.ink : root.hovered ? Theme.ink-2 : Theme.ink-3;
+    }
+    if !root.rail: HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 22px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 18px; tint: root.on ? Theme.ink : Theme.ink-3; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.text;
+                color: root.on ? Theme.ink : Theme.ink-2;
+                font-weight: root.on ? 600 : 400;
+            }
+            Text {
+                text: root.state;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.number;
+            font-family: Theme.display;
+            font-size: Theme.t-small;
+            color: root.on ? Theme.ink-3 : Theme.ink-4;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Sections inherits Rectangle {
+    in property <bool> rail;
+    background: Theme.bg-side;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle { x: 0; width: 1px; background: Theme.rule; }
+    VerticalLayout {
+        padding-top: 30px;
+        padding-bottom: 18px;
+        spacing: 2px;
+        if !root.rail: VerticalLayout {
+            padding-left: 24px;
+            padding-right: 22px;
+            padding-bottom: 22px;
+            spacing: 5px;
+            Kicker { text: "SETTINGS"; }
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+                }
+                Text {
+                    text: "Kept as you change them";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        if root.rail: HorizontalLayout {
+            alignment: center;
+            padding-bottom: 18px;
+            Icon { source: Icons.settings; size: 18px; tint: Theme.ink-4; }
+        }
+        for c in Shell.sections: VerticalLayout {
+            if c.apart: Rectangle {
+                height: 21px;
+                Rectangle {
+                    x: root.rail ? 18px : 24px;
+                    y: 14px;
+                    width: parent.width - 2 * self.x;
+                    height: 1px;
+                    background: Theme.rule;
+                }
+            }
+            SectionLine {
+                key: c.key;
+                text: c.name;
+                number: c.number;
+                icon: c.icon;
+                state: c.key == "appearance" ? (Theme.choice == ThemeChoice.auto ? "By the time of day" : Theme.choice == ThemeChoice.light ? "Daylight" : "Evening") + (Prefs.still ? " · still" : "")
+                    : c.key == "modules" ? Modules.here-words
+                    : c.key == "keys" ? "What each key does"
+                    : c.key == "about" ? "Version " + Prefs.version
+                    : c.state;
+                rail: root.rail;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        if !root.rail: HorizontalLayout {
+            padding-left: 24px;
+            spacing: 6px;
+            Keycap { text: "1"; }
+            Text { text: "–"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Keycap { text: Shell.sections.length > 9 ? "0" : "\{Shell.sections.length}"; }
+            if Shell.sections.length > 10: Keycap { text: "-"; }
+            if Shell.sections.length > 11: Keycap { text: "="; }
+            Text { text: "a section"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 6px; }
+            Keycap { text: "Esc"; }
+            Text { text: "back"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+export component SettingsRoom inherits Rectangle {
+    // a narrow window keeps the sections as a rail of icons
+    property <bool> rail: root.width < 880px;
+    property <length> side: root.rail ? 70px : 264px;
+    Rectangle {
+        x: 0;
+        width: parent.width - root.side;
+        if !Prefs.reading.is-empty: Reader { }
+        if Prefs.reading.is-empty && Prefs.section == "appearance": AppearancePage { }
+        if Prefs.reading.is-empty && Prefs.section == "modules": ModulesPage { }
+        if Prefs.reading.is-empty && Prefs.section == "keys": KeysPage { }
+        if Prefs.reading.is-empty && Prefs.section == "about": AboutPage { }
+        if Prefs.reading.is-empty && !Shell.settings-own: ComponentContainer {
+            width: parent.width;
+            height: parent.height;
+            component-factory: Shell.settings;
+        }
+    }
+    Sections {
+        x: parent.width - root.side;
+        width: root.side;
+        rail: root.rail;
+    }
+}

@@ -4,15 +4,46 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current desktop architecture
 
-The desktop app and embedded backend share the Cargo workspace in `desktop/`.
-Use the [README](README.md) for builds, tests, privacy, and the database layout.
-The runtime starts in `desktop/src/main.rs`. The UI calls `desktop/backend`
-directly through `desktop/src/api.rs`. Release packaging lives in
+The desktop app is the Cargo workspace in `desktop/`. Use the
+[README](README.md) for builds, tests, privacy, the database layout and what each
+crate is ("How it's put together"). Release packaging lives in
 `desktop/bundle.py` and `.github/workflows/desktop.yml`.
 
-The notes below predate the Rust backend. References to the Python server,
-web client, Android app, terminal client, and modular installer are historical.
-Their sources and build steps have been retired.
+Every room is a module: a Rust `dylib` the core opens with libloading. An installer
+has only the core. The first window (`core/ui/chooser.slint`) lists the modules and
+downloads what's ticked from the same GitHub release, checked against
+`modules.json` beside the program. **A computer never has a module's code, tools or
+data that weren't asked for**, so keep these:
+- The core names modules only in `core/src/catalogue.rs`. A module depends on the
+  core and never on another module; they reach each other through
+  `core/src/shell.rs` (the `Module` trait, `shell::all()`), `core/src/player.rs` and
+  the globals in `core/ui/data.slint`. Something only one room uses goes in it.
+- Whatever a module keeps (files, tables, `desktop.json` keys) is listed in its
+  `Kept` in the catalogue, or "Delete what it kept" leaves it behind.
+- `libmpv`, `yt-dlp` with Node, `player` and `anilist` are parts, on disk only while
+  an installed room uses them.
+- Always build the whole workspace. `cargo build -p` resolves features differently,
+  which gives another core, and modules built with the first don't open.
+- A C library linked into the core (SQLite, aws-lc) is reached from modules only
+  through the symbols `core/build.rs` exports. A new `sqlite3_*` call from a module
+  may need its name in `SQLITE` there, or that module fails on Windows.
+- In a module's Slint, a global has to be used by its `.slint` for `ui().global()`
+  to have it; otherwise take it from `tubcal_core::ui()`. Page children need
+  `x: 0px` or the page's layout loops.
+- `desktop/vendor/i-slint-compiler` is Slint's compiler with a small patch
+  (`vendor/README.md`); redo it when Slint is upgraded.
+- Checks: `bundle.py stage` then `bundle.py check` starts the staged program with
+  different modules and compares what's on disk; `linux/smoke.sh APPIMAGE PARTS`
+  and `linux/distros.sh` do it with the AppImage. `TUBCAL_MODULES_FROM=<folder>`
+  takes modules from a folder instead of GitHub.
+
+The notes below predate the Rust backend and the modules. References to the Python
+server, web client, Android app, terminal client, and modular installer are
+historical. Their sources and build steps have been retired. In the notes on the
+desktop rooms, `desktop/src/<room>/` is now `desktop/modules/<room>/src/<room>/`, its
+pages are in `desktop/modules/<room>/ui/`, `news/blocks.rs` and `news/net.rs` are
+`core/src/blocks.rs` and `core/src/web.rs`, and tests run with
+`cargo test --workspace` from `desktop/`.
 
 ## What this was
 

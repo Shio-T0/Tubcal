@@ -1,0 +1,14 @@
+[package]
+name = "tubcal-mpv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "libmpv, opened when something plays (never linked)"
+
+[dependencies]
+glow.workspace = true
+libloading.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

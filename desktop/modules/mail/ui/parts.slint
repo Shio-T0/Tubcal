@@ -1,0 +1,736 @@
+// The Mail room's pieces: a sender's face, a line of the list, one mail of a
+// conversation, a file, the menus.
+
+import { Breathing, Button, ButtonKind, Choice, ChoiceList, FocusRing, Icon, IconButton, Icons, Kicker, NewsBlock, Pill, Tap, Theme } from "@TcCore";
+import { Mail, MailFile, MailLetter, MailRow } from "data.slint";
+
+// Eight quiet inks, one per sender, so a face is known at a glance.
+export global Hue {
+    public pure function of(i: int) -> color {
+        return i == 0 ? Theme.shu
+            : i == 1 ? Theme.moss
+            : i == 2 ? Theme.mist
+            : i == 3 ? Theme.gold
+            : i == 4 ? (Theme.dark ? #b39ab4 : #7d5f80)
+            : i == 5 ? (Theme.dark ? #8fb5b1 : #4b7470)
+            : i == 6 ? (Theme.dark ? #c79a7c : #8f6046)
+            : (Theme.dark ? #a5a7b8 : #5d6078);
+    }
+    // the reader's sizes: small, as it was, large
+    public pure function body(n: int) -> length {
+        return n <= 0 ? 14px : n == 1 ? 15.5px : 17.5px;
+    }
+}
+
+// Each box's mark in the sidebar.
+export global BoxIcon {
+    public pure function of(k: string) -> image {
+        return k == "inbox" ? Icons.inbox
+            : k == "starred" ? Icons.star
+            : k == "snoozed" ? Icons.alarm-clock
+            : k == "drafts" ? Icons.file-pen
+            : k == "sent" ? Icons.send
+            : k == "outbox" ? Icons.clock-arrow-up
+            : k == "archive" ? Icons.archive
+            : k == "junk" ? Icons.shield-alert
+            : k == "trash" ? Icons.trash-2
+            : Icons.folder;
+    }
+}
+
+// A sender's initial on a disc of their ink.
+export component Face inherits Rectangle {
+    in property <string> initial;
+    in property <int> tint;
+    in property <length> size: 36px;
+    in property <bool> picked;
+    in property <bool> faint;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.picked ? Theme.ink : Hue.of(root.tint).transparentize(root.faint ? 88% : 80%);
+    if !root.picked: Text {
+        text: root.initial;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-family: Theme.display;
+        font-size: root.size * 0.46;
+        color: Hue.of(root.tint);
+        overflow: clip;
+    }
+    if root.picked: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: Icons.check;
+        size: root.size * 0.5;
+        tint: Theme.bg;
+    }
+}
+
+// The heading over a new day in the list.
+export component DayHead inherits Rectangle {
+    in property <string> text;
+    height: 40px;
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 18px;
+        padding-top: 14px;
+        spacing: 10px;
+        Kicker { text: root.text.to-uppercase(); vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Rectangle { height: 1px; background: Theme.rule; }
+        }
+    }
+}
+
+// A line of the list: who, the subject, the start of the words.
+export component RowLine inherits Tap {
+    in property <MailRow> r;
+    in property <int> index;
+    in property <bool> here;
+    in property <bool> open;
+    in property <bool> choosing;         // some are chosen: a click chooses too
+    height: 84px;
+    accessible-role: list-item;
+    accessible-label: (root.r.unread ? "Unread. " : "") + root.r.who + ". " + root.r.subject;
+    clicked => {
+        if (root.choosing) {
+            Mail.pick-row(root.index, false);
+        } else {
+            Mail.open-row(root.index);
+        }
+    }
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        border-radius: Theme.radius-l;
+        background: root.open ? Theme.panel : root.r.picked ? Theme.accent-soft : root.here ? Theme.panel-2.transparentize(30%) : root.hovered ? Theme.hover : transparent;
+        border-width: root.open || root.here ? 1px : 0px;
+        border-color: root.open ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    // unread: a small mark at the edge
+    if root.r.unread: Rectangle {
+        x: 13px;
+        y: 22px;
+        width: 5px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.shu;
+    }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 22px;
+        padding-top: 14px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        // the face chooses: with Shift, a run of them
+        VerticalLayout {
+            alignment: start;
+            face := TouchArea {
+                width: 36px;
+                height: 36px;
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        Mail.pick-row(root.index, e.modifiers.shift);
+                    }
+                }
+                Face {
+                    initial: root.r.initial;
+                    tint: root.r.tint;
+                    picked: root.r.picked;
+                    faint: !root.r.unread;
+                }
+                if face.has-hover && !root.r.picked: Rectangle {
+                    border-radius: 18px;
+                    border-width: 1.5px;
+                    border-color: Theme.ink-3;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.r.who;
+                    color: root.r.unread ? Theme.ink : Theme.ink-2;
+                    font-weight: root.r.unread ? 650 : 400;
+                    font-size: Theme.t-body;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                }
+                if root.r.count > 1: Text {
+                    text: root.r.count;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                if root.r.answered: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.reply; size: 12px; tint: Theme.ink-4; }
+                }
+                if root.r.files: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.paperclip; size: 12px; tint: Theme.ink-3; }
+                }
+                if root.r.starred: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.star-fill; size: 12px; tint: Theme.gold; }
+                }
+                Text {
+                    text: root.r.when;
+                    color: root.r.unread ? Theme.ink-2 : Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                if !root.r.account.is-empty: VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Hue.of(root.r.account-tint); }
+                }
+                Text {
+                    text: root.r.subject;
+                    color: root.r.unread ? Theme.ink : Theme.ink-2;
+                    font-weight: root.r.unread ? 600 : 400;
+                    font-size: Theme.t-small;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                if !root.r.note.is-empty: Text {
+                    text: root.r.note;
+                    color: root.r.note-bad ? Theme.shu : Theme.mist;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 260px;
+                }
+                Text {
+                    text: root.r.snippet;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                }
+            }
+        }
+    }
+}
+
+// One block of a mail's words (as News draws a page's, with the mail's own
+// links and held pictures).
+export component MailPiece inherits VerticalLayout {
+    in property <NewsBlock> b;
+    in property <length> body;
+    in property <length> measure;
+    in property <bool> preview;          // in the composer: links go to the composer
+    callback link(string);
+    if root.b.kind == "text": StyledText {
+        text: root.b.text;
+        default-font-family: Theme.sans;
+        default-font-size: root.body;
+        default-color: Theme.ink;
+        link-color: Theme.mist;
+        selectable: true;
+        selection-background-color: Theme.accent-soft;
+        selection-foreground-color: Theme.ink;
+        link-clicked(l) => { root.link(l); }
+    }
+    if root.b.kind == "head": Text {
+        text: root.b.plain;
+        font-family: Theme.sans;
+        font-weight: 700;
+        font-size: root.b.level <= 2 ? root.body * 1.3 : root.body * 1.1;
+        color: Theme.ink;
+        wrap: word-wrap;
+    }
+    if root.b.kind == "quote": HorizontalLayout {
+        spacing: 16px;
+        padding-left: 2px;
+        Rectangle { width: 2px; background: Theme.rule-strong; }
+        StyledText {
+            horizontal-stretch: 1;
+            text: root.b.text;
+            default-font-family: Theme.sans;
+            default-font-size: root.body * 0.97;
+            default-color: Theme.ink-2;
+            link-color: Theme.mist;
+            selectable: true;
+            selection-background-color: Theme.accent-soft;
+            selection-foreground-color: Theme.ink;
+            link-clicked(l) => { root.link(l); }
+        }
+    }
+    if root.b.kind == "code": Rectangle {
+        height: code.preferred-height + 24px;
+        border-radius: Theme.radius;
+        background: Theme.sunken;
+        code := Text {
+            x: 14px;
+            y: 12px;
+            width: parent.width - 28px;
+            text: root.b.plain;
+            font-family: "JetBrains Mono";
+            font-size: root.body * 0.8;
+            color: Theme.ink-2;
+            wrap: word-wrap;
+        }
+    }
+    if root.b.kind == "picture": VerticalLayout {
+        spacing: 6px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        Rectangle {
+            height: pic.height;
+            pic := Rectangle {
+                property <float> ratio: root.b.picture.width > 0 ? root.b.picture.height / root.b.picture.width : 0.4;
+                x: 0;
+                y: 0;
+                width: root.b.picture.width > 0 ? min(root.measure, root.b.picture.width * 1px) : min(root.measure, 240px);
+                height: self.width * self.ratio;
+                border-radius: Theme.radius;
+                clip: true;
+                background: root.b.picture.width > 0 ? transparent : Theme.sunken;
+                Image { width: parent.width; height: parent.height; source: root.b.picture; image-fit: contain; }
+            }
+        }
+        if !root.b.plain.is-empty && root.b.picture.width == 0: Text {
+            text: root.b.plain;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+        }
+    }
+    // a picture from the web, held back until you say
+    if root.b.kind == "held": HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            height: 30px;
+            width: held.preferred-width;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.rule;
+            held := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.image-off; size: 13px; tint: Theme.ink-4; }
+                }
+                Text {
+                    text: root.b.plain.is-empty ? "A picture" : root.b.plain;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 300px;
+                }
+            }
+        }
+    }
+    if root.b.kind == "rule": Rectangle { height: 17px; Rectangle { y: 8px; height: 1px; background: Theme.rule; } }
+    if root.b.kind == "video": Text {
+        text: "A video: " + root.b.plain;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+}
+
+// A file a mail carries: its picture or its kind, its name, its size.
+export component FileTile inherits Tap {
+    in property <MailFile> f;
+    in property <bool> removable;        // in the composer
+    callback open();
+    callback save();
+    callback remove();
+    width: 228px;
+    height: 58px;
+    accessible-role: button;
+    accessible-label: root.f.name;
+    clicked => { root.open(); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.panel-2 : Theme.surface;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding: 9px;
+        padding-right: 6px;
+        spacing: 10px;
+        Rectangle {
+            width: 40px;
+            border-radius: Theme.radius;
+            background: Theme.sunken;
+            clip: true;
+            if root.f.picture.width > 0: Image { width: parent.width; height: parent.height; source: root.f.picture; image-fit: cover; }
+            if root.f.picture.width == 0: Text {
+                text: root.f.kind == "PDF" ? "PDF" : root.f.kind == "Calendar" ? "ICS" : root.f.kind == "Spreadsheet" ? "XLS" : root.f.kind == "Document" ? "DOC" : root.f.kind == "Archive" ? "ZIP" : root.f.kind == "Slides" ? "PPT" : "·";
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Theme.ink-3;
+                font-size: 9.5px;
+                font-weight: 700;
+                letter-spacing: 0.8px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.f.name; color: Theme.ink; font-size: Theme.t-small; overflow: elide; min-width: 0; }
+            Text { text: root.f.kind + " · " + root.f.size; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; min-width: 0; }
+        }
+        if !root.removable && root.hovered: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.download;
+                label: "Save it";
+                size: 28px;
+                icon-size: 14px;
+                clicked => { root.save(); }
+            }
+        }
+        if root.removable: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.close;
+                label: "Take it out";
+                size: 28px;
+                icon-size: 14px;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// A button that opens a small menu: by the pointer, or when the keys ask
+// (`Mail.menu` names it).
+export component MenuButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> name;           // the menu's name in Mail.menu
+    in property <[Choice]> options;
+    in property <string> heading;
+    in property <string> current;
+    callback picked(string);
+    width: 34px;
+    height: 34px;
+    property <int> asked: Mail.menu-tick;
+    changed asked => {
+        if (Mail.menu == root.name) {
+            pop.show();
+        }
+    }
+    IconButton {
+        icon: root.icon;
+        label: root.label;
+        clicked => { pop.show(); }
+    }
+    pop := PopupWindow {
+        x: root.width - 230px;
+        y: root.height + 6px;
+        width: 230px;
+        close-policy: close-on-click-outside;
+        ChoiceList {
+            width: 230px;
+            options: root.options;
+            heading: root.heading;
+            current: root.current;
+            picked(k) => {
+                Mail.menu = "";
+                pop.close();
+                root.picked(k);
+            }
+        }
+    }
+}
+
+// One mail of the open conversation: a line when folded, the whole of it
+// when open.
+export component LetterCard inherits Rectangle {
+    in property <MailLetter> l;
+    in property <length> body;
+    in property <length> measure;
+    border-radius: Theme.radius-xl;
+    background: root.l.open ? Theme.panel : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.rule;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        // the line that folds and unfolds it
+        head := Tap {
+            height: root.l.open ? 72px : 58px;
+            clicked => { Mail.toggle-letter(root.l.id); }
+            HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 14px;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    Face { initial: root.l.initial; tint: root.l.tint; size: root.l.open ? 38px : 30px; faint: !root.l.unread && !root.l.open; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.l.from;
+                            color: Theme.ink;
+                            font-weight: root.l.unread || root.l.open ? 650 : 500;
+                            overflow: elide;
+                            min-width: 0;
+                        }
+                        if root.l.open && !root.l.mine: Text {
+                            text: root.l.addr;
+                            color: Theme.ink-4;
+                            font-size: Theme.t-tiny;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            min-width: 0;
+                            horizontal-stretch: 1;
+                        }
+                        if !root.l.open || root.l.mine: Rectangle { horizontal-stretch: 1; }
+                        if !root.l.folder.is-empty: VerticalLayout {
+                            alignment: center;
+                            Pill { text: root.l.folder; tint: Theme.ink-3; fill: Theme.sunken; }
+                        }
+                        if root.l.draft: VerticalLayout {
+                            alignment: center;
+                            Pill { text: "Draft"; tint: Theme.shu; fill: Theme.shu-soft; }
+                        }
+                    }
+                    if root.l.open: Tap {
+                        height: 18px;
+                        clicked => { Mail.toggle-details(root.l.id); }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            Text {
+                                text: root.l.to.is-empty ? "details" : root.l.to;
+                                color: Theme.ink-3;
+                                font-size: Theme.t-small;
+                                overflow: elide;
+                                min-width: 0;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: root.l.show-details ? Icons.chevron-up : Icons.chevron-down; size: 13px; tint: Theme.ink-4; }
+                            }
+                        }
+                    }
+                    if !root.l.open: Text {
+                        text: root.l.snippet;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                        min-width: 0;
+                    }
+                }
+                Text {
+                    text: root.l.when;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                if root.l.open: VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        IconButton {
+                            icon: Icons.reply;
+                            label: "Reply";
+                            size: 30px;
+                            icon-size: 15px;
+                            clicked => { Mail.reply(root.l.id, "one"); }
+                        }
+                        IconButton {
+                            icon: Icons.ellipsis;
+                            label: "The mail as it came";
+                            size: 30px;
+                            icon-size: 15px;
+                            clicked => { Mail.show-source(root.l.id); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.l.open: VerticalLayout {
+            padding-left: 74px;
+            padding-right: 30px;
+            padding-bottom: 22px;
+            spacing: 14px;
+            if root.l.show-details: Rectangle {
+                height: det.preferred-height + 20px;
+                border-radius: Theme.radius;
+                background: Theme.sunken;
+                det := Text {
+                    x: 14px;
+                    y: 10px;
+                    width: parent.width - 28px;
+                    text: root.l.details;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-tiny;
+                    wrap: word-wrap;
+                }
+            }
+            if root.l.remote > 0: Rectangle {
+                height: 38px;
+                border-radius: Theme.radius;
+                background: Theme.mist-soft;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 6px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.image-off; size: 14px; tint: Theme.mist; }
+                    }
+                    Text {
+                        text: root.l.remote == 1 ? "A picture from the web is held back." : "\{root.l.remote} pictures from the web are held back.";
+                        color: Theme.ink-2;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        min-width: 0;
+                    }
+                    Button { text: "Show them"; small: true; clicked => { Mail.show-pictures(root.l.id, false); } }
+                    Button { text: "Always from this sender"; small: true; clicked => { Mail.show-pictures(root.l.id, true); } }
+                }
+            }
+            if !root.l.invite.is-empty: Rectangle {
+                height: inv.preferred-height;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.rule;
+                inv := HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.calendar-check; size: 18px; tint: Theme.moss; }
+                    }
+                    VerticalLayout {
+                        spacing: 2px;
+                        Kicker { text: "INVITATION"; }
+                        Text { text: root.l.invite; color: Theme.ink; font-size: Theme.t-small; wrap: word-wrap; }
+                    }
+                }
+            }
+            if root.l.loading: Breathing { label: "Bringing the mail in"; }
+            if !root.l.trouble.is-empty: Text {
+                text: root.l.trouble;
+                color: Theme.shu;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            for b in root.l.blocks: MailPiece {
+                b: b;
+                body: root.body;
+                measure: root.measure - 104px;
+                link(u) => { Mail.link(u); }
+            }
+            // what it quotes, folded away
+            if root.l.earlier.length > 0 && !root.l.show-earlier: HorizontalLayout {
+                alignment: start;
+                Tap {
+                    width: 40px;
+                    height: 20px;
+                    accessible-role: button;
+                    accessible-label: "Show the mail it quotes";
+                    clicked => { Mail.toggle-earlier(root.l.id); }
+                    Rectangle {
+                        border-radius: 10px;
+                        background: parent.hovered ? Theme.press : Theme.sunken;
+                    }
+                    Text {
+                        text: "···";
+                        color: Theme.ink-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-weight: 700;
+                    }
+                }
+            }
+            if root.l.show-earlier: VerticalLayout {
+                spacing: 12px;
+                padding-left: 14px;
+                Tap {
+                    height: 20px;
+                    clicked => { Mail.toggle-earlier(root.l.id); }
+                    HorizontalLayout {
+                        alignment: start;
+                        Text { text: "Hide what it quotes"; color: Theme.ink-3; font-size: Theme.t-tiny; }
+                    }
+                }
+                for b in root.l.earlier: MailPiece {
+                    b: b;
+                    body: root.body * 0.94;
+                    measure: root.measure - 118px;
+                    link(u) => { Mail.link(u); }
+                    opacity: 0.86;
+                }
+            }
+            if !root.l.signature.is-empty: VerticalLayout {
+                spacing: 6px;
+                Tap {
+                    height: 20px;
+                    clicked => { Mail.toggle-signature(root.l.id); }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        Text { text: root.l.show-signature ? "Hide the signature" : "Signature"; color: Theme.ink-4; font-size: Theme.t-tiny; }
+                        Icon { source: root.l.show-signature ? Icons.chevron-up : Icons.chevron-down; size: 12px; tint: Theme.ink-4; }
+                    }
+                }
+                if root.l.show-signature: Text {
+                    text: root.l.signature;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            if root.l.files.length > 0: VerticalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                Kicker { text: root.l.files.length == 1 ? "1 FILE" : "\{root.l.files.length} FILES"; }
+                FlexboxLayout {
+                    spacing: 8px;
+                    for f in root.l.files: FileTile {
+                        f: f;
+                        open => { Mail.open-file(f.id, f.part); }
+                        save => { Mail.save-file(f.id, f.part); }
+                    }
+                }
+            }
+            if root.l.draft: HorizontalLayout {
+                alignment: start;
+                Button { text: "Go on writing it"; icon: Icons.square-pen; kind: ButtonKind.soft; small: true; clicked => { Mail.edit-draft(); } }
+            }
+        }
+    }
+}

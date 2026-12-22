@@ -5,6 +5,7 @@
 # glibc 2.28) up to the newest.
 #
 #   desktop/linux/distros.sh Tubcal-Linux.AppImage [distro…]
+#   PARTS=build/stage/parts desktop/linux/distros.sh …    with a module too
 #
 # Distros: alma8 debian12 ubuntu22 ubuntu24 fedora leap arch (all by default).
 # Needs Docker and /dev/fuse; each container gets FUSE (--device /dev/fuse,
@@ -49,12 +50,13 @@ for d in "$@"; do
   [ -n "${FROM[$d]:-}" ] || { echo "distros: no distro called $d" >&2; exit 2; }
   echo "── $d (${FROM[$d]})" >&2
   if docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+    ${PARTS:+-v "$(realpath "$PARTS"):/parts:ro"} \
     -v "$IMAGE:/app/Tubcal.AppImage:ro" -v "$HERE/smoke.sh:/smoke.sh:ro" "${FROM[$d]}" bash -c "
       set -e
       ${SETUP[$d]}
       echo \"glibc \$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)\" >&2
       cp /app/Tubcal.AppImage /tmp/Tubcal.AppImage
-      bash /smoke.sh /tmp/Tubcal.AppImage"; then
+      bash /smoke.sh /tmp/Tubcal.AppImage ${PARTS:+/parts}"; then
     :
   else
     failed+=("$d")

@@ -1,0 +1,104 @@
+// The Films module: the room, its settings and its corner of the sidebar.
+
+import { Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { FilmPrefs, Films } from "data.slint";
+import { FilmsRoom } from "films.slint";
+import { Frame } from "parts.slint";
+import { FilmsPage } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: "";
+    out property <bool> side: Films.side.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: (Films.catalogue-ready ? "Movie catalogue" : "From Wikipedia") + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
+    out property <string> state-2: "";
+    callback told();
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    FilmsRoom { x: 0px; }
+}
+
+// Where you left off, or your watchlist.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead { text: Films.side-title; count: Films.side.length; }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for f in Films.side: fl := Tap {
+                        height: 44px;
+                        clicked => { Films.open(f.id); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: fl.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            VerticalLayout {
+                                alignment: center;
+                                Frame { source: f.poster; width: 22px; height: 33px; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: f.title;
+                                    color: fl.hovered ? Theme.ink : Theme.ink-2;
+                                    font-size: Theme.t-small;
+                                    overflow: elide;
+                                }
+                                if f.progress > 0: Rectangle {
+                                    height: 2px;
+                                    border-radius: 1px;
+                                    background: Theme.rule-strong;
+                                    Rectangle { x: 0; width: parent.width * f.progress; border-radius: 1px; background: Theme.ink-3; }
+                                }
+                            }
+                            if !f.note.is-empty: Text {
+                                text: f.note;
+                                color: Theme.ink-4;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    FilmsPage { x: 0px; }
+}

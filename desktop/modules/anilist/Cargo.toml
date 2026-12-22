@@ -1,0 +1,22 @@
+[package]
+name = "tubcal_anilist"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Your AniList account, for the rooms that use it"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+ureq.workspace = true
+slint.workspace = true

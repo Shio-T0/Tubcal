@@ -1,0 +1,335 @@
+// The pieces a section of Settings is made of, here and in the modules.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Choice, Nav, Prefs } from "../data.slint";
+import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
+
+// The column the settings sit on, scrolling, in the middle of the space.
+export component Column inherits Scroller {
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: max(40px, (root.width - 700px) / 2);
+        padding-right: max(40px, (root.width - 700px) / 2);
+        padding-top: 54px;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 34px;
+            @children
+        }
+    }
+}
+
+// What the section is: its number on a short rule, its name, a sentence.
+export component Head inherits VerticalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> blurb;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: root.number;
+            font-family: Theme.display;
+            font-size: Theme.t-lead;
+            color: Theme.ink-4;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 22px; height: 1px; background: Theme.rule-strong; }
+        }
+        Kicker { text: "SETTINGS"; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: Theme.t-h1;
+        color: Theme.ink;
+    }
+    Text {
+        text: root.blurb;
+        color: Theme.ink-3;
+        font-size: Theme.t-body;
+        wrap: word-wrap;
+    }
+}
+
+// A few settings that belong together: a small heading over a card.
+export component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <length> pad;            // above and below the rows, inside the card
+    spacing: 10px;
+    if !root.title.is-empty: HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Kicker { text: root.title; strong: true; }
+        Rectangle { horizontal-stretch: 1; }
+        if !root.note.is-empty: Text {
+            text: root.note;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        height: col.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        col := VerticalLayout {
+            padding-top: root.pad;
+            padding-bottom: root.pad;
+            @children
+        }
+    }
+}
+
+// One setting: what it is and what it does on the left, its control on the right.
+export component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> first;            // the card's first row: no rule over it
+    in property <bool> dim;              // it can't be changed just now
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 17px;
+        spacing: 28px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: root.dim ? Theme.ink-3 : Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+            }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// The same, for a control too wide to sit beside the words: it goes under them.
+export component Wide inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 19px;
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.label;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                font-weight: 500;
+            }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            @children
+        }
+    }
+}
+
+// A slider with its value written beside it.
+export component Measured inherits HorizontalLayout {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0.05;
+    in property <string> text;
+    callback changed(float);
+    callback settled(float);
+    spacing: 12px;
+    Slider {
+        width: 196px;
+        value: root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        changed(v) => { root.changed(v); }
+        settled(v) => { root.settled(v); }
+    }
+    Text {
+        text: root.text;
+        width: 42px;
+        color: Theme.ink-2;
+        font-size: Theme.t-small;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// A field to type into, on a soft well.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    callback accepted(string);
+    public function take-focus() { input.focus(); }
+    height: 38px;
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    animate background, border-color { duration: Theme.quick; }
+    // a click in the padding puts the cursor in the field too
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Rectangle {
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.ink-4;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                // the whole box takes the click, not only the words in it
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                color: Theme.ink;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: root.secret ? InputType.password : InputType.text;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
+// A step of linking AniList: its number in a ring, what to do, and the means.
+export component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> hint;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            Text {
+                text: root.number;
+                font-family: Theme.display;
+                font-size: Theme.t-small;
+                color: Theme.ink-2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        horizontal-stretch: 1;
+        VerticalLayout {
+            spacing: 3px;
+            padding-top: 3px;
+            Text { text: root.title; color: Theme.ink; font-weight: 500; }
+            if !root.hint.is-empty: Text {
+                text: root.hint;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+// Several lines of text: a signature.
+export component Lines inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    height: max(96px, input.preferred-height + 22px);
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    if root.text.is-empty: Text {
+        x: 14px;
+        y: 11px;
+        width: parent.width - 28px;
+        text: root.placeholder;
+        color: Theme.ink-4;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+    input := TextInput {
+        x: 14px;
+        y: 11px;
+        width: parent.width - 28px;
+        height: parent.height - 22px;
+        text <=> root.text;
+        single-line: false;
+        wrap: word-wrap;
+        color: Theme.ink;
+        font-size: Theme.t-small;
+        selection-background-color: Theme.accent-soft;
+        selection-foreground-color: Theme.ink;
+    }
+}
+
+// Nothing you play or read is recorded.
+export component PrivateRow inherits Row {
+    dim: Prefs.private-forced;
+    label: "Private session";
+    hint: Prefs.private-forced
+        ? "On for this run: Tubcal was started with TUBCAL_PRIVATE=1."
+        : "What you play isn't added to your history, and your place in it isn't kept. It stays on until you switch it off.";
+    Switch {
+        on: Prefs.private;
+        active: !Prefs.private-forced;
+        toggled(v) => { Prefs.set-private(v); }
+    }
+}

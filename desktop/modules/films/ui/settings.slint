@@ -1,0 +1,169 @@
+// Settings: the Films room.
+
+import { Button, ButtonKind, Column, Field, Group, Head, IconButton, Icons, Nav, Row, Select, Shell, Switch, Theme, Wide } from "@TcCore";
+import { FilmPrefs } from "data.slint";
+
+export component FilmsPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Films";
+        blurb: "Browse the movie catalogue, Wikipedia and Wikidata. Tubcal keeps your lists and what you watch on this computer.";
+    }
+    Group {
+        title: "MOVIE CATALOGUE";
+        Wide {
+            first: true;
+            label: "Movie API address or export file";
+            hint: FilmPrefs.catalogue-override
+                ? "The catalogue is set by TUBCAL_MOVIE_API_URL or TUBCAL_MOVIES_FILE."
+                : "Enter an HTTPS address, a local server address or the full path to movies.json. Leave blank for automatic discovery.";
+            if !FilmPrefs.catalogue-override: HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.catalogue;
+                    placeholder: "http://127.0.0.1:5000";
+                    accepted(t) => { FilmPrefs.save-catalogue(t); }
+                }
+                Button {
+                    text: FilmPrefs.checking-catalogue ? "Checking…" : "Save";
+                    busy: FilmPrefs.checking-catalogue;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.save-catalogue(FilmPrefs.catalogue); }
+                }
+            }
+        }
+    }
+    Group {
+        title: "STREAMS";
+        if !FilmPrefs.p2p-here: Row {
+            first: true;
+            label: "P2P film streams";
+            hint: "Not on this computer. It's a module of its own: films shared between computers with BitTorrent, which shows your IP address to the others sharing them.";
+            Button {
+                text: "Modules";
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Nav.go("settings:modules"); }
+            }
+        }
+        if FilmPrefs.p2p-here: Row {
+            first: true;
+            label: "Disable P2P";
+            hint: "Stop active peer transfers, hide torrent sources and skip YTS. Direct streams, local files and Internet Archive films still work.";
+            Switch {
+                on: FilmPrefs.disable-p2p;
+                toggled(v) => { FilmPrefs.set-disable-p2p(v); }
+            }
+        }
+        Wide {
+            label: "Stremio movie add-on";
+            hint: FilmPrefs.stremio-override
+                ? "The add-on is set by TUBCAL_STREMIO_ADDON_URL."
+                : "Watch checks this add-on first. Enter a trusted manifest URL or leave blank for Public Domain Movies. Custom URLs are saved locally in plain text.";
+            if !FilmPrefs.stremio-override: HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.stremio-addon;
+                    placeholder: "https://example.org/manifest.json";
+                    secret: true;
+                    accepted(t) => { FilmPrefs.save-stremio(t); }
+                }
+                Button {
+                    text: FilmPrefs.checking-stremio ? "Checking…" : "Save";
+                    busy: FilmPrefs.checking-stremio;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.save-stremio(FilmPrefs.stremio-addon); }
+                }
+            }
+        }
+    }
+    Group {
+        title: "YOUR LISTS";
+        Row {
+            first: true;
+            label: "Off the watchlist once watched";
+            hint: "A film you finish here, or mark as watched, comes off your watchlist.";
+            Switch {
+                on: FilmPrefs.off-watchlist;
+                toggled(v) => { FilmPrefs.set-off-watchlist(v); }
+            }
+        }
+    }
+    Group {
+        title: "WHAT PLAYS HERE";
+        Row {
+            first: true;
+            label: "Films from the Internet Archive";
+            hint: "The Internet Archive keeps thousands of films that are in the public domain or under an open licence. Tubcal looks there for each film you open, and plays a free copy straight from archive.org.";
+            Switch {
+                on: FilmPrefs.archive;
+                toggled(v) => { FilmPrefs.set-archive(v); }
+            }
+        }
+        Wide {
+            label: "Your folders";
+            hint: "Films you have as files. Each is matched to its film on Wikipedia by the title and year in its name, like \"Detour (1945).mkv\" or a folder \"Detour (1945)\".";
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    width: 360px;
+                    text <=> FilmPrefs.folder-text;
+                    placeholder: "~/Videos/Films";
+                    accepted(t) => { FilmPrefs.add-folder(t); }
+                }
+                Button {
+                    text: "Add";
+                    icon: Icons.plus;
+                    kind: ButtonKind.outline;
+                    clicked => { FilmPrefs.add-folder(FilmPrefs.folder-text); }
+                }
+            }
+        }
+        for f[i] in FilmPrefs.folders: Row {
+            label: f;
+            hint: i == FilmPrefs.folders.length - 1 ? FilmPrefs.folder-note : "";
+            IconButton {
+                icon: Icons.x;
+                label: "Not this folder";
+                size: 32px;
+                icon-size: 14px;
+                clicked => { FilmPrefs.remove-folder(i); }
+            }
+        }
+        if FilmPrefs.folders.length > 0: Row {
+            label: "Look through them again";
+            hint: "Tubcal looks when it starts. New files show up after this, or the next start.";
+            Button {
+                text: FilmPrefs.scanning ? "Looking…" : "Look now";
+                icon: Icons.refresh-cw;
+                small: true;
+                busy: FilmPrefs.scanning;
+                kind: ButtonKind.outline;
+                clicked => { FilmPrefs.scan(); }
+            }
+        }
+    }
+    Group {
+        title: "WHERE YOU ARE";
+        Row {
+            first: true;
+            label: "Country";
+            hint: "For the release calendar, certificates, and where to look for a film streaming.";
+            Select {
+                options: FilmPrefs.regions;
+                current: FilmPrefs.region;
+                heading: "COUNTRY";
+                text: FilmPrefs.region-label;
+                picked(k) => { FilmPrefs.set-region(k); }
+            }
+        }
+    }
+    Text {
+        text: "Catalogue entries and their pictures come from your movie API or export. Other films, people and dates come from Wikidata (CC0) and English Wikipedia (CC BY-SA 4.0). Pictures from Wikipedia and Wikimedia Commons each have their own licence.";
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        wrap: word-wrap;
+    }
+}

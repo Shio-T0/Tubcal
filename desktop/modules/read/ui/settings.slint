@@ -1,0 +1,156 @@
+// Settings: the Read room.
+
+import { AppState, Button, ButtonKind, Column, Group, Head, Row, Segmented, Select, Shell, Switch } from "@TcCore";
+import { ReadPrefs } from "data.slint";
+import { AniListCard } from "../../anilist/ui/card.slint";
+
+export component ReadSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Read";
+        blurb: "Manga, webtoons and novels from the publishers' and the authors' own sites. Tubcal reads them itself; your desk and where you stopped are kept on this computer.";
+    }
+    Group {
+        title: "MANGA";
+        Row {
+            first: true;
+            label: "Right to left";
+            hint: "The way a Japanese book turns. Off, pages go left to right, as most webcomics and Western books do.";
+            Switch {
+                on: ReadPrefs.rtl;
+                toggled(v) => { ReadPrefs.set-rtl(v); }
+            }
+        }
+        Row {
+            label: "Pages";
+            hint: "A wide page (a spread printed as one) is always shown alone, and so is the first.";
+            Select {
+                options: ReadPrefs.layout-options;
+                current: ReadPrefs.layout;
+                text: ReadPrefs.layout == "single" ? "One page at a time" : ReadPrefs.layout == "double" ? "Always two" : "Two when the window is wide";
+                picked(k) => { ReadPrefs.set-layout(k); }
+            }
+        }
+        Row {
+            label: "Webtoon width";
+            hint: "How wide a webtoon's strip is drawn. Never wider than the window.";
+            Segmented {
+                options: ReadPrefs.width-options;
+                current: ReadPrefs.webtoon-width;
+                picked(k) => { ReadPrefs.set-webtoon-width(k); }
+            }
+        }
+    }
+    Group {
+        title: "NOVELS";
+        Row {
+            first: true;
+            label: "Text size";
+            Segmented {
+                options: ReadPrefs.size-options;
+                current: "\{ReadPrefs.text-size}";
+                picked(k) => { ReadPrefs.set-text-size(k.to-float()); }
+            }
+        }
+        Row {
+            label: "Line length";
+            hint: "How wide the column of text is.";
+            Segmented {
+                options: ReadPrefs.measure-options;
+                current: "\{ReadPrefs.text-width}";
+                picked(k) => { ReadPrefs.set-text-width(k.to-float()); }
+            }
+        }
+        Row {
+            label: "A serif face";
+            hint: "Noto Serif, as a printed book. Off, the app's own sans.";
+            Switch {
+                on: ReadPrefs.serif;
+                toggled(v) => { ReadPrefs.set-serif(v); }
+            }
+        }
+        Row {
+            label: "Readings over kanji";
+            hint: "Japanese novels mark how some words are read (ruby). Tubcal can show the reading after the word, in brackets, or leave it out.";
+            Select {
+                options: ReadPrefs.ruby-options;
+                current: ReadPrefs.ruby;
+                text: ReadPrefs.ruby == "hide" ? "Left out" : "After the word";
+                picked(k) => { ReadPrefs.set-ruby(k); }
+            }
+        }
+    }
+    Group {
+        title: "THE PAGE";
+        Row {
+            first: true;
+            label: "Colour";
+            hint: "Like the app follows its day and evening colours. Sepia is warmer and softer than white.";
+            Segmented {
+                options: ReadPrefs.tone-options;
+                current: ReadPrefs.tone;
+                picked(k) => { ReadPrefs.set-tone(k); }
+            }
+        }
+    }
+    Group {
+        title: "ANILIST";
+        // without the Anime room, whose settings have it
+        if !AppState.has-anime: AniListCard { }
+        if AppState.has-anime && ReadPrefs.linked != "linked": Row {
+            first: true;
+            label: "No AniList account linked";
+            hint: "With one, your manga and novel list shows in Read, and the chapters you finish move your progress there.";
+            Button {
+                text: "Link it in Anime";
+                small: true;
+                kind: ButtonKind.outline;
+                clicked => { ReadPrefs.link-account(); }
+            }
+        }
+        if ReadPrefs.linked == "linked": Row {
+            first: AppState.has-anime;
+            label: "Move my progress on AniList";
+            hint: "When you finish a chapter here, your progress on AniList moves to it. It never goes back, and a title you planned or paused becomes one you're reading.";
+            Switch {
+                on: ReadPrefs.sync;
+                toggled(v) => { ReadPrefs.set-sync(v); }
+            }
+        }
+    }
+    Group {
+        title: "NEW CHAPTERS";
+        Row {
+            first: true;
+            label: "Look for new chapters";
+            hint: "Of the books on your desk, while Tubcal is open.";
+            Select {
+                options: ReadPrefs.every-options;
+                current: ReadPrefs.every;
+                text: ReadPrefs.every == "60" ? "Every hour" : ReadPrefs.every == "360" ? "Every six hours" : ReadPrefs.every == "1440" ? "Once a day" : ReadPrefs.every == "never" ? "Only when I ask" : "Every three hours";
+                picked(k) => { ReadPrefs.set-every(k); }
+            }
+        }
+    }
+    Group {
+        title: "THE SITES";
+        note: "Each is the publisher's own site or a site where authors post their own work. Tubcal asks each a few times a minute at most.";
+        for s[i] in ReadPrefs.sources: Row {
+            first: i == 0;
+            label: s.name;
+            hint: s.about;
+            Switch {
+                on: s.on;
+                toggled(v) => { ReadPrefs.set-source(s.id, v); }
+            }
+        }
+        Row {
+            label: "Works marked for adults";
+            hint: "AniList results always exclude adult titles.";
+            Switch {
+                on: ReadPrefs.adult;
+                toggled(v) => { ReadPrefs.set-adult(v); }
+            }
+        }
+    }
+}

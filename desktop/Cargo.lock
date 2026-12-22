@@ -274,7 +274,7 @@ version = "0.38.0+1.3.281"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
 dependencies = [
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -583,9 +583,9 @@ dependencies = [
 
 [[package]]
 name = "axum-extra"
-version = "0.12.6"
+version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be44683b41ccb9ab2d23a5230015c9c3c55be97a25e4428366de8873103f7970"
+checksum = "baa5040ae5d1583b2cf3896d51ee508347f57441c3ac507e5eaa67674d026d0f"
 dependencies = [
  "axum",
  "axum-core",
@@ -974,7 +974,7 @@ checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
 dependencies = [
  "glob",
  "libc",
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -1482,7 +1482,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -2234,7 +2234,7 @@ dependencies = [
  "glutin_egl_sys",
  "glutin_glx_sys",
  "glutin_wgl_sys",
- "libloading",
+ "libloading 0.8.9",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -2693,8 +2693,6 @@ dependencies = [
 [[package]]
 name = "i-slint-compiler"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1667da24d1930e9f28e41a987e74611c6c923598d7c67a338ed585ad8b43a900"
 dependencies = [
  "annotate-snippets",
  "by_address",
@@ -3526,16 +3524,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
-
-[[package]]
-name = "libmpv2-sys"
-version = "4.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edb32cabe7176b7d270b0dca6ff418b75187ae8d3854423e3d06fbff376841e4"
 
 [[package]]
 name = "libredox"
@@ -6897,7 +6899,7 @@ checksum = "a90a0ca3ee6a69f2ad28fd11621a4c3f03b371f366be500b64df260c4ffbafb4"
 dependencies = [
  "as-raw-xcb-connection",
  "ctor",
- "libloading",
+ "libloading 0.8.9",
  "pkg-config",
  "tracing",
 ]
@@ -7135,33 +7137,47 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tubcal-backend"
-version = "0.1.0"
+version = "1.16.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "encoding_rs",
- "feed-rs",
- "fs4",
  "getrandom 0.4.4",
- "html-escape",
  "httparse",
  "libc",
- "librqbit",
  "percent-encoding",
- "quick-xml 0.42.0",
  "regex",
  "rusqlite",
  "serde_json",
- "sha2",
- "strsim",
- "subtle",
- "tempfile",
- "tokio",
- "tokio-stream",
- "tokio-util",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "tubcal-core"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "chardetng",
+ "chrono",
+ "dom_query",
+ "encoding_rs",
+ "image",
+ "libloading 0.9.1",
+ "open",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "tempfile",
+ "tubcal-backend",
+ "ureq",
+ "url",
+ "velopack",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
@@ -7169,20 +7185,76 @@ name = "tubcal-desktop"
 version = "1.16.0"
 dependencies = [
  "anyhow",
- "arboard",
+ "embed-resource",
+ "tubcal-core",
+]
+
+[[package]]
+name = "tubcal-mpv"
+version = "1.16.0"
+dependencies = [
+ "glow",
+ "libc",
+ "libloading 0.9.1",
+]
+
+[[package]]
+name = "tubcal_anilist"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "slint",
+ "subtle",
+ "tubcal-core",
+ "ureq",
+]
+
+[[package]]
+name = "tubcal_anime"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "html-escape",
+ "regex",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "strsim",
+ "tubcal-core",
+]
+
+[[package]]
+name = "tubcal_films"
+version = "1.16.0"
+dependencies = [
+ "chrono",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "tubcal_mail"
+version = "1.16.0"
+dependencies = [
  "base64 0.22.1",
  "chrono",
  "dom_query",
- "dom_smoothie",
- "embed-resource",
- "encoding_rs",
- "feed-rs",
- "glow",
- "image",
  "imap",
  "imap-proto",
- "libc",
- "libmpv2-sys",
  "mail-builder",
  "mail-parser",
  "open",
@@ -7196,12 +7268,117 @@ dependencies = [
  "slint",
  "slint-build",
  "tempfile",
- "tubcal-backend",
+ "tubcal-core",
  "ureq",
  "url",
- "velopack",
  "webpki-roots",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tubcal_news"
+version = "1.16.0"
+dependencies = [
+ "chrono",
+ "dom_query",
+ "dom_smoothie",
+ "feed-rs",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "url",
+]
+
+[[package]]
+name = "tubcal_p2p"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "fs4",
+ "librqbit",
+ "serde_json",
+ "slint",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tubcal-core",
+ "url",
+]
+
+[[package]]
+name = "tubcal_player"
+version = "1.16.0"
+dependencies = [
+ "rfd",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "tubcal-mpv",
+ "url",
+]
+
+[[package]]
+name = "tubcal_podcasts"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "encoding_rs",
+ "fs4",
+ "glow",
+ "html-escape",
+ "open",
+ "quick-xml 0.42.0",
+ "regex",
+ "rfd",
+ "rusqlite",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "tubcal-mpv",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "tubcal_read"
+version = "1.16.0"
+dependencies = [
+ "chrono",
+ "dom_query",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "tubcal_videos"
+version = "1.16.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "feed-rs",
+ "html-escape",
+ "open",
+ "rusqlite",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tubcal-core",
+ "url",
 ]
 
 [[package]]
@@ -7948,7 +8125,7 @@ dependencies = [
  "gpu-allocator",
  "hashbrown 0.17.2",
  "libc",
- "libloading",
+ "libloading 0.8.9",
  "log",
  "naga",
  "naga-types",
@@ -8439,7 +8616,7 @@ dependencies = [
  "as-raw-xcb-connection",
  "gethostname",
  "libc",
- "libloading",
+ "libloading 0.8.9",
  "once_cell",
  "rustix 1.1.6",
  "x11rb-protocol",

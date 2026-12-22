@@ -1,0 +1,43 @@
+[package]
+name = "tubcal_mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Mail room"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+dom_query.workspace = true
+imap.workspace = true
+imap-proto.workspace = true
+mail-builder.workspace = true
+mail-parser.workspace = true
+open.workspace = true
+pulldown-cmark.workspace = true
+rfd.workspace = true
+rusqlite.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+url.workspace = true
+webpki-roots.workspace = true
+slint.workspace = true
+
+# Windows: passwords go in its credential store.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+] }
+
+[build-dependencies]
+slint-build.workspace = true

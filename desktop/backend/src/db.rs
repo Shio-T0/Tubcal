@@ -111,83 +111,10 @@ fn clean(mut item: Value) -> Result<Value> {
     Ok(item)
 }
 impl Backend {
-    pub(super) fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.0.db.lock().unwrap()
     }
-    pub(super) fn channels(&self) -> Result<Vec<Value>> {
-        let db = self.db();
-        let mut stmt = db.prepare(
-            "SELECT id, source_id, display_name, thumbnail, added_at
-             FROM subscriptions WHERE platform='youtube'
-             ORDER BY display_name COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(json!({
-                "platform": "youtube",
-                "id": r.get::<_, i64>(0)?,
-                "source_id": r.get::<_, String>(1)?,
-                "display_name": r.get::<_, String>(2)?,
-                "thumbnail": r.get::<_, Option<String>>(3)?,
-                "added_at": r.get::<_, i64>(4)?
-            }))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub(super) fn subscribe(&self, c: &Value) -> Result<Value> {
-        let db = self.db();
-        let n = db.execute(
-            "INSERT INTO subscriptions(platform,source_id,display_name,thumbnail,added_at)
-             VALUES('youtube',?,?,?,unixepoch()) ON CONFLICT(platform,source_id) DO NOTHING",
-            params![c.s("channel_id"), c.s("title"), c.s("thumbnail")],
-        )?;
-        ensure!(n == 1, "Already subscribed.");
-        self.0.videos.clear();
-        Ok(json!({
-            "id": db.last_insert_rowid(), "platform": "youtube", "source_id": c["channel_id"],
-            "display_name": c["title"], "thumbnail": c["thumbnail"]
-        }))
-    }
-
-    pub(super) fn history(&self, unfinished: bool) -> Result<Vec<Value>> {
-        let db = self.db();
-        let mut stmt = db.prepare(
-            "SELECT item_id, title, source_id, source_name, thumbnail, url,
-                    position, duration, watched_at, watch_count
-             FROM history WHERE platform='youtube'
-               AND (?1=0 OR (position>5 AND position < duration*0.95))
-             ORDER BY watched_at DESC, id DESC LIMIT ?2",
-        )?;
-        let limit = if unfinished { 30 } else { 200 };
-        let rows = stmt.query_map(params![unfinished, limit], |r| {
-            let text = |i| r.get::<_, Option<String>>(i);
-            Ok(json!({
-                "item_id": text(0)?, "title": text(1)?, "source_id": text(2)?,
-                "source_name": text(3)?, "thumbnail": text(4)?, "url": text(5)?,
-                "position": r.get::<_, f64>(6)?, "duration": r.get::<_, f64>(7)?,
-                "watched_at": r.get::<_, i64>(8)?, "watch_count": r.get::<_, i64>(9)?
-            }))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub(super) fn resume(&self) -> Result<Value> {
-        let rows = self.history(true)?;
-        let items = rows.iter().map(|r| {
-            json!({
-                "id": r["item_id"], "title": r["title"], "url": r["url"],
-                "thumbnail": r["thumbnail"], "platform": "youtube",
-                "source": r["source_name"], "published_at": r["watched_at"],
-                "extra": {
-                    "channel_id": r["source_id"], "video_id": r.s("item_id").trim_start_matches("yt:"),
-                    "length_seconds": r["duration"], "position": r["position"]
-                }
-            })
-        }).collect::<Vec<_>>();
-        Ok(json!({"items":items}))
-    }
-
-    pub(super) fn local(&self, m: &str, p: &[&str], q: &Query, b: &Value) -> Result<Value> {
+    pub(super) fn local(&self, m: &str, p: &[&str], b: &Value) -> Result<Value> {
         match (m, p) {
             ("GET", ["settings"]) => settings(&self.db()),
             ("PUT", ["settings"]) => {
@@ -207,47 +134,21 @@ impl Backend {
                 settings(&db)
             }
             ("GET", ["data"]) => {
-                let db = self.db();
-                let counts = db.query_row(
-                    "SELECT (SELECT count(*) FROM history),
-                            (SELECT count(*) FROM saved),
-                            (SELECT count(*) FROM subscriptions WHERE platform='youtube')",
-                    [],
-                    |r| {
-                        Ok(json!({
-                            "watched": r.get::<_, i64>(0)?,
-                            "saved": r.get::<_, i64>(1)?,
-                            "subscriptions": r.get::<_, i64>(2)?
-                        }))
-                    },
-                )?;
+                let mut counts = serde_json::Map::new();
+                {
+                    let db = self.db();
+                    for (name, sql) in [
+                        ("watched", "SELECT count(*) FROM history"),
+                        ("saved", "SELECT count(*) FROM saved"),
+                    ] {
+                        let n: i64 = db.query_row(sql, [], |r| r.get(0))?;
+                        counts.insert(name.into(), n.into());
+                    }
+                }
+                for service in self.services() {
+                    service.counts(self, &mut counts);
+                }
                 Ok(json!({"counts":counts,"path":self.0.file,"size":self.0.file.metadata()?.len()}))
-            }
-            ("GET", ["subscriptions"]) => Ok(json!({"youtube":self.channels()?})),
-            ("DELETE", ["subscriptions", sid]) => {
-                ensure!(
-                    self.db().execute(
-                        "DELETE FROM subscriptions WHERE platform='youtube' AND id=?",
-                        [id(sid)?]
-                    )? == 1,
-                    "Unknown channel."
-                );
-                self.0.videos.clear();
-                Ok(json!({"deleted":true}))
-            }
-            ("GET", ["history"]) => Ok(json!({"items":self.history(false)?})),
-            ("DELETE", ["history"]) => {
-                let item = q.arg("item_id");
-                ensure!(
-                    !item.is_empty() || q.arg("platform") == "youtube",
-                    "Choose a history item or platform."
-                );
-                let n = self.db().execute(
-                    "DELETE FROM history WHERE platform='youtube' AND (?1='' OR item_id=?1)",
-                    [item],
-                )?;
-                self.0.videos.clear();
-                Ok(json!({"cleared":n}))
             }
             ("POST", ["history"]) => {
                 if self.private() {
@@ -310,8 +211,8 @@ impl Backend {
                         params![if anime { "anime" } else { "youtube" }, item, pos, dur],
                     )?;
                 }
-                if anime && dur > 0. && pos / dur >= 0.8 {
-                    self.sync_episode(item)
+                for service in self.services() {
+                    service.watched(self, item, pos, dur);
                 }
                 Ok(json!({"saved":true}))
             }

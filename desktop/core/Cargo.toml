@@ -1,0 +1,46 @@
+[package]
+name = "tubcal-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Tubcal's window, settings and everything its modules share"
+# the name the modules' interfaces import: @TcCore
+links = "TcCore"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-backend.workspace = true
+anyhow.workspace = true
+arboard.workspace = true
+chrono.workspace = true
+dom_query.workspace = true
+encoding_rs.workspace = true
+image.workspace = true
+libloading.workspace = true
+open.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+slint.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+url.workspace = true
+velopack.workspace = true
+zip.workspace = true
+
+# Windows: one Tubcal at a time. chardetng is the P2P module's: its tables hold
+# addresses in encoding_rs, which a DLL can only do for data of its own.
+[target.'cfg(windows)'.dependencies]
+chardetng = "1.0.0"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build.workspace = true

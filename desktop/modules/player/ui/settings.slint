@@ -1,0 +1,401 @@
+// Settings: playback, and how subtitles look.
+
+import { Button, ButtonKind, Column, FocusRing, Group, Head, Icons, Measured, Player, Prefs, PrivateRow, Row, Segmented, Select, Shell, Switch, Tap, Theme, Wide } from "@TcCore";
+
+// A still to try the subtitles on: hills under a dawn sky, or the same at night.
+component Scene inherits Rectangle {
+    in property <bool> night;
+    background: root.night
+        ? @linear-gradient(180deg, #10141f 0%, #1f2133 52%, #3a3142 100%)
+        : @linear-gradient(180deg, #a7bccb 0%, #d8d8cc 50%, #f1dcbd 100%);
+    // the sun low over the hills, or the moon higher up
+    Rectangle {
+        x: root.width * 0.69;
+        y: root.height * (root.night ? 0.13 : 0.27);
+        width: root.height * (root.night ? 0.085 : 0.15);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.night ? #e9e3cf : #fbeed4;
+        drop-shadow-blur: root.night ? 18px : 30px;
+        drop-shadow-color: root.night ? #e9e3cf55 : #fff3d6aa;
+    }
+    if root.night: Rectangle {
+        for s in [
+            { x: 0.08, y: 0.10 }, { x: 0.17, y: 0.24 }, { x: 0.29, y: 0.07 }, { x: 0.38, y: 0.19 },
+            { x: 0.51, y: 0.11 }, { x: 0.58, y: 0.30 }, { x: 0.84, y: 0.08 }, { x: 0.92, y: 0.22 },
+            { x: 0.24, y: 0.36 }, { x: 0.46, y: 0.33 },
+        ]: Rectangle {
+            x: root.width * s.x;
+            y: root.height * s.y;
+            width: 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: #e9e3cf;
+            opacity: 0.7;
+        }
+    }
+    // three ridges, far to near
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #2a2d40 : #9aabb5;
+        commands: "M 0 318 C 110 296 210 306 320 284 C 440 260 540 300 660 282 C 780 264 880 232 1000 252 L 1000 562 L 0 562 Z";
+    }
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #1c1f2d : #7c8c83;
+        commands: "M 0 384 C 130 352 250 372 380 344 C 520 314 640 366 780 344 C 880 330 940 316 1000 324 L 1000 562 L 0 562 Z";
+    }
+    // a pale field near the bottom: white words on it need their edge
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 562;
+        fill: root.night ? #141621 : #ddd2bb;
+        commands: "M 0 440 C 170 420 310 448 480 430 C 650 412 810 444 1000 420 L 1000 562 L 0 562 Z";
+    }
+}
+
+// One line of a subtitle, drawn the way the player draws it.
+component Cue inherits Rectangle {
+    in property <string> text;
+    in property <length> em;
+    in property <string> family;
+    in property <int> weight;
+    width: t.preferred-width;
+    height: t.preferred-height;
+    if Prefs.sub-edge == "shadow": Text {
+        x: root.em * 0.07;
+        y: root.em * 0.07;
+        text: root.text;
+        font-size: root.em;
+        font-family: root.family;
+        font-weight: root.weight;
+        color: #000000c8;
+    }
+    t := Text {
+        x: 0;
+        y: 0;
+        text: root.text;
+        font-size: root.em;
+        font-family: root.family;
+        font-weight: root.weight;
+        color: Prefs.sub-color;
+        stroke: Prefs.sub-edge == "outline" ? #000000e6 : transparent;
+        stroke-width: Prefs.sub-edge == "outline" ? root.em * 0.07 : 0px;
+        stroke-style: outside;
+    }
+}
+
+component SubPreview inherits Rectangle {
+    // the player's sizes: a base of 46 at a picture 720 tall, and the gap under
+    // the last line a share of the picture
+    property <length> em: max(8px, root.height * 0.052 * Prefs.sub-size);
+    property <string> family: Prefs.sub-font == "serif" ? Theme.serif : Prefs.sub-font == "mono" ? Prefs.mono-font : Prefs.sub-font == "system" ? "sans-serif" : Theme.sans;
+    property <int> weight: Prefs.sub-weight >= 600 ? 700 : 400;
+    property <length> gap: root.height * Prefs.sub-position / 100;
+    property <length> margin: root.height * 8 / 720;
+    height: root.width * 9 / 16;
+    border-radius: Theme.radius-xl;
+    clip: true;
+    Scene { night: Prefs.sub-night; }
+    // the backdrop: one box around both lines
+    if Prefs.sub-bg > 0: Rectangle {
+        width: max(one.width, two.width) + 2 * root.margin + root.em * 0.4;
+        height: one.height + two.height + 2 * root.margin;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.gap - self.height + root.margin;
+        background: rgba(0, 0, 0, Prefs.sub-bg);
+    }
+    one := Cue {
+        x: (parent.width - self.width) / 2;
+        y: two.y - self.height;
+        text: "The rain should stop before morning.";
+        em: root.em;
+        family: root.family;
+        weight: root.weight;
+        opacity: Prefs.sub-show ? 1 : 0.35;
+    }
+    two := Cue {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.gap - self.height;
+        text: "Then we'll walk down to the harbour.";
+        em: root.em;
+        family: root.family;
+        weight: root.weight;
+        opacity: Prefs.sub-show ? 1 : 0.35;
+    }
+    // a word in the corner, and the light to try it in
+    Rectangle {
+        x: 14px;
+        y: 14px;
+        width: pv.preferred-width + 18px;
+        height: 22px;
+        border-radius: 11px;
+        background: #0000004d;
+        pv := Text {
+            text: Prefs.sub-show ? "PREVIEW" : "PREVIEW · OFF AT THE START";
+            color: #f2eee6;
+            font-size: Theme.t-kicker;
+            font-weight: 600;
+            letter-spacing: Theme.kicker-spacing;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: parent.width - self.width - 12px;
+        y: 12px;
+        width: light.width;
+        height: light.height;
+        border-radius: 16px;
+        background: #0e0f10b8;
+        light := Segmented {
+            x: 0;
+            y: 0;
+            on-stage: true;
+            options: [{ key: "day", label: "Day" }, { key: "night", label: "Night" }];
+            current: Prefs.sub-night ? "night" : "day";
+            picked(k) => { Prefs.sub-night = k == "night"; }
+        }
+    }
+}
+
+// The six colours subtitles come in, and one of your own if you chose it on the web.
+component Swatches inherits HorizontalLayout {
+    spacing: 10px;
+    alignment: end;
+    for c in [
+        { key: "#ffffff", tint: #ffffff, name: "White" },
+        { key: "#fbf1d8", tint: #fbf1d8, name: "Cream" },
+        { key: "#ffe45c", tint: #ffe45c, name: "Yellow" },
+        { key: "#8ee6ff", tint: #8ee6ff, name: "Sky" },
+        { key: "#b7f5a2", tint: #b7f5a2, name: "Green" },
+        { key: "#ffb8d9", tint: #ffb8d9, name: "Pink" },
+    ]: sw := Tap {
+        width: 26px;
+        height: 26px;
+        accessible-role: radio-button;
+        accessible-label: c.name;
+        accessible-checked: Prefs.sub-color-key == c.key;
+        clicked => { Prefs.set-sub("color", c.key); }
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-radius: self.width / 2;
+            border-width: Prefs.sub-color-key == c.key ? 2px : sw.hovered ? 1px : 0px;
+            border-color: Prefs.sub-color-key == c.key ? Theme.ink : Theme.rule-strong;
+        }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: c.tint;
+            border-width: 1px;
+            border-color: #00000026;
+        }
+        FocusRing { shown: sw.has-focus; radius: parent.width / 2; }
+    }
+    if Prefs.sub-color-own: Rectangle {
+        width: 26px;
+        height: 26px;
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: Theme.ink;
+        }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: Prefs.sub-color;
+            border-width: 1px;
+            border-color: #00000026;
+        }
+    }
+}
+
+export component PlaybackPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Playback";
+        blurb: "How videos and episodes start. The player's own buttons change these as you watch, and they're kept.";
+    }
+    Group {
+        title: "SPEED AND SOUND";
+        Wide {
+            first: true;
+            label: "Speed";
+            hint: "Every video and episode starts at this speed. While one plays, < and > change it.";
+            Segmented {
+                options: [
+                    { key: "0.5", label: "0.5×" }, { key: "0.75", label: "0.75×" }, { key: "1", label: "Normal" },
+                    { key: "1.25", label: "1.25×" }, { key: "1.5", label: "1.5×" }, { key: "1.75", label: "1.75×" }, { key: "2", label: "2×" },
+                ];
+                current: "\{Player.speed}";
+                picked(k) => { Player.set-speed(k.to-float()); }
+            }
+        }
+        Row {
+            label: "Volume";
+            hint: "Where the sound starts.";
+            Measured {
+                value: Player.volume;
+                text: "\{round(Player.volume * 100)}%";
+                changed(v) => { Player.set-volume(v); }
+            }
+        }
+    }
+    Group {
+        title: "PICTURE";
+        Wide {
+            first: true;
+            label: "Picture quality";
+            hint: "A YouTube video starts at the best quality up to this height. The player's quality button changes it for one video.";
+            Segmented {
+                options: [
+                    { key: "360", label: "360p" }, { key: "480", label: "480p" }, { key: "720", label: "720p" },
+                    { key: "1080", label: "1080p" }, { key: "1440", label: "1440p" }, { key: "2160", label: "4K" },
+                ];
+                current: "\{Prefs.quality}";
+                picked(k) => { Prefs.set-quality(k.to-float()); }
+            }
+        }
+        Row {
+            label: "Light around the picture";
+            hint: "A soft light in the picture's own colours falls on the dark around it, and changes with the scene every few seconds.";
+            Switch {
+                on: Player.ambient;
+                toggled(v) => { Player.set-ambient(v); }
+            }
+        }
+    }
+    Group {
+        title: "PRIVACY";
+        PrivateRow { first: true; }
+    }
+}
+
+export component SubtitlesPage inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Subtitles";
+        blurb: "How subtitles look on anime episodes.";
+    }
+    SubPreview { }
+    Group {
+        title: "WHEN AN EPISODE STARTS";
+        Row {
+            first: true;
+            label: "Show subtitles";
+            hint: "Off, they wait until you turn them on with c or the player's subtitle button.";
+            Switch {
+                on: Prefs.sub-show;
+                toggled(v) => { Prefs.set-sub("show", v ? "true" : "false"); }
+            }
+        }
+        Row {
+            label: "Language";
+            hint: "The track to choose when an episode has more than one.";
+            Select {
+                options: Prefs.sub-langs;
+                current: Prefs.sub-lang;
+                text: Prefs.sub-lang-label;
+                heading: "LANGUAGE";
+                picked(k) => { Prefs.set-sub("lang", k); }
+            }
+        }
+    }
+    Group {
+        title: "THE WORDS";
+        Row {
+            first: true;
+            label: "Size";
+            Measured {
+                value: Prefs.sub-size;
+                minimum: 0.5;
+                maximum: 2.5;
+                step: 0.05;
+                text: "\{round(Prefs.sub-size * 100)}%";
+                changed(v) => { Prefs.sub-size = v; }
+                settled(v) => { Prefs.set-sub("size", v); }
+            }
+        }
+        Row {
+            label: "Typeface";
+            Segmented {
+                options: [{ key: "sans", label: "Sans" }, { key: "serif", label: "Serif" }, { key: "mono", label: "Mono" }, { key: "system", label: "System" }];
+                current: Prefs.sub-font;
+                picked(k) => { Prefs.set-sub("font", k); }
+            }
+        }
+        Row {
+            label: "Weight";
+            hint: "This app's player draws Semibold and Bold alike.";
+            Segmented {
+                options: [{ key: "400", label: "Regular" }, { key: "600", label: "Semibold" }, { key: "800", label: "Bold" }];
+                current: "\{Prefs.sub-weight}";
+                picked(k) => { Prefs.set-sub("weight", k); }
+            }
+        }
+        Row {
+            label: "Colour";
+            Swatches { }
+        }
+        Row {
+            label: "Edge";
+            hint: "What keeps the words readable on a pale picture.";
+            Segmented {
+                options: [{ key: "none", label: "None" }, { key: "shadow", label: "Shadow" }, { key: "outline", label: "Outline" }];
+                current: Prefs.sub-edge;
+                picked(k) => { Prefs.set-sub("edge", k); }
+            }
+        }
+    }
+    Group {
+        title: "BACKDROP AND PLACE";
+        Row {
+            first: true;
+            label: "Backdrop";
+            hint: "A dark box behind the lines, for busy pictures.";
+            Measured {
+                value: Prefs.sub-bg;
+                text: Prefs.sub-bg <= 0.001 ? "None" : "\{round(Prefs.sub-bg * 100)}%";
+                changed(v) => { Prefs.sub-bg = v; }
+                settled(v) => { Prefs.set-sub("bg", v); }
+            }
+        }
+        Row {
+            label: "Height";
+            hint: "The space under the last line, as a share of the picture.";
+            Measured {
+                value: Prefs.sub-position;
+                minimum: 2;
+                maximum: 30;
+                step: 1;
+                text: "\{round(Prefs.sub-position)}%";
+                changed(v) => { Prefs.sub-position = v; }
+                settled(v) => { Prefs.set-sub("position", v); }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Back to the defaults";
+            icon: Icons.rotate-ccw;
+            kind: ButtonKind.outline;
+            small: true;
+            active: !Prefs.sub-default;
+            clicked => { Prefs.reset-sub(); }
+        }
+    }
+}

@@ -1,0 +1,174 @@
+// The Videos room: what the host hands it, and what it asks for.
+
+import { Channel, Stat, Video, WeekDay } from "@TcCore";
+
+export struct ChannelShelf {
+    channel: Channel,
+    videos: [Video],
+}
+
+export struct Day {
+    label: string,
+    note: string,
+    videos: [Video],
+}
+
+export struct Playlist {
+    id: string,
+    title: string,
+    thumb: image,
+    thumb-url: string,
+    count: string,
+    saved: bool,
+}
+
+// A card that suggests one thing to do next (pick up a video, see what's live).
+export struct Invite {
+    key: string,            // what pressing it does: resume | live | latest | channels
+    kicker: string,
+    title: string,
+    body: string,
+    paper: bool,            // the one to notice: drawn in the inverted tone
+}
+
+export global Videos {
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> has-subs;
+    in property <int> fresh-count;
+    in property <int> live-count;
+    in property <bool> on-air;
+    in property <bool> refreshing;
+    callback refresh();
+    callback add-channel();
+
+    in property <string> summary;        // one line under the room's name
+
+    // today
+    in property <bool> has-feature;
+    in property <Video> feature;
+    in property <string> feature-desc;
+    in property <string> feature-kicker;
+    in property <int> feature-count;     // how many the big screen pages through
+    in property <int> feature-at;
+    callback show-feature(int);
+    in property <[Invite]> invites;
+    callback invite(string);
+    in property <[Video]> just-in;
+    in property <[Video]> on-air-now;
+    in property <string> soon-note;      // "Lofi Girl goes live in 2 h · +3"
+    in property <[Video]> resume;
+    in property <[Video]> picked;
+    in property <bool> picked-more;
+    in property <[ChannelShelf]> shelves;
+    in property <[Channel]> quiet;
+    in property <[Video]> reel;
+    in property <bool> reel-loading;
+    callback more-picked();
+    callback shuffle-reel();
+
+    // latest
+    in property <[Channel]> roster;
+    in property <string> filter-channel;
+    in property <bool> hide-watched;
+    in property <[Day]> days;
+    in property <int> latest-total;
+    in property <string> latest-empty;
+    callback set-filter(string);
+    callback toggle-hide-watched();
+    callback play-unwatched();
+    callback mark-all-seen();
+
+    // live
+    in property <[Video]> live-items;
+
+    // search across all of YouTube
+    in-out property <string> query;
+    in property <string> searched;
+    in property <[Video]> results;
+    in property <bool> results-more;
+    in property <bool> searching;
+    in property <bool> searching-more;
+    in property <string> search-error;
+    callback search(string);
+    callback more-results();
+    in-out property <int> focus-search;   // bump it to put the cursor in the search box
+}
+
+export global ChannelView {
+    in property <string> id;
+    in property <string> name;
+    in property <image> avatar;
+    in property <string> kicker;
+    in property <string> note;
+    in property <bool> subscribed;
+    in property <bool> saved;
+    in property <[Stat]> stats;         // what you know of it from here
+    in property <bool> busy;            // subscribing / unsubscribing
+    in property <string> tab: "videos"; // videos | playlists
+    in property <string> sort: "newest";
+    in property <[Video]> videos;
+    in property <[Playlist]> playlists;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> more;
+    in property <bool> loading-more;
+    in-out property <string> query;
+    in property <[Video]> found;
+    in property <bool> finding;
+    in property <string> found-note;
+    callback set-tab(string);
+    callback set-sort(string);
+    callback load-more();
+    callback search(string);
+    callback play-all();
+    callback toggle-subscribe();
+    callback toggle-save();
+}
+
+export global PlaylistView {
+    in property <string> id;
+    in property <string> title;
+    in property <string> kicker;
+    in property <string> note;
+    in property <image> cover;
+    in property <[Video]> items;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> saved;
+    callback set-filter(string);
+    callback play-all();
+    callback shuffle();
+    callback toggle-save();
+}
+
+export global HistoryView {
+    in property <[Day]> days;
+    in property <[Stat]> stats;
+    in property <string> note;
+    in-out property <string> filter;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> empty;
+    callback set-filter(string);
+    callback remove(string);
+    callback clear-all();
+}
+
+export global AddChannel {
+    in property <bool> open;
+    in-out property <string> text;
+    in property <bool> busy;
+    in property <string> error;
+    in property <[Channel]> suggestions;
+    callback submit(string);
+    callback close();
+}
+
+// The room's corner of the sidebar.
+export global Side {
+    in property <[Channel]> channels;
+    in property <[WeekDay]> week;        // the last seven days of watching
+    in property <string> week-note;      // "9 videos · about 3 h"
+}

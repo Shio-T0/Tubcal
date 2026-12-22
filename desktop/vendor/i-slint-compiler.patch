@@ -1,0 +1,254 @@
+--- a/generator/rust.rs
++++ b/generator/rust.rs
+@@ -319,7 +319,7 @@
+         })
+         .collect::<Vec<_>>();
+     let public_components =
+-        llr.public_components.iter().map(|p| generate_public_component(p, &llr, compiler_config));
++        llr.public_components.iter().map(|p| generate_public_component(doc, p, &llr, compiler_config));
+ 
+     let popup_menu =
+         llr.popup_menu.as_ref().map(|p| generate_item_tree(&p.item_tree, &llr, None, None, true));
+@@ -449,7 +449,20 @@
+     (reexports, deprecated_type_exports)
+ }
+ 
++fn library_shared_globals(doc: &Document) -> (Vec<TokenStream>, Vec<TokenStream>) {
++    doc.imports
++        .iter()
++        .filter_map(|import| import.library_info.clone())
++        .map(|library_info| {
++            let struct_name = format_ident!("{}SharedGlobals", library_info.name);
++            let var = format_ident!("library_{}_shared_globals", library_info.name);
++            (quote!(#var), library_symbol_path(&library_info, struct_name))
++        })
++        .unzip()
++}
++
+ fn generate_public_component(
++    doc: &Document,
+     llr: &llr::PublicComponent,
+     unit: &llr::CompilationUnit,
+     compiler_config: &CompilerConfiguration,
+@@ -524,7 +537,7 @@
+             #[cfg(#new_with_existing_window_enabled)]
+             pub fn new_with_existing_window(window: &slint::Window) -> ::core::result::Result<Self, slint::PlatformError> {
+                 slint::private_unstable_api::ensure_context()?;
+-                let inner = #inner_component_id::new(sp::WindowInner::from_pub(window).context().clone())?;
++                let inner = #inner_component_id::new(sp::None, |root| SharedGlobals::new(root, sp::WindowInner::from_pub(window).context().clone()))?;
+                 inner.globals.get().unwrap().create_window_from_existing(window)?;
+                 #init_bundle_translations
+                 #inner_component_id::user_init(sp::VRc::map(inner.clone(), |x| x));
+@@ -535,6 +548,53 @@
+         llr::TopLevelComponentType::SystemTrayIcon => None,
+     };
+ 
++    let (lib_names, lib_types) = library_shared_globals(doc);
++    let new_embedded_impl = (matches!(llr.top_level_type, llr::TopLevelComponentType::Window)
++        && compiler_config.experimental_features.contains(crate::ExperimentalFeature::ComponentContainer))
++        .then(|| quote!(
++            /// This component inside another one's `ComponentContainer`, with that one's globals.
++            #[allow(dead_code)]
++            pub fn new_embedded(parent: sp::ItemTreeWeak, index: u32, #(#lib_names: sp::Rc<#lib_types>),*) -> ::core::result::Result<Self, slint::PlatformError> {
++                let mut adapter = sp::None;
++                let host = parent.upgrade().ok_or(slint::PlatformError::NoPlatform)?;
++                sp::VRc::borrow_pin(&host).as_ref().window_adapter(true, &mut adapter);
++                let adapter = adapter.ok_or(slint::PlatformError::NoPlatform)?;
++                let context = sp::WindowInner::from_pub(adapter.window()).context().clone();
++                let inner = #inner_component_id::new(sp::Some((parent, index)), |root| SharedGlobals::new_embedded(root, context, adapter, #(#lib_names),*))?;
++                #init_bundle_translations
++                #inner_component_id::user_init(sp::VRc::map(inner.clone(), |x| x));
++                ::core::result::Result::Ok(Self(inner))
++            }
++
++            /// A component that's never shown, to hold the globals its views share
++            /// (`new_view`). It uses the window it's given.
++            #[allow(dead_code)]
++            pub fn new_hidden(window: &slint::Window, #(#lib_names: sp::Rc<#lib_types>),*) -> ::core::result::Result<Self, slint::PlatformError> {
++                let window = sp::WindowInner::from_pub(window);
++                let context = window.context().clone();
++                let inner = #inner_component_id::new(sp::None, |root| SharedGlobals::new_embedded(root, context, window.window_adapter(), #(#lib_names),*))?;
++                #init_bundle_translations
++                #inner_component_id::user_init(sp::VRc::map(inner.clone(), |x| x));
++                ::core::result::Result::Ok(Self(inner))
++            }
++
++            /// Another view of the same room: `globals` are the ones of a component made
++            /// with `new_embedded` before it (`shared_globals`), so they show one state.
++            #[allow(dead_code)]
++            pub fn new_view(parent: sp::ItemTreeWeak, index: u32, globals: sp::Rc<SharedGlobals>) -> ::core::result::Result<Self, slint::PlatformError> {
++                let inner = #inner_component_id::new(sp::Some((parent, index)), |_| globals)?;
++                #init_bundle_translations
++                #inner_component_id::user_init(sp::VRc::map(inner.clone(), |x| x));
++                ::core::result::Result::Ok(Self(inner))
++            }
++
++            /// The globals, to hand to a component embedded in this one.
++            #[allow(dead_code)]
++            pub fn shared_globals(&self) -> sp::Rc<SharedGlobals> {
++                self.0.globals.get().unwrap().clone()
++            }
++        ));
++
+     // Window-rooted components get the full `ComponentHandle` impl. SystemTrayIcon
+     // gets an inherent impl with no `window()` accessor: a tray icon is not a
+     // `slint::Window` and the previous accessor's body would panic at runtime.
+@@ -625,7 +685,7 @@
+             }
+ 
+             #new_with_context_vis fn new_with_context(ctx: sp::SlintContext) -> ::core::result::Result<Self, slint::PlatformError> {
+-                let inner = #inner_component_id::new(ctx)?;
++                let inner = #inner_component_id::new(sp::None, |root| SharedGlobals::new(root, ctx))?;
+                 #eager_create_window
+                 #init_bundle_translations
+                 #inner_component_id::user_init(sp::VRc::map(inner.clone(), |x| x));
+@@ -635,6 +695,8 @@
+ 
+             #new_with_existing_window_impl
+ 
++            #new_embedded_impl
++
+             #property_and_callback_accessors
+         }
+ 
+@@ -750,6 +812,8 @@
+             window_adapter : sp::OnceCell<sp::WindowAdapterRc>,
+             context : sp::SlintContext,
+             root_item_tree_weak : sp::VWeak<sp::ItemTreeVTable>,
++            embedded: bool,
++            globals_ready: ::core::cell::Cell<bool>,
+             #(
+             #library_shared_globals_names : sp::Rc<#library_shared_globals_types>,)*
+         }
+@@ -762,6 +826,22 @@
+                     window_adapter : ::core::default::Default::default(),
+                     context,
+                     root_item_tree_weak,
++                    embedded: false,
++                    globals_ready: ::core::default::Default::default(),
++                    #(#library_shared_globals_names,)*
++                })
++            }
++
++            #[allow(dead_code)]
++            #pub_token fn new_embedded(root_item_tree_weak : sp::VWeak<sp::ItemTreeVTable>, context: sp::SlintContext, adapter: sp::WindowAdapterRc, #(#library_shared_globals_names: sp::Rc<#library_shared_globals_types>),*) -> sp::Rc<Self> {
++                sp::Rc::new(Self {
++                    #(#global_names : #global_types::new(),)*
++                    #(#from_library_global_names : #library_global_vars.clone(),)*
++                    window_adapter : adapter.into(),
++                    context,
++                    root_item_tree_weak,
++                    embedded: true,
++                    globals_ready: ::core::default::Default::default(),
+                     #(#library_shared_globals_names,)*
+                 })
+             }
+@@ -771,7 +851,10 @@
+             // because a global's init may evaluate a binding (e.g. `Palette.color-scheme`) that
+             // resolves the root's window adapter through `globals`, which would otherwise panic.
+             #pub_token fn init_globals(self: &sp::Rc<Self>) {
+-                #(self.#library_shared_globals_names.init_globals();)*
++                if self.globals_ready.replace(true) {
++                    return;
++                }
++                if !self.embedded { #(self.#library_shared_globals_names.init_globals();)* }
+                 #(self.#global_names.clone().init(self);)*
+             }
+ 
+@@ -783,6 +866,8 @@
+                     window_adapter: window_adapter.into(),
+                     context: self.context.clone(),
+                     root_item_tree_weak: self.root_item_tree_weak.clone(),
++                    embedded: self.embedded,
++                    globals_ready: ::core::cell::Cell::new(true),
+                     #(#library_shared_globals_names: self.#library_shared_globals_names.clone(),)*
+                 })
+             }
+@@ -2206,6 +2291,7 @@
+         )
+     });
+ 
++    let embedded_field = (parent_ctx.is_none() && is_item_tree_root).then(|| quote!(pub(super) embedded_in: sp::OnceCell<(sp::ItemTreeWeak, u32)>,));
+     quote!(
+         #[derive(sp::FieldOffsets, Default)]
+         #[const_field_offset(sp::const_field_offset)]
+@@ -2224,6 +2310,7 @@
+             pub(super) self_weak : sp::OnceCell<sp::VWeakMapped<sp::ItemTreeVTable, #inner_component_id>>,
+             #(pub(super) parent : #parent_component_type,)*
+             pub(super) globals: sp::OnceCell<sp::Rc<SharedGlobals>>,
++            #embedded_field
+             pub(super) tree_index: ::core::cell::Cell<u32>,
+             pub(super) tree_index_of_first_child: ::core::cell::Cell<u32>,
+         }
+@@ -2575,18 +2662,18 @@
+     } else if parent_ctx.is_some() {
+         quote!(parent.upgrade().unwrap().globals.get().unwrap().clone())
+     } else {
+-        quote!(SharedGlobals::new(sp::VRc::downgrade(&self_dyn_rc), context))
++        quote!(make_globals(sp::VRc::downgrade(&self_dyn_rc)))
+     };
+     // The `globals` field is set before the items are initialized, which reach the context
+     // through it (see `slint_context`), and before `init_globals`.
+     let init_globals = is_root_component.then(|| quote!(globals.init_globals();));
+     let globals_arg = is_popup.then(|| quote!(globals: sp::Rc<SharedGlobals>));
+-    let context_arg = is_root_component.then(|| quote!(context: sp::SlintContext));
++    let context_arg = is_root_component.then(|| quote!(embedded_in: sp::Option<(sp::ItemTreeWeak, u32)>, make_globals: impl ::core::ops::FnOnce(sp::VWeak<sp::ItemTreeVTable>) -> sp::Rc<SharedGlobals>));
+ 
+     let embedding_function = if parent_ctx.is_some() {
+-        quote!(todo!("Components written in Rust can not get embedded yet."))
+-    } else {
+         quote!(false)
++    } else {
++        quote!(self.embedded_in.set((_parent_component.clone(), _item_tree_index)).is_ok())
+     };
+ 
+     let parent_item_expression = parent_ctx.map(|parent| parent.repeater_index.map_or_else(|| {
+@@ -2828,6 +2915,9 @@
+         quote!(
+             let self_rc = sp::VRc::new(Self::default());
+             let self_dyn_rc = sp::VRc::into_dyn(self_rc.clone());
++            if let sp::Some(at) = embedded_in {
++                let _ = sp::VRc::map(self_rc.clone(), |x| x).as_pin_ref().embedded_in.set(at);
++            }
+             let globals = #globals;
+             let _ = sp::VRc::map(self_rc.clone(), |x| x).as_pin_ref().globals.set(globals.clone());
+             #init_globals
+@@ -2845,6 +2935,13 @@
+         )
+     };
+ 
++    let embedded_parent = parent_ctx.is_none().then(|| quote!(
++        if let Some((tree, index)) = self.embedded_in.get() {
++            if let Some(tree) = tree.upgrade() {
++                *_result = sp::ItemRc::new(tree, *index).downgrade();
++            }
++        }
++    ));
+     let item_tree_impl = quote!(
+         fn visit_children_item(self: ::core::pin::Pin<&Self>, index: isize, order: sp::TraversalOrder, visitor: sp::ItemVisitorRefMut<'_>)
+             -> sp::VisitChildrenResult
+@@ -2864,6 +2961,7 @@
+ 
+         fn parent_node(self: ::core::pin::Pin<&Self>, _result: &mut sp::ItemWeak) {
+             #parent_item_expression
++            #embedded_parent
+         }
+ 
+         fn embed_component(self: ::core::pin::Pin<&Self>, _parent_component: &sp::ItemTreeWeak, _item_tree_index: u32) -> bool {
+@@ -2923,9 +3021,13 @@
+             }
+ 
+             pub(super) fn item_array() -> &'static [sp::VOffset<Self, sp::ItemVTable, sp::AllowPin>] {
+-                const ITEM_ARRAY : [sp::VOffset<#inner_component_id, sp::ItemVTable, sp::AllowPin>; #item_array_len]
+-                    = [#(#item_array),*];
+-                &ITEM_ARRAY
++                // Made at the first use: a constant can't hold the address of a vtable
++                // in another DLL, and a module's are in the library it's built on.
++                struct Items([sp::VOffset<#inner_component_id, sp::ItemVTable, sp::AllowPin>; #item_array_len]);
++                unsafe impl ::core::marker::Send for Items {}
++                unsafe impl ::core::marker::Sync for Items {}
++                static ITEM_ARRAY : sp::OnceBox<Items> = sp::OnceBox::new();
++                &ITEM_ARRAY.get_or_init(|| sp::Box::new(Items([#(#item_array),*]))).0
+             }
+         }
+ 

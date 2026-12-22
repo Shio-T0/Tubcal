@@ -9,7 +9,7 @@ option) any later version (see [LICENSE](LICENSE)).
 - Licence: GNU General Public License v3.0 or later (GPL-3.0-or-later)
 - Copyright: the ani-cli contributors
 
-`desktop/backend/src/episodes.rs` uses the method ani-cli (5.1) uses to reach episode
+`desktop/modules/anime/src/backend/mod.rs` uses the method ani-cli (5.1) uses to reach episode
 streams:
 - which hianime.at pages to ask;
 - that the ZokoAnime embed carries the player config;
@@ -22,24 +22,30 @@ script, but its page patterns necessarily match the same pages.
 
 The Rust desktop application
 bundles two pieces of artwork:
-- The icons in `desktop/ui/icons/` are from [Lucide](https://lucide.dev): ISC
+- The icons in `desktop/core/ui/icons/` are from [Lucide](https://lucide.dev): ISC
   licence, © Lucide Contributors, with parts © Cole Bemis (Feather, MIT).
-- `desktop/ui/fonts/GildaDisplay-Regular.ttf` is
+- `desktop/core/ui/fonts/GildaDisplay-Regular.ttf` is
   [Gilda Display](https://github.com/etunni/gilda-display) by Eduardo Tunni: SIL Open
-  Font License 1.1, whose text is in `desktop/ui/fonts/GildaDisplay-OFL.txt`. It is
+  Font License 1.1, whose text is in `desktop/core/ui/fonts/GildaDisplay-OFL.txt`. It is
   unmodified, and is compiled into the program.
 
-Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
-`desktop/backend/Cargo.toml` and `desktop/Cargo.lock` list the backend and its dependencies):
+Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` and
+`desktop/Cargo.lock` list them all). Some are only in the module that uses them,
+so only on a computer that has it: librqbit and Tokio in P2P film streams,
+dom_smoothie in News, and the mail libraries in Mail.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
 - Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
   Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
 - [Slint](https://slint.dev): the interface toolkit, used here under its GPL-3.0
-  licence.
-- libmpv2-sys: MIT or Apache-2.0; bindings to libmpv. Videos play in
-  [mpv](https://mpv.io)'s library (GPL-2.0-or-later or LGPL-2.1-or-later, by build).
-  On Linux you install it yourself and the program links to it; the Windows
-  installer ships it (below).
+  licence. `desktop/vendor/i-slint-compiler` is a copy of its compiler with a change
+  of Tubcal's, described in `desktop/vendor/README.md`; it runs only while Tubcal is
+  built.
+- [libloading](https://github.com/nagisa/rust_libloading) (ISC), which opens the
+  modules and libmpv, and [zip](https://github.com/zip-rs/zip2) (MIT), which unpacks
+  them.
+- Videos and podcasts play in [mpv](https://mpv.io)'s library (GPL-2.0-or-later or
+  LGPL-2.1-or-later, by build). A Tubcal built from the repository opens the
+  computer's own; the released modules bring one (below).
 - ureq, url, serde, serde_json, image, glow, chrono, sha2, arboard, open, libc and
   anyhow: MIT or Apache-2.0 (some also Unlicense or Zlib).
 - For the News room, which reads feeds and article pages itself:
@@ -77,7 +83,7 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml`,
 ### Popcorn API
 
 The Films catalogue reader and on-demand lookup in
-`desktop/src/films/movie_api.rs` implement the movie format and YTS provider
+`desktop/modules/films/src/films/movie_api.rs` implement the movie format and YTS provider
 from [Popcorn API](https://github.com/popcorn-official/popcorn-api) in Rust.
 
 ```
@@ -106,23 +112,27 @@ SOFTWARE.
 
 ### Tubcal for Windows, macOS and Linux
 
-The installers (each folder made by `desktop/bundle.py`, which pins each of these by
-version and SHA-256) ship the app and its media tools. Tubcal as a
-whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
+A release is made by `desktop/bundle.py`, which pins each of these by version and
+SHA-256. The installers carry the program, its core and Rust's standard library
+(MIT or Apache-2.0); [LICENSE](LICENSE) and this file are in the install folder.
+Tubcal as a whole is GPL-3.0. What follows comes only with the modules that use it:
+libmpv with Videos, Anime, Films and Podcasts, and Node.js and yt-dlp with Videos.
+- Windows also has Microsoft's C runtime (`vcruntime140.dll`) in the install folder,
+  which the Visual Studio licence allows a program to bring along.
 - Windows: mpv's library, `libmpv-2.dll`, as built by
   [mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) (release
   20261210, mpv commit afd386480c). It has FFmpeg and the other libraries it uses
   built in, GPL parts included, so it is under the GPL. The source: mpv at
   https://github.com/mpv-player/mpv, and the build scripts with every library's
   version at that repository.
-- macOS: mpv's library and the libraries it uses (`lib/*.dylib` in the app), as
+- macOS: mpv's library and the libraries it uses (`*.dylib`), as
   built by [libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build)
   (release v0.7.3, "video-full"): mpv 0.36.0 and FFmpeg 6.0 built without their
   GPL parts, so under the LGPL-2.1, with libass (ISC), FreeType (FreeType licence),
   HarfBuzz (MIT), FriBidi (LGPL-2.1), libpng (libpng licence), Mbed TLS
   (Apache-2.0), uchardet (MPL-1.1), libxml2 (MIT) and dav1d (BSD-2-Clause). The
   sources and the build recipe with every version are at that repository.
-- Linux: mpv's library, `lib/libmpv.so.2`, built by `desktop/linux/libmpv.sh` from
+- Linux: mpv's library, `libmpv.so.2`, built by `desktop/linux/libmpv.sh` from
   [mpv](https://github.com/mpv-player/mpv) 0.42.0 (GPL-2.0-or-later) with
   [FFmpeg](https://ffmpeg.org) 9.1 (LGPL-3.0, its decoders and demuxers only),
   [libplacebo](https://code.videolan.org/videolan/libplacebo) 7.387.0 (LGPL-2.1, with
@@ -131,7 +141,7 @@ whole is GPL-3.0; [LICENSE](LICENSE) and this file are in the install folder.
   [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8 (Apache-2.0) built in. The
   script names each source's address and hash.
 - [Node.js](https://nodejs.org) 26.15.0, for yt-dlp's YouTube challenges: MIT. Its
-  licence, with those of what it bundles, is `bin\node-LICENSE.txt`.
+  licence, with those of what it bundles, is `node-LICENSE.txt` beside it.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp): the Unlicense. Its programs for
   Windows, macOS and Linux bundle Python and libraries whose licences are in
   THIRD_PARTY_LICENSES.txt in each yt-dlp release.

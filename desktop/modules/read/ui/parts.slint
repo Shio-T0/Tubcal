@@ -1,0 +1,463 @@
+// The Read room's pieces: a book's cover (or, for a web novel with none, a
+// cover set in type, like a plain cloth binding), the cards the desk and the
+// lists are made of, and a line of a book's contents.
+
+import { FocusRing, Icon, Icons, Kicker, Pill, Tap, Theme } from "@TcCore";
+import { Read, ReadBook, ReadChapter } from "data.slint";
+
+// A site's mark: its two letters on a small seal.
+export component SiteSeal inherits Rectangle {
+    in property <string> letters;
+    in property <length> size: 18px;
+    width: max(root.size, label.preferred-width + root.size * 0.5);
+    height: root.size;
+    border-radius: root.size * 0.22;
+    border-width: 1px;
+    border-color: Theme.ink-3.transparentize(40%);
+    background: Theme.ink-3.transparentize(90%);
+    label := Text {
+        text: root.letters;
+        font-family: Theme.display;
+        font-size: root.size * 0.56;
+        color: Theme.ink-2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The cloth of a cover set in type: six quiet colours, one per book.
+export global Cloth {
+    public pure function of(hue: int) -> color {
+        if (hue == 0) { return Theme.dark ? #3b3f45 : #59636e; }
+        if (hue == 1) { return Theme.dark ? #4a3b35 : #7a5a4c; }
+        if (hue == 2) { return Theme.dark ? #3c4438 : #5f6b52; }
+        if (hue == 3) { return Theme.dark ? #463f30 : #7d6a45; }
+        if (hue == 4) { return Theme.dark ? #3f3848 : #66587a; }
+        return Theme.dark ? #333a40 : #4d5a63;
+    }
+}
+
+// A book's cover, 2:3. With no picture it's set in type: the title in the
+// serif on cloth, the author under a short rule.
+export component BookCover inherits Rectangle {
+    in property <ReadBook> b;
+    in property <bool> hovered;
+    in property <length> radius: 4px;
+    property <bool> bare: root.b.cover.width == 0;
+    border-radius: root.radius;
+    clip: true;
+    background: root.bare ? Cloth.of(root.b.hue) : Theme.sunken;
+    if !root.bare: Image {
+        source: root.b.cover;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.hovered ? 1.03 : 1;
+        animate transform-scale { duration: Theme.slow; easing: ease-out; }
+    }
+    if root.bare: VerticalLayout {
+        padding: root.width * 0.1;
+        padding-top: root.width * 0.16;
+        spacing: root.width * 0.06;
+        Text {
+            text: root.b.native.is-empty ? root.b.title : root.b.native;
+            font-family: Theme.serif;
+            font-weight: 600;
+            font-size: max(9px, root.width * 0.095);
+            color: #f1ece2;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+        Rectangle { height: 1px; width: root.width * 0.22; background: #f1ece2a0; }
+        Text {
+            text: root.b.author;
+            font-size: max(8px, root.width * 0.065);
+            color: #f1ece2c0;
+            overflow: elide;
+        }
+    }
+    // the spine's shadow, and a hairline edge
+    Rectangle {
+        x: 0;
+        width: max(3px, root.width * 0.035);
+        background: @linear-gradient(90deg, #00000040 0%, #00000000 100%);
+    }
+    Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: #00000022;
+    }
+    @children
+}
+
+// A thin line of how far you've read.
+export component Through inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: Theme.ink-3;
+    height: 2px;
+    border-radius: 1px;
+    background: Theme.rule-strong;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        border-radius: 1px;
+        background: root.tint;
+    }
+}
+
+// A book on a shelf: its cover, its title, and where you are in it.
+export component BookTile inherits Tap {
+    in property <ReadBook> b;
+    in property <length> cover-w: 140px;
+    width: root.cover-w;
+    height: root.cover-w * 1.5 + 80px;
+    clicked => { Read.open(root.b.key); }
+    lay := VerticalLayout {
+        spacing: 9px;
+        Rectangle {
+            height: root.cover-w * 1.5;
+            drop-shadow-blur: root.hovered ? 16px : 8px;
+            drop-shadow-offset-y: root.hovered ? 6px : 3px;
+            drop-shadow-color: Theme.shadow;
+            animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.calm; }
+            border-radius: 4px;
+            background: Theme.sunken;
+            BookCover { b: root.b; hovered: root.hovered; }
+            if root.b.fresh > 0: Rectangle {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                width: fresh-text.preferred-width + 12px;
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.shu;
+                fresh-text := Text {
+                    text: root.b.fresh == 1 ? "1 new" : "\{root.b.fresh} new";
+                    color: #fff;
+                    font-size: Theme.t-tiny;
+                    font-weight: 600;
+                }
+            }
+            if root.b.adult: Rectangle {
+                x: 6px;
+                y: 6px;
+                width: 30px;
+                height: 18px;
+                border-radius: 4px;
+                background: #000000a0;
+                Text { text: "18+"; color: #fff; font-size: 9.5px; font-weight: 600; }
+            }
+            FocusRing { shown: root.has-focus; radius: 4px; }
+        }
+        if root.b.progress > 0: Through { value: root.b.progress; tint: root.b.done ? Theme.moss : Theme.ink-3; }
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.b.title;
+                font-family: Theme.serif;
+                font-weight: 600;
+                font-size: Theme.t-small;
+                color: root.hovered ? Theme.ink : Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 18px;
+            }
+            if !root.b.note.is-empty: Text {
+                text: root.b.note;
+                color: root.b.fresh > 0 ? Theme.shu : Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            if root.b.note.is-empty && !root.b.line.is-empty: Text {
+                text: root.b.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 15px;
+            }
+        }
+    }
+}
+
+// A book you're in the middle of: a wide card, the place you stopped, and
+// the way back in.
+export component GoingCard inherits Tap {
+    in property <ReadBook> b;
+    height: 168px;
+    clicked => { Read.resume(root.b.key); }
+    Rectangle {
+        border-radius: Theme.radius-xl;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 18px;
+        Rectangle {
+            width: 90px;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: Theme.shadow;
+            border-radius: 4px;
+            background: Theme.sunken;
+            BookCover { b: root.b; hovered: root.hovered; }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                SiteSeal { letters: root.b.seal; }
+                Kicker { text: root.b.kind-word.to-uppercase(); vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                if root.b.fresh > 0: VerticalLayout {
+                    alignment: center;
+                    Pill { text: root.b.fresh == 1 ? "1 new chapter" : "\{root.b.fresh} new chapters"; tint: Theme.shu; fill: Theme.shu-soft; }
+                }
+            }
+            Text {
+                text: root.b.title;
+                font-family: Theme.serif;
+                font-weight: 600;
+                font-size: Theme.t-lead;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 22px;
+            }
+            Text {
+                text: root.b.note;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Through { value: root.b.progress; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Go on";
+                        color: root.hovered ? Theme.ink : Theme.ink-2;
+                        font-size: Theme.t-small;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.arrow-right; size: 15px; tint: root.hovered ? Theme.ink : Theme.ink-3; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A line of the contents: the number in the margin, the title, the date;
+// read ones quieter, your place marked.
+export component ChapterLine inherits Tap {
+    in property <ReadChapter> c;
+    in property <bool> first;
+    height: lay.preferred-height;
+    active: !root.c.locked;
+    cursor: root.c.locked ? MouseCursor.default : MouseCursor.pointer;
+    clicked => { Read.read-chapter(root.c.id); }
+    lay := VerticalLayout {
+        if !root.c.part.is-empty: VerticalLayout {
+            padding-top: root.first ? 4px : 26px;
+            padding-bottom: 10px;
+            padding-left: 66px;
+            Text {
+                text: root.c.part;
+                font-family: Theme.serif;
+                font-weight: 600;
+                font-size: Theme.t-body;
+                color: Theme.ink-2;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            height: 44px;
+            Rectangle {
+                border-radius: Theme.radius;
+                background: root.c.here ? Theme.accent-soft : root.hovered && !root.c.locked ? Theme.hover : transparent;
+            }
+            FocusRing { shown: root.has-focus; radius: Theme.radius; }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 14px;
+                Text {
+                    width: 42px;
+                    text: root.c.number;
+                    font-family: Theme.display;
+                    font-size: Theme.t-lead;
+                    color: root.c.read || root.c.locked ? Theme.ink-4 : Theme.ink-3;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.c.title;
+                    font-family: Theme.serif;
+                    font-size: Theme.t-body;
+                    color: root.c.locked ? Theme.ink-4 : root.c.read ? Theme.ink-3 : Theme.ink;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.c.here: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "You stopped here"; tint: Theme.ink-2; }
+                }
+                if root.c.fresh && !root.c.here: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "New"; tint: Theme.shu; fill: Theme.shu-soft; }
+                }
+                if root.c.locked: Text {
+                    text: "Not free here";
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.c.when;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                    min-width: 84px;
+                }
+                rt := Tap {
+                    width: 22px;
+                    visible: !root.c.locked;
+                    clicked => { Read.toggle-read(root.c.id); }
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.check;
+                            size: 15px;
+                            tint: root.c.read ? Theme.moss : rt.hovered ? Theme.ink-3 : Theme.ink-4;
+                            // (a transparent tint would leave the icon black)
+                            opacity: root.c.read || rt.hovered || root.hovered ? 1 : 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Books in an even grid across the width; `rows` keeps it to that many.
+export component BookGrid inherits Rectangle {
+    in property <[ReadBook]> items;
+    in property <length> min-tile: 132px;
+    in property <length> gap: 22px;
+    in property <length> row-gap: 26px;
+    in property <int> rows: 0;
+    out property <int> columns: max(2, floor((self.width + root.gap) / (root.min-tile + root.gap)));
+    property <length> tile: (self.width - (root.columns - 1) * root.gap) / root.columns;
+    property <length> tile-h: root.tile * 1.5 + 80px;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    property <int> shown-rows: root.rows > 0 ? min(root.rows, root.all-rows) : root.all-rows;
+    height: max(0px, root.shown-rows * root.tile-h + (root.shown-rows - 1) * root.row-gap);
+    clip: root.rows > 0;
+    for b[i] in root.items: BookTile {
+        b: b;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tile-h + root.row-gap);
+        cover-w: root.tile;
+    }
+}
+
+// Books you're in the middle of, two or three to a row.
+export component GoingGrid inherits Rectangle {
+    in property <[ReadBook]> items;
+    property <length> gap: 18px;
+    property <int> columns: self.width > 1180px ? 3 : self.width > 700px ? 2 : 1;
+    property <length> tile: (self.width - (root.columns - 1) * root.gap) / root.columns;
+    property <int> all-rows: ceil(root.items.length / root.columns);
+    height: max(0px, root.all-rows * 168px + (root.all-rows - 1) * root.gap);
+    for b[i] in root.items: GoingCard {
+        b: b;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (168px + root.gap);
+        width: root.tile;
+    }
+}
+
+// A book in a list: cover, title, author, a line about it, its summary.
+export component BookLine inherits Tap {
+    in property <ReadBook> b;
+    height: 132px;
+    clicked => { Read.open(root.b.key); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 18px;
+        Rectangle {
+            width: 75px;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: Theme.shadow;
+            border-radius: 4px;
+            background: Theme.sunken;
+            BookCover { b: root.b; hovered: root.hovered; }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.b.title;
+                    font-family: Theme.serif;
+                    font-weight: 600;
+                    font-size: Theme.t-lead;
+                    color: Theme.ink;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.b.adult: VerticalLayout { alignment: center; Pill { text: "18+"; } }
+                if !root.b.status.is-empty: VerticalLayout { alignment: center; Pill { text: root.b.status; tint: Theme.moss; fill: Theme.moss-soft; } }
+            }
+            if !root.b.author.is-empty: Text {
+                text: root.b.author;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+            if !root.b.line.is-empty: Text {
+                text: root.b.line;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            Text {
+                text: root.b.summary;
+                color: Theme.ink-3;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

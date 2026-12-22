@@ -13,7 +13,7 @@ struct Entries {
 }
 
 #[derive(Default)]
-pub(super) struct Cache(Mutex<Entries>);
+pub struct Cache(Mutex<Entries>);
 
 impl Cache {
     /// Callers must serialize reads of this key with removal.

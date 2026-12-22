@@ -1,0 +1,1003 @@
+// Podcasts: where you stopped, what's new and what's up next, by the sea. The
+// moon crosses the sky as the episode in front of you plays, and as you read
+// on down the page the tide goes out.
+
+import { Breathing, FocusRing, Icon, IconButton, Icons, Measure, Nav, Scroller, Select, Switch, Tap, Theme } from "@TcCore";
+import { PodEpisode, PodFound, PodFoundEpisode, PodMark, Podcasts, Sound } from "data.slint";
+import { Notes } from "notes.slint";
+import { Art, EpisodeLine, Field, Heading, Lantern, Quiet, SeaView, Shore, Stepper, Still, WaveLine, Word } from "parts.slint";
+
+// ── the way around ──────────────────────────────────────────────────────────
+
+component Ways inherits HorizontalLayout {
+    height: 84px;
+    padding-top: 30px;
+    padding-bottom: 20px;
+    spacing: 30px;
+    Word { text: "Listen"; on: Nav.page == "podcasts"; count: Podcasts.new-total > 0 ? Podcasts.new-total : ""; clicked => { Nav.go("podcasts"); } }
+    Word { text: "Shows"; on: Nav.page == "podcasts-shows" || Nav.page == "podcast"; clicked => { Nav.go("podcasts-shows"); } }
+    Word { text: "Moments"; on: Nav.page == "podcasts-moments"; clicked => { Nav.go("podcasts-moments"); } }
+    Word { text: "Kept"; on: Nav.page == "podcasts-kept"; clicked => { Nav.go("podcasts-kept"); } }
+    Word { text: "Find"; on: Nav.page == "podcasts-find"; clicked => { Nav.go("podcasts-find"); } }
+    Rectangle { horizontal-stretch: 1; }
+    if Podcasts.checking: Breathing { label: "Looking for new episodes"; tint: Shore.ink-3; }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.refresh-cw;
+            label: "Look for new episodes (r)";
+            tint: Shore.ink-3;
+            hover-bg: Shore.wash-2;
+            clicked => { Podcasts.refresh(); }
+        }
+    }
+}
+
+// ── listen ──────────────────────────────────────────────────────────────────
+
+component Hero inherits Rectangle {
+    in property <length> text-width;
+    property <PodEpisode> e: Podcasts.hero;
+    property <bool> live: root.e.here && Sound.active;
+    property <bool> playing: root.live && !Sound.paused && !Sound.ended;
+    property <float> share: root.live && Sound.duration > 0 ? Sound.position / Sound.duration : root.e.progress;
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.text-width;
+        height: parent.height;
+        alignment: end;
+        padding-bottom: 40px;
+        spacing: 0px;
+        Text {
+            text: !root.live ? Podcasts.hero-line
+                : !Sound.error.is-empty ? Sound.error
+                : Sound.loading ? "Opening"
+                : Sound.ended ? "Finished"
+                : Sound.paused ? "Paused at \{Sound.time}"
+                : Sound.chapter.is-empty ? "Playing now" : Sound.chapter;
+            color: root.live && !Sound.error.is-empty ? Theme.shu : Shore.ink-2;
+            font-size: Theme.t-body;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 12px; }
+        title := Tap {
+            height: min(words.preferred-height, words.font-size * 4.3);
+            clicked => { Podcasts.open-episode(root.e.id); }
+            words := Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.e.title;
+                font-family: Theme.serif;
+                font-size: root.e.title.character-count > 90 ? 25px : root.e.title.character-count > 48 ? 29px : 34px;
+                color: Shore.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: bottom;
+            }
+            FocusRing { shown: title.has-focus; x: -8px; width: parent.width + 16px; }
+        }
+        Rectangle { height: 18px; }
+        show := Tap {
+            height: 44px;
+            clicked => { Podcasts.open-show(root.e.show-id); }
+            HorizontalLayout {
+                spacing: 14px;
+                Art { width: 44px; height: 44px; picture: root.e.picture; name: root.e.show; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text { text: root.e.show; color: show.hovered ? Shore.ink : Shore.ink-2; font-size: Theme.t-body; overflow: elide; }
+                    Text { text: root.e.age.is-empty ? root.e.length : root.e.length.is-empty ? root.e.age : "\{root.e.length}, out \{root.e.age}"; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; }
+                }
+            }
+            FocusRing { shown: show.has-focus; x: -8px; width: parent.width + 16px; }
+        }
+        Rectangle { height: 26px; }
+        WaveLine { share: root.share; bold: true; }
+        Rectangle { height: 22px; }
+        HorizontalLayout {
+            spacing: 10px;
+            Lantern {
+                size: 58px;
+                icon-size: 22px;
+                lit: true;
+                icon: root.playing ? Icons.pause-fill : Icons.play-fill;
+                label: root.playing ? "Pause" : root.e.progress > 0 ? "Go on listening" : "Listen";
+                clicked => { Podcasts.play(root.e.id); }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                padding-left: 8px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.live ? Sound.time-left : root.e.left.is-empty ? root.e.length : root.e.left;
+                    color: Shore.ink;
+                    font-size: Theme.t-lead;
+                    overflow: elide;
+                }
+                if root.live && !(Sound.sleep.is-empty && Sound.ends.is-empty): Text {
+                    text: Sound.sleep.is-empty ? Sound.ends : Sound.sleep;
+                    color: Shore.ink-3;
+                    font-size: Theme.t-small;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 4px;
+                    if root.live: IconButton { icon: Icons.bookmark; label: "Mark this moment (m)"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Sound.mark(); } }
+                    if !root.live: IconButton { icon: root.e.queued ? Icons.minus : Icons.list-plus; label: root.e.queued ? "Out of the queue" : "Up next"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.enqueue(root.e.id); } }
+                    IconButton { icon: root.e.kept ? Icons.trash-2 : root.e.keeping >= 0 ? Icons.x : Icons.download; label: root.e.kept ? "Take off this computer" : root.e.keeping >= 0 ? "Stop fetching" : "Keep on this computer"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.keep(root.e.id); } }
+                    IconButton { icon: Icons.scroll-text; label: "Notes, chapters and words"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.open-episode(root.e.id); } }
+                }
+            }
+        }
+    }
+}
+
+component Lengths inherits HorizontalLayout {
+    spacing: 16px;
+    Text { text: "I have"; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+    Word { plain: true; size: 12.5px; text: "all day"; on: Podcasts.longest == "any"; clicked => { Podcasts.set-longest("any"); } }
+    Word { plain: true; size: 12.5px; text: "20 min"; on: Podcasts.longest == "20"; clicked => { Podcasts.set-longest("20"); } }
+    Word { plain: true; size: 12.5px; text: "40 min"; on: Podcasts.longest == "40"; clicked => { Podcasts.set-longest("40"); } }
+    Word { plain: true; size: 12.5px; text: "an hour"; on: Podcasts.longest == "60"; clicked => { Podcasts.set-longest("60"); } }
+}
+
+component Small inherits Rectangle {
+    in property <PodEpisode> e;
+    in property <bool> queue;
+    callback up();
+    callback down();
+    property <bool> over: ta.has-hover || fs.has-focus;
+    height: 66px;
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return) {
+                Podcasts.open-episode(root.e.id);
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Podcasts.open-episode(root.e.id); }
+        Rectangle {
+            x: -10px;
+            width: parent.width + 20px;
+            y: 3px;
+            height: parent.height - 6px;
+            border-radius: 10px;
+            background: root.over ? Shore.wash : transparent;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: fs.has-focus; radius: 10px; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                play := Tap {
+                    width: 38px;
+                    height: 38px;
+                    accessible-role: button;
+                    accessible-label: "Play " + root.e.title;
+                    clicked => { Podcasts.play(root.e.id); }
+                    Art { width: parent.width; height: parent.height; picture: root.e.picture; name: root.e.show; radius: 4px; }
+                    Rectangle {
+                        border-radius: 4px;
+                        background: #0e0f10a8;
+                        opacity: root.over || root.e.here ? 1 : 0;
+                        animate opacity { duration: Theme.quick; }
+                        Icon { source: root.e.here && !Sound.paused ? Icons.pause-fill : Icons.play-fill; size: 14px; tint: #f4efe4; }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text { text: root.e.title; color: root.e.here ? Shore.light : Shore.ink; font-family: Theme.serif; font-size: 13.5px; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    if root.e.progress > 0: VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout { WaveLine { width: 60px; share: root.e.progress; } }
+                    }
+                    Text { text: root.e.left.is-empty ? root.e.show : root.e.left; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; horizontal-stretch: 1; }
+                    if root.e.left.is-empty: Text { text: root.e.length; color: Shore.ink-3; font-size: Theme.t-small; visible: !root.over; }
+                }
+            }
+        }
+        // over the end of the line, under the pointer
+        Rectangle {
+            x: parent.width - self.width;
+            width: buttons.preferred-width + 8px;
+            height: 34px;
+            border-radius: 17px;
+            background: Shore.mist;
+            opacity: root.over ? 1 : 0;
+            animate opacity { duration: Theme.quick; }
+            buttons := HorizontalLayout {
+                alignment: center;
+                if root.queue: IconButton { icon: Icons.chevron-up; label: "Earlier"; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { root.up(); } }
+                if root.queue: IconButton { icon: Icons.chevron-down; label: "Later"; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { root.down(); } }
+                if root.queue: IconButton { icon: Icons.minus; label: "Out of the queue"; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.enqueue(root.e.id); } }
+                if !root.queue: IconButton { icon: Icons.check; label: "Heard"; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.heard(root.e.id, true); } }
+                if !root.queue: IconButton { icon: root.e.queued ? Icons.minus : Icons.list-plus; label: root.e.queued ? "Out of the queue" : "Up next"; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.enqueue(root.e.id); } }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Shore.line; }
+}
+
+// Up next and what you're part way through, as short lines.
+component Aside inherits VerticalLayout {
+    spacing: 40px;
+    if Podcasts.queue.length > 0: VerticalLayout {
+        Heading {
+            text: "Up next";
+            note: Podcasts.queue-note;
+            Quiet { text: "Clear"; clicked => { Podcasts.clear-queue(); } }
+        }
+        for e[i] in Podcasts.queue: Small {
+            e: e;
+            queue: true;
+            up => { Podcasts.queue-move(i, i - 1); }
+            down => { Podcasts.queue-move(i, i + 1); }
+        }
+    }
+    if Podcasts.started.length > 0: VerticalLayout {
+        Heading { text: "Part way through"; }
+        for e in Podcasts.started: Small { e: e; }
+    }
+}
+
+component Listen inherits VerticalLayout {
+    in property <length> hero-height;
+    in property <length> measure;
+    property <bool> wide: root.measure > 900px;
+    if Podcasts.has-hero: Hero {
+        height: root.hero-height;
+        text-width: root.measure > 760px ? min(600px, root.measure * 0.52) : root.measure;
+    }
+    if !Podcasts.has-hero && Podcasts.loaded: VerticalLayout {
+        height: root.hero-height;
+        alignment: center;
+        Still {
+            title: Podcasts.shows.length > 0 ? "You're up to date" : "Nothing to listen to yet";
+            text: Podcasts.shows.length > 0
+                ? "New episodes of the shows you follow appear here on the day they're out. Until then, your shows have older ones."
+                : "Follow a few shows and their new episodes wait for you here. Tubcal remembers where you stop in each one.";
+            Quiet { text: Podcasts.shows.length > 0 ? "Your shows" : "Find a show"; icon: Podcasts.shows.length > 0 ? Icons.waves : Icons.search; clicked => { Nav.go(Podcasts.shows.length > 0 ? "podcasts-shows" : "podcasts-find"); } }
+        }
+    }
+    Rectangle { height: 34px; }
+    HorizontalLayout {
+        spacing: 56px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            if !root.wide: Aside { padding-bottom: Podcasts.queue.length + Podcasts.started.length > 0 ? 40px : 0px; }
+            if Podcasts.new-total > 0: Heading {
+                text: "New";
+                if root.measure > 640px: Lengths { }
+                Quiet { text: "Set all aside"; clicked => { Podcasts.clear-new(); } }
+            }
+            for e in Podcasts.new-ones: VerticalLayout {
+                if !e.head.is-empty: HorizontalLayout {
+                    height: 44px;
+                    Text { text: e.head; color: Shore.ink-2; font-family: Theme.display; font-size: 15.5px; vertical-alignment: bottom; }
+                }
+                EpisodeLine { e: e; in-new: true; }
+            }
+            if Podcasts.new-ones.length == 0 && Podcasts.new-total > 1 && Podcasts.longest != "any": Text {
+                text: "Nothing new is that short.";
+                color: Shore.ink-3;
+                height: 60px;
+                vertical-alignment: center;
+            }
+        }
+        if root.wide && Podcasts.queue.length + Podcasts.started.length > 0: VerticalLayout {
+            width: 320px;
+            alignment: start;
+            Aside { }
+        }
+    }
+}
+
+// ── your shows ──────────────────────────────────────────────────────────────
+
+// Laid like stepping stones: every other one a little lower.
+component Shows inherits VerticalLayout {
+    in property <length> measure;
+    property <int> columns: max(2, floor((root.measure + 36px) / 204px));
+    property <length> pitch: (root.measure + 36px) / root.columns;
+    property <length> side: root.pitch - 36px;
+    property <length> step: root.side + 98px;
+    Heading {
+        text: Podcasts.shows.length == 1 ? "One show" : "\{Podcasts.shows.length} shows";
+        HorizontalLayout {
+            spacing: 18px;
+            Word { plain: true; size: 12.5px; text: "newest first"; on: Podcasts.shows-order == "recent"; clicked => { Podcasts.order-shows("recent"); } }
+            Word { plain: true; size: 12.5px; text: "by name"; on: Podcasts.shows-order == "name"; clicked => { Podcasts.order-shows("name"); } }
+        }
+    }
+    Rectangle { height: 20px; }
+    Rectangle {
+        height: ceil(Podcasts.shows.length / root.columns) * root.step + 34px;
+        for s[i] in Podcasts.shows: stone := Tap {
+            property <int> column: mod(i, root.columns);
+            x: self.column * root.pitch;
+            y: floor(i / root.columns) * root.step + (mod(self.column, 2) == 1 ? 34px : 0px);
+            width: root.side;
+            height: root.step - 24px;
+            accessible-role: button;
+            accessible-label: s.title;
+            clicked => { Podcasts.open-show(s.id); }
+            Art {
+                x: 0;
+                y: stone.hovered ? -3px : 0px;
+                width: parent.width;
+                height: parent.width;
+                radius: 8px;
+                picture: s.picture;
+                name: s.title;
+                animate y { duration: Theme.calm; easing: ease-out; }
+            }
+            Text {
+                x: 0;
+                y: parent.width + 12px;
+                width: parent.width;
+                text: s.title;
+                font-family: Theme.serif;
+                font-size: 14px;
+                color: Shore.ink;
+                overflow: elide;
+            }
+            Text {
+                x: 0;
+                y: parent.width + 35px;
+                width: parent.width;
+                text: s.fresh > 0 ? (s.fresh == 1 ? "1 new" : "\{s.fresh} new") : s.note;
+                font-size: Theme.t-small;
+                color: s.fresh > 0 ? Theme.shu : s.trouble ? Theme.gold : Shore.ink-3;
+                overflow: elide;
+            }
+            FocusRing { shown: stone.has-focus; radius: 8px; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+        }
+    }
+    if Podcasts.loaded && Podcasts.shows.length == 0: Still {
+        title: "No shows yet";
+        text: "Look one up by name, or add it by its feed's address. If you use another podcast app, its shows can come over in one file.";
+        Quiet { text: "Find a show"; icon: Icons.search; clicked => { Nav.go("podcasts-find"); } }
+    }
+}
+
+// ── marked moments ──────────────────────────────────────────────────────────
+
+export component Moment inherits Rectangle {
+    in property <PodMark> m;
+    in property <bool> last;
+    in property <bool> slim;             // beside the episode: its buttons are only their icons
+    property <bool> over: ta.has-hover;
+    property <string> draft;
+    height: lay.preferred-height;
+    ta := TouchArea {
+        lay := HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            // the thread they're strung on, a light at each
+            Rectangle {
+                width: 92px;
+                at := Tap {
+                    x: 0;
+                    y: 12px;
+                    width: 70px;
+                    height: 28px;
+                    accessible-role: button;
+                    accessible-label: "Play from " + root.m.at;
+                    clicked => { Podcasts.play-at(root.m.episode, root.m.seconds); }
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.m.at;
+                        font-family: Theme.display;
+                        font-size: 17px;
+                        color: at.hovered ? Shore.light : Shore.ink;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        animate color { duration: Theme.quick; }
+                    }
+                    FocusRing { shown: at.has-focus; }
+                }
+                Rectangle { x: 86px; width: 1px; y: 0; height: root.last ? 26px : parent.height; background: Shore.line-2; }
+                Rectangle { x: 83px; y: 23px; width: 7px; height: 7px; border-radius: 3.5px; background: Shore.light; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-left: 18px;
+                padding-top: 15px;
+                padding-bottom: 12px;
+                spacing: 8px;
+                if !root.m.note.is-empty && !root.m.editing: Text {
+                    text: root.m.note;
+                    color: Shore.ink;
+                    font-family: Theme.serif;
+                    font-size: 15.5px;
+                    wrap: word-wrap;
+                }
+                if !root.m.said.is-empty: Text {
+                    text: "“\{root.m.said}”";
+                    color: root.m.note.is-empty && !root.m.editing ? Shore.ink : Shore.ink-2;
+                    font-family: Theme.serif;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+                if root.m.editing: Rectangle {
+                    height: max(76px, field.preferred-height + 24px);
+                    border-radius: 8px;
+                    background: Shore.wash;
+                    border-width: 1px;
+                    border-color: Shore.line-2;
+                    field := TextInput {
+                        x: 14px;
+                        y: 11px;
+                        width: parent.width - 28px;
+                        text: root.m.note;
+                        color: Shore.ink;
+                        font-family: Theme.serif;
+                        font-size: 15.5px;
+                        single-line: false;
+                        wrap: word-wrap;
+                        selection-background-color: Shore.wash-2;
+                        selection-foreground-color: Shore.ink;
+                        init => {
+                            root.draft = root.m.note;
+                            self.focus();
+                        }
+                        edited => { root.draft = self.text; }
+                        key-pressed(e) => {
+                            // Enter keeps it, Shift+Enter is a new line
+                            if (e.text == Key.Return && !e.modifiers.shift) {
+                                Podcasts.note-mark(root.m.id, self.text);
+                                return accept;
+                            }
+                            if (e.text == Key.Escape) {
+                                Podcasts.edit-mark(0);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 34px;
+                    spacing: 2px;
+                    if root.m.note.is-empty && root.m.said.is-empty && !root.m.editing: Text { text: "Marked \{root.m.made}"; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                    if root.m.editing: Quiet { text: "Keep the note"; icon: Icons.check; clicked => { Podcasts.note-mark(root.m.id, root.draft); } }
+                    if root.m.editing: Quiet { text: "Leave it"; clicked => { Podcasts.edit-mark(0); } }
+                    if !root.m.editing && root.slim: HorizontalLayout {
+                        opacity: root.over ? 1 : 0.0;
+                        animate opacity { duration: Theme.quick; }
+                        padding-left: root.m.note.is-empty && root.m.said.is-empty ? 8px : 0px;
+                        IconButton { icon: Icons.play; label: "Play from here"; size: 30px; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.play-at(root.m.episode, root.m.seconds); } }
+                        IconButton { icon: Icons.pencil; label: root.m.note.is-empty ? "Write a note" : "Change the note"; size: 30px; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.edit-mark(root.m.id); } }
+                        IconButton { icon: Icons.copy; label: "Copy"; size: 30px; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.copy-mark(root.m.id); } }
+                        IconButton { icon: Icons.trash-2; label: "Remove"; size: 30px; icon-size: 15px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.drop-mark(root.m.id); } }
+                    }
+                    if !root.m.editing && !root.slim: HorizontalLayout {
+                        opacity: root.over ? 1 : 0.0;
+                        animate opacity { duration: Theme.quick; }
+                        padding-left: root.m.note.is-empty && root.m.said.is-empty ? 8px : 0px;
+                        Quiet { text: "Play from here"; icon: Icons.play; clicked => { Podcasts.play-at(root.m.episode, root.m.seconds); } }
+                        Quiet { text: root.m.note.is-empty ? "Write a note" : "Change the note"; icon: Icons.pencil; clicked => { Podcasts.edit-mark(root.m.id); } }
+                        Quiet { text: "Copy"; icon: Icons.copy; clicked => { Podcasts.copy-mark(root.m.id); } }
+                        Quiet { text: "Remove"; icon: Icons.trash-2; clicked => { Podcasts.drop-mark(root.m.id); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+    }
+}
+
+component Moments inherits VerticalLayout {
+    in property <length> measure;
+    HorizontalLayout {
+        VerticalLayout {
+            width: min(root.measure, 820px);
+            alignment: start;
+            Heading {
+                text: "Marked moments";
+                note: Podcasts.marks-total == 0 ? "" : Podcasts.marks-total;
+                if Podcasts.marks-total > 0: Field {
+                    width: 240px;
+                    placeholder: "In your notes and the words";
+                    edited(t) => { Podcasts.find-marks(t); }
+                }
+            }
+            Rectangle { height: 8px; }
+            for m[i] in Podcasts.marks: VerticalLayout {
+                if m.first: head := Tap {
+                    height: 82px;
+                    clicked => { Podcasts.open-episode(m.episode); }
+                    HorizontalLayout {
+                        padding-top: 26px;
+                        padding-bottom: 10px;
+                        spacing: 14px;
+                        Art { width: 46px; height: 46px; picture: m.picture; name: m.show; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text { text: m.title; color: head.hovered ? Shore.ink : Shore.ink-2; font-family: Theme.serif; font-size: 16px; overflow: elide; }
+                            Text { text: m.show; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; }
+                        }
+                    }
+                    FocusRing { shown: head.has-focus; }
+                }
+                Moment { m: m; last: i + 1 == Podcasts.marks.length || Podcasts.marks[i + 1].first; }
+            }
+            if Podcasts.loaded && Podcasts.marks-total == 0: Still {
+                title: "Nothing marked yet";
+                text: "While you listen, press m to mark the moment. It starts a few seconds back, so what you just heard is in it, and you can write a note with it.";
+            }
+            if Podcasts.marks-total > 0 && Podcasts.marks.length == 0: Text { text: "No marked moment has those words."; color: Shore.ink-3; height: 80px; vertical-alignment: center; }
+        }
+        Rectangle { horizontal-stretch: 1; min-width: 0px; }
+    }
+}
+
+// ── on this computer ────────────────────────────────────────────────────────
+
+component Kept inherits VerticalLayout {
+    Heading {
+        text: "On this computer";
+        note: Podcasts.kept-line;
+        Quiet { text: "Open the folder"; icon: Icons.folder; clicked => { Podcasts.open-folder(); } }
+    }
+    Rectangle { height: 8px; }
+    for e in Podcasts.kept: EpisodeLine { e: e; kept: true; }
+    if Podcasts.loaded && Podcasts.kept.length == 0: Still {
+        title: "Nothing is kept here";
+        text: "Episodes stream as you listen. Keep one and it's here without a connection. A show's page can keep its newest episodes for you.";
+    }
+}
+
+// ── finding shows ───────────────────────────────────────────────────────────
+
+component FoundLine inherits Rectangle {
+    in property <PodFound> f;
+    property <bool> over: ta.has-hover || fs.has-focus;
+    height: 84px;
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return) {
+                Podcasts.open-found(root.f.feed);
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Podcasts.open-found(root.f.feed); }
+        Rectangle {
+            x: -12px;
+            width: parent.width + 24px;
+            y: 4px;
+            height: parent.height - 8px;
+            border-radius: 10px;
+            background: ta.pressed ? Shore.wash-2 : root.over ? Shore.wash : transparent;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: fs.has-focus; radius: 10px; }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            if root.f.rank > 0: Text {
+                width: 30px;
+                text: root.f.rank;
+                font-family: Theme.display;
+                font-size: root.f.rank > 99 ? 15px : 19px;
+                color: root.f.rank <= 3 ? Shore.light : Shore.ink-3;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+            VerticalLayout {
+                alignment: center;
+                Art { width: 56px; height: 56px; picture: root.f.picture; name: root.f.title; opacity: root.f.busy ? 0.5 : 1; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text { text: root.f.title; color: Shore.ink; font-family: Theme.serif; font-size: 15px; overflow: elide; }
+                Text { text: root.f.author; color: Shore.ink-2; font-size: Theme.t-small; overflow: elide; }
+                Text { text: root.f.busy ? "Reading its feed" : root.f.note; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Lantern {
+                    size: 36px;
+                    icon-size: 16px;
+                    on: root.f.followed;
+                    icon: root.f.followed ? Icons.check : Icons.plus;
+                    label: root.f.followed ? "Stop following " + root.f.title : "Follow " + root.f.title;
+                    active: !root.f.busy;
+                    clicked => { Podcasts.follow-found(root.f.feed); }
+                }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Shore.line; }
+}
+
+component FoundEpisodeLine inherits Rectangle {
+    in property <PodFoundEpisode> e;
+    in property <int> index;
+    height: 92px;
+    ta := Tap {
+        clicked => { Podcasts.open-found-episode(root.index); }
+        Rectangle {
+            x: -12px;
+            width: parent.width + 24px;
+            y: 4px;
+            height: parent.height - 8px;
+            border-radius: 10px;
+            background: ta.down ? Shore.wash-2 : ta.hovered ? Shore.wash : transparent;
+            animate background { duration: Theme.quick; }
+            FocusRing { shown: ta.has-focus; radius: 10px; }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Art { width: 56px; height: 56px; picture: root.e.picture; name: root.e.show; opacity: root.e.busy ? 0.5 : 1; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text { text: root.e.title; color: Shore.ink; font-family: Theme.serif; font-size: 15px; overflow: elide; }
+                Text { text: root.e.busy ? "Reading the show's feed" : root.e.show; color: Shore.ink-2; font-size: Theme.t-small; overflow: elide; }
+                Text { text: root.e.about; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; }
+            }
+            Text { text: root.e.note; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Shore.line; }
+}
+
+// The directory's subjects, as words that wrap.
+component Subjects inherits Rectangle {
+    in property <length> measure;
+    property <int> columns: max(2, floor(root.measure / 164px));
+    height: ceil(Podcasts.genres.length / root.columns) * 32px + 14px;
+    for g[i] in Podcasts.genres: Word {
+        x: mod(i, root.columns) * (root.measure / root.columns);
+        y: floor(i / root.columns) * 32px;
+        plain: true;
+        size: 13px;
+        text: g.label;
+        on: Podcasts.genre == g.key;
+        clicked => { Podcasts.pick-genre(g.key); }
+    }
+}
+
+component Find inherits VerticalLayout {
+    in property <length> measure;
+    property <bool> searching: !Podcasts.find-text.is-empty;
+    property <int> columns: root.measure > 860px ? 2 : 1;
+    property <length> cell: (root.measure - (root.columns - 1) * 56px) / root.columns;
+    Field {
+        big: true;
+        text: Podcasts.find-text;
+        placeholder: "A show, a subject, a person, or a feed's address";
+        focus-tick: Podcasts.focus-find;
+        edited(t) => { Podcasts.find(t, false); }
+        accepted(t) => { Podcasts.find(t, true); }
+    }
+    Rectangle { height: 14px; }
+    // an address: read it when you say so
+    if !Podcasts.address.is-empty: VerticalLayout {
+        spacing: 8px;
+        padding-top: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Quiet { text: Podcasts.address-busy ? "Reading the feed" : "Open this feed"; icon: Icons.rss; active: !Podcasts.address-busy; clicked => { Podcasts.open-address(); } }
+            Text { text: Podcasts.address; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+        if !Podcasts.address-error.is-empty: Text { text: Podcasts.address-error; color: Theme.shu; wrap: word-wrap; }
+    }
+    if Podcasts.address.is-empty: VerticalLayout {
+        HorizontalLayout {
+            height: 48px;
+            spacing: 18px;
+            Text {
+                text: Podcasts.finding ? (root.searching ? "Looking" : "Asking what's listened to") : Podcasts.find-note;
+                color: Shore.ink-2;
+                font-family: Theme.display;
+                font-size: 18px;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.searching: Word { plain: true; size: 13px; text: "Shows"; on: Podcasts.find-what == "shows"; clicked => { Podcasts.pick-what("shows"); } }
+            if root.searching: Word { plain: true; size: 13px; text: "Episodes"; on: Podcasts.find-what == "episodes"; clicked => { Podcasts.pick-what("episodes"); } }
+            VerticalLayout {
+                alignment: center;
+                Select { options: Podcasts.countries; current: Podcasts.country; text: Podcasts.country-name; heading: "The directory of"; picked(k) => { Podcasts.pick-country(k); } }
+            }
+        }
+        if !root.searching: Subjects { measure: root.measure; }
+        if !Podcasts.find-error.is-empty: HorizontalLayout {
+            height: 70px;
+            spacing: 14px;
+            Text { text: Podcasts.find-error; color: Theme.shu; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Quiet { text: "Try again"; icon: Icons.refresh-cw; clicked => { Podcasts.find(Podcasts.find-text, true); } } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle {
+            height: ceil(Podcasts.found.length / root.columns) * 84px;
+            opacity: Podcasts.finding ? 0.4 : 1;
+            animate opacity { duration: Theme.calm; }
+            for f[i] in Podcasts.found: FoundLine {
+                // down the first column, then the second: a chart reads that way
+                property <int> rows: ceil(Podcasts.found.length / root.columns);
+                x: floor(i / self.rows) * (root.cell + 56px);
+                y: mod(i, self.rows) * 84px;
+                width: root.cell;
+                f: f;
+            }
+        }
+        for e[i] in Podcasts.found-episodes: FoundEpisodeLine { e: e; index: i; opacity: Podcasts.finding ? 0.4 : 1; }
+    }
+    Rectangle { height: 44px; }
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Shows from another podcast app:"; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        Quiet { text: "Bring an OPML file"; icon: Icons.folder-input; clicked => { Podcasts.import-opml(); } }
+        if Podcasts.shows.length > 0: Quiet { text: "Take yours in one"; icon: Icons.external-link; clicked => { Podcasts.export-opml(); } }
+        Text { text: Podcasts.opml-note; color: Shore.ink-2; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+}
+
+// ── a show ──────────────────────────────────────────────────────────────────
+
+component Way inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 16px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.title; color: Shore.ink; font-size: Theme.t-body; wrap: word-wrap; }
+        if !root.text.is-empty: Text { text: root.text; color: Shore.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+    }
+    @children
+}
+
+component HowItPlays inherits VerticalLayout {
+    HorizontalLayout {
+        height: 40px;
+        Text { text: "How it plays"; font-family: Theme.display; font-size: 18px; color: Shore.ink; vertical-alignment: center; horizontal-stretch: 1; }
+        if Podcasts.show-own: Quiet { text: "As usual"; clicked => { Podcasts.as-usual(); } }
+    }
+    Way {
+        title: "Speed";
+        Stepper { label: "speed"; text: Podcasts.show-speed-text; down => { Podcasts.set-show-speed(Podcasts.show-speed - 0.1); } up => { Podcasts.set-show-speed(Podcasts.show-speed + 0.1); } }
+    }
+    Way {
+        title: "Skip silences";
+        text: "Long pauses go by quickly";
+        VerticalLayout { alignment: center; Switch { on: Podcasts.show-trim; toggled(v) => { Podcasts.set-show-trim(v); } } }
+    }
+    Way {
+        title: "Even out voices";
+        text: "Quiet ones come up to loud ones";
+        VerticalLayout { alignment: center; Switch { on: Podcasts.show-even; toggled(v) => { Podcasts.set-show-even(v); } } }
+    }
+    Way {
+        title: "Skip at the start";
+        Stepper { label: "seconds at the start"; text: Podcasts.skip-start == 0 ? "None" : "\{Podcasts.skip-start} s"; down => { Podcasts.set-skip-start(Podcasts.skip-start - 5); } up => { Podcasts.set-skip-start(Podcasts.skip-start + 5); } }
+    }
+    Way {
+        title: "Skip at the end";
+        Stepper { label: "seconds at the end"; text: Podcasts.skip-end == 0 ? "None" : "\{Podcasts.skip-end} s"; down => { Podcasts.set-skip-end(Podcasts.skip-end - 5); } up => { Podcasts.set-skip-end(Podcasts.skip-end + 5); } }
+    }
+    if Podcasts.show-followed: Way {
+        title: "Keep on this computer";
+        VerticalLayout {
+            alignment: center;
+            Select {
+                options: [
+                    { key: "0", label: "None" }, { key: "1", label: "The newest" }, { key: "3", label: "The newest 3" },
+                    { key: "5", label: "The newest 5" }, { key: "10", label: "The newest 10" },
+                ];
+                current: Podcasts.keep-newest;
+                text: Podcasts.keep-newest-text;
+                heading: "Episodes you haven't heard";
+                picked(k) => { Podcasts.set-keep-newest(k); }
+            }
+        }
+    }
+}
+
+component ShowPage inherits VerticalLayout {
+    in property <length> measure;
+    property <bool> wide: root.measure > 900px;
+    property <bool> all-about;
+    HorizontalLayout {
+        padding-top: 10px;
+        spacing: 34px;
+        VerticalLayout {
+            alignment: start;
+            Art { width: root.wide ? 208px : 148px; height: self.width; radius: 10px; picture: Podcasts.show.picture; name: Podcasts.show.title; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 6px;
+            Text {
+                text: Podcasts.show.title;
+                font-family: Theme.serif;
+                font-size: Podcasts.show.title.character-count > 40 ? 27px : 34px;
+                color: Shore.ink;
+                wrap: word-wrap;
+            }
+            Text { text: Podcasts.show.author; color: Shore.ink-2; font-size: Theme.t-lead; overflow: elide; }
+            Text { text: Podcasts.show-line; color: Shore.ink-3; font-size: Theme.t-small; overflow: elide; }
+            HorizontalLayout {
+                padding-top: 16px;
+                spacing: 12px;
+                alignment: start;
+                Lantern { lit: true; icon: Icons.play-fill; label: Podcasts.oldest-first ? "Play the next one" : "Play the newest"; clicked => { Podcasts.play-newest(); } }
+                Lantern { icon: Podcasts.show-followed ? Icons.check : Icons.plus; on: Podcasts.show-followed; label: Podcasts.show-followed ? "Stop following" : "Follow"; clicked => { Podcasts.follow(); } }
+                Text { text: Podcasts.show-followed ? "You follow it" : "Follow it to have its new episodes on the first page"; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+            }
+            if !Podcasts.show-error.is-empty: Text { text: Podcasts.show-error; color: Theme.shu; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+    }
+    Rectangle { height: 34px; }
+    HorizontalLayout {
+        spacing: 56px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            // what it's about: its beginning, and the rest when asked
+            Rectangle {
+                property <bool> long: about.preferred-height > 120px;
+                height: about.preferred-height == 0px ? 0px : (self.long && !root.all-about ? 96px : about.preferred-height) + (self.long ? 34px : 14px);
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.long && !root.all-about ? 96px : about.preferred-height;
+                    clip: true;
+                    about := Notes { x: 0; y: 0; width: min(parent.width, 700px); height: self.preferred-height; blocks: Podcasts.show-about; small: true; }
+                }
+                if self.long: Quiet { x: -10px; y: parent.height - 30px; text: root.all-about ? "Less" : "All of it"; clicked => { root.all-about = !root.all-about; } }
+            }
+            if !root.wide: HowItPlays { }
+            HorizontalLayout {
+                height: 54px;
+                spacing: 18px;
+                Text {
+                    min-width: 60px;
+                    overflow: elide;
+                    text: Podcasts.episodes-total == 1 ? "One episode" : "\{Podcasts.episodes-total} episodes";
+                    font-family: Theme.display;
+                    font-size: 20px;
+                    color: Shore.ink;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 18px;
+                        Word { plain: true; size: 12.5px; text: "not heard"; on: Podcasts.only-unheard; clicked => { Podcasts.set-only-unheard(!Podcasts.only-unheard); } }
+                        Word { plain: true; size: 12.5px; text: "oldest first"; on: Podcasts.oldest-first; clicked => { Podcasts.set-oldest-first(!Podcasts.oldest-first); } }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Field { width: 190px; placeholder: "In this show"; text <=> Podcasts.episodes-find; focus-tick: Podcasts.focus-episodes; edited(t) => { Podcasts.find-episodes(t); } }
+                }
+            }
+            if Podcasts.show-busy: HorizontalLayout { height: 80px; Breathing { label: "Opening the show"; tint: Shore.ink-3; } }
+            for e in Podcasts.episodes: EpisodeLine { e: e; with-show: false; }
+            if !Podcasts.show-busy && Podcasts.episodes.length == 0: Text {
+                height: 80px;
+                text: !Podcasts.episodes-find.is-empty ? "No episode has those words." : Podcasts.only-unheard ? "You've heard them all." : "This show has no episodes yet.";
+                color: Shore.ink-3;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                padding-top: 26px;
+                spacing: 4px;
+                alignment: start;
+                if Podcasts.episodes.length > 0: Quiet { text: "Mark them all as heard"; icon: Icons.check-check; clicked => { Podcasts.all-heard(); } }
+                if !Podcasts.show-site.is-empty: Quiet { text: "Its page on the web"; icon: Icons.external-link; clicked => { Podcasts.link(Podcasts.show-site); } }
+                Quiet { text: "Copy the feed's address"; icon: Icons.rss; clicked => { Podcasts.copy-feed(); } }
+            }
+        }
+        if root.wide: VerticalLayout {
+            width: 320px;
+            alignment: start;
+            HowItPlays { }
+        }
+    }
+}
+
+// ── the room ────────────────────────────────────────────────────────────────
+
+export component PodcastsRoom inherits Rectangle {
+    // the tide: as the page moves up, the water draws back to its foot
+    property <bool> first: Nav.page == "podcasts";
+    property <length> gutter: max(Measure.side, (self.width - 1240px) / 2);
+    property <length> hero: max(410px, self.height * 0.56);
+    property <length> low: self.height * 0.87;
+    property <length> scrolled: max(0px, -page.viewport-y);
+    property <length> horizon: root.first ? min(root.low, 84px + root.hero + 4px + root.scrolled * 0.6) : root.low;
+    // the moon, or the sun: across the right of the sky as the episode plays
+    property <float> share: !Podcasts.has-hero ? 0.5
+        : Podcasts.hero.here && Sound.duration > 0 ? Sound.position / Sound.duration
+        : Podcasts.hero.progress;
+    property <length> from: root.first && self.width > 860px ? self.width * 0.6 : self.width * 0.66;
+    property <length> to: self.width - 90px;
+    property <length> rise: (root.first ? root.horizon : self.height * 0.62) - 170px;
+    clip: true;
+    SeaView {
+        width: parent.width;
+        height: parent.height;
+        horizon: root.horizon;
+        moon-x: root.from + (root.to - root.from) * root.share;
+        moon-y: (root.first ? root.horizon - root.scrolled * 0.6 : parent.height * 0.62) - 44px - root.rise * sin(root.share * 180deg);
+        moon-r: root.first ? 30px : 24px;
+        glow: root.first ? 1 : 0.7;
+    }
+    // the water goes quiet under what's written on it
+    Rectangle {
+        y: root.horizon + 26px;
+        height: max(0px, parent.height - self.y);
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 0%, Theme.bg.with-alpha(0.22) 38%, Theme.bg.with-alpha(0.3) 100%);
+    }
+    page := Scroller {
+        width: parent.width;
+        height: parent.height;
+        viewport-y <=> Nav.scroll-y;
+        property <int> nudged: Nav.nudge-tick;
+        changed nudged => {
+            self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+        }
+        near-end => {
+            if (Nav.page == "podcast") {
+                Podcasts.more-episodes();
+            }
+        }
+        VerticalLayout {
+            padding-left: root.gutter;
+            padding-right: root.gutter;
+            padding-bottom: 120px;
+            Ways { }
+            if Nav.page == "podcasts": Listen { hero-height: root.hero; measure: root.width - root.gutter * 2; }
+            if Nav.page == "podcasts-shows": Shows { measure: root.width - root.gutter * 2; }
+            if Nav.page == "podcasts-moments": Moments { measure: root.width - root.gutter * 2; }
+            if Nav.page == "podcasts-kept": Kept { }
+            if Nav.page == "podcasts-find": Find { measure: root.width - root.gutter * 2; }
+            if Nav.page == "podcast": ShowPage { measure: root.width - root.gutter * 2; }
+        }
+    }
+}

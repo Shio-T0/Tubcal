@@ -1,41 +1,57 @@
 #!/usr/bin/env bash
 #
-# Put Tubcal's desktop app in this computer's app menu, for you only.
+# Build Tubcal from this checkout and put it in this computer's app menu, for you
+# only, with the modules you name.
 #
-#   desktop/linux/install.sh              build it (release) and install it
-#   desktop/linux/install.sh --no-build   install the release build already made
-#   desktop/linux/install.sh --uninstall  take it out of the app menu again
+#   desktop/linux/install.sh                          asks which modules
+#   desktop/linux/install.sh --modules videos,news    builds and installs those
+#   desktop/linux/install.sh --modules all            every one
+#   desktop/linux/install.sh --no-build               installs what's built already
+#   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
-# It installs three files:
-#   ~/.local/bin/tubcal-desktop                                 the app
-#   ~/.local/share/applications/tubcal-desktop.desktop          the menu entry
+# Modules: videos, anime, films, p2p (film streams from other people's computers,
+# with films), read, podcasts, news, mail. Only the ones you name are compiled and
+# installed. Run it again with another list to add some or take some off; without
+# --modules it keeps the ones you have.
+#
+# It installs:
+#   ~/.local/lib/tubcal-desktop/                                 Tubcal and its modules
+#   ~/.local/bin/tubcal-desktop                                  a link to it
+#   ~/.local/share/applications/tubcal-desktop.desktop           the menu entry
 #   ~/.local/share/icons/hicolor/256x256/apps/tubcal-desktop.png
 #
-# YouTube playback uses yt-dlp and Node from PATH.
-# Building needs Rust (cargo) and mpv's library (Arch: mpv; Debian/Ubuntu:
-# libmpv-dev; Fedora: mpv-libs-devel).
+# Videos, Anime, Films and Podcasts play through your own libmpv, and YouTube needs
+# yt-dlp and Node from PATH. Building needs Rust (cargo).
+#
+# The released AppImage needs none of this. It takes a list too:
+#   ./Tubcal-Linux.AppImage --modules videos,news
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 NAME=tubcal-desktop
 BIN_DIR="$HOME/.local/bin"
+LIB_DIR="$HOME/.local/lib/$NAME"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
 ICON_DIR="$ICONS/256x256/apps"
-
-BUILD=1 UNINSTALL=0
-for arg in "$@"; do
-  case $arg in
-    --no-build) BUILD=0 ;;
-    --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "install.sh: unknown option $arg" >&2; exit 2 ;;
-  esac
-done
+MODULES=(videos anime films p2p read podcasts news mail)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
+
+BUILD=1 UNINSTALL=0 LIST=
+while (($#)); do
+  case $1 in
+    --modules) (($# > 1)) || die "--modules needs a list, such as videos,news"; LIST=$2; shift ;;
+    --modules=*) LIST=${1#*=} ;;
+    --no-build) BUILD=0 ;;
+    --uninstall) UNINSTALL=1 ;;
+    -h|--help) sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 refresh_menus() {
   has update-desktop-database && update-desktop-database -q "$APPS_DIR" 2>/dev/null || true
@@ -47,14 +63,61 @@ refresh_menus() {
 
 if ((UNINSTALL)); then
   rm -f "$BIN_DIR/$NAME" "$APPS_DIR/$NAME.desktop" "$ICON_DIR/$NAME.png"
+  rm -rf "$LIB_DIR"
   refresh_menus
-  echo "Tubcal's desktop app is out of the app menu. Its settings stay in ${XDG_STATE_HOME:-$HOME/.local/state}/tubcal."
+  echo "Tubcal is off this computer. Your data and settings stay in ${XDG_STATE_HOME:-$HOME/.local/state}/tubcal."
   exit 0
 fi
 
-# The menu entry runs the app by its path. Desktop entries have quoting rules of
-# their own, and xdg-open on a bare window manager takes quotes literally, so the
-# path is written unquoted when it can be.
+# ── which modules ──
+installed() {
+  local m have=()
+  for m in "${MODULES[@]}"; do [[ -f $LIB_DIR/libtubcal_$m.so ]] && have+=("$m"); done
+  (IFS=,; echo "${have[*]}")
+}
+[[ -n $LIST ]] || LIST=$(installed)
+if [[ -z $LIST ]]; then
+  # </dev/tty: the answer is the person's, even when the script came through a pipe
+  { [[ -t 1 ]] && : </dev/tty; } 2>/dev/null || die "name the modules: --modules videos,news (there are: ${MODULES[*]}; or all)"
+  echo "Tubcal's modules: ${MODULES[*]}"
+  read -r -p "Which ones? (names with commas between, or all) " LIST </dev/tty
+fi
+[[ $LIST = all ]] && LIST=$(IFS=,; echo "${MODULES[*]}")
+wanted=()
+IFS=', ' read -r -a asked <<<"$LIST"
+for m in "${asked[@]}"; do
+  [[ " ${MODULES[*]} " == *" $m "* ]] || die "there's no module called $m (there are: ${MODULES[*]})"
+  [[ $m = p2p && " ${asked[*]} " != *" films "* ]] && wanted+=(films)
+  [[ " ${wanted[*]-} " == *" $m "* ]] || wanted+=("$m")
+done
+((${#wanted[@]})) || die "no modules named"
+
+# what they share, as desktop/core/src/catalogue.rs has it
+libraries=("${wanted[@]}")
+for m in "${wanted[@]}"; do case $m in videos|anime|films) libraries+=(player); break ;; esac; done
+for m in "${wanted[@]}"; do case $m in anime|read) libraries+=(anilist); break ;; esac; done
+
+# ── the build ──
+# Built apart from `cargo build`: the core comes out a little different for each
+# set of modules, and a module fits only the core it was built with.
+TARGET=${CARGO_TARGET_DIR:-$ROOT/desktop/target}/install
+if ((BUILD)); then
+  has cargo || die "cargo isn't installed. Install Rust (https://rustup.rs or your distro's rust package), then run this again."
+  packages=(-p tubcal-desktop -p tubcal-core)
+  for m in "${libraries[@]}"; do packages+=(-p "tubcal_$m"); done
+  echo "Building Tubcal with ${wanted[*]} (the first build takes a few minutes)…"
+  rm -f "$TARGET"/release/libtubcal_*.so
+  (cd "$ROOT/desktop" && CARGO_TARGET_DIR=$TARGET cargo build --release --locked "${packages[@]}")
+fi
+BUILT=$TARGET/release
+[[ -x $BUILT/$NAME ]] || die "there's no build at $BUILT. Run this without --no-build."
+for m in core "${libraries[@]}"; do
+  [[ -f $BUILT/libtubcal_$m.so ]] || die "$m isn't built. Run this without --no-build."
+done
+
+# ── the menu entry's command ──
+# Desktop entries have quoting rules of their own, and xdg-open on a bare window
+# manager takes quotes literally, so the path is written unquoted when it can be.
 BIN="$BIN_DIR/$NAME"
 case $BIN in
   *\\* | *$'\n'*) die "can't write a menu entry for a path with a backslash or a line break in it: $BIN" ;;
@@ -68,21 +131,34 @@ else
   EXEC="\"$q\""
 fi
 
-if ((BUILD)); then
-  has cargo || die "cargo isn't installed. Install Rust (https://rustup.rs or your distro's rust package), then run this again."
-  echo "Building the desktop app (release; the first build takes a few minutes)…"
-  cargo build --release --locked --manifest-path "$ROOT/desktop/Cargo.toml"
+# ── putting it in place ──
+mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_DIR" "${LIB_DIR%/*}"
+NEW=$(mktemp -d "$LIB_DIR.new.XXXXXX")
+trap 'rm -rf "$NEW"' EXIT
+chmod 755 "$NEW"
+install -m 755 "$BUILT/$NAME" "$NEW/"
+install -m 755 "$(cd "$ROOT/desktop" && rustc --print target-libdir)"/libstd-*.so "$NEW/"
+for m in core "${libraries[@]}"; do
+  install -m 755 "$BUILT/libtubcal_$m.so" "$NEW/"
+done
+if has strip; then
+  # .rustc is what the compiler reads to build against a library
+  strip --strip-all --remove-section=.rustc "$NEW/$NAME" "$NEW"/libtubcal_*.so
 fi
+install -m 644 "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$NEW/"
+# the old folder is moved away whole, so a Tubcal that's running keeps its files
+if [[ -e $LIB_DIR ]]; then
+  mv "$LIB_DIR" "$NEW.old"
+  mv "$NEW" "$LIB_DIR"
+  rm -rf "$NEW.old"
+else
+  mv "$NEW" "$LIB_DIR"
+fi
+trap - EXIT
+ln -sfn "$LIB_DIR/$NAME" "$BIN.new"
+mv -fT "$BIN.new" "$BIN"
 
-TARGET=${CARGO_TARGET_DIR:-$ROOT/desktop/target}
-BUILT="$TARGET/release/$NAME"
-[[ -x $BUILT ]] || die "there's no release build at $BUILT. Run this without --no-build."
-
-mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_DIR"
-# a new file moved over the old one, so a copy that's running keeps going
-install -m 755 "$BUILT" "$BIN.new"
-mv -f "$BIN.new" "$BIN"
-install -m 644 "$ROOT/desktop/ui/app-icon.png" "$ICON_DIR/$NAME.png"
+install -m 644 "$ROOT/desktop/core/ui/app-icon.png" "$ICON_DIR/$NAME.png"
 entry=$(<"$ROOT/desktop/linux/$NAME.desktop")
 entry=${entry//@BIN@/"$BIN"}
 entry=${entry//@EXEC@/"$EXEC"}
@@ -91,4 +167,4 @@ mv -f "$APPS_DIR/$NAME.desktop.new" "$APPS_DIR/$NAME.desktop"
 refresh_menus
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/desktop/Cargo.toml" | head -1)
-echo "Tubcal $version is in your app menu (it runs $BIN)."
+echo "Tubcal $version is in your app menu, with ${wanted[*]}."

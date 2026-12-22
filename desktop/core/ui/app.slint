@@ -1,0 +1,301 @@
+// Tubcal: the window. A quiet column of places on the left, the page on the
+// right, the player along the bottom (or over everything, when it's expanded).
+// Rooms come from the modules on this computer: each hands `Shell` its page, its
+// corner of the sidebar and what it lays over the window.
+
+import { Theme, ThemeChoice } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Nav, AppState, Act, Shell, Modules } from "data.slint";
+import { Tap, Icon, IconButton, Toast, Breathing, Button, ButtonKind, FocusRing, Kicker, Pill, Grain, Keycap } from "widgets.slint";
+import { SettingsRoom } from "settings/page.slint";
+import { SavedRoom } from "saved.slint";
+import { Chooser } from "chooser.slint";
+
+// The library the modules build on: `import { … } from "@TcCore";`.
+export { ThemeChoice, Theme } from "theme.slint";
+export { Icons } from "icons.slint";
+export { Tap, FocusRing, Icon, Grain, Kicker, Pill, Dot, ButtonKind, Button, IconButton,
+    CircleButton, Card, Rule, Avatar, Progress, Breathing, Loading, Ghost, GhostTiles, Trouble,
+    Empty, MoreLink, SectionHead, Figure, Figures, WeekChart, Dots, Keycap, Chip, Tabs, Segmented,
+    SearchBox, Scroller, ChoiceList, Toast, BackLink, Switch, Slider, Select } from "widgets.slint";
+export { Measure, Page, WidePage, Band, BandShadow } from "room.slint";
+export { Video, Channel, Chapter, Comment, Stat, WeekDay, Choice, Util, Nav, Act, Room, Section,
+    Letter, Shell, ModuleLine, Modules, AppState, Player, Episode, Watching, Prefs, SavedLine,
+    SavedFact, SavedEntry, Saved, NewsBlock } from "data.slint";
+export { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from
+    "settings/parts.slint";
+
+// The mark: an ensō, one brushed circle left a little open.
+component Mark inherits Path {
+    width: 26px;
+    height: 26px;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
+    stroke: Theme.shu;
+    stroke-width: 3.2px;
+    fill: transparent;
+}
+
+// A room in the sidebar.
+component Place inherits Tap {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> on;
+    in property <string> note;
+    height: 40px;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
+        border-width: root.on ? 1px : 0px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 18px; tint: root.on ? Theme.ink : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.ink : Theme.ink-2;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.note != "": VerticalLayout {
+            alignment: center;
+            Pill { text: root.note; tint: Theme.shu; fill: Theme.shu-soft; }
+        }
+    }
+}
+
+// The heading of a list in the sidebar.
+export component SideHead inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> count;
+    padding-left: 12px;
+    padding-right: 6px;
+    height: 28px;
+    spacing: 8px;
+    Kicker { text: root.text; }
+    if !root.count.is-empty: Text {
+        text: root.count;
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}
+
+component Sidebar inherits Rectangle {
+    background: Theme.bg-side;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.rule;
+    }
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 20px;
+        spacing: 2px;
+        // the name, and when it is
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-bottom: 22px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Mark { }
+            }
+            VerticalLayout {
+                spacing: 1px;
+                Text {
+                    text: "Tubcal";
+                    font-family: Theme.display;
+                    font-size: 22px;
+                    color: Theme.ink;
+                    letter-spacing: 0.4px;
+                }
+                Kicker {
+                    text: (AppState.part-of-day + " · " + AppState.weekday).to-uppercase();
+                    font-size: 9.5px;
+                    color: Theme.ink-4;
+                }
+            }
+        }
+        SideHead { text: "LIBRARY"; }
+        for r in Shell.rooms: Place {
+            text: r.name;
+            icon: r.icon;
+            on: Nav.section == r.id;
+            note: r.note;
+            clicked => { Nav.go(r.route); }
+        }
+        Place {
+            text: "Saved";
+            icon: Icons.bookmark;
+            on: Nav.section == "saved";
+            clicked => { Nav.go("saved"); }
+        }
+        // the room's own list
+        Rectangle {
+            vertical-stretch: 1;
+            if Shell.side-shown: ComponentContainer {
+                width: parent.width;
+                height: parent.height;
+                component-factory: Shell.side;
+            }
+        }
+        Rectangle { height: 1px; background: Theme.rule; }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 4px;
+            Place {
+                text: "Settings";
+                icon: Icons.settings;
+                on: Nav.section == "settings";
+                clicked => { Nav.go("settings"); }
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Theme.choice == ThemeChoice.auto ? Icons.clock : Theme.dark ? Icons.moon : Icons.sun;
+                    label: Theme.choice == ThemeChoice.auto ? "Light by day, dark in the evening" : Theme.dark ? "Evening" : "Daylight";
+                    clicked => { AppState.theme-cycle(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-top: 6px;
+            spacing: 6px;
+            Keycap { text: "/"; }
+            Text { text: "search"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { width: 6px; }
+            Keycap { text: "t"; }
+            Text { text: "light and dark"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+// Before the database opens.
+component Waiting inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        alignment: center;
+        spacing: 22px;
+        HorizontalLayout {
+            alignment: center;
+            Mark { width: 56px; height: 56px; opacity: 0.4 + 0.6 * abs(sin(animation-tick() * 180deg / 3s)); }
+        }
+        Text {
+            text: "Tubcal";
+            font-family: Theme.display;
+            font-size: Theme.t-h1;
+            color: Theme.ink;
+            horizontal-alignment: center;
+        }
+        if AppState.start-error == "": Breathing { label: AppState.starting-note; }
+        if AppState.start-error != "": VerticalLayout {
+            spacing: 16px;
+            Text {
+                text: AppState.start-error;
+                color: Theme.ink-2;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "Try again";
+                    kind: ButtonKind.soft;
+                    clicked => { AppState.retry-start(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Tubcal";
+    icon: @image-url("app-icon.png");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+
+    // keys nothing else took, for the host: the text, then Ctrl, Shift, Alt
+    callback key(string, bool, bool, bool) -> bool;
+    public function take-keys() { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt)) {
+                return accept;
+            }
+            reject
+        }
+        if !AppState.ready: Waiting { }
+        if AppState.ready && Modules.choosing: Chooser { }
+        if AppState.ready && !Modules.choosing: Rectangle {
+            Sidebar {
+                x: 0;
+                y: 0;
+                width: AppState.side;
+                height: parent.height - AppState.strip;
+            }
+            Rectangle {
+                x: AppState.side;
+                y: 0;
+                width: parent.width - AppState.side;
+                height: parent.height - AppState.strip;
+                // the paper's grain, on the bare page only: cards and pictures sit on it
+                Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+                if Nav.section == "settings": SettingsRoom { }
+                if Nav.section == "saved": SavedRoom { }
+                if Nav.section != "settings" && Nav.section != "saved": ComponentContainer {
+                    width: parent.width;
+                    height: parent.height;
+                    component-factory: Shell.page;
+                }
+            }
+            // what plays, along the bottom: a module shows its own when it's its turn
+            for f in Shell.strips: Rectangle {
+                x: 0;
+                y: parent.height - self.height;
+                width: parent.width;
+                height: AppState.strip;
+                ComponentContainer { width: parent.width; height: parent.height; component-factory: f; }
+            }
+            // over everything: a sheet, a chapter, the player's stage. Each decides
+            // when there's something to see; until then it takes no clicks.
+            for f in Shell.overs: Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                ComponentContainer { width: parent.width; height: parent.height; component-factory: f; }
+            }
+        }
+        if AppState.toast-shown: Toast {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - (AppState.strip > 0px ? 96px : 28px);
+            text: AppState.toast;
+            action: AppState.toast-action;
+            bad: AppState.toast-bad;
+            act => { AppState.toast-act(); }
+        }
+    }
+}

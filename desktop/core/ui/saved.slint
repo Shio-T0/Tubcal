@@ -1,0 +1,1259 @@
+// Saved: everything you kept, on one quiet table. Down the left, an index in
+// the order you kept things, under the stretch of time you kept them in, with
+// a lamp that glides to the one you're on. On the right, that one, large: its
+// picture, a label of what's known about it, your note on a ruled slip, and
+// what you can do with it. At the foot, the next one by name, so going through
+// them is a walk from one to the next.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Saved, SavedLine, SavedEntry, SavedFact, Choice } from "data.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Keycap, Avatar, Progress, SearchBox, Grain, Rule, Breathing, Trouble, Empty, FocusRing } from "widgets.slint";
+
+// ── small pieces ────────────────────────────────────────────────────────────
+
+// The ensō, one brushed circle left a little open: drawn when all is done.
+component Enso inherits Path {
+    viewbox-width: 100;
+    viewbox-height: 100;
+    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
+    stroke: Theme.moss;
+    stroke-width: 2.6px;
+    fill: transparent;
+}
+
+// A kept thing's picture in the index, in a box of one width so the titles
+// line up whatever its shape.
+component Thumb inherits Rectangle {
+    in property <SavedLine> l;
+    property <length> w: root.l.shape == "wide" ? 56px : root.l.shape == "poster" ? 27px : 36px;
+    property <length> h: root.l.shape == "wide" ? 32px : root.l.shape == "poster" ? 40px : 36px;
+    width: 56px;
+    height: 40px;
+    Rectangle {
+        x: (parent.width - root.w) / 2;
+        y: (parent.height - root.h) / 2;
+        width: root.w;
+        height: root.h;
+        border-radius: root.l.shape == "round" ? root.h / 2 : root.l.shape == "letter" ? 8px : 5px;
+        clip: true;
+        background: Theme.sunken;
+        if root.l.shape == "letter": Text {
+            text: root.l.letter;
+            font-family: Theme.display;
+            font-size: 17px;
+            color: Theme.ink-3;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.l.shape != "letter": Image {
+            source: root.l.thumb;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            opacity: root.l.done ? 0.55 : 1;
+        }
+        if root.l.progress > 0: Progress {
+            y: parent.height - self.height;
+            height: 2px;
+            value: root.l.progress;
+        }
+    }
+}
+
+// A heading over a stretch of time: "THIS WEEK ———— 4".
+component Stretch inherits Rectangle {
+    in property <SavedLine> l;
+    height: 44px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 14px;
+        spacing: 10px;
+        Kicker { text: root.l.label.to-uppercase(); }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Rectangle { height: 1px; background: Theme.rule; }
+        }
+        Text {
+            text: root.l.count;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One kept thing in the index.
+component Line inherits Tap {
+    in property <SavedLine> l;
+    in property <bool> on;
+    height: 60px;
+    accessible-role: list-item;
+    accessible-label: root.l.title;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: !root.on && root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Thumb { l: root.l; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.l.title;
+                color: root.on ? Theme.ink : root.l.done ? Theme.ink-3 : Theme.ink-2;
+                font-size: Theme.t-body;
+                font-weight: root.on ? 500 : 400;
+                overflow: elide;
+                animate color { duration: Theme.calm; }
+            }
+            Text {
+                text: root.l.sub;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        if root.l.noted: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.message-square; size: 13px; tint: Theme.ink-4; }
+        }
+        if root.l.done: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 15px; tint: Theme.moss; }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+}
+
+// To do, Done, All: a plate that slides to the one you chose.
+component States inherits Rectangle {
+    property <int> at: Saved.state == "todo" ? 0 : Saved.state == "done" ? 1 : 2;
+    property <length> cell: (self.width - 6px) / 3;
+    height: 34px;
+    border-radius: 17px;
+    background: Theme.sunken;
+    Rectangle {
+        x: 3px + root.at * root.cell;
+        y: 3px;
+        width: root.cell;
+        height: parent.height - 6px;
+        border-radius: self.height / 2;
+        background: Theme.panel-2;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 1px;
+        animate x { duration: Theme.calm; easing: ease-in-out; }
+    }
+    for o[i] in Saved.states: st := Tap {
+        x: 3px + i * root.cell;
+        y: 3px;
+        width: root.cell;
+        height: parent.height - 6px;
+        accessible-role: radio-button;
+        accessible-checked: o.key == Saved.state;
+        accessible-label: o.label;
+        clicked => { Saved.set-state(o.key); }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Text {
+                text: o.label;
+                color: o.key == Saved.state ? Theme.ink : st.hovered ? Theme.ink-2 : Theme.ink-3;
+                font-size: Theme.t-small;
+                font-weight: o.key == Saved.state ? 600 : 400;
+                vertical-alignment: center;
+                animate color { duration: Theme.quick; }
+            }
+            Text {
+                text: o.note;
+                color: o.key == "done" && o.key == Saved.state ? Theme.moss : Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+        }
+        FocusRing { shown: parent.has-focus; radius: parent.height / 2; }
+    }
+}
+
+// Everything, Videos, Anime, Elsewhere: words with a line drawn under the one
+// you chose.
+component Families inherits HorizontalLayout {
+    // in a narrow index the counts go, so the four words still fit
+    in property <bool> bare;
+    spacing: root.bare ? 13px : 18px;
+    alignment: start;
+    for f in Saved.families: ft := Tap {
+        property <bool> on: f.key == Saved.family;
+        width: fl.preferred-width;
+        height: 28px;
+        accessible-role: tab;
+        accessible-label: f.label;
+        clicked => { Saved.set-family(f.key); }
+        fl := HorizontalLayout {
+            spacing: 5px;
+            Text {
+                text: f.label;
+                color: ft.on ? Theme.ink : ft.hovered ? Theme.ink-2 : Theme.ink-3;
+                font-size: Theme.t-small;
+                font-weight: ft.on ? 600 : 400;
+                vertical-alignment: center;
+                animate color { duration: Theme.quick; }
+            }
+            if !root.bare: Text {
+                text: f.note;
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            x: ft.on ? 0px : parent.width / 2;
+            y: parent.height - 2px;
+            width: ft.on ? parent.width : 0px;
+            height: 1.5px;
+            background: Theme.ink;
+            animate x, width { duration: Theme.calm; easing: ease-out; }
+        }
+        FocusRing { shown: ft.has-focus; radius: 4px; }
+    }
+}
+
+// Newest first, or oldest.
+component Order inherits Tap {
+    // just the arrow, where there's no room for the words
+    in property <bool> bare;
+    width: root.bare ? 28px : ol.preferred-width;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: Saved.oldest ? "The oldest first" : "The newest first";
+    clicked => { Saved.toggle-order(); }
+    ol := HorizontalLayout {
+        spacing: 6px;
+        alignment: root.bare ? center : start;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Saved.oldest ? Icons.chevron-up : Icons.chevron-down;
+                size: 14px;
+                tint: root.hovered ? Theme.ink : Theme.ink-3;
+            }
+        }
+        if !root.bare: Text {
+            text: Saved.oldest ? "Oldest first" : "Newest first";
+            color: root.hovered ? Theme.ink : Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+// ── the index ───────────────────────────────────────────────────────────────
+
+component List inherits Rectangle {
+    property <length> pad: 12px;
+    property <length> top: 2px;
+    property <length> row-h: 60px;
+    clip: true;
+
+    // keep the one you're on in sight: from the keys, in the middle band, so
+    // the list moves gently under a lamp that stays about where it is; from a
+    // click, only if it's out of sight
+    function follow(soft: bool) {
+        if (!Saved.has-chosen) {
+            return;
+        }
+        if (Saved.by-key ? (root.top + Saved.at-y < -fl.content-y + fl.height * 0.18 || root.top + Saved.at-y + root.row-h > -fl.content-y + fl.height * 0.8)
+                         : (root.top + Saved.at-y < -fl.content-y || root.top + Saved.at-y + root.row-h > -fl.content-y + fl.height)) {
+            fl.scroll-to({ x: 0px, y: max(0px, root.top + Saved.at-y - fl.height * 0.36) }, soft && !Theme.still ? ScrollBehavior.smooth : ScrollBehavior.instant);
+        }
+    }
+    property <length> lamp: Saved.at-y;
+    changed lamp => { root.follow(true); }
+    property <length> extent: Saved.list-height;
+    changed extent => {
+        // a shorter list: don't leave the view past its end
+        if (fl.content-y < min(0px, fl.height - fl.content-height)) {
+            fl.content-y = min(0px, fl.height - fl.content-height);
+        }
+        root.follow(true);
+    }
+    init => { root.follow(false); }
+
+    fl := Flickable {
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, root.top + Saved.list-height + 48px);
+        // the lamp
+        Rectangle {
+            x: root.pad;
+            y: root.top + Saved.at-y;
+            width: fl.width - 2 * root.pad;
+            height: root.row-h;
+            opacity: Saved.has-chosen ? 1 : 0;
+            border-radius: Theme.radius-l;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow.transparentize(40%);
+            drop-shadow-offset-y: 2px;
+            animate y { duration: Theme.slow; easing: ease-in-out; }
+            animate opacity { duration: Theme.calm; }
+            Rectangle {
+                x: 0px;
+                y: 17px;
+                width: 3px;
+                height: parent.height - 34px;
+                border-radius: 1.5px;
+                background: Theme.ink;
+            }
+        }
+        for l in Saved.lines: Rectangle {
+            x: root.pad;
+            y: root.top + l.y;
+            width: fl.width - 2 * root.pad;
+            height: l.head ? 44px : root.row-h;
+            if l.head: Stretch { l: l; }
+            if !l.head: Line {
+                l: l;
+                on: Saved.has-chosen && l.id == Saved.chosen.id;
+                clicked => { Saved.choose(l.id); }
+            }
+        }
+    }
+    // a slim bar while you're over it
+    property <bool> over: ta.has-hover;
+    ta := TouchArea {
+        // only to know the pointer is here: presses go through
+        enabled: false;
+    }
+    if fl.content-height > fl.height: Rectangle {
+        x: parent.width - 7px;
+        width: 4px;
+        property <float> share: fl.height / fl.content-height;
+        height: max(32px, fl.height * self.share);
+        y: (-fl.content-y / (fl.content-height - fl.height)) * (fl.height - self.height);
+        border-radius: 2px;
+        background: Theme.ink-3;
+        opacity: 0.22;
+    }
+    // the list fades out where it's cut off
+    Rectangle {
+        y: 0;
+        height: 14px;
+        opacity: fl.content-y < 0 ? 1 : 0;
+        background: @linear-gradient(180deg, Theme.bg 0%, Theme.bg.transparentize(100%) 100%);
+        animate opacity { duration: Theme.quick; }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 26px;
+        background: @linear-gradient(180deg, Theme.bg.transparentize(100%) 0%, Theme.bg 100%);
+    }
+}
+
+component Index inherits Rectangle {
+    property <int> asked: Saved.focus-search;
+    changed asked => { search.focus-it(); }
+    property <bool> narrow: root.width < 380px;
+    head := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: self.preferred-height;
+        padding-left: 26px;
+        padding-right: root.narrow ? 18px : 22px;
+        padding-top: 28px;
+        padding-bottom: 14px;
+        spacing: 14px;
+        // the name, and how far through them you are
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 1px;
+                horizontal-stretch: 1;
+                Kicker { text: "LIBRARY"; }
+                Text {
+                    text: "Saved";
+                    font-family: Theme.display;
+                    font-size: Theme.t-h1;
+                    color: Theme.ink;
+                }
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 4px;
+                IconButton {
+                    icon: Icons.refresh-cw;
+                    label: "Read Saved again";
+                    size: 32px;
+                    icon-size: 16px;
+                    tint: Theme.ink-3;
+                    clicked => { Saved.refresh(); }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: Saved.todo == 0 && Saved.total > 0 ? "Nothing left to do" : Saved.todo + " to do";
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: Saved.done + " of " + Saved.total + " done";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                }
+            }
+            // done, as a share of everything kept
+            Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.rule;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * (Saved.total > 0 ? Saved.done / Saved.total : 0);
+                    border-radius: 1.5px;
+                    background: Theme.moss;
+                    animate width { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            padding-top: 4px;
+            States { horizontal-stretch: 1; max-width: 270px; }
+            Rectangle { horizontal-stretch: 0; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Order { bare: root.narrow; }
+            }
+        }
+        if Saved.families.length > 0: Families { bare: root.narrow; }
+        search := SearchBox {
+            text <=> Saved.query;
+            placeholder: "Find in Saved";
+            hint-key: "/";
+            edited(t) => { Saved.search(t); }
+            accepted => { Saved.done-writing(); }
+            escaped => { Saved.done-writing(); }
+        }
+    }
+    Rectangle {
+        y: head.height;
+        height: 1px;
+        background: Theme.rule;
+    }
+    Rectangle {
+        y: head.height + 1px;
+        height: parent.height - head.height - 1px;
+        if !Saved.error.is-empty: VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: 22px;
+            Trouble {
+                message: Saved.error;
+                action: "Try again";
+                act => { Saved.refresh(); }
+            }
+        }
+        if Saved.error.is-empty && Saved.loading && Saved.lines.length == 0: Breathing {
+            y: 40px;
+            height: 20px;
+            label: "Opening Saved";
+        }
+        if Saved.error.is-empty: List { }
+    }
+}
+
+// ── the table ───────────────────────────────────────────────────────────────
+
+// A video's still, large: the time of a moment or the running time, how much
+// you've seen, and a press to play.
+component Still inherits Tap {
+    property <SavedEntry> e: Saved.chosen;
+    height: min(self.width * 9 / 16, 460px);
+    accessible-role: button;
+    accessible-label: root.e.open-label;
+    clicked => { Saved.open(); }
+    Rectangle {
+        border-radius: Theme.radius-xl;
+        clip: true;
+        background: Theme.sunken;
+        Image {
+            source: root.e.picture;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            opacity: self.source.width > 0 ? (root.e.done && !root.hovered ? 0.7 : 1) : 0;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.hovered ? 1.015 : 1;
+            animate opacity { duration: Theme.slow; }
+            animate transform-scale { duration: Theme.slow; easing: ease-out; }
+        }
+        Rectangle {
+            y: parent.height * 0.55;
+            height: parent.height * 0.45;
+            background: @linear-gradient(180deg, #00000000 0%, #00000059 100%);
+        }
+        if root.e.open-icon == "play": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.hovered ? 70px : 62px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.hovered ? #000000a0 : #00000070;
+            border-width: 1px;
+            border-color: #ffffff40;
+            animate width, background { duration: Theme.calm; easing: ease-out; }
+            Icon {
+                x: (parent.width - self.width) / 2 + 2px;
+                source: Icons.play-fill;
+                size: 24px;
+                tint: #fff;
+            }
+        }
+        if !root.e.at.is-empty: Rectangle {
+            x: 14px;
+            y: 14px;
+            width: atl.preferred-width + 20px;
+            height: 26px;
+            border-radius: 13px;
+            background: #000000b3;
+            atl := Text {
+                text: "FROM " + root.e.at;
+                color: #fff;
+                font-size: 10px;
+                font-weight: 600;
+                letter-spacing: 1.2px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if root.e.at.is-empty && !root.e.length.is-empty: Rectangle {
+            x: parent.width - self.width - 14px;
+            y: parent.height - self.height - 14px;
+            width: ll.preferred-width + 16px;
+            height: 24px;
+            border-radius: 5px;
+            background: #000000b3;
+            ll := Text {
+                text: root.e.length;
+                color: #fff;
+                font-size: Theme.t-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if root.e.progress > 0: Progress {
+            y: parent.height - self.height;
+            height: 4px;
+            value: root.e.progress;
+            tint: root.e.progress >= 0.95 ? #a7b391 : #ece7dd;
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+}
+
+// A cover, a portrait, a face, or a letter where there's no picture, set on
+// the table with a little shadow under it.
+component Figure inherits Tap {
+    in property <length> size;
+    property <SavedEntry> e: Saved.chosen;
+    property <length> radius: root.e.shape == "round" ? root.size / 2 : Theme.radius-l;
+    width: root.size;
+    height: root.e.shape == "poster" ? root.size * 1.46 : root.size;
+    accessible-role: button;
+    accessible-label: root.e.open-label;
+    clicked => { Saved.open(); }
+    Rectangle {
+        border-radius: root.radius;
+        background: Theme.sunken;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: root.e.shape == "letter" ? transparent : Theme.shadow;
+        drop-shadow-offset-y: 8px;
+    }
+    Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        background: root.e.shape == "letter" ? Theme.raised : Theme.sunken;
+        border-width: root.e.shape == "letter" ? 1px : 0px;
+        border-color: Theme.rule-strong;
+        if root.e.shape != "letter": Image {
+            source: root.e.picture;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            opacity: self.source.width > 0 ? 1 : 0;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.hovered ? 1.03 : 1;
+            animate opacity { duration: Theme.slow; }
+            animate transform-scale { duration: Theme.slow; easing: ease-out; }
+        }
+        // a card from a catalogue: the letter, a rule, where it lives
+        if root.e.shape == "letter": VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                text: root.e.letter;
+                font-family: Theme.display;
+                font-size: root.size * 0.42;
+                color: root.hovered ? Theme.ink : Theme.ink-2;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle { width: root.size * 0.3; height: 1px; background: Theme.rule-strong; }
+            }
+            Text {
+                text: root.e.site;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: root.radius; }
+}
+
+// Its name, its name in its own writing, and where it's from.
+component Titling inherits VerticalLayout {
+    property <SavedEntry> e: Saved.chosen;
+    // where it's narrow, when it was done goes on a line of its own
+    in property <bool> stacked;
+    spacing: 8px;
+    Text {
+        text: root.e.title;
+        font-family: Theme.serif;
+        font-size: Theme.t-h2;
+        color: Theme.ink;
+        wrap: word-wrap;
+    }
+    if !root.e.native.is-empty: Text {
+        text: root.e.native;
+        font-family: Theme.serif;
+        font-size: Theme.t-lead;
+        color: Theme.ink-3;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 9px;
+        padding-top: 2px;
+        if !root.e.channel-id.is-empty: VerticalLayout {
+            alignment: center;
+            Avatar { source: root.e.face; name: root.e.source; size: 22px; }
+        }
+        // both give way, eliding, where the table is narrow
+        if !root.e.source.is-empty: src := Tap {
+            min-width: min(st.preferred-width, 60px);
+            preferred-width: min(st.preferred-width, 340px);
+            max-width: min(st.preferred-width, 340px);
+            horizontal-stretch: 1;
+            height: 22px;
+            active: !root.e.channel-id.is-empty;
+            clicked => { Saved.open-channel(); }
+            st := Text {
+                width: parent.width;
+                text: root.e.source;
+                color: src.hovered && src.active ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if !root.e.done-when.is-empty && !root.stacked: HorizontalLayout {
+            spacing: 5px;
+            horizontal-stretch: 1;
+            if !root.e.source.is-empty: Text {
+                text: "·";
+                color: Theme.ink-4;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+            }
+            Text {
+                text: root.e.done-when;
+                color: Theme.moss;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                max-width: self.preferred-width;
+                horizontal-stretch: 1;
+            }
+        }
+        Rectangle { horizontal-stretch: 100; }
+    }
+    if !root.e.done-when.is-empty && root.stacked: HorizontalLayout {
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
+        }
+        Text {
+            text: root.e.done-when;
+            color: Theme.moss;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// What was said at a moment, set apart.
+component Quote inherits HorizontalLayout {
+    spacing: 16px;
+    Rectangle { width: 2px; background: Theme.rule-strong; }
+    Text {
+        text: "“" + Saved.chosen.quote + "”";
+        font-family: Theme.serif;
+        font-size: 17px;
+        color: Theme.ink-2;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+}
+
+// What's known about it, like the card beside a thing in a museum.
+component Label inherits Rectangle {
+    property <SavedEntry> e: Saved.chosen;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.rule;
+    lay := VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        Kicker { text: "ABOUT IT"; }
+        for f[i] in root.e.facts: Rectangle {
+            height: 32px;
+            if i > 0: Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.rule;
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                Text {
+                    width: 76px;
+                    text: f.label;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: f.value;
+                    color: Theme.ink;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+// Your note, on a slip ruled like a notepad. It keeps itself as you write.
+component Note inherits Rectangle {
+    property <int> asked: Saved.focus-note;
+    changed asked => {
+        input.focus();
+        // to the end of what's written, to go on from there
+        input.set-selection-offsets(2147483647, 2147483647);
+    }
+    property <length> line: probe.preferred-height;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.raised;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    animate background, border-color { duration: Theme.quick; }
+    probe := Text {
+        visible: false;
+        text: "Ag";
+        font-size: Theme.t-body;
+    }
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    lay := VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Kicker { text: "YOUR NOTE"; horizontal-stretch: 1; }
+            if Saved.note-state == "kept": VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.check; size: 12px; tint: Theme.moss; }
+            }
+            if Saved.note-state == "kept": Text {
+                text: "Kept";
+                color: Theme.moss;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            if Saved.note-state == "writing": Text {
+                text: "Writing";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            if Saved.note-state == "failed": Text {
+                text: "Not kept";
+                color: Theme.shu;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+            }
+            if input.has-focus: Keycap { text: "Esc"; }
+        }
+        Rectangle {
+            height: max(root.line * 4, input.preferred-height);
+            // the slip's rules, one under each line of writing
+            for i in 24: Rectangle {
+                y: (i + 1) * root.line - 1px;
+                height: 1px;
+                visible: (i + 1) * root.line <= parent.height;
+                background: Theme.rule-strong;
+                opacity: Theme.dark ? 0.9 : 0.6;
+            }
+            if Saved.note.is-empty && !input.has-focus: Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                text: "Why you kept it, or what to look for. Press n to write.";
+                color: Theme.ink-4;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+            }
+            input := TextInput {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text <=> Saved.note;
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                edited => { Saved.note-edited(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        self.clear-focus();
+                        Saved.done-writing();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+}
+
+// The one thing to do with it, and the smaller ones.
+component Actions inherits HorizontalLayout {
+    in property <bool> compact;
+    property <SavedEntry> e: Saved.chosen;
+    spacing: 10px;
+    Button {
+        text: root.e.open-label;
+        icon: root.e.open-icon == "play" ? Icons.play-fill : root.e.open-icon == "web" ? Icons.external-link : root.e.open-icon == "read" ? Icons.message-square : Icons.arrow-right;
+        kind: ButtonKind.primary;
+        clicked => { Saved.open(); }
+    }
+    Button {
+        text: root.compact ? "" : root.e.done ? "Done" : "Mark done";
+        icon: Icons.check;
+        kind: ButtonKind.soft;
+        on: root.e.done;
+        accessible-label: root.e.done ? "Not done after all" : "Mark done";
+        clicked => { Saved.toggle-done(); }
+    }
+    if root.e.can-queue: Button {
+        text: root.compact ? "" : "Play next";
+        icon: Icons.list-plus;
+        accessible-label: "Play next";
+        clicked => { Saved.queue(); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if !root.e.web-label.is-empty: Button {
+        text: root.compact ? "" : root.e.web-label;
+        icon: Icons.external-link;
+        accessible-label: root.e.web-label;
+        clicked => { Saved.open-web(); }
+    }
+    if root.e.has-link: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.link;
+            label: "Copy the link";
+            clicked => { Saved.copy-link(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.trash-2;
+            label: "Take it off Saved";
+            clicked => { Saved.remove(); }
+        }
+    }
+}
+
+// A key and what it does, small.
+component Hint inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> text;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        Keycap { text: root.key; }
+    }
+    Text {
+        text: root.text;
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+    }
+}
+
+// The next one by name, and the keys.
+component Foot inherits VerticalLayout {
+    spacing: 16px;
+    padding-top: 6px;
+    Rule { }
+    if !Saved.next-title.is-empty: nt := Tap {
+        height: 46px;
+        accessible-role: button;
+        accessible-label: "Next: " + Saved.next-title;
+        clicked => { Saved.step(1); }
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Kicker { text: "NEXT"; color: nt.hovered ? Theme.ink : Theme.ink-3; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: nt.hovered ? Theme.ink-3 : Theme.rule-strong;
+                    animate border-color { duration: Theme.quick; }
+                    Icon {
+                        y: (parent.height - self.height) / 2 + (nt.hovered ? 2px : 0px);
+                        source: Icons.chevron-down;
+                        size: 15px;
+                        tint: nt.hovered ? Theme.ink : Theme.ink-3;
+                        animate y { duration: Theme.calm; easing: ease-out; }
+                    }
+                }
+            }
+            Text {
+                text: Saved.next-title;
+                font-family: Theme.serif;
+                font-size: Theme.t-lead;
+                color: nt.hovered ? Theme.ink : Theme.ink-2;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                animate color { duration: Theme.quick; }
+            }
+        }
+        FocusRing { shown: parent.has-focus; radius: Theme.radius; }
+    }
+    if Saved.next-title.is-empty: Text {
+        height: 46px;
+        text: Saved.place == "1 of 1" ? "The only one here." : "The last one here.";
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        Hint { key: "j k"; text: "move"; }
+        Hint { key: "⏎"; text: "open"; }
+        Hint { key: "x"; text: "done"; }
+        Hint { key: "n"; text: "note"; }
+        Hint { key: "dd"; text: "take off"; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+// Nothing on the table: why, and what to do.
+component Quiet inherits VerticalLayout {
+    in property <string> title;
+    in property <string> body;
+    in property <string> action;
+    in property <bool> enso;
+    in property <image> icon;
+    callback act();
+    alignment: center;
+    spacing: 12px;
+    if root.enso: HorizontalLayout {
+        alignment: center;
+        padding-bottom: 8px;
+        Enso { width: 92px; height: 92px; }
+    }
+    if !root.enso: HorizontalLayout {
+        alignment: center;
+        padding-bottom: 6px;
+        Rectangle {
+            width: 60px;
+            height: 60px;
+            border-radius: 30px;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            Icon { source: root.icon; size: 22px; tint: Theme.ink-3; }
+        }
+    }
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: Theme.t-h2;
+        color: Theme.ink;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.body;
+            max-width: 360px;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if !root.action.is-empty: HorizontalLayout {
+        alignment: center;
+        padding-top: 10px;
+        Button {
+            text: root.action;
+            kind: ButtonKind.soft;
+            clicked => { root.act(); }
+        }
+    }
+}
+
+component Table inherits Rectangle {
+    // the label and the note side by side, and the buttons with their words
+    property <bool> roomy: root.width >= 640px;
+    property <bool> compact: root.width < 560px;
+    property <length> side: max(root.width >= 760px ? 48px : root.width >= 520px ? 34px : 22px, (root.width - 860px) / 2);
+    property <bool> big-picture: Saved.chosen.shape == "wide";
+    background: Theme.panel;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.rule;
+    }
+
+    // each time you move, the table clears and what's on it settles in
+    property <int> tick: Saved.chosen-tick;
+    property <bool> arriving;
+    changed tick => {
+        tf.content-y = 0;
+        if (!Theme.still) {
+            root.arriving = true;
+            settle.running = true;
+        }
+    }
+    settle := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.arriving = false;
+        }
+    }
+
+    tf := Flickable {
+        x: 1px;
+        width: parent.width - 1px;
+        visible: Saved.has-chosen;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, sheet.height);
+        sheet := Rectangle {
+            x: 0;
+            y: 0;
+            width: tf.width;
+            height: body.preferred-height;
+            states [
+                arriving when root.arriving: {
+                    opacity: 0;
+                    y: 12px;
+                    out {
+                        animate opacity { duration: Theme.slow; easing: ease-out; }
+                        animate y { duration: Theme.slow; easing: ease-out; }
+                    }
+                }
+            ]
+            body := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                padding-left: root.side;
+                padding-right: root.side;
+                padding-top: 26px;
+                padding-bottom: 36px;
+                spacing: 22px;
+                // what it is, and where you are in the list
+                HorizontalLayout {
+                    spacing: 6px;
+                    Kicker { text: Saved.chosen.kicker; horizontal-stretch: 1; }
+                    Text {
+                        text: Saved.place;
+                        color: Theme.ink-4;
+                        font-size: Theme.t-tiny;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 4px; }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.chevron-up;
+                            label: "The one before";
+                            size: 28px;
+                            icon-size: 15px;
+                            active: !Saved.prev-title.is-empty;
+                            opacity: self.active ? 1 : 0.35;
+                            clicked => { Saved.step(-1); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.chevron-down;
+                            label: "The next one";
+                            size: 28px;
+                            icon-size: 15px;
+                            active: !Saved.next-title.is-empty;
+                            opacity: self.active ? 1 : 0.35;
+                            clicked => { Saved.step(1); }
+                        }
+                    }
+                }
+                if root.big-picture: Still { }
+                if root.big-picture: Titling { stacked: root.compact; }
+                if !root.big-picture: HorizontalLayout {
+                    spacing: root.roomy ? 30px : 20px;
+                    VerticalLayout {
+                        alignment: start;
+                        Figure { size: root.roomy ? 188px : 128px; }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 18px;
+                        horizontal-stretch: 1;
+                        Titling { stacked: root.compact; }
+                        if root.roomy: Label { }
+                    }
+                }
+                if !Saved.chosen.quote.is-empty: Quote { }
+                if !Saved.chosen.summary.is-empty: Text {
+                    text: Saved.chosen.summary;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                    wrap: word-wrap;
+                }
+                Actions { compact: root.compact; }
+                // set widths: the slip doesn't grow as you write in it
+                if root.big-picture && root.roomy: HorizontalLayout {
+                    spacing: 18px;
+                    Label { width: (parent.width - 18px) * 0.5; }
+                    Note { width: (parent.width - 18px) * 0.5; }
+                }
+                if !root.roomy: Label { }
+                if !(root.big-picture && root.roomy): Note { }
+                Foot { }
+            }
+        }
+    }
+    if !Saved.has-chosen && Saved.empty == "all-done": Quiet {
+        x: (parent.width - self.width) / 2;
+        width: min(420px, parent.width - 48px);
+        enso: true;
+        title: "All done";
+        body: Saved.family == "everything"
+            ? "Everything you kept is done. Done holds the " + Saved.done + " you got to."
+            : "Nothing under " + (Saved.family == "videos" ? "Videos" : Saved.family == "anime" ? "Anime" : "Elsewhere")
+                + " is left to do." + (Saved.todo > 0 ? " " + Saved.todo + " more wait under Everything." : "");
+        action: "See what's done";
+        act => { Saved.set-state("done"); }
+    }
+    if !Saved.has-chosen && Saved.empty == "filtered": Quiet {
+        x: (parent.width - self.width) / 2;
+        width: min(420px, parent.width - 48px);
+        icon: Icons.search;
+        title: "Nothing here";
+        body: "Nothing you kept fits these choices.";
+        action: "Show everything";
+        act => { Saved.show-all(); }
+    }
+    if !Saved.has-chosen && Saved.empty == "" && Saved.loading: Breathing { }
+}
+
+// ── the room ────────────────────────────────────────────────────────────────
+
+export component SavedRoom inherits Rectangle {
+    property <bool> nothing: Saved.empty == "nothing" && !Saved.loading && Saved.error.is-empty;
+    property <length> index-width: root.width < 820px ? 300px : clamp(root.width * 0.36, 340px, 440px);
+    if root.nothing: Empty {
+        y: (parent.height - self.height) / 2 - 30px;
+        icon: Icons.bookmark;
+        title: "Nothing kept yet";
+        body: "Press the bookmark on a video, a title, a character or a channel, and it waits here until you're done with it.";
+    }
+    if !root.nothing: Index {
+        x: 0;
+        width: root.index-width;
+        height: parent.height;
+    }
+    if !root.nothing: Table {
+        x: root.index-width;
+        width: root.width - root.index-width;
+        height: parent.height;
+    }
+}

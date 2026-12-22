@@ -1,27 +1,114 @@
 # Tubcal
 
 Tubcal is a Rust desktop app for YouTube, anime, films, podcasts, reading, news
-and mail.
+and mail. Each of these is a module: you pick the ones you want, and only those
+are on your computer.
 It uses Slint for the interface, libmpv for playback and SQLite for local data.
 
 [Desktop tour](https://shio-t0.github.io/Tubcal/) · [Releases](https://github.com/Shio-T0/Tubcal/releases) · [License](LICENSE)
 
+## Install
+
+Download the installer for your system from
+[Releases](https://github.com/Shio-T0/Tubcal/releases): `Tubcal-Setup.exe` for
+Windows, `Tubcal-Mac.pkg` for Macs with Apple Silicon, or
+`Tubcal-Linux.AppImage`. It contains the window, the settings and what every
+module shares, and no module.
+
+The first time Tubcal opens, it lists the modules with their sizes. Tick the
+ones you want and it downloads those.
+
+| Module | What it does | Also brings |
+| --- | --- | --- |
+| Videos | The YouTube channels you follow, search, live streams | the player, libmpv, yt-dlp and Node.js |
+| Anime | What's airing, your AniList, episodes | the player, libmpv, the AniList account |
+| Films | A catalogue, your watchlist and diary, free films, your own files | the player, libmpv |
+| P2P film streams | Films from other people's computers (BitTorrent) | Films |
+| Read | Manga, webtoons and web novels | the AniList account |
+| Podcasts | The shows you follow, marks, episodes kept offline | libmpv |
+| News | Feeds laid out as a paper, with a reader | |
+| Mail | Proton Mail, Gmail, Outlook or any IMAP account | |
+
+- **Settings → Modules** adds a module while Tubcal runs, or takes one off.
+  Taking one off starts Tubcal again and deletes its files, and the shared parts
+  nothing else uses. It asks whether to delete what the module kept (your
+  watchlist, your place in books and so on) or leave it for later.
+- Without Videos, YouTube links and trailers in other rooms open in your browser.
+- Without P2P film streams there is no BitTorrent code on the computer. Direct
+  streams, Internet Archive films and your own files still play.
+- An update brings the new version of the modules you have. Coming from version
+  1.16 or earlier, which had everything, Tubcal asks once and ticks the rooms you
+  have used.
+
+To choose from a script, run the program with `--modules` and a list. It
+downloads them, removes any others and ends without opening a window:
+
+```sh
+./Tubcal-Linux.AppImage --modules videos,news     # or all, or none
+```
+
+The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news` and
+`mail`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
+on a Mac `/Applications/Tubcal.app/Contents/MacOS/Tubcal`.
+
+Modules are kept outside the program, in the folder below. Each comes from the
+same GitHub release as the program and is used only if its size and SHA-256 match
+the list inside the program.
+
+| System | Modules |
+| --- | --- |
+| Linux | `$XDG_DATA_HOME/tubcal/modules`, normally `~/.local/share/tubcal/modules` |
+| macOS | `~/Library/Application Support/Tubcal/modules` |
+| Windows | `%LOCALAPPDATA%\Tubcal\modules` |
+
 ## Build from source
 
-Use a current stable Rust toolchain, a native compiler and libmpv development
-files. On Debian or Ubuntu, install `build-essential`, `pkg-config`,
-`libfontconfig1-dev` and `libmpv-dev`. For YouTube playback, install a recent
-`yt-dlp` with its JavaScript challenge support and Node.js on your PATH.
-Packaged desktop releases bundle the media tools.
+Use a current stable Rust toolchain and a native compiler. On Debian or Ubuntu,
+install `build-essential`, `pkg-config` and `libfontconfig1-dev`. To play
+anything, have libmpv installed (`libmpv2` on Debian or Ubuntu, `mpv` on Arch).
+For YouTube playback, install a recent `yt-dlp` with its JavaScript challenge
+support and Node.js on your PATH.
 
 ```sh
 cd desktop
+cargo build --locked
 cargo run --locked
 ```
 
-On Linux, `./install.sh` from the repository root builds a release binary and
-installs it for the current user. Run `./install.sh --uninstall` to remove that
-binary and its menu entry. The installer leaves your data in place.
+A build from the repository uses the modules built beside it. To leave some out,
+name the ones you want: `TUBCAL_MODULES=videos,news cargo run --locked`. Build the
+whole workspace each time. A module fits only the core it was built with, and
+`cargo build -p` with one package builds a slightly different core.
+
+On Linux, `./install.sh` from the repository root builds Tubcal and installs it
+for the current user. It asks which modules you want, or takes them as
+`./install.sh --modules videos,news`, and compiles only those. Run it again with
+another list to add or remove some. `./install.sh --uninstall` removes the program
+and its menu entry. Your data stays in place.
+
+## How it's put together
+
+`desktop/` is one Cargo workspace.
+
+- `app` is the program itself, a few lines that start the core.
+- `core` is a library with the window, the sidebar, Settings, Saved, pictures,
+  updates and the list of modules (`src/catalogue.rs`). `src/shell.rs` has the
+  `Module` trait: what a module can put in the window and what it is told.
+  `src/modules.rs` downloads, checks, opens and removes modules.
+- `backend` is the database and the checked web client. It is part of the core.
+- `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
+  `read`, `podcasts`, `news` and `mail`; `p2p` adds to Films; `player` and
+  `anilist` are shared by the rooms that need them. A module depends on the core
+  and never on another module. They reach each other through the core
+  (`core/src/player.rs`, `shell::all()`).
+- `mpv` is the binding to libmpv, which is opened while Tubcal runs.
+- `vendor/i-slint-compiler` is Slint's compiler with a small change that lets a
+  module's pages share the core's window and settings. `vendor/README.md` says
+  what changed and how to redo it for a new Slint version.
+
+To add a module, create its folder in `modules/`, add it to
+`core/src/catalogue.rs`, and return a `Module` from its `tubcal_module` function.
+`bundle.py` packs every folder it finds there.
 
 ## Existing installations
 
@@ -77,8 +164,9 @@ Shows, episodes, your place in each, the queue, marks and transcripts are in
 Open a film in **Films → Search**. **Watch** starts or resumes an available
 Stremio stream in one click. Tubcal prefers direct video, then picks the
 best resolution within your film quality setting. If only **P2P** streams
-are available, Watch can start a transfer that reveals your IP address to
-peers. Only stream films you have permission to watch.
+are available and you have the P2P film streams module, Watch can start a
+transfer that reveals your IP address to peers. Without that module Tubcal
+plays only direct video. Only stream films you have permission to watch.
 
 Use the **arrow beside Watch** to compare qualities, languages, codecs and
 sizes before starting a stream. Closing the menu during a lookup cancels
@@ -96,7 +184,8 @@ Stremio app.
 
 ### Disable peer-to-peer playback
 
-Turn on **Settings → Films → Streams → Disable P2P** to stop active
+To have no peer-to-peer code at all, leave the P2P film streams module out or
+take it off in **Settings → Modules**. To keep the module and pause it, turn on **Settings → Films → Streams → Disable P2P** to stop active
 peer transfers, hide torrent choices and skip YTS. The setting persists
 across restarts. It starts off so existing profiles keep their current
 playback options. Turning it off again restores peer choices the next
@@ -299,10 +388,11 @@ lookup for videos identified as private, unlisted, or restricted.
 
 ## Development and verification
 
-The workspace contains the [desktop UI](desktop/src/) and its
-[backend library](desktop/backend/src/). The path strings used by the UI are
-in-process commands. The backend handles YouTube, AniList, episode sources,
-shared images, saved items, subscriptions and watch progress. YouTube comments
+The workspace contains the [core](desktop/core/src/), its
+[backend library](desktop/backend/src/) and the [modules](desktop/modules/). The
+path strings used by the UI are in-process commands. The backend handles
+shared images, saved items, settings and watch progress, and each module adds its
+own requests: YouTube, AniList, episode sources and so on. YouTube comments
 are capped at 100 top-level comments and 100 replies per extraction. Episode
 playback currently uses HiAnime and ZokoAnime. Provider availability can change.
 
@@ -348,5 +438,6 @@ The directory must already exist and be empty. This check creates a database.
 
 The [release workflow](.github/workflows/desktop.yml) builds and stages the
 desktop binaries. Python is used by [bundle.py](desktop/bundle.py) during
-packaging. The staged app contains the native executable, libmpv, media helpers
-and license files. See [third-party notices](THIRD_PARTY_NOTICES.md).
+packaging. It stages the core that the installers carry and a zip for each
+module and shared part. `bundle.py check` then starts the staged program with no
+module, with one, and with all of them, and checks what is on the disk each time. See [third-party notices](THIRD_PARTY_NOTICES.md).

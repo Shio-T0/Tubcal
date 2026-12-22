@@ -1,0 +1,158 @@
+// The News room: what the host hands it, and what it asks for.
+
+import { Choice, NewsBlock } from "@TcCore";
+
+// A feed you read: in the sidebar, in Settings, over its part of the paper.
+export struct NewsFeed {
+    id: string,
+    name: string,
+    seal: string,           // the letter on its seal
+    tint: int,              // which ink the seal is in (0–4)
+    unread: int,
+    site: string,           // "news.ycombinator.com"
+    url: string,
+    note: string,           // "Read 4 minutes ago · 30 stories", or what went wrong
+    bad: bool,              // the last look didn't work
+}
+
+// A story, wherever it's shown.
+export struct NewsStory {
+    id: string,
+    feed: string,
+    source: string,         // its feed's name
+    seal: string,
+    tint: int,
+    title: string,
+    dek: string,            // a few plain sentences
+    site: string,           // where the article lives: "simonwillison.net"
+    when: string,           // "3 hours ago"
+    counts: string,         // "412 points · 233 comments"
+    picture: image,
+    picture-url: string,
+    read: bool,
+    saved: bool,
+    number: int,            // its place in a numbered column, from 1
+}
+
+// One feed's part of the front page.
+export struct NewsSection {
+    feed: string,
+    name: string,
+    seal: string,
+    tint: int,
+    note: string,           // "8 new"
+    pictured: bool,         // a lead with a picture and a column beside it; else numbered columns
+    lead: NewsStory,
+    stories: [NewsStory],
+    more-stories: [NewsStory],   // under a pictured part, in numbered columns
+    more: string,           // "All 30 from Hacker News"
+}
+
+// A line of a list (Latest, a feed's page): a day's heading, or a story.
+export struct NewsLine {
+    head: bool,
+    label: string,
+    count: string,
+    story: NewsStory,
+}
+
+export global News {
+    // the masthead
+    in property <string> view: "front";     // front | latest | feed
+    in property <string> nameplate;         // "The Morning Paper"
+    in property <string> date-line;         // "Tuesday 15 December 2026"
+    in property <string> season;            // "Greater snow"
+    in property <string> season-note;       // "Bears start hibernating in their dens"
+    in property <string> state-line;        // "12 new from 3 feeds · read 6 minutes ago"
+    in property <string> trouble;           // "1 feed couldn't be read"
+    in property <string> ear-figure;        // the right ear of the masthead: "12"
+    in property <string> ear-kicker;        // "NEW STORIES"
+    in property <string> ear-note;          // "from 3 feeds"
+    in property <bool> busy;
+    in property <string> busy-note;
+    in property <bool> loaded;
+    in property <bool> no-feeds;
+    in property <[NewsFeed]> feeds;
+    in property <int> unread;
+    // the front page
+    in property <bool> has-lede;
+    in property <NewsStory> lede;
+    in property <[NewsStory]> brief;
+    in property <[NewsSection]> sections;
+    in property <bool> all-read;
+    in property <string> next-look;         // "The next look is at 14:30."
+    // a list
+    in property <[NewsLine]> lines;
+    in property <NewsFeed> feed;            // on a feed's page
+    in property <bool> unread-only;
+    in property <string> list-empty;        // what an empty list says
+    // the keys' place on the page
+    in property <string> cursor;
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-h;
+    in-out property <int> reveal-tick;
+    // the reader
+    in property <NewsStory> story;
+    in property <string> byline;            // "Ana Lima · simonwillison.net"
+    in property <string> reading;           // "6 min read"
+    in property <bool> reader-busy;
+    in property <string> reader-error;
+    in property <string> reader-note;
+    in property <bool> has-picture;
+    in property <image> picture;
+    in property <[NewsBlock]> blocks;
+    in property <string> comments;          // where its discussion is
+    in property <[NewsStory]> rail;         // the stories around it, in the order you came from
+    in property <int> rail-at;
+    in property <string> place;             // "4 of 30"
+    in property <string> next-title;
+    in property <int> text-size: 1;         // 0 smaller · 1 usual · 2 larger
+    in-out property <bool> rail-open;
+    in-out property <bool> at-end;          // the reader is scrolled to the end
+    // Settings → News
+    in property <string> add-state;         // "" | adding | done | failed
+    in property <string> add-note;
+    in-out property <string> add-text;
+    in property <int> focus-add;            // bump it: the cursor goes in the address box
+    in property <[Choice]> every-options;
+    in property <string> every;
+    in property <[Choice]> whole-options;
+    in property <string> whole;
+    in property <bool> ahead;
+    in property <[Choice]> keep-options;
+    in property <string> keep;
+    in property <string> removing;          // a feed asked to go: press again
+    in property <string> renaming;
+    in-out property <string> rename-text;
+    in property <[NewsFeed]> ideas;         // feeds to start with, not added yet
+    in property <string> opml-note;
+    // what you can do
+    callback refresh();
+    callback open(string);                  // a story, in the reader
+    callback open-feed(string);
+    callback pick-view(string);
+    callback toggle-read(string);
+    callback toggle-save(string);
+    callback mark-all-read();
+    callback toggle-unread-only();
+    callback step(int);                     // the reader: the next story, the one before
+    callback open-original();
+    callback open-comments();
+    callback link(string);                  // a link in an article
+    callback play-video(string);
+    callback copy-link();
+    callback set-text-size(int);
+    callback close-reader();
+    // Settings → News
+    callback add(string);
+    callback add-idea(string);
+    callback remove(string);
+    callback rename(string);
+    callback renamed(string, string);       // the feed, its new name ("" = its own)
+    callback move(string, int);
+    callback set-every(string);
+    callback set-whole(string);
+    callback set-ahead(bool);
+    callback set-keep(string);
+    callback export-opml();
+}

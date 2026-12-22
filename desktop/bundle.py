@@ -1,12 +1,22 @@
-"""Stage a native Tubcal desktop release with libmpv, Node and yt-dlp.
+"""Put a Tubcal release together from a finished build.
 
-Use "mpv" for the Windows or macOS build inputs, "stage" to assemble
-the install folder and "check" to verify it on the target system.
+A release is a small core, which the installers carry, and a zip for each part a
+module is made of, which Tubcal downloads when someone picks that module
+(desktop/core/src/modules.rs):
+
+    bundle.py mpv DIR      get libmpv for Windows or macOS
+    bundle.py stage ...    OUT/core    what the installer puts on a computer
+                           OUT/parts   Tubcal-<version>-<system>-<part>.zip, and
+                                       the list of them with sizes and SHA-256
+    bundle.py check OUT    start the staged program on the system it's for, with
+                           no modules, with one, and with all of them
+
 Python is a build tool only.
 """
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -22,6 +32,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE = REPO / "desktop" / "target" / "bundle-cache"
+RELEASES = "https://github.com/Shio-T0/Tubcal/releases/download"
 
 HERE = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 YTDLP_VERSION = "2026.12.06"
@@ -73,37 +84,55 @@ PINS = {
     },
 }
 
-# What differs between the three folders.
+# What differs between the three systems. `system` names it in file names, as
+# Velopack's channels do.
 TARGETS = {
     "windows": {
+        "system": "win-x64",
+        "built": "tubcal-desktop.exe",
         "exe": "Tubcal.exe",
+        "library": "{}.dll",
+        "std": "std-*.dll",
         "node": "node.exe",
         "yt-dlp": "yt-dlp.exe",
     },
     "macos": {
+        "system": "osx-arm64",
+        "built": "tubcal-desktop",
         "exe": "Tubcal",
+        "library": "lib{}.dylib",
+        "std": "libstd-*.dylib",
         "node": "node",
         "yt-dlp": "yt-dlp",
     },
     "linux": {
         # winit names the window's class after the program: the menu entry's
-        # StartupWMClass (src/appimage.rs)
+        # StartupWMClass (core/src/appimage.rs)
+        "system": "linux-x64",
+        "built": "tubcal-desktop",
         "exe": "tubcal-desktop",
+        "library": "lib{}.so",
+        "std": "libstd-*.so",
         "node": "node",
         "yt-dlp": "yt-dlp",
     },
 }
 
-# Linux: the libraries the app and its libmpv may ask the computer for. Every
+# The parts that are libraries of ours: a folder each in desktop/modules.
+LIBRARIES = sorted(p.parent.name for p in (REPO / "desktop" / "modules").glob("*/Cargo.toml"))
+
+# Linux: the libraries Tubcal and its libmpv may ask the computer for. Every
 # desktop distro has these (they're on the AppImage project's list of libraries
-# not to bundle); anything else would have to come in the AppImage.
+# not to bundle); anything else would have to come with Tubcal.
 LINUX_SYSTEM_LIBS = {
     "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1",
     "libstdc++.so.6", "ld-linux-x86-64.so.2", "libz.so.1", "libasound.so.2", "libpulse.so.0",
     "libfreetype.so.6", "libfribidi.so.0", "libharfbuzz.so.0", "libfontconfig.so.1",
-    "libmpv.so.2",  # the AppImage's own, in lib/
 }
 LINUX_GLIBC = (2, 28)
+
+# Windows: what isn't part of Windows and comes with the core.
+WINDOWS_RUNTIME = {"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"}
 
 
 def say(msg):
@@ -157,62 +186,12 @@ def executable(path):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+def version():
+    text = (REPO / "desktop" / "Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([^"]+)"', text, re.M)[1]
+
+
 # ── mpv ───────────────────────────────────────────────────────────────────────
-
-
-def dll_exports(path):
-    """The names a DLL exports, read from its PE export table."""
-    data = Path(path).read_bytes()
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    if data[pe:pe + 4] != b"PE\0\0":
-        raise ValueError(f"{path} isn't a PE file")
-    coff = pe + 4
-    sections_n, = struct.unpack_from("<H", data, coff + 2)
-    opt_size, = struct.unpack_from("<H", data, coff + 16)
-    opt = coff + 20
-    magic, = struct.unpack_from("<H", data, opt)
-    export_rva, _ = struct.unpack_from("<II", data, opt + (112 if magic == 0x20B else 96))
-    sections = []
-    for i in range(sections_n):
-        vsize, va, rawsize, rawptr = struct.unpack_from("<IIII", data, opt + opt_size + i * 40 + 8)
-        sections.append((va, max(vsize, rawsize), rawptr))
-
-    def at(rva):
-        for va, size, raw in sections:
-            if va <= rva < va + size:
-                return rva - va + raw
-        raise ValueError(f"RVA {rva:#x} is in no section")
-
-    table = at(export_rva)
-    names_n, = struct.unpack_from("<I", data, table + 24)
-    names_rva, = struct.unpack_from("<I", data, table + 32)
-    names = []
-    for i in range(names_n):
-        rva, = struct.unpack_from("<I", data, at(names_rva) + 4 * i)
-        start = at(rva)
-        names.append(data[start:data.index(b"\0", start)].decode("ascii"))
-    return names
-
-
-def import_library(def_file, out):
-    """mpv.lib from mpv.def, with whichever librarian is here."""
-    dlltool = tool("llvm-dlltool", also=[r"C:\Program Files\LLVM\bin\llvm-dlltool.exe"])
-    if dlltool:
-        return run([dlltool, "-m", "i386:x86-64", "-d", def_file, "-l", out])
-    lib = tool("llvm-lib", "lib", also=[r"C:\Program Files\LLVM\bin\llvm-lib.exe", msvc_lib()])
-    if lib:
-        return run([lib, f"/def:{def_file}", "/machine:x64", f"/out:{out}"])
-    sys.exit("bundle: no llvm-dlltool, llvm-lib or MSVC lib.exe to make mpv.lib with")
-
-
-def msvc_lib():
-    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-                   "Microsoft Visual Studio", "Installer", "vswhere.exe")
-    if not vswhere.is_file():
-        return None
-    out = subprocess.run([str(vswhere), "-latest", "-products", "*", "-find", r"VC\Tools\MSVC\**\bin\Hostx64\x64\lib.exe"],
-                         capture_output=True, text=True).stdout.split()
-    return out[0] if out else None
 
 
 def sevenzip():
@@ -222,75 +201,131 @@ def sevenzip():
     return found
 
 
-def mpv_windows(out):
-    with tempfile.TemporaryDirectory() as tmp:
-        run([sevenzip(), "x", "-y", f"-o{tmp}", fetch("windows", "mpv")], stdout=subprocess.DEVNULL)
-        shutil.copy2(Path(tmp, "libmpv-2.dll"), out / "libmpv-2.dll")
-    names = dll_exports(out / "libmpv-2.dll")
-    if "mpv_create" not in names:
-        sys.exit("bundle: libmpv-2.dll doesn't export mpv_create")
-    (out / "mpv.def").write_text("LIBRARY libmpv-2.dll\nEXPORTS\n" + "".join(f"    {n}\n" for n in names))
-    import_library(out / "mpv.def", out / "mpv.lib")
-    say(f"mpv: {len(names)} exports, {out / 'mpv.lib'}")
-
-
-def mpv_macos(out):
-    # one folder of dylibs that name each other as @rpath/<name>, so they find
-    # each other through the app's rpath (@executable_path/lib, build.rs)
-    with tarfile.open(fetch("macos", "mpv")) as tar:
-        for member in tar.getmembers():
-            if member.isfile() and member.name.endswith(".dylib"):
-                member.name = Path(member.name).name
-                tar.extract(member, out, filter="data")
-    if not (out / "libmpv.dylib").is_file():
-        sys.exit("bundle: media-kit's archive has no libmpv.dylib")
-    say(f"mpv: {', '.join(sorted(p.name for p in out.glob('*.dylib')))}")
-
-
 def cmd_mpv(args):
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.os == "windows":
-        mpv_windows(out)
+        run([sevenzip(), "e", "-y", f"-o{out}", fetch("windows", "mpv"), "libmpv-2.dll"], stdout=subprocess.DEVNULL)
+        found = [out / "libmpv-2.dll"]
     elif args.os == "macos":
-        mpv_macos(out)
+        # one folder of dylibs that name each other as @rpath/<name>
+        with tarfile.open(fetch("macos", "mpv")) as tar:
+            for member in tar.getmembers():
+                if member.isfile() and member.name.endswith(".dylib"):
+                    member.name = Path(member.name).name
+                    tar.extract(member, out, filter="data")
+        found = [out / "libmpv.dylib", *sorted(out.glob("*.dylib"))]
     else:
         sys.exit("bundle: Linux's libmpv is built by desktop/linux/build.sh")
+    if not found[0].is_file():
+        sys.exit(f"bundle: there's no {found[0].name} in what came")
+    say(f"mpv: {', '.join(sorted({p.name for p in found}))}")
 
 
 def mpv_files(os_name, mpv_dir):
-    """What of the mpv folder goes into the install, and where."""
     mpv_dir = Path(mpv_dir)
-    if os_name == "windows":
-        return [(mpv_dir / "libmpv-2.dll", "libmpv-2.dll")]
     if os_name == "macos":
-        return [(p, f"lib/{p.name}") for p in sorted(mpv_dir.glob("*.dylib"))]
-    return [(mpv_dir / "libmpv.so.2", "lib/libmpv.so.2")]
+        return sorted(mpv_dir.glob("*.dylib"))
+    return [mpv_dir / ("libmpv-2.dll" if os_name == "windows" else "libmpv.so.2")]
 
 
-# ── the folder ────────────────────────────────────────────────────────────────
+# ── making files smaller, and sure of their neighbours ────────────────────────
 
 
-def stage_tools(out, os_name):
-    t = TARGETS[os_name]
-    bin_dir = out / "bin"
-    bin_dir.mkdir()
-    node = fetch(os_name, "node")
+def pe_sections(data):
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("not a PE file")
+    count, = struct.unpack_from("<H", data, pe + 6)
+    opt_size, = struct.unpack_from("<H", data, pe + 20)
+    opt = pe + 24
+    for i in range(count):
+        at = opt + opt_size + i * 40
+        name = bytes(data[at:at + 8]).rstrip(b"\0").decode("ascii", "replace")
+        vsize, va, rawsize, raw = struct.unpack_from("<IIII", data, at + 8)
+        yield name, va, vsize, raw, rawsize
+
+
+def pe_needs(path):
+    """The DLLs a PE file asks for, in lower case."""
+    data = Path(path).read_bytes()
+    opt = struct.unpack_from("<I", data, 0x3C)[0] + 24
+    imports, = struct.unpack_from("<I", data, opt + 112 + 8)
+    sections = list(pe_sections(data))
+
+    def at(rva):
+        for _, va, vsize, raw, rawsize in sections:
+            if va <= rva < va + max(vsize, rawsize):
+                return rva - va + raw
+        raise ValueError(f"RVA {rva:#x} is in no section")
+
+    needs, entry = set(), at(imports) if imports else None
+    while entry is not None:
+        name, = struct.unpack_from("<I", data, entry + 12)
+        if not name:
+            break
+        start = at(name)
+        needs.add(data[start:data.index(b"\0", start)].decode("ascii").lower())
+        entry += 20
+    return needs
+
+
+def macho_sections(data):
+    """The sections of a 64-bit little-endian Mach-O file: name, offset, size."""
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("not a 64-bit Mach-O file")
+    count, = struct.unpack_from("<I", data, 16)
+    at = 32
+    for _ in range(count):
+        cmd, size = struct.unpack_from("<II", data, at)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            n, = struct.unpack_from("<I", data, at + 64)
+            for i in range(n):
+                s = at + 72 + i * 80
+                name = bytes(data[s:s + 16]).rstrip(b"\0").decode("ascii", "replace")
+                length, offset = struct.unpack_from("<QI", data, s + 40)
+                yield name, offset, length
+        at += size
+
+
+def slim(path, os_name):
+    """A Rust library also holds what a compiler needs to build against it
+    (.rustc), tens of megabytes nothing reads when Tubcal runs. Linux's strip
+    takes it out, and so does `cut_section` on Windows; on macOS it's blanked,
+    which packs to nothing."""
+    if os_name == "linux":
+        run(["strip", "--strip-all", "--remove-section=.rustc", path])
+        return
+    if os_name == "macos" and HERE == "macos":
+        run(["strip", "-x", path], stderr=subprocess.DEVNULL)
+    data = bytearray(path.read_bytes())
     if os_name == "windows":
-        with zipfile.ZipFile(node) as z:
-            top = z.namelist()[0].split("/")[0]
-            for name, dest in ((f"{top}/node.exe", "node.exe"), (f"{top}/LICENSE", "node-LICENSE.txt")):
-                with z.open(name) as src, open(bin_dir / dest, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+        cut_section(data, ".rustc")
     else:
-        with tarfile.open(node) as tar:
-            top = tar.getnames()[0].split("/")[0]
-            for name, dest in ((f"{top}/bin/node", "node"), (f"{top}/LICENSE", "node-LICENSE.txt")):
-                with tar.extractfile(name) as src, open(bin_dir / dest, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-        executable(bin_dir / "node")
-    shutil.copy2(fetch(os_name, "yt-dlp"), bin_dir / t["yt-dlp"])
-    executable(bin_dir / t["yt-dlp"])
+        for name, offset, size in macho_sections(data):
+            if name == ".rustc":
+                data[offset:offset + size] = bytes(size)
+    path.write_bytes(data)
+
+
+def cut_section(data, wanted):
+    """Take a section's bytes out of a Windows library. The section stays in the
+    list with nothing in the file, as one for uninitialised data has, so every
+    other address in the library holds."""
+    pe, = struct.unpack_from("<I", data, 0x3C)
+    count, = struct.unpack_from("<H", data, pe + 6)
+    table = pe + 24 + struct.unpack_from("<H", data, pe + 20)[0]
+    headers = [table + i * 40 for i in range(count)]
+    for h in headers:
+        size, start = struct.unpack_from("<II", data, h + 16)
+        if bytes(data[h:h + 8]).rstrip(b"\0").decode("ascii", "replace") != wanted or not size:
+            continue
+        del data[start:start + size]
+        struct.pack_into("<II", data, h + 16, 0, 0)
+        for other in headers:
+            at, = struct.unpack_from("<I", data, other + 20)
+            if at > start:
+                struct.pack_into("<I", data, other + 20, at - size)
 
 
 def macho(path):
@@ -298,48 +333,190 @@ def macho(path):
         return f.read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xce\xfa\xed\xfe")
 
 
-def sign_macos(out):
-    """Apple Silicon runs no code without a signature. What comes unsigned gets the
-    ad-hoc kind ('-'), which is all an app outside Apple's developer programme has."""
+def macho_needs(path):
+    out = subprocess.run(["otool", "-L", str(path)], capture_output=True, text=True, check=True).stdout
+    return [line.strip().split(" ")[0] for line in out.splitlines()[1:]]
+
+
+def settle_macos(path, own_folder=False):
+    """Our libraries ask for each other by @rpath, never by where the build machine
+    had them, and carry a signature: Apple Silicon runs no code without one. The
+    ad-hoc kind ('-') is all an app outside Apple's developer programme has."""
     if HERE != "macos":
-        say("not checking signatures: that's codesign, on a Mac")
+        say(f"{path.name}: not relinked or signed; that takes a Mac")
         return
-    signed = 0
-    for path in sorted(out.rglob("*")):
-        if path.is_symlink() or not path.is_file() or not macho(path):
-            continue
-        ok = subprocess.run(["codesign", "--verify", str(path)], capture_output=True).returncode == 0
-        if not ok:
-            run(["codesign", "--force", "--sign", "-", path])
-            signed += 1
-    say(f"signed {signed} files that had no signature")
+    ours = re.compile(r"(libtubcal_core|libstd-[0-9a-f]+)\.dylib$")
+    changes = []
+    if path.suffix == ".dylib" and not own_folder:
+        changes += ["-id", f"@rpath/{path.name}"]
+    for dep in macho_needs(path):
+        name = dep.rsplit("/", 1)[-1]
+        if ours.match(name) and dep != f"@rpath/{name}":
+            changes += ["-change", dep, f"@rpath/{name}"]
+    if own_folder:
+        # libmpv's neighbours are in its own folder
+        changes += ["-add_rpath", "@loader_path"]
+    if changes:
+        run(["install_name_tool", *changes, path], stderr=subprocess.DEVNULL)
+    run(["codesign", "--force", "--sign", "-", path], stderr=subprocess.DEVNULL)
+
+
+def windows_runtime(needed):
+    """Microsoft's C runtime, which its licence lets a program bring along."""
+    if not needed:
+        return []
+    folders = []
+    if HERE == "windows":
+        vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                       "Microsoft Visual Studio", "Installer", "vswhere.exe")
+        if vswhere.is_file():
+            out = subprocess.run([str(vswhere), "-latest", "-products", "*", "-find",
+                                  r"VC\Redist\MSVC\**\x64\Microsoft.VC*.CRT\vcruntime140.dll"],
+                                 capture_output=True, text=True).stdout.splitlines()
+            folders += [Path(line).parent for line in reversed(out) if "debug" not in line.lower()]
+        folders.append(Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32"))
+    for folder in folders:
+        if all((folder / name).is_file() for name in needed):
+            return [folder / name for name in sorted(needed)]
+    if HERE == "windows":
+        sys.exit(f"bundle: {', '.join(sorted(needed))} not found on this computer")
+    say(f"left out {', '.join(sorted(needed))}: that takes Windows")
+    return []
+
+
+# ── the release ───────────────────────────────────────────────────────────────
+
+
+RUST_TARGETS = {
+    "windows": "x86_64-pc-windows-msvc",
+    "macos": "aarch64-apple-darwin",
+    "linux": "x86_64-unknown-linux-gnu",
+}
+
+
+def rust_std(os_name, folder):
+    """The build's copy of Rust's standard library, which the core and the modules share."""
+    if folder is None:
+        folder = subprocess.run(["rustc", "--print", "target-libdir", "--target", RUST_TARGETS[os_name]],
+                                capture_output=True, text=True, check=True).stdout.strip()
+    found = sorted(Path(folder).glob(TARGETS[os_name]["std"]))
+    if len(found) != 1:
+        sys.exit(f"bundle: {len(found)} copies of Rust's standard library in {folder}")
+    return found[0]
+
+
+def pack(folder, zip_path):
+    """The folder as a zip that comes out the same for the same files."""
+    unpacked = 0
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+            info = zipfile.ZipInfo(path.relative_to(folder).as_posix(), (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = (0o100755 if path.stat().st_mode & 0o111 else 0o100644) << 16
+            with path.open("rb") as src, z.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            unpacked += path.stat().st_size
+    return unpacked
+
+
+def youtube_tools(out, os_name):
+    """yt-dlp, and the Node.js it solves YouTube's player challenges with."""
+    t = TARGETS[os_name]
+    node = fetch(os_name, "node")
+    wanted = {"node.exe" if os_name == "windows" else "bin/node": t["node"], "LICENSE": "node-LICENSE.txt"}
+    if os_name == "windows":
+        with zipfile.ZipFile(node) as z:
+            top = z.namelist()[0].split("/")[0]
+            for name, dest in wanted.items():
+                with z.open(f"{top}/{name}") as src, open(out / dest, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+    else:
+        with tarfile.open(node) as tar:
+            top = tar.getnames()[0].split("/")[0]
+            for name, dest in wanted.items():
+                with tar.extractfile(f"{top}/{name}") as src, open(out / dest, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+    shutil.copyfile(fetch(os_name, "yt-dlp"), out / t["yt-dlp"])
+    for name in (t["node"], t["yt-dlp"]):
+        executable(out / name)
 
 
 def cmd_stage(args):
     os_name = args.os
     t = TARGETS[os_name]
-    out = Path(args.out).resolve()
+    build, out = Path(args.build).resolve(), Path(args.out).resolve()
     if out.exists():
         shutil.rmtree(out)
-    out.mkdir(parents=True)
-    shutil.copy2(args.exe, out / t["exe"])
-    executable(out / t["exe"])
-    for src, dest in mpv_files(os_name, args.mpv):
-        (out / dest).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, out / dest)
-    shutil.copy2(REPO / "LICENSE", out / "LICENSE.txt")
-    shutil.copy2(REPO / "THIRD_PARTY_NOTICES.md", out / "THIRD_PARTY_NOTICES.md")
+    core, parts = out / "core", out / "parts"
+    core.mkdir(parents=True)
+    parts.mkdir()
 
-    say("node, yt-dlp")
-    stage_tools(out, os_name)
+    def library(name):
+        return build / t["library"].format(f"tubcal_{name}")
+
+    for src, dest in ((build / t["built"], t["exe"]), (library("core"), library("core").name)):
+        shutil.copyfile(src, core / dest)
+        slim(core / dest, os_name)
+        executable(core / dest)
+    std = rust_std(os_name, args.std)
+    shutil.copyfile(std, core / std.name)
+    executable(core / std.name)
     if os_name == "macos":
-        sign_macos(out)
+        for path in sorted(core.iterdir()):
+            settle_macos(path)
+    shutil.copyfile(REPO / "LICENSE", core / "LICENSE.txt")
+    shutil.copyfile(REPO / "THIRD_PARTY_NOTICES.md", core / "THIRD_PARTY_NOTICES.md")
 
-    size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file() and not f.is_symlink())
-    say(f"staged {out} for {os_name} ({size / 1e6:.0f} MB)")
+    name = f"Tubcal-{version()}-{t['system']}"
+    listed = {}
+    runtime = set()
+    if os_name == "windows":
+        runtime |= set().union(*(pe_needs(p) for p in core.iterdir() if p.suffix in (".exe", ".dll")))
+    with tempfile.TemporaryDirectory() as tmp:
+        for part in [*LIBRARIES, "mpv", "youtube-tools"]:
+            folder = Path(tmp, part)
+            folder.mkdir()
+            if part == "mpv":
+                for src in mpv_files(os_name, args.mpv):
+                    shutil.copyfile(src, folder / src.name)
+                    executable(folder / src.name)
+                    if os_name == "macos":
+                        settle_macos(folder / src.name, own_folder=True)
+            elif part == "youtube-tools":
+                youtube_tools(folder, os_name)
+                if os_name == "macos":
+                    for path in (folder / t["node"], folder / t["yt-dlp"]):
+                        if HERE == "macos" and subprocess.run(["codesign", "--verify", str(path)],
+                                                              capture_output=True).returncode:
+                            run(["codesign", "--force", "--sign", "-", path])
+            else:
+                src = library(part)
+                shutil.copyfile(src, folder / src.name)
+                slim(folder / src.name, os_name)
+                executable(folder / src.name)
+                if os_name == "macos":
+                    settle_macos(folder / src.name)
+                elif os_name == "windows":
+                    runtime |= pe_needs(folder / src.name)
+            file = parts / f"{name}-{part}.zip"
+            unpacked = pack(folder, file)
+            listed[part] = {"file": file.name, "sha256": sha256(file), "size": file.stat().st_size, "unpacked": unpacked}
+            say(f"{part}: {file.stat().st_size / 1e6:.1f} MB, {unpacked / 1e6:.1f} MB unpacked")
+    for src in windows_runtime(runtime & WINDOWS_RUNTIME):
+        shutil.copyfile(src, core / src.name)
+
+    source = args.source or f"{RELEASES}/desktop-v{version()}"
+    text = json.dumps({"version": version(), "system": t["system"], "from": source, "parts": listed}, indent=1) + "\n"
+    # beside the program, for what it downloads; and in the release, for the
+    # version before this one, which gets the new parts before it updates
+    (core / "modules.json").write_text(text, encoding="utf-8", newline="\n")
+    (parts / f"{name}-modules.json").write_text(text, encoding="utf-8", newline="\n")
+    size = sum(f.stat().st_size for f in core.rglob("*") if f.is_file())
+    say(f"staged {out} for {os_name}: a core of {size / 1e6:.0f} MB and {len(listed)} parts")
 
 
-# ── the check (on the system the folder is for) ───────────────────────────────
+# ── the check (on the system the release is for) ──────────────────────────────
 
 
 def elf_needs(path):
@@ -350,43 +527,35 @@ def elf_needs(path):
     return needed, max(versions, default=(0,))
 
 
-def check_linux_binaries(stage):
-    """The app and its libmpv run on any distro with glibc 2.28 and ask the computer
-    only for libraries every desktop has."""
-    for path in (stage / TARGETS["linux"]["exe"], stage / "lib" / "libmpv.so.2"):
-        needed, glibc = elf_needs(path)
-        odd = sorted(set(needed) - LINUX_SYSTEM_LIBS)
-        say(f"{path.name}: glibc {'.'.join(map(str, glibc))}, needs {', '.join(needed)}")
-        if glibc > LINUX_GLIBC:
-            sys.exit(f"bundle: {path.name} wants glibc {'.'.join(map(str, glibc))}, newer than "
-                     f"{'.'.join(map(str, LINUX_GLIBC))}: build it with desktop/linux/build.sh")
+def check_binaries(core, store):
+    """Every library Tubcal asks for is its own or one each of these systems has,
+    and nothing points into the machine that built it."""
+    own = {p.name for p in core.iterdir()}
+    for path in sorted([*core.iterdir(), *(p for p in store.rglob("*") if p.is_file())]):
+        near = own | {p.name for p in path.parent.iterdir()}
+        if HERE == "linux":
+            if path.read_bytes()[:4] != b"\x7fELF" or path.name in ("node", "yt-dlp"):
+                continue
+            needs, glibc = elf_needs(path)
+            if glibc > LINUX_GLIBC:
+                sys.exit(f"bundle: {path.name} wants glibc {'.'.join(map(str, glibc))}, newer than "
+                         f"{'.'.join(map(str, LINUX_GLIBC))}: build it with desktop/linux/build.sh")
+            odd = set(needs) - LINUX_SYSTEM_LIBS - near
+        elif HERE == "macos":
+            if not macho(path):
+                continue
+            needs = macho_needs(path)
+            odd = {n for n in needs if not n.startswith(("/usr/lib/", "/System/"))
+                   and not (n.startswith("@rpath/") and n[len("@rpath/"):] in near)}
+        else:
+            if path.suffix not in (".exe", ".dll") or path.name in ("node.exe", "yt-dlp.exe"):
+                continue
+            needs = pe_needs(path)
+            odd = (needs & WINDOWS_RUNTIME) - {n.lower() for n in own}
+            odd |= {n for n in needs if n.startswith(("tubcal_", "std-"))} - {n.lower() for n in own}
+        say(f"{path.name} needs {', '.join(sorted(needs))}")
         if odd:
-            sys.exit(f"bundle: {path.name} wants {', '.join(odd)}, which not every distro has")
-    exe = stage / TARGETS["linux"]["exe"]
-    missing = [line for line in subprocess.run(["ldd", str(exe)], capture_output=True, text=True).stdout.splitlines()
-               if "not found" in line]
-    if missing:
-        sys.exit("bundle: the app's libraries aren't all found:\n" + "\n".join(missing))
-    if "libmpv.so.2 => " + str(stage / "lib") not in subprocess.run(["ldd", str(exe)], capture_output=True,
-                                                                     text=True).stdout:
-        sys.exit("bundle: the app doesn't take the libmpv beside it (its RUNPATH should be $ORIGIN/lib)")
-
-
-def check_macos_binaries(stage):
-    """The app finds its libmpv beside it, and nothing points into a build machine."""
-    out = subprocess.run(["otool", "-L", str(stage / TARGETS["macos"]["exe"])], capture_output=True, text=True,
-                         check=True).stdout
-    say(out.strip())
-    if "@rpath/libmpv.dylib" not in out:
-        sys.exit("bundle: the app doesn't link @rpath/libmpv.dylib")
-    for lib in (stage / "lib").glob("*.dylib"):
-        deps = subprocess.run(["otool", "-L", str(lib)], capture_output=True, text=True, check=True).stdout
-        for line in deps.splitlines()[1:]:
-            dep = line.strip().split(" ")[0]
-            if not dep.startswith(("@rpath/", "/usr/lib/", "/System/")):
-                sys.exit(f"bundle: {lib.name} wants {dep}, which isn't on every Mac")
-            if dep.startswith("@rpath/") and not (stage / "lib" / dep[len("@rpath/"):]).is_file():
-                sys.exit(f"bundle: {lib.name} wants {dep}, which isn't in lib/")
+            sys.exit(f"bundle: {path.name} wants {', '.join(sorted(odd))}, which not every computer has")
 
 
 def check_private_files(stage):
@@ -402,23 +571,52 @@ def check_private_files(stage):
                 sys.exit(f"bundle: database in release folder: {path.relative_to(stage)}")
 
 
+def tubcal(core, home, *args, store=None, source=None):
+    """Run the staged program with folders of its own, and say what it printed."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TUBCAL_", "LD_", "DYLD_"))}
+    env.update(HOME=str(home), APPDATA=str(home / "roaming"), LOCALAPPDATA=str(home / "local"), TUBCAL_UPDATES="0")
+    env.update({f"XDG_{k}_HOME": str(home / k.lower()) for k in ("DATA", "STATE", "CACHE", "CONFIG")})
+    env.update(TUBCAL_MODULES_DIR=str(store), TUBCAL_MODULES_FROM=str(source))
+    exe = core / TARGETS[HERE]["exe"]
+    say(f"$ {exe.name} {' '.join(map(str, args))}")
+    done = subprocess.run([str(exe), *map(str, args)], env=env, capture_output=True, text=True, timeout=300)
+    print(done.stdout + done.stderr, end="", flush=True)
+    if done.returncode:
+        sys.exit(f"bundle: the program ended with {done.returncode}")
+    return done.stdout.split()
+
+
 def cmd_check(args):
-    """Check the installed program with an isolated, offline database."""
-    stage = Path(args.stage).resolve()
-    check_private_files(stage)
-    t = TARGETS[HERE]
-    if HERE == "linux":
-        check_linux_binaries(stage)
-    elif HERE == "macos":
-        check_macos_binaries(stage)
-    bin_dir = stage / "bin"
-    for exe in (bin_dir / t["node"], bin_dir / t["yt-dlp"]):
-        run([exe, "--version"])
-    if any((stage / d).exists() for d in ("backend", "python", "frontend")):
-        sys.exit("bundle: legacy runtime in release folder")
-    with tempfile.TemporaryDirectory() as data:
-        run([stage / t["exe"], "--check-backend", data], timeout=30)
-    say("checked the embedded backend and media tools")
+    out = Path(args.stage).resolve()
+    core, parts = out / "core", out / "parts"
+    check_private_files(core)
+    everything = json.loads((core / "modules.json").read_text(encoding="utf-8"))["parts"]
+    if any(p.name.startswith(("libtubcal_", "tubcal_")) and "core" not in p.name for p in core.iterdir()):
+        sys.exit("bundle: there's a module in the core's folder")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # what's asked for, what should be on the computer then
+        for asked, wanted in (("none", set()), ("news", {"news"}), ("podcasts", {"podcasts", "mpv"}),
+                              ("all", set(everything)), ("mail", None)):
+            home = Path(tmp, "home")
+            store, data = home / "modules", home / f"data-{asked}"
+            data.mkdir(parents=True, mode=0o700)
+            tubcal(core, home, "--modules", asked, store=store, source=parts)
+            opened = tubcal(core, home, "--check-backend", data, store=store, source=parts)
+            here = {p.name for p in store.iterdir()} if store.is_dir() else set()
+            if asked == "all":
+                check_private_files(store)
+                check_binaries(core, store)
+                for tool_name in ("node", "yt-dlp"):
+                    exe, = store.glob(f"youtube-tools/*/{TARGETS[HERE][tool_name]}")
+                    run([exe, "--version"])
+            if wanted is None:
+                # the others were taken off
+                wanted = {"mail"}
+            if here != wanted or set(opened) != wanted & set(LIBRARIES):
+                sys.exit(f"bundle: with '{asked}' there's {sorted(here)} on the computer and {opened} opened")
+            say(f"with '{asked}': {', '.join(sorted(here)) or 'nothing'} on the computer")
+    say("checked the core and every module")
 
 
 def main():
@@ -428,9 +626,11 @@ def main():
     m.add_argument("out")
     m.add_argument("--os", choices=sorted(TARGETS), default=HERE)
     s = sub.add_parser("stage")
-    s.add_argument("--exe", required=True)
-    s.add_argument("--mpv", required=True)
+    s.add_argument("--build", required=True, help="Cargo's release folder")
+    s.add_argument("--std", help="the folder of Rust's standard library (default: rustc's)")
+    s.add_argument("--mpv", required=True, help="the folder of libmpv")
     s.add_argument("--out", required=True)
+    s.add_argument("--from", dest="source", help="where Tubcal gets the parts (default: this version's release)")
     s.add_argument("--os", choices=sorted(TARGETS), default=HERE)
     c = sub.add_parser("check")
     c.add_argument("stage")

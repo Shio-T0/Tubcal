@@ -1,0 +1,116 @@
+// The Read module: the room, the reader, its settings and its corner of the sidebar.
+
+import { Nav, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { Read, ReadPrefs } from "data.slint";
+import { BookCover } from "parts.slint";
+import { BookPage, ReadRoom } from "read.slint";
+import { ReaderView } from "reader.slint";
+import { ReadSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Read.fresh-count > 0 ? "\{Read.fresh-count}" : "";
+    out property <bool> side: Read.side.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: (ReadPrefs.rtl ? "Right to left" : "Left to right") + (ReadPrefs.linked == "linked" && ReadPrefs.sync ? " · AniList" : "");
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "read" && Nav.page != "book" && Nav.page != "reading": ReadRoom { x: 0px; }
+    if Nav.page == "book": BookPage { x: 0px; }
+}
+
+// What you're reading.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead { text: "READING"; count: Read.side.length; }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for b in Read.side: rl := Tap {
+                        height: 46px;
+                        clicked => { Read.resume(b.key); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: rl.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            VerticalLayout {
+                                alignment: center;
+                                BookCover { b: b; width: 23px; height: 34px; radius: 2px; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: b.title;
+                                    color: rl.hovered ? Theme.ink : Theme.ink-2;
+                                    font-size: Theme.t-small;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: b.note;
+                                    color: Theme.ink-4;
+                                    font-size: Theme.t-tiny;
+                                    overflow: elide;
+                                }
+                            }
+                            if b.fresh > 0: Text {
+                                text: "+\{b.fresh}";
+                                color: Theme.shu;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+// Over the whole window, when it's open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // a chapter fills the window
+    if Nav.page == "reading": ReaderView { x: 0; y: 0; width: parent.width; height: parent.height; }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    ReadSettings { x: 0px; }
+}

@@ -1,0 +1,78 @@
+// What a show says about itself or an episode: text, headings, pictures.
+
+import { Icon, Icons, NewsBlock, Tap, Theme } from "@TcCore";
+import { Podcasts } from "data.slint";
+import { Shore } from "parts.slint";
+
+component Words inherits StyledText {
+    in property <length> size;
+    in property <color> tint: Shore.ink;
+    default-font-family: Theme.serif;
+    default-font-size: root.size;
+    default-color: root.tint;
+    link-color: Shore.ink-2;
+    selectable: true;
+    selection-background-color: Shore.wash-2;
+    selection-foreground-color: Shore.ink;
+    link-clicked(l) => { Podcasts.link(l); }
+}
+
+component Part inherits VerticalLayout {
+    in property <NewsBlock> b;
+    in property <length> size;
+    in property <length> measure;
+    if root.b.kind == "text": Words { text: root.b.text; size: root.size; }
+    if root.b.kind == "quote": HorizontalLayout {
+        spacing: 16px;
+        Rectangle { width: 1px; background: Shore.light; }
+        Words { horizontal-stretch: 1; text: root.b.text; size: root.size; tint: Shore.ink-2; }
+    }
+    if root.b.kind == "head": Text {
+        text: root.b.plain;
+        font-family: Theme.serif;
+        font-weight: 600;
+        font-size: root.size * 1.12;
+        color: Shore.ink;
+        wrap: word-wrap;
+    }
+    if root.b.kind == "code": Text {
+        text: root.b.plain;
+        font-family: "JetBrains Mono";
+        font-size: root.size * 0.85;
+        color: Shore.ink-2;
+        wrap: word-wrap;
+    }
+    if root.b.kind == "picture" && root.b.picture.width > 1: Rectangle {
+        height: pic.height;
+        pic := Image {
+            x: 0;
+            y: 0;
+            width: min(root.measure, root.b.picture.width * 1px);
+            height: self.width * root.b.picture.height / root.b.picture.width;
+            source: root.b.picture;
+            image-fit: contain;
+        }
+    }
+    if root.b.kind == "video": vt := Tap {
+        height: 30px;
+        clicked => { Podcasts.link("https://www.youtube.com/watch?v=" + root.b.video); }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout { alignment: center; Icon { source: Icons.square-play; size: 16px; tint: vt.hovered ? Shore.ink : Shore.ink-2; } }
+            Text { text: "Watch the video"; color: vt.hovered ? Shore.ink : Shore.ink-2; font-size: root.size; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if root.b.kind == "rule": Rectangle {
+        height: 17px;
+        Rectangle { y: 8px; height: 1px; background: Shore.line-2; }
+    }
+}
+
+export component Notes inherits VerticalLayout {
+    in property <[NewsBlock]> blocks;
+    in property <bool> small;
+    spacing: root.small ? 10px : 14px;
+    alignment: start;
+    for b in root.blocks: Part { b: b; size: root.small ? 14px : 15px; measure: root.width; }
+}

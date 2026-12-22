@@ -1,7 +1,9 @@
 # Tubcal's desktop app (desktop/) with its Rust backend, for Windows, Macs with
 # Apple Silicon and Linux (x86-64), each as something that installs in one go and
 # keeps itself up to date (Velopack): Tubcal-Setup.exe, Tubcal-Mac.pkg and
-# Tubcal-Linux.AppImage.
+# Tubcal-Linux.AppImage. These carry only Tubcal's core. The modules (a room each,
+# and the parts rooms share) are zips beside them in the release, which Tubcal
+# downloads for the rooms someone picks.
 #
 # A tag desktop-v<version> builds all three and, once all three have built,
 # publishes them as one GitHub release, which the installed copies update from
@@ -75,19 +77,17 @@ jobs:
       - name: mpv
         run: python desktop/bundle.py mpv build/mpv
 
-      - name: The app
+      - name: Tubcal and its modules
         working-directory: desktop
-        run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
+        run: cargo build --release --locked
 
       - name: Backend tests
         run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
-      - name: The folder it installs
-        run: >
-          python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop.exe
-          --mpv build/mpv --out build/stage
+      - name: The core and the modules
+        run: python desktop/bundle.py stage --build desktop/target/release --mpv build/mpv --out build/stage
 
-      - name: Check the embedded backend on Windows
+      - name: Check them on Windows, with no module, one and all
         run: python desktop/bundle.py check build/stage
 
       - name: The installer
@@ -104,10 +104,10 @@ jobs:
           # win10-x64: the installer turns away 32-bit and pre-10 Windows, which
           # Node, Python 3.13 and the Rust build don't run on. The feed stays
           # releases.win.json (the channel is win unless --channel says otherwise).
-          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal.exe \
-            --packTitle Tubcal --packAuthors Tubcal --icon desktop/windows/tubcal.ico \
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage/core --mainExe Tubcal.exe \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/app/windows/tubcal.ico \
             --runtime win10-x64 \
-            --splashImage desktop/windows/splash.png --noPortable --outputDir build/releases
+            --splashImage desktop/app/windows/splash.png --noPortable --outputDir build/releases
           ls -la build/releases
           # the installer, under the name people download
           shopt -s nullglob
@@ -118,6 +118,7 @@ jobs:
           # what installed copies update from: the feed, and this version's packages
           cp build/releases/releases.win.json build/releases/*-"$VERSION"-full.nupkg build/publish/
           for delta in build/releases/*-"$VERSION"-delta.nupkg; do cp "$delta" build/publish/; done
+          cp build/stage/parts/* build/publish/
           ls -la build/publish
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -150,19 +151,17 @@ jobs:
       - name: mpv
         run: python desktop/bundle.py mpv build/mpv
 
-      - name: The app
+      - name: Tubcal and its modules
         working-directory: desktop
-        run: TUBCAL_MPV_LIB_DIR="$GITHUB_WORKSPACE/build/mpv" cargo build --release --locked
+        run: cargo build --release --locked
 
       - name: Backend tests
         run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
-      - name: The folder it installs
-        run: >
-          python desktop/bundle.py stage --exe desktop/target/release/tubcal-desktop
-          --mpv build/mpv --out build/stage
+      - name: The core and the modules
+        run: python desktop/bundle.py stage --build desktop/target/release --mpv build/mpv --out build/stage
 
-      - name: Check the embedded backend on a Mac
+      - name: Check them on a Mac, with no module, one and all
         run: python desktop/bundle.py check build/stage
 
       # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
@@ -180,12 +179,11 @@ jobs:
             vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --channel osx-arm64 --outputDir build/releases || echo "No earlier release to make an update from."
           fi
-          # Velopack makes Tubcal.app from the folder (everything in Contents/MacOS,
-          # beside the app, with its media tools) and a .pkg that
-          # installs it. Nothing is signed by an Apple developer ID (bundle.py gave
+          # Velopack makes Tubcal.app from the folder (everything in Contents/MacOS)
+          # and a .pkg that installs it. Nothing is signed by an Apple developer ID (bundle.py gave
           # each program the ad-hoc signature Apple Silicon wants), so macOS asks
           # once before the .pkg opens.
-          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe Tubcal \
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage/core --mainExe Tubcal \
             --packTitle Tubcal --packAuthors Tubcal --icon desktop/macos/tubcal.icns \
             --bundleId io.github.shio-t0.tubcal --runtime osx-arm64 --channel osx-arm64 \
             --noPortable --outputDir build/releases
@@ -197,6 +195,7 @@ jobs:
           cp "${setup[0]}" build/publish/Tubcal-Mac.pkg
           cp build/releases/releases.osx-arm64.json build/releases/*-"$VERSION"-osx-arm64-full.nupkg build/publish/
           for delta in build/releases/*-"$VERSION"-osx-arm64-delta.nupkg; do cp "$delta" build/publish/; done
+          cp build/stage/parts/* build/publish/
           ls -la build/publish
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -245,9 +244,9 @@ jobs:
       - name: Backend tests
         run: cargo test --locked --manifest-path desktop/Cargo.toml -p tubcal-backend
 
-      - name: The folder it installs
+      - name: The core and the modules
         run: >
-          python desktop/bundle.py stage --exe desktop/target/linux/tubcal-desktop
+          python desktop/bundle.py stage --build desktop/target/linux/build --std desktop/target/linux/build
           --mpv desktop/target/linux/mpv --out build/stage
 
       # what every desktop has and GitHub's server image doesn't (the list
@@ -261,7 +260,7 @@ jobs:
             libx11-xcb1 libxcursor1 libxi6 libxrandr2 libgl1 libegl1 libgl1-mesa-dri \
             xvfb xauth fuse3 >/dev/null
 
-      - name: Check the embedded backend on Linux
+      - name: Check them on Linux, with no module, one and all
         run: python desktop/bundle.py check build/stage
 
       # Velopack's vpk is a .NET tool; GitHub's Mac has no .NET runtime for it
@@ -280,8 +279,8 @@ jobs:
             vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --channel linux-x64 --outputDir build/releases || echo "No earlier release to make an update from."
           fi
-          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage --mainExe tubcal-desktop \
-            --packTitle Tubcal --packAuthors Tubcal --icon desktop/ui/app-icon.png \
+          vpk pack --packId Tubcal --packVersion "$VERSION" --packDir build/stage/core --mainExe tubcal-desktop \
+            --packTitle Tubcal --packAuthors Tubcal --icon desktop/core/ui/app-icon.png \
             --categories "AudioVideo;Video;Player" --runtime linux-x64 --channel linux-x64 \
             --outputDir build/releases
           ls -la build/releases
@@ -292,10 +291,11 @@ jobs:
           cp "${image[0]}" build/publish/Tubcal-Linux.AppImage
           cp build/releases/releases.linux-x64.json build/releases/*-"$VERSION"-linux-x64-full.nupkg build/publish/
           for delta in build/releases/*-"$VERSION"-linux-x64-delta.nupkg; do cp "$delta" build/publish/; done
+          cp build/stage/parts/* build/publish/
           ls -la build/publish
 
-      - name: The AppImage opens its database without an API server
-        run: desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage
+      - name: The AppImage starts with no modules, and takes one
+        run: desktop/linux/smoke.sh build/publish/Tubcal-Linux.AppImage build/stage/parts
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -328,8 +328,19 @@ jobs:
                    releases.win.json releases.osx-arm64.json releases.linux-x64.json; do
             [ -f "$f" ] || { echo "::error::$f is missing"; exit 1; }
           done
+          # every part in each system's list, as the list has it
+          for system in win-x64 osx-arm64 linux-x64; do
+            python3 -c '
+          import hashlib, json, sys
+          for part in json.load(open(sys.argv[1]))["parts"].values():
+              data = open(part["file"], "rb").read()
+              assert len(data) == part["size"] and hashlib.sha256(data).hexdigest() == part["sha256"], part["file"]
+          ' "Tubcal-$VERSION-$system-modules.json"
+          done
           cat > ../notes.md <<EOF
           Tubcal's desktop app $VERSION, for Windows, Macs with Apple Silicon, and Linux. Installed copies update themselves.
+
+          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 

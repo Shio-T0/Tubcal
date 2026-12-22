@@ -1,0 +1,242 @@
+// The AniList account, as Settings shows it. The Anime and Read modules each
+// build it in; the anilist module does the work.
+
+import { Avatar, Breathing, Button, ButtonKind, Field, Icon, IconButton, Icons, Prefs, Step, Theme } from "@TcCore";
+
+export component AniListCard inherits Rectangle {
+    property <bool> confirm;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        // linked
+        if Prefs.anilist == "linked": HorizontalLayout {
+            padding: 22px;
+            padding-top: 18px;
+            padding-bottom: 18px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Avatar { source: Prefs.anilist-face; name: Prefs.anilist-name; size: 46px; ring: true; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Prefs.anilist-name.is-empty ? "AniList is linked" : "Linked as " + Prefs.anilist-name;
+                    color: Theme.ink;
+                    font-size: Theme.t-lead;
+                    font-weight: 500;
+                }
+                Text {
+                    text: "Your list, scores and places come from AniList, and the episodes you finish are marked there.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: root.confirm ? "Unlink now" : "Unlink";
+                    kind: root.confirm ? ButtonKind.danger : ButtonKind.outline;
+                    small: true;
+                    busy: Prefs.anilist-busy;
+                    clicked => {
+                        if (root.confirm) {
+                            root.confirm = false;
+                            Prefs.unlink-anilist();
+                        } else {
+                            root.confirm = true;
+                        }
+                    }
+                }
+            }
+        }
+        // a client, waiting to be linked
+        if Prefs.anilist == "ready": HorizontalLayout {
+            padding: 22px;
+            padding-top: 18px;
+            padding-bottom: 18px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 46px;
+                    height: 46px;
+                    border-radius: 23px;
+                    border-width: 1px;
+                    border-color: Theme.rule-strong;
+                    Icon { source: Icons.link; size: 19px; tint: Theme.ink-3; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text { text: "AniList isn't linked"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
+                Text {
+                    text: "AniList opens in your browser. Approve Tubcal there, and this page notices.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Button {
+                    text: "Link AniList";
+                    kind: ButtonKind.primary;
+                    busy: Prefs.anilist-busy;
+                    clicked => { Prefs.link-anilist(); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Another client";
+                        small: true;
+                        clicked => { Prefs.new-client(); }
+                    }
+                }
+            }
+        }
+        // waiting for the browser
+        if Prefs.anilist == "waiting": HorizontalLayout {
+            padding: 22px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: start;
+                    Breathing { label: "Waiting for AniList in your browser"; tint: Theme.ink-2; }
+                }
+                Text {
+                    text: "Approve Tubcal on the page that opened. This waits five minutes.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Stop waiting";
+                    kind: ButtonKind.outline;
+                    small: true;
+                    clicked => { Prefs.cancel-link(); }
+                }
+            }
+        }
+        // no client yet: three steps
+        if Prefs.anilist == "setup": VerticalLayout {
+            padding: 22px;
+            padding-top: 20px;
+            spacing: 20px;
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: "Link your AniList account"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
+                Text {
+                    text: "AniList wants a client of your own for Tubcal. It takes a minute, once.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+            Step {
+                number: "1";
+                title: "Make a client on AniList";
+                hint: "On AniList's developer page, press Create New Client. Any name will do.";
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Open the page";
+                        icon: Icons.external-link;
+                        kind: ButtonKind.outline;
+                        small: true;
+                        clicked => { Prefs.open-developer(); }
+                    }
+                }
+            }
+            Step {
+                number: "2";
+                title: "Give it this redirect URL";
+                Rectangle {
+                    height: 38px;
+                    border-radius: Theme.radius-l;
+                    background: Theme.sunken;
+                    border-width: 1px;
+                    border-color: Theme.rule;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 5px;
+                        spacing: 8px;
+                        Text {
+                            text: Prefs.redirect;
+                            font-family: Prefs.mono-font;
+                            font-size: Theme.t-small;
+                            color: Theme.ink-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.copy;
+                                label: "Copy it";
+                                size: 28px;
+                                icon-size: 15px;
+                                clicked => { Prefs.copy-redirect(); }
+                            }
+                        }
+                    }
+                }
+            }
+            Step {
+                number: "3";
+                title: "Paste its ID and secret";
+                HorizontalLayout {
+                    spacing: 10px;
+                    Field { placeholder: "Client ID"; text <=> Prefs.client-id; horizontal-stretch: 1; }
+                    Field { placeholder: "Client secret"; text <=> Prefs.client-secret; secret: true; horizontal-stretch: 2; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Link AniList";
+                        kind: ButtonKind.primary;
+                        active: !Prefs.client-id.is-empty && !Prefs.client-secret.is-empty;
+                        busy: Prefs.anilist-busy;
+                        clicked => { Prefs.link-anilist(); }
+                    }
+                }
+            }
+        }
+        // loading settings
+        if Prefs.anilist == "": HorizontalLayout {
+            padding: 22px;
+            alignment: start;
+            Breathing { label: "Checking your account"; }
+        }
+        if !Prefs.anilist-error.is-empty: HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-bottom: 16px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+                Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
+            }
+            Text {
+                text: Prefs.anilist-error;
+                color: Theme.shu;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}

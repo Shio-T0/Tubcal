@@ -1,0 +1,175 @@
+// The Mail module: the room, the composer, its settings and its corner of the sidebar.
+
+import { AppState, Icon, IconButton, Icons, Pill, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { ComposeSheet } from "compose.slint";
+import { Compose, Mail, MailPrefs } from "data.slint";
+import { MailRoom, SourceSheet } from "mail.slint";
+import { BoxIcon } from "parts.slint";
+import { MailSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Mail.unread > 0 ? "\{Mail.unread}" : "";
+    out property <bool> side: true;
+    out property <bool> strip: false;
+    out property <string> state: MailPrefs.accounts.length == 0 ? "No accounts yet" : MailPrefs.accounts.length == 1 ? MailPrefs.accounts[0].address : "\{MailPrefs.accounts.length} accounts";
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    MailRoom { x: 0px; }
+}
+
+// The boxes and your folders.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead {
+            text: "MAILBOXES";
+            IconButton {
+                icon: Icons.square-pen;
+                label: "Write a mail (c)";
+                size: 24px;
+                icon-size: 14px;
+                tint: Theme.ink-3;
+                clicked => { Mail.compose(); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: start;
+                    for b in Mail.boxes: bt := Tap {
+                        height: 34px;
+                        clicked => { Mail.go-box(b.key); }
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: Mail.box == b.key ? Theme.panel : bt.hovered ? Theme.hover : transparent;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: BoxIcon.of(b.key); size: 16px; tint: Mail.box == b.key ? Theme.ink : Theme.ink-3; }
+                            }
+                            Text {
+                                text: b.label;
+                                color: Mail.box == b.key || bt.hovered ? Theme.ink : Theme.ink-2;
+                                font-weight: Mail.box == b.key ? 600 : 400;
+                                font-size: Theme.t-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if b.count > 0 && b.loud: VerticalLayout {
+                                alignment: center;
+                                Pill { text: b.count; tint: Theme.shu; fill: Theme.shu-soft; }
+                            }
+                            if b.count > 0 && !b.loud: Text {
+                                text: b.count;
+                                color: Theme.ink-4;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if Mail.folders.length > 0: Rectangle { height: 14px; }
+                    if Mail.folders.length > 0: SideHead { text: "FOLDERS"; }
+                    for f in Mail.folders: VerticalLayout {
+                        if !f.head.is-empty: HorizontalLayout {
+                            padding-left: 12px;
+                            height: 26px;
+                            Text {
+                                text: f.head;
+                                color: Theme.ink-4;
+                                font-size: Theme.t-tiny;
+                                vertical-alignment: bottom;
+                                overflow: elide;
+                            }
+                        }
+                        if f.head.is-empty: ff := Tap {
+                            height: 32px;
+                            clicked => { Mail.go-box(f.key); }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                background: Mail.box == f.key ? Theme.panel : ff.hovered ? Theme.hover : transparent;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px + f.depth * 14px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: Icons.folder; size: 15px; tint: Theme.ink-4; }
+                                }
+                                Text {
+                                    text: f.label;
+                                    color: Mail.box == f.key || ff.hovered ? Theme.ink : Theme.ink-2;
+                                    font-weight: Mail.box == f.key ? 600 : 400;
+                                    font-size: Theme.t-small;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if f.count > 0: Text {
+                                    text: f.count;
+                                    color: Theme.ink-3;
+                                    font-size: Theme.t-tiny;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+// Over the whole window, when it's open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // beside the sidebar, over any page
+    Rectangle {
+        x: AppState.side;
+        y: 0;
+        width: parent.width - AppState.side;
+        height: parent.height - AppState.strip;
+        if Mail.source != "": SourceSheet { }
+        if Compose.open: ComposeSheet { }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    // the space is the window's to give, not the page's to ask for
+    MailSettings { x: 0px; }
+}

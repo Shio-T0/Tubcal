@@ -1,0 +1,1697 @@
+// Someone on AniList, yours from the face in the bar. Down the right, their
+// card: the face in their colour, their name, four figures, follow, and the
+// parts of the page. On the left, the part you chose, each laid out its own
+// way: at a glance (their banner hung as a shop curtain, their bio as
+// anilist.co draws it, what they watch, what they did lately), their list as a
+// register, what they've been doing as a diary, the people around them as
+// cards, their favourites on shelves, their numbers as charts, what they
+// wrote, and how your list and theirs line up.
+
+import { Act, Avatar, Button, ButtonKind, Chip, Choice, CircleButton, Empty, FocusRing, Grain, Icon, Icons, Kicker, Loading, Nav, Pill, Player, Row, Rule, Scroller, SearchBox, Segmented, Stat, Tap, Theme, Trouble, WeekDay } from "@TcCore";
+import { BioView } from "bio.slint";
+import { Anime, Apart, ListRow, Person, Post, ProfileView, Remark, ReviewRow, Topic } from "data.slint";
+import { BioDesk, FavouritesEditPart, ListsPart, LookPart, NoticesPart } from "edit.slint";
+import { BarList, Cover, Divided, FaceGrid, FilterLine, GenrePicker, PosterGrid, TextLink } from "parts.slint";
+import { Ringed } from "social.slint";
+
+// ── small pieces ────────────────────────────────────────────────────────────
+
+// The banner as a curtain: a rod, and the picture cut into hanging panels.
+component Curtain inherits Rectangle {
+    property <int> panels: root.width > 900px ? 5 : root.width > 600px ? 4 : 3;
+    property <length> gap: 7px;
+    property <length> inset: 14px;
+    property <length> span: root.width - 2 * root.inset;
+    property <length> each: (root.span - (root.panels - 1) * root.gap) / root.panels;
+    property <length> drop: 180px;
+    height: 6px + root.drop;
+    // the rod
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.ink-3;
+    }
+    for i in root.panels: Rectangle {
+        x: root.inset + i * (root.each + root.gap);
+        y: 6px;
+        width: root.each;
+        height: root.drop;
+        clip: true;
+        border-bottom-left-radius: 3px;
+        border-bottom-right-radius: 3px;
+        background: Theme.panel-2;
+        // without a banner, the cloth takes their colour
+        Rectangle { background: ProfileView.tint; opacity: ProfileView.banner.width > 0 ? 0 : 0.35; }
+        Image {
+            x: -i * (root.each + root.gap);
+            y: 0;
+            width: root.span;
+            height: root.drop;
+            source: ProfileView.banner;
+            image-fit: cover;
+            opacity: 0.9;
+        }
+        // the loop the panel hangs by
+        Rectangle { y: 0; height: 12px; background: Theme.bg.transparentize(55%); }
+        Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+    }
+}
+
+// Titles finished, a bar each month or year, the count over it.
+component Tally inherits Rectangle {
+    in property <[WeekDay]> items;
+    in property <length> bars: 76px;
+    in property <length> gap: 8px;
+    height: 18px + root.bars + 22px;
+    HorizontalLayout {
+        spacing: root.gap;
+        for d in root.items: VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                height: 14px;
+                text: d.count > 0 && (d.today || root.items.length <= 24) ? d.count : "";
+                color: d.today ? Theme.ink : Theme.ink-3;
+                font-size: Theme.t-tiny;
+                horizontal-alignment: center;
+                overflow: clip;
+            }
+            Rectangle {
+                height: root.bars;
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: d.count > 0 ? max(3px, parent.height * d.share) : 1px;
+                    border-radius: 2px;
+                    background: d.today ? Theme.ink-2 : d.count > 0 ? Theme.ink-3 : Theme.rule-strong;
+                    opacity: d.today ? 1 : 0.7;
+                    animate height { duration: Theme.slow; easing: ease-out; }
+                }
+            }
+            Text {
+                text: d.label;
+                color: d.today ? Theme.ink : Theme.ink-4;
+                font-size: Theme.t-tiny;
+                font-weight: d.today ? 600 : 400;
+                horizontal-alignment: center;
+                overflow: clip;
+            }
+        }
+    }
+}
+
+// A part's heading on the right: what it is, in a line.
+component Head inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    spacing: 6px;
+    padding-bottom: Theme.s2;
+    Text {
+        text: root.title;
+        font-family: Theme.display;
+        font-size: 36px;
+        color: Theme.ink;
+        overflow: elide;
+    }
+    if !root.line.is-empty: Text {
+        text: root.line;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+}
+
+// A block inside a part: a label in spaced capitals, a note, then its content.
+component Part inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 14px;
+    alignment: start;
+    HorizontalLayout {
+        spacing: 10px;
+        Kicker { text: root.title.to-uppercase(); }
+        Text {
+            text: root.note;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    @children
+}
+
+// A quiet panel things sit in.
+component Panel inherits Rectangle {
+    border-radius: Theme.radius-xl;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        padding: 22px;
+        @children
+    }
+}
+
+// Words at the end of a part that lead to the rest of it.
+component More inherits HorizontalLayout {
+    in property <string> text;
+    callback clicked();
+    alignment: start;
+    TextLink {
+        text: root.text + "  →";
+        tint: Theme.ink-2;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ── the card down the right ──────────────────────────────────────────────────
+
+component Nav-Item inherits Tap {
+    in property <Choice> c;
+    in property <bool> words: true;
+    property <bool> on: ProfileView.section == root.c.key;
+    property <image> icon: root.c.key == "overview" ? Icons.contact
+        : root.c.key == "list" ? Icons.list-checks
+        : root.c.key == "activity" ? Icons.history
+        : root.c.key == "follows" ? Icons.users
+        : root.c.key == "favourites" ? Icons.heart
+        : root.c.key == "numbers" ? Icons.chart-bar
+        : root.c.key == "writing" ? Icons.scroll-text
+        : root.c.key == "edit-bio" ? Icons.pencil
+        : root.c.key == "edit-look" ? Icons.palette
+        : root.c.key == "edit-lists" ? Icons.list-ordered
+        : root.c.key == "edit-notices" ? Icons.bell
+        : root.c.key == "edit-favourites" ? Icons.star
+        : Icons.scale;
+    height: 40px;
+    accessible-role: tab;
+    accessible-label: root.c.label;
+    clicked => { ProfileView.set-section(root.c.key); }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.on ? Theme.panel-2 : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    Rectangle {
+        x: 0;
+        y: 11px;
+        width: 2px;
+        height: parent.height - 22px;
+        border-radius: 1px;
+        background: Theme.ink;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: Theme.calm; }
+    }
+    HorizontalLayout {
+        padding-left: root.words ? 14px : 0px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: root.words ? stretch : center;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 16px; tint: root.on ? Theme.ink : Theme.ink-3; }
+        }
+        if root.words: Text {
+            text: root.c.label;
+            color: root.on ? Theme.ink : Theme.ink-2;
+            font-size: Theme.t-body;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.words && root.c.note != "": Text {
+            text: root.c.note;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Figure2 inherits VerticalLayout {
+    in property <Stat> s;
+    in property <length> size: 24px;
+    in property <bool> wrap;
+    spacing: 1px;
+    Text {
+        text: root.s.value;
+        font-family: Theme.display;
+        font-size: root.size;
+        color: Theme.ink;
+        overflow: elide;
+    }
+    Text {
+        text: root.s.label;
+        color: Theme.ink-3;
+        font-size: root.wrap ? Theme.t-small : Theme.t-tiny;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        overflow: elide;
+    }
+}
+
+component Card inherits Rectangle {
+    in property <bool> words;
+    property <length> face: root.words ? 92px : 44px;
+    background: Theme.bg-side;
+    // its edge, toward the page
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.rule;
+    }
+    Scroller {
+        x: 1px;
+        width: parent.width - 1px;
+        VerticalLayout {
+            padding-bottom: 20px + (Player.active && !Player.expanded ? 76px : 0px);
+            spacing: 0;
+            // their colour across the top, their face over its edge
+            Rectangle {
+                height: root.words ? 72px + root.face / 2 + 10px : 24px + root.face;
+                Rectangle {
+                    y: 0;
+                    height: root.words ? 72px : 0px;
+                    background: ProfileView.tint == transparent ? Theme.panel : ProfileView.tint;
+                    opacity: ProfileView.tint == transparent ? 1 : 0.32;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: ProfileView.banner;
+                        image-fit: cover;
+                        opacity: 0.5;
+                    }
+                }
+                if root.words: Rectangle {
+                    y: 0;
+                    height: 72px;
+                    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+                }
+                Rectangle {
+                    x: root.words ? 22px : (parent.width - self.width) / 2;
+                    y: root.words ? 72px - root.face / 2 - 5px : 14px;
+                    width: root.face + 10px;
+                    height: root.face + 10px;
+                    border-radius: self.width / 2;
+                    background: Theme.bg-side;
+                    Rectangle {
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        border-radius: self.width / 2;
+                        border-width: 1.5px;
+                        border-color: ProfileView.tint == transparent ? Theme.rule-strong : ProfileView.tint;
+                    }
+                    Avatar {
+                        x: 5px;
+                        y: 5px;
+                        source: ProfileView.avatar;
+                        name: ProfileView.name;
+                        size: root.face;
+                    }
+                }
+            }
+            if root.words: VerticalLayout {
+                padding-left: 22px;
+                padding-right: 20px;
+                padding-top: 8px;
+                spacing: 4px;
+                Text {
+                    text: ProfileView.name;
+                    font-family: Theme.display;
+                    font-size: 30px;
+                    color: Theme.ink;
+                    overflow: elide;
+                }
+                if ProfileView.since != "": Text {
+                    text: ProfileView.since;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-tiny;
+                    overflow: elide;
+                }
+                if ProfileView.once != "": Text {
+                    text: ProfileView.once;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: 8px;
+                    alignment: start;
+                    if ProfileView.can-follow: Button {
+                        text: ProfileView.following ? "Following" : "Follow";
+                        icon: ProfileView.following ? Icons.user-check : Icons.user-plus;
+                        kind: ProfileView.following ? ButtonKind.soft : ButtonKind.outline;
+                        small: true;
+                        opacity: ProfileView.follow-busy ? 0.5 : 1;
+                        clicked => { ProfileView.follow(); }
+                    }
+                    if ProfileView.web != "": Button {
+                        text: "AniList";
+                        icon: Icons.external-link;
+                        kind: ButtonKind.quiet;
+                        small: true;
+                        clicked => { Act.open-web(ProfileView.web); }
+                    }
+                }
+                if ProfileView.follows-you: HorizontalLayout {
+                    padding-top: 6px;
+                    alignment: start;
+                    Pill { text: ProfileView.following ? "You follow each other" : "Follows you"; }
+                }
+            }
+            // narrow: follow sits under the face
+            if !root.words && ProfileView.can-follow: HorizontalLayout {
+                alignment: center;
+                padding-top: 2px;
+                padding-bottom: 6px;
+                CircleButton {
+                    icon: ProfileView.following ? Icons.user-check : Icons.user-plus;
+                    label: ProfileView.following ? "Following" : "Follow";
+                    size: 34px;
+                    filled: !ProfileView.following;
+                    opacity: ProfileView.follow-busy ? 0.5 : 1;
+                    clicked => { ProfileView.follow(); }
+                }
+            }
+            // four figures, two by two
+            if root.words && ProfileView.figures.length >= 4: VerticalLayout {
+                padding-left: 22px;
+                padding-right: 20px;
+                padding-top: 20px;
+                spacing: 0;
+                Rule { }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    Figure2 { s: ProfileView.figures[0]; horizontal-stretch: 1; }
+                    Rectangle { width: 1px; background: Theme.rule; }
+                    Figure2 { s: ProfileView.figures[1]; horizontal-stretch: 1; padding-left: 16px; }
+                }
+                Rule { }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    Figure2 { s: ProfileView.figures[2]; horizontal-stretch: 1; }
+                    Rectangle { width: 1px; background: Theme.rule; }
+                    Figure2 { s: ProfileView.figures[3]; horizontal-stretch: 1; padding-left: 16px; }
+                }
+                Rule { }
+            }
+            VerticalLayout {
+                padding-left: root.words ? 14px : 10px;
+                padding-right: root.words ? 14px : 10px;
+                padding-top: root.words ? 18px : 8px;
+                spacing: 2px;
+                for c in ProfileView.sections: VerticalLayout {
+                    // your own page: the parts that change it, under a heading
+                    if c.key == "edit-bio" && root.words: HorizontalLayout {
+                        padding-left: 14px;
+                        padding-top: 22px;
+                        padding-bottom: 8px;
+                        Kicker { text: "CHANGE YOUR PAGE"; }
+                    }
+                    if c.key == "edit-bio" && !root.words: VerticalLayout {
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        Rule { }
+                    }
+                    Nav-Item { c: c; words: root.words; }
+                }
+            }
+            if root.words: Text {
+                x: 22px;
+                width: parent.width - 42px;
+                text: "h and l move between the parts.";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// ── at a glance ─────────────────────────────────────────────────────────────
+
+// Something they did, as one quiet line: a step on their list with the cover,
+// or the first words of a post with their face.
+component LateLine inherits Tap {
+    in property <Post> p;
+    height: 54px;
+    accessible-role: button;
+    accessible-label: root.p.kind == "list" ? root.p.action + " " + root.p.show-title : "A post";
+    clicked => {
+        if (root.p.kind == "list" && root.p.show-id > 0) {
+            Anime.open(root.p.show-id);
+        } else {
+            ProfileView.open-post(root.p.id);
+        }
+    }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        if root.p.kind == "list": Cover { width: 30px; source: root.p.cover; radius: 3px; }
+        if root.p.kind != "list": VerticalLayout {
+            alignment: center;
+            Ringed { p: root.p.who; size: 30px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            if root.p.kind == "list": Text {
+                text: root.p.action;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            if root.p.kind == "list": Text {
+                text: root.p.show-title;
+                color: Theme.ink;
+                font-family: Theme.serif;
+                font-size: 14px;
+                overflow: elide;
+            }
+            if root.p.kind != "list": Text {
+                text: root.p.kind == "message" ? root.p.who.name + " wrote on " + root.p.to + "'s profile" : "Wrote a post";
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            if root.p.kind != "list": StyledText {
+                text: root.p.body;
+                default-color: Theme.ink-2;
+                default-font-size: Theme.t-small;
+                height: 18px;
+                link-clicked(l) => { ProfileView.open-post(root.p.id); }
+            }
+        }
+        Text {
+            text: root.p.when;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ── the bio ─────────────────────────────────────────────────────────────────
+
+// One block of a bio: words, a heading, a line of code, a picture at the width
+// it was written at, a title's card, a rule, or a spoiler kept back.
+component Overview inherits VerticalLayout {
+    in property <length> span;
+    property <bool> two: root.span >= 720px;
+    spacing: Theme.s7;
+    Curtain { }
+    if !ProfileView.about-empty: HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            max-width: 680px;
+            spacing: 10px;
+            Kicker { text: ProfileView.me ? "ABOUT YOU" : "ABOUT THEM"; }
+            BioView { parts: ProfileView.bio; span: min(680px, root.span); link(l) => { ProfileView.link(l); } }
+        }
+        // (a layout is no wider than its narrowest child allows: this keeps the
+        // reading width from narrowing the whole page)
+        Rectangle { horizontal-stretch: 0; }
+    }
+    // what they watch, and how it divides up
+    if ProfileView.genres.length > 0 || ProfileView.shelves.length > 0: GridLayout {
+        spacing-horizontal: Theme.s7;
+        spacing-vertical: Theme.s6;
+        Row {
+            if ProfileView.genres.length > 0: Part {
+                title: ProfileView.me ? "What you watch most" : "What they watch most";
+                note: "Titles of each genre";
+                BarList { items: ProfileView.genres; label-w: 110px; }
+            }
+            if root.two: VerticalLayout {
+                spacing: Theme.s6;
+                alignment: start;
+                if ProfileView.shelves.length > 0: Part {
+                    title: "How the list is divided";
+                    Divided { items: ProfileView.shelves; strip-h: 12px; }
+                }
+                if ProfileView.formats.length > 0: Part {
+                    title: "In what form";
+                    Divided { items: ProfileView.formats; strip-h: 8px; }
+                }
+                if ProfileView.spread != "": Text {
+                    text: ProfileView.spread;
+                    color: Theme.ink-3;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if !root.two && ProfileView.shelves.length > 0: Part {
+        title: "How the list is divided";
+        Divided { items: ProfileView.shelves; strip-h: 12px; }
+    }
+    // lately
+    if ProfileView.lately.length > 0: Part {
+        title: "Lately";
+        note: ProfileView.me ? "The last few things you did" : "The last few things they did";
+        VerticalLayout {
+            spacing: 2px;
+            for p in ProfileView.lately: LateLine { p: p; }
+        }
+        More { text: ProfileView.me ? "Everything you've done lately" : "Everything they've done lately"; clicked => { ProfileView.set-section("activity"); } }
+    }
+    if ProfileView.watching.length > 0: Part {
+        title: "Watching now";
+        note: ProfileView.watching.length + " on the go";
+        PosterGrid { items: ProfileView.watching; min-tile: 132px; rows: 1; gap: 16px; }
+        More { text: ProfileView.me ? "Your whole list" : "Their whole list"; clicked => { ProfileView.set-section("list"); } }
+    }
+    if ProfileView.months.length > 0 || ProfileView.years.length > 0: HorizontalLayout {
+        spacing: Theme.s7;
+        if ProfileView.months.length > 0: Part {
+            horizontal-stretch: 3;
+            title: "Finished this year";
+            note: ProfileView.months-note;
+            Tally { items: ProfileView.months; bars: 64px; }
+        }
+        if root.two && ProfileView.years.length > 0: Part {
+            horizontal-stretch: 2;
+            title: "Year by year";
+            note: ProfileView.years-note;
+            Tally { items: ProfileView.years; bars: 64px; gap: 6px; }
+        }
+    }
+    if ProfileView.favourites.length > 0: Part {
+        title: "Favourites";
+        PosterGrid { items: ProfileView.favourites; min-tile: 104px; rows: 1; gap: 14px; badge: false; }
+        More { text: ProfileView.me ? "All your favourites" : "All their favourites"; clicked => { ProfileView.set-section("favourites"); } }
+    }
+}
+
+// ── their list ──────────────────────────────────────────────────────────────
+
+// A title on their list, as a line in a register: the cover, the title with
+// what it is, how far they got, their score, when.
+component ListLine inherits Tap {
+    in property <ListRow> r;
+    in property <bool> wide;
+    height: lay.preferred-height;
+    accessible-role: button;
+    accessible-label: root.r.title;
+    clicked => { Anime.open(root.r.id); }
+    Rectangle {
+        x: -12px;
+        width: parent.width + 24px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    lay := HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        Cover { width: 38px; height: 54px; source: root.r.cover; hovered: root.hovered; radius: 4px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.r.title;
+                    color: Theme.ink;
+                    font-family: Theme.serif;
+                    font-size: 15px;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.r.repeat > 0: VerticalLayout {
+                    alignment: center;
+                    Pill { text: "×" + (root.r.repeat + 1); }
+                }
+            }
+            Text {
+                text: root.r.what + (root.r.airing ? "  ·  airing" : "");
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+            if root.r.note != "": Text {
+                text: "“" + root.r.note + "”";
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                font-italic: true;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+            if root.r.yours != "": HorizontalLayout {
+                spacing: 5px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.bookmark-check; size: 11px; tint: Theme.moss; }
+                }
+                Text {
+                    text: root.r.yours;
+                    color: Theme.moss;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        // how far
+        VerticalLayout {
+            width: root.wide ? 130px : 90px;
+            alignment: center;
+            spacing: 5px;
+            Text {
+                text: root.r.progress;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+            }
+            if root.r.share >= 0 && root.r.progress != "": Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.rule;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * root.r.share;
+                    border-radius: 1.5px;
+                    background: root.r.share >= 1 ? Theme.moss : Theme.ink-3;
+                }
+            }
+        }
+        // their score
+        VerticalLayout {
+            width: 70px;
+            alignment: center;
+            Text {
+                text: root.r.score == "" ? "—" : root.r.score;
+                color: root.r.score == "" ? Theme.ink-4 : Theme.gold;
+                font-family: Theme.display;
+                font-size: 20px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.wide: Text {
+            width: 120px;
+            text: root.r.when;
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Finding on their list: genres, and words in a title's names.
+component ListFind inherits HorizontalLayout {
+    in property <bool> to-left;          // at the right edge: the genres open leftwards
+    spacing: 12px;
+    if !root.to-left: SearchBox {
+        width: 260px;
+        text <=> ProfileView.list-filter;
+        placeholder: "Find a title";
+        edited(t) => { ProfileView.set-list-filter(t); }
+        accepted(t) => { ProfileView.set-list-filter(t); }
+    }
+    GenrePicker {
+        genres: ProfileView.list-genres;
+        text: ProfileView.list-genre-words;
+        any: ProfileView.list-genre-words != "Genres";
+        to-left: root.to-left;
+        pick(g) => { ProfileView.pick-list-genre(g); }
+        clear => { ProfileView.pick-list-genre(""); }
+    }
+    if root.to-left: SearchBox {
+        width: 240px;
+        text <=> ProfileView.list-filter;
+        placeholder: "Find a title";
+        edited(t) => { ProfileView.set-list-filter(t); }
+        accepted(t) => { ProfileView.set-list-filter(t); }
+    }
+    if !root.to-left: Rectangle { horizontal-stretch: 1; }
+}
+
+component ListPart inherits VerticalLayout {
+    in property <length> span;
+    property <bool> wide: root.span >= 720px;
+    property <bool> roomy: root.span >= 800px;    // order and finding on one line
+    spacing: Theme.s4;
+    Head {
+        title: ProfileView.me ? "Your list" : "Their list";
+        line: ProfileView.list-note;
+    }
+    if ProfileView.list-error != "": Trouble { message: ProfileView.list-error; }
+    if ProfileView.list-loading && ProfileView.list-shelves.length == 0: Loading { label: "Reading their list"; }
+    if ProfileView.list-shelves.length > 0: FlexboxLayout {
+        spacing-horizontal: 8px;
+        spacing-vertical: 8px;
+        for c in ProfileView.list-shelves: Chip {
+            text: c.label;
+            count-text: c.note;
+            on: ProfileView.list-shelf == c.key;
+            clicked => { ProfileView.set-list-shelf(c.key); }
+        }
+    }
+    // the order on the left, the finding on the right; with little room
+    // the finding goes on a line of its own
+    if ProfileView.list-shelves.length > 0: HorizontalLayout {
+        spacing: 12px;
+        padding-top: 4px;
+        Segmented {
+            options: ProfileView.list-sorts;
+            current: ProfileView.list-sort;
+            picked(k) => { ProfileView.set-list-sort(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.roomy: ListFind { to-left: true; }
+    }
+    if ProfileView.list-shelves.length > 0 && !root.roomy: ListFind { }
+    if ProfileView.list-narrowed: FilterLine {
+        count: ProfileView.list-count;
+        elsewhere: ProfileView.list-elsewhere;
+        go(k) => { ProfileView.set-list-shelf(k); }
+        clear => { ProfileView.clear-list-filters(); }
+    }
+    if ProfileView.rows.length > 0: VerticalLayout {
+        spacing: 0;
+        padding-top: Theme.s2;
+        // the register's headings
+        HorizontalLayout {
+            spacing: 16px;
+            padding-bottom: 6px;
+            Rectangle { width: 38px; }
+            Kicker { text: "TITLE"; horizontal-stretch: 1; font-size: 9.5px; color: Theme.ink-4; }
+            Kicker { text: "SEEN"; width: root.wide ? 130px : 90px; font-size: 9.5px; color: Theme.ink-4; }
+            Kicker { text: "SCORE"; width: 70px; horizontal-alignment: center; font-size: 9.5px; color: Theme.ink-4; }
+            if root.wide: Kicker { text: "WHEN"; width: 120px; horizontal-alignment: right; font-size: 9.5px; color: Theme.ink-4; }
+        }
+        Rule { }
+        for r[i] in ProfileView.rows: VerticalLayout {
+            if i > 0: Rule { opacity: 0.6; }
+            ListLine { r: r; wide: root.wide; }
+        }
+        Rule { }
+    }
+    if ProfileView.rows-more > 0: HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.s3;
+        Button {
+            text: "Show " + min(80, ProfileView.rows-more) + " more of " + ProfileView.rows-more;
+            kind: ButtonKind.outline;
+            clicked => { ProfileView.more-rows(); }
+        }
+    }
+    if !ProfileView.list-loading && ProfileView.list-error == "" && ProfileView.list-shelves.length > 0 && ProfileView.rows.length == 0: Empty {
+        icon: Icons.list;
+        title: !ProfileView.list-narrowed ? "Nothing here" : ProfileView.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : ProfileView.me ? "Nothing on your list matches" : "Nothing on their list matches";
+        body: ProfileView.list-narrowed ? "" : "This shelf is empty.";
+        action: ProfileView.list-narrowed ? "Clear filters" : "";
+        action-icon: Icons.close;
+        act => { ProfileView.clear-list-filters(); }
+    }
+}
+
+// ── lately ──────────────────────────────────────────────────────────────────
+
+component DayMark inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 14px;
+    padding-top: 14px;
+    padding-bottom: 4px;
+    Text {
+        text: root.text;
+        font-family: Theme.display;
+        font-size: 21px;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Theme.rule; }
+    }
+}
+
+// One thing they did, hung on the diary's line: a step on their list as a
+// line with the cover, something written as a page.
+component Entry inherits Rectangle {
+    in property <Post> p;
+    height: lay.preferred-height;
+    // the diary's line, and a knot where this hangs
+    Rectangle {
+        x: 7px;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: Theme.rule-strong;
+    }
+    Rectangle {
+        x: 3px;
+        y: root.p.kind == "list" ? 28px : 26px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: Theme.bg;
+        border-width: 1.5px;
+        border-color: root.p.kind == "list" ? Theme.ink-3 : Theme.ink;
+    }
+    lay := VerticalLayout {
+        padding-left: 30px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        if root.p.kind == "list": step := Tap {
+            height: 62px;
+            accessible-role: button;
+            accessible-label: root.p.action + " " + root.p.show-title;
+            clicked => { Anime.open(root.p.show-id); }
+            Rectangle {
+                x: -10px;
+                width: parent.width + 20px;
+                border-radius: Theme.radius-l;
+                background: step.hovered ? Theme.hover : transparent;
+                FocusRing { shown: step.has-focus; radius: Theme.radius-l; }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                padding-top: 5px;
+                padding-bottom: 5px;
+                Cover { width: 36px; source: root.p.cover; hovered: step.hovered; radius: 4px; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.p.action;
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.p.show-title;
+                        color: Theme.ink;
+                        font-family: Theme.serif;
+                        font-size: 15px;
+                        overflow: elide;
+                    }
+                }
+                if root.p.likes > 0: HorizontalLayout {
+                    spacing: 5px;
+                    VerticalLayout { alignment: center; Icon { source: Icons.heart; size: 13px; tint: Theme.ink-4; } }
+                    Text { text: root.p.likes; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                }
+                Text {
+                    text: root.p.when;
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    width: 34px;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+        if root.p.kind != "list": Rectangle {
+            height: page.preferred-height;
+            border-radius: Theme.radius-xl;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule;
+            page := VerticalLayout {
+                padding: 18px;
+                padding-bottom: 10px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Ringed { p: root.p.who; size: 30px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.p.kind == "message" ? root.p.who.name + " wrote on " + root.p.to + "'s profile" : root.p.who.name;
+                            color: Theme.ink;
+                            font-size: Theme.t-small;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text { text: root.p.stamp; color: Theme.ink-4; font-size: Theme.t-tiny; }
+                    }
+                }
+                StyledText {
+                    text: root.p.body;
+                    default-color: Theme.ink-2;
+                    default-font-size: 14.5px;
+                    link-color: Theme.ink;
+                    link-clicked(l) => { ProfileView.open-post(root.p.id); }
+                }
+                if root.p.picture-url != "": HorizontalLayout {
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        max-width: 420px;
+                        height: 236px;
+                        border-radius: Theme.radius-l;
+                        background: Theme.sunken;
+                        clip: true;
+                        Image { width: parent.width; height: parent.height; source: root.p.picture; image-fit: cover; }
+                    }
+                    Rectangle { horizontal-stretch: 0; }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 5px;
+                        VerticalLayout { alignment: center; Icon { source: root.p.liked ? Icons.heart-fill : Icons.heart; size: 14px; tint: root.p.liked ? Theme.shu : Theme.ink-3; } }
+                        Text { text: root.p.likes; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        VerticalLayout { alignment: center; Icon { source: Icons.message-square; size: 14px; tint: Theme.ink-3; } }
+                        Text { text: root.p.replies; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        TextLink {
+                            text: "Open in Social";
+                            tint: Theme.ink-3;
+                            clicked => { ProfileView.open-post(root.p.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ActivityPart inherits VerticalLayout {
+    spacing: Theme.s3;
+    Head {
+        title: "Lately";
+        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " written and watched, newest first, with what others left on the profile.";
+    }
+    HorizontalLayout {
+        padding-bottom: Theme.s2;
+        Segmented {
+            options: ProfileView.kinds;
+            current: ProfileView.kind;
+            picked(k) => { ProfileView.set-kind(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if ProfileView.posts-error != "": Trouble { message: ProfileView.posts-error; }
+    if ProfileView.posts-loading && ProfileView.posts.length == 0: Loading { label: "Asking AniList"; }
+    if !ProfileView.posts-loading && ProfileView.posts-error == "" && ProfileView.posts.length == 0: Empty {
+        icon: Icons.leaf;
+        title: "A quiet profile";
+        body: "Nothing to show here yet.";
+    }
+    for p in ProfileView.posts: VerticalLayout {
+        spacing: 6px;
+        if p.day != "": DayMark { text: p.day; }
+        Entry { p: p; }
+    }
+    if ProfileView.posts-loading && ProfileView.posts.length > 0: Loading { label: "More"; }
+    if !ProfileView.posts-loading && ProfileView.posts-more: HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.s3;
+        Button { text: "Further back"; kind: ButtonKind.outline; clicked => { ProfileView.more-posts(); } }
+    }
+}
+
+// ── follows ─────────────────────────────────────────────────────────────────
+
+component PersonCard inherits Tap {
+    in property <Person> p;
+    height: 132px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { ProfileView.open-person(root.p.name); }
+    Rectangle {
+        border-radius: Theme.radius-xl;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    }
+    // their colour, as a thread along the top
+    Rectangle {
+        x: 18px;
+        y: 0;
+        width: parent.width - 36px;
+        height: 2px;
+        background: root.p.tint == transparent ? Theme.rule-strong : root.p.tint;
+        opacity: 0.8;
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Ringed { p: root.p; size: 48px; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.p.name;
+                    color: Theme.ink;
+                    font-family: Theme.display;
+                    font-size: 19px;
+                    overflow: elide;
+                }
+                if root.p.follows-you || root.p.me: HorizontalLayout {
+                    alignment: start;
+                    Pill { text: root.p.me ? "You" : root.p.following ? "You follow each other" : "Follows you"; }
+                }
+            }
+        }
+        Text {
+            text: root.p.line;
+            color: Theme.ink-3;
+            font-size: Theme.t-tiny;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            alignment: start;
+            if !root.p.me && Anime.connected: Button {
+                text: root.p.following ? "Following" : "Follow";
+                icon: root.p.following ? Icons.user-check : Icons.user-plus;
+                kind: root.p.following ? ButtonKind.quiet : ButtonKind.outline;
+                small: true;
+                clicked => { ProfileView.follow-person(root.p.id); }
+            }
+        }
+    }
+}
+
+component FollowsPart inherits VerticalLayout {
+    in property <length> span;
+    property <int> columns: max(1, floor((root.span + 14px) / (250px + 14px)));
+    property <length> each: (root.span - (root.columns - 1) * 14px) / root.columns;
+    property <int> rows: ceil(ProfileView.circle.length / root.columns);
+    spacing: Theme.s4;
+    Head {
+        title: "Follows";
+        line: ProfileView.me ? "The people you follow, and the people who follow you." : "The people " + ProfileView.name + " follows, and the people who follow them.";
+    }
+    HorizontalLayout {
+        Segmented {
+            options: [
+                { key: "following", label: "Following · " + ProfileView.following-count },
+                { key: "followers", label: "Followers · " + ProfileView.followers-count },
+            ];
+            current: ProfileView.side;
+            picked(k) => { ProfileView.set-side(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if ProfileView.circle-error != "": Trouble { message: ProfileView.circle-error; }
+    if ProfileView.circle-loading && ProfileView.circle.length == 0: Loading { label: "Asking AniList"; }
+    if !ProfileView.circle-loading && ProfileView.circle-error == "" && ProfileView.circle.length == 0: Empty {
+        icon: Icons.users;
+        title: ProfileView.side == "followers"
+            ? (ProfileView.me ? "Nobody follows you yet" : "Nobody follows them yet")
+            : (ProfileView.me ? "You don't follow anyone yet" : "They don't follow anyone yet");
+        body: "";
+    }
+    Rectangle {
+        height: max(0px, root.rows * 132px + (root.rows - 1) * 14px);
+        for p[i] in ProfileView.circle: PersonCard {
+            p: p;
+            x: mod(i, root.columns) * (root.each + 14px);
+            y: floor(i / root.columns) * (132px + 14px);
+            width: root.each;
+        }
+    }
+    if ProfileView.circle-loading && ProfileView.circle.length > 0: Loading { label: "More"; }
+    if !ProfileView.circle-loading && ProfileView.circle-more: HorizontalLayout {
+        alignment: center;
+        Button { text: "More people"; kind: ButtonKind.outline; clicked => { ProfileView.more-circle(); } }
+    }
+}
+
+// ── favourites ──────────────────────────────────────────────────────────────
+
+component FavouritesPart inherits VerticalLayout {
+    spacing: Theme.s7;
+    Head {
+        title: "Favourites";
+        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " hearted on AniList, in their own order.";
+    }
+    if ProfileView.favourites.length + ProfileView.characters.length + ProfileView.people.length + ProfileView.studios.length == 0: Empty {
+        icon: Icons.heart;
+        title: "No favourites yet";
+        body: "";
+    }
+    if ProfileView.favourites.length > 0: Part {
+        title: "Titles";
+        note: ProfileView.favourites.length;
+        PosterGrid { items: ProfileView.favourites; min-tile: 128px; gap: 18px; }
+    }
+    if ProfileView.characters.length > 0: Part {
+        title: "Characters";
+        note: ProfileView.characters.length;
+        FaceGrid { items: ProfileView.characters; min-tile: 108px; gap: 18px; }
+    }
+    if ProfileView.people.length > 0: Part {
+        title: "People";
+        note: ProfileView.people.length;
+        FaceGrid { items: ProfileView.people; min-tile: 104px; gap: 18px; round: true; }
+    }
+    if ProfileView.studios.length > 0: Part {
+        title: "Studios";
+        note: ProfileView.studios.length;
+        FlexboxLayout {
+            spacing-horizontal: 22px;
+            spacing-vertical: 8px;
+            for f in ProfileView.studios: TextLink {
+                text: f.name;
+                family: Theme.display;
+                size: 24px;
+                tint: Theme.ink-2;
+                clicked => { Nav.go("studio:" + f.id); }
+            }
+        }
+    }
+}
+
+// ── in numbers ──────────────────────────────────────────────────────────────
+
+component NumbersPart inherits VerticalLayout {
+    in property <length> span;
+    property <bool> two: root.span >= 720px;
+    spacing: Theme.s6;
+    Head {
+        title: "In numbers";
+        line: "AniList's own count of " + (ProfileView.me ? "your" : ProfileView.name + "'s") + " list: how the scores fall, what it's made of, and who made it.";
+    }
+    if ProfileView.numbers-error != "": Trouble { message: ProfileView.numbers-error; }
+    if ProfileView.numbers-loading: Loading { label: "Counting"; }
+    if !ProfileView.numbers-loading && ProfileView.numbers-empty: Empty {
+        icon: Icons.chart-bar;
+        title: "AniList hasn't counted this list yet";
+        body: "It counts some accounts only now and then. At a glance has the numbers it does have.";
+    }
+    if !ProfileView.numbers-loading && !ProfileView.numbers-empty && ProfileView.numbers-error == "": VerticalLayout {
+        spacing: Theme.s5;
+        if ProfileView.scores.length > 0: Panel {
+            Part {
+                title: "How the scores fall";
+                note: ProfileView.scores-note;
+                Tally { items: ProfileView.scores; bars: 90px; }
+            }
+        }
+        if ProfileView.release-years.length > 0: Panel {
+            Part {
+                title: ProfileView.me ? "When your titles came out" : "When their titles came out";
+                note: ProfileView.release-note;
+                Tally { items: ProfileView.release-years; bars: 70px; gap: 3px; }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s5;
+            if ProfileView.lengths.length > 0: Panel {
+                horizontal-stretch: 1;
+                Part {
+                    title: "How long";
+                    note: "Titles by episodes";
+                    BarList { items: ProfileView.lengths; label-w: 110px; }
+                }
+            }
+            if root.two && ProfileView.countries.length > 0: Panel {
+                horizontal-stretch: 1;
+                Part {
+                    title: "Where from";
+                    Divided { items: ProfileView.countries; strip-h: 12px; }
+                }
+            }
+        }
+        if ProfileView.tags.length > 0: Panel {
+            Part {
+                title: ProfileView.me ? "The tags you watch most" : "The tags they watch most";
+                note: ProfileView.me ? "Titles · your average score" : "Titles · their average score";
+                BarList { items: ProfileView.tags; label-w: 170px; value-w: 74px; }
+            }
+        }
+        if ProfileView.top-studios.length > 0: Panel {
+            Part {
+                title: "Studios";
+                note: ProfileView.me ? "Titles · your average score" : "Titles · their average score";
+                BarList { items: ProfileView.top-studios; label-w: 170px; value-w: 74px; }
+            }
+        }
+        if ProfileView.voices.length > 0: Part {
+            title: ProfileView.me ? "The voices you hear most" : "The voices they hear most";
+            FaceGrid { items: ProfileView.voices; min-tile: 104px; gap: 18px; round: true; }
+        }
+        if ProfileView.staff.length > 0: Part {
+            title: "The staff behind the most of it";
+            FaceGrid { items: ProfileView.staff; min-tile: 104px; gap: 18px; round: true; }
+        }
+    }
+}
+
+// ── reviews and the forum ───────────────────────────────────────────────────
+
+component ReviewCard inherits Tap {
+    in property <ReviewRow> r;
+    height: lay.preferred-height;
+    accessible-role: button;
+    accessible-label: "Review of " + root.r.show;
+    clicked => { Act.open-web(root.r.url); }
+    Rectangle {
+        border-radius: Theme.radius-xl;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-xl; }
+    }
+    lay := HorizontalLayout {
+        padding: 16px;
+        spacing: 18px;
+        Cover { width: 56px; height: 80px; source: root.r.cover; hovered: root.hovered; radius: 5px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Kicker { text: root.r.show.to-uppercase(); }
+            Text {
+                text: root.r.summary;
+                color: Theme.ink;
+                font-family: Theme.serif;
+                font-size: 16px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.r.when + (root.r.liked != "" ? "  ·  " + root.r.liked : "") + "  ·  read it on AniList";
+                color: Theme.ink-4;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        if root.r.score != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 54px;
+                height: 54px;
+                border-radius: 27px;
+                border-width: 1px;
+                border-color: Theme.gold.transparentize(50%);
+                Text {
+                    text: root.r.score;
+                    font-family: Theme.display;
+                    font-size: 22px;
+                    color: Theme.gold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+component ThreadLine inherits Tap {
+    in property <Topic> t;
+    height: 58px;
+    accessible-role: button;
+    accessible-label: root.t.title;
+    clicked => { ProfileView.open-thread(root.t.id); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.message-square; size: 16px; tint: Theme.ink-3; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.t.title;
+                color: Theme.ink;
+                font-size: Theme.t-body;
+                overflow: elide;
+            }
+            Text {
+                text: (root.t.category != "" ? root.t.category + "  ·  " : "") + "started " + root.t.started;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.t.replies + " replies · " + root.t.views + " views";
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component RemarkCard inherits Rectangle {
+    in property <Remark> r;
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        spacing: 16px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Rectangle { width: 2px; border-radius: 1px; background: Theme.rule-strong; }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.r.text;
+                color: Theme.ink-2;
+                font-family: Theme.serif;
+                font-size: 14.5px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "in"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                TextLink {
+                    text: root.r.thread;
+                    tint: Theme.ink-3;
+                    size: Theme.t-tiny;
+                    clicked => { ProfileView.open-thread(root.r.thread-id); }
+                }
+                Text {
+                    text: "·  " + root.r.when + (root.r.likes > 0 ? "  ·  " + root.r.likes + (root.r.likes == 1 ? " like" : " likes") : "");
+                    color: Theme.ink-4;
+                    font-size: Theme.t-tiny;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+component WritingPart inherits VerticalLayout {
+    spacing: Theme.s6;
+    Head {
+        title: "Reviews & forum";
+        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " written for others to read, besides posts.";
+    }
+    if ProfileView.writing-error != "": Trouble { message: ProfileView.writing-error; }
+    if ProfileView.writing-loading: Loading { label: "Asking AniList"; }
+    if !ProfileView.writing-loading && ProfileView.writing-error == "" && ProfileView.reviews-total + ProfileView.threads-total + ProfileView.remarks-total == 0: Empty {
+        icon: Icons.scroll-text;
+        title: "Nothing written in public yet";
+        body: "No reviews, threads or forum comments.";
+    }
+    if ProfileView.reviews.length > 0: Part {
+        title: "Reviews";
+        note: ProfileView.reviews-total > ProfileView.reviews.length ? "The newest " + ProfileView.reviews.length + " of " + ProfileView.reviews-total : ProfileView.reviews-total;
+        VerticalLayout {
+            spacing: 12px;
+            for r in ProfileView.reviews: ReviewCard { r: r; }
+        }
+    }
+    if ProfileView.threads.length > 0: Part {
+        title: ProfileView.me ? "Threads you started" : "Threads they started";
+        note: ProfileView.threads-total > ProfileView.threads.length ? "The newest " + ProfileView.threads.length + " of " + ProfileView.threads-total : ProfileView.threads-total;
+        VerticalLayout {
+            spacing: 0;
+            for t[i] in ProfileView.threads: VerticalLayout {
+                if i > 0: Rule { }
+                ThreadLine { t: t; }
+            }
+        }
+    }
+    if ProfileView.remarks.length > 0: Part {
+        title: "Said in the forum";
+        note: ProfileView.remarks-total > ProfileView.remarks.length ? "The newest " + ProfileView.remarks.length + " of " + ProfileView.remarks-total : ProfileView.remarks-total;
+        VerticalLayout {
+            spacing: 14px;
+            for r in ProfileView.remarks: RemarkCard { r: r; }
+        }
+    }
+}
+
+// ── you and them ────────────────────────────────────────────────────────────
+
+// Two scores of one title, yours over theirs, each out of 100.
+component ApartLine inherits Tap {
+    in property <Apart> a;
+    height: 70px;
+    accessible-role: button;
+    accessible-label: root.a.show.title;
+    clicked => { Anime.open(root.a.show.id); }
+    Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.hover : transparent;
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        Cover { width: 39px; source: root.a.show.cover; hovered: root.hovered; radius: 4px; }
+        Text {
+            width: 38%;
+            text: root.a.show.title;
+            color: Theme.ink;
+            font-family: Theme.serif;
+            font-size: 14.5px;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 7px;
+            horizontal-stretch: 1;
+            for w[k] in [{ who: "You", n: root.a.mine }, { who: ProfileView.name, n: root.a.theirs }]: HorizontalLayout {
+                spacing: 10px;
+                Text { width: 70px; text: w.who; color: k == 0 ? Theme.ink-2 : Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.rule;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * w.n / 100;
+                        border-radius: 3px;
+                        background: k == 0 ? Theme.ink-2 : ProfileView.tint == transparent ? Theme.ink-4 : ProfileView.tint;
+                    }
+                }
+                Text { width: 26px; text: w.n; color: Theme.ink-2; font-size: Theme.t-tiny; horizontal-alignment: right; }
+            }
+        }
+    }
+}
+
+component YouPart inherits VerticalLayout {
+    spacing: Theme.s7;
+    Head {
+        title: "You and " + ProfileView.name;
+        line: "How your list and theirs line up, from the titles you've both seen. Scores are out of 100 for you both.";
+    }
+    if ProfileView.compare-error != "": Trouble { message: ProfileView.compare-error; }
+    if ProfileView.compare-loading: Loading { label: "Laying the two lists side by side"; }
+    if !ProfileView.compare-loading && ProfileView.affinity != "": VerticalLayout {
+        spacing: Theme.s7;
+        // the one number, and where it sits between opposite and alike
+        Panel {
+            HorizontalLayout {
+                spacing: Theme.s6;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: ProfileView.affinity;
+                        font-family: Theme.display;
+                        font-size: 64px;
+                        color: Theme.ink;
+                    }
+                    Kicker { text: "AFFINITY"; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: ProfileView.affinity-words;
+                        font-family: Theme.display;
+                        font-size: 24px;
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 22px;
+                        Rectangle { y: 10px; height: 2px; border-radius: 1px; background: Theme.rule-strong; }
+                        Rectangle { x: parent.width / 2; y: 4px; width: 1px; height: 14px; background: Theme.ink-4; }
+                        if ProfileView.affinity != "—": Rectangle {
+                            x: clamp(parent.width * (ProfileView.affinity-share + 1) / 2 - 7px, 0px, parent.width - 14px);
+                            y: 4px;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            background: Theme.ink;
+                        }
+                    }
+                    HorizontalLayout {
+                        Text { text: "Opposite"; color: Theme.ink-4; font-size: Theme.t-tiny; horizontal-stretch: 1; }
+                        Text { text: "Alike"; color: Theme.ink-4; font-size: Theme.t-tiny; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s5;
+            for f[i] in ProfileView.compare-figures: HorizontalLayout {
+                spacing: Theme.s5;
+                horizontal-stretch: 1;
+                if i > 0: Rectangle { width: 1px; background: Theme.rule; }
+                Figure2 { s: f; size: 34px; wrap: true; horizontal-stretch: 1; }
+            }
+        }
+        if ProfileView.shared-genres.length > 0: Part {
+            title: "What you both watch a lot of";
+            FlexboxLayout {
+                spacing-horizontal: 8px;
+                spacing-vertical: 8px;
+                for g in ProfileView.shared-genres: Chip { text: g; clicked => { Anime.pick-genre(g); } }
+            }
+        }
+        if ProfileView.both-loved.length > 0: Part {
+            title: "You both loved";
+            note: "80 or more from you both";
+            PosterGrid { items: ProfileView.both-loved; min-tile: 124px; gap: 16px; badge: false; }
+        }
+        if ProfileView.apart.length > 0: Part {
+            title: "Where you part ways";
+            VerticalLayout {
+                spacing: 0;
+                for a[i] in ProfileView.apart: VerticalLayout {
+                    if i > 0: Rule { }
+                    ApartLine { a: a; }
+                }
+            }
+        }
+        if ProfileView.their-picks.length > 0: Part {
+            title: "They loved it, you haven't seen it";
+            PosterGrid { items: ProfileView.their-picks; min-tile: 124px; gap: 16px; }
+        }
+        if ProfileView.my-picks.length > 0: Part {
+            title: "You loved it, they haven't seen it";
+            PosterGrid { items: ProfileView.my-picks; min-tile: 124px; gap: 16px; badge: false; }
+        }
+    }
+}
+
+// ── the page ────────────────────────────────────────────────────────────────
+
+// The right side: it scrolls with the page's keys, a little in from its sides.
+component Pane inherits Scroller {
+    in property <length> side: 44px;
+    viewport-y <=> Nav.scroll-y;
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    }
+    HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: Theme.s6;
+        padding-bottom: Theme.s8 + 72px;   // room for the player strip
+        VerticalLayout {
+            horizontal-stretch: 1;
+            @children
+        }
+    }
+}
+
+export component ProfilePage inherits Rectangle {
+    in property <length> top;            // where the room's bar ends
+    // the bio's desk wants the room: the card folds to its rail
+    property <bool> words: root.width >= 900px && ProfileView.section != "edit-bio";
+    property <length> card-width: root.words ? 290px : 72px;
+    property <length> pane-width: root.width - root.card-width;
+    property <length> side: root.pane-width > 900px ? max(48px, (root.pane-width - 1000px) / 2) : root.pane-width > 620px ? 44px : 28px;
+    property <length> span: root.pane-width - 2 * root.side;
+    // the page on the left, their card down the right
+    Card {
+        x: root.pane-width;
+        y: root.top;
+        width: root.card-width;
+        height: root.height - root.top;
+        words: root.words;
+    }
+    if ProfileView.section == "edit-bio": BioDesk {
+        x: 0;
+        y: root.top;
+        width: root.pane-width;
+        height: root.height - root.top;
+        side: root.pane-width > 1100px ? 40px : 28px;
+    }
+    if ProfileView.section != "edit-bio": Rectangle {
+        x: 0;
+        y: root.top;
+        width: root.pane-width;
+        height: root.height - root.top;
+        Pane {
+            side: root.side;
+            near-end => {
+                if (ProfileView.section == "activity" && ProfileView.posts-more && !ProfileView.posts-loading) {
+                    ProfileView.more-posts();
+                }
+                if (ProfileView.section == "follows" && ProfileView.circle-more && !ProfileView.circle-loading) {
+                    ProfileView.more-circle();
+                }
+            }
+            if ProfileView.error != "": Trouble { message: ProfileView.error; }
+            if ProfileView.loading && ProfileView.figures.length == 0: Loading { label: "Reading their profile"; }
+            if ProfileView.section == "overview" && ProfileView.figures.length > 0: Overview { span: root.span; }
+            if ProfileView.section == "list": ListPart { span: root.span; }
+            if ProfileView.section == "activity": ActivityPart { }
+            if ProfileView.section == "follows": FollowsPart { span: root.span; }
+            if ProfileView.section == "favourites": FavouritesPart { }
+            if ProfileView.section == "numbers": NumbersPart { span: root.span; }
+            if ProfileView.section == "writing": WritingPart { }
+            if ProfileView.section == "you": YouPart { }
+            // changing your own page: settings' width, at the left of the space
+            if ProfileView.section == "edit-look": HorizontalLayout { LookPart { width: min(720px, root.span); } Rectangle { } }
+            if ProfileView.section == "edit-lists": HorizontalLayout { ListsPart { width: min(720px, root.span); } Rectangle { } }
+            if ProfileView.section == "edit-notices": HorizontalLayout { NoticesPart { width: min(720px, root.span); } Rectangle { } }
+            if ProfileView.section == "edit-favourites": HorizontalLayout { FavouritesEditPart { width: min(720px, root.span); } Rectangle { } }
+        }
+    }
+}

@@ -1,9 +1,10 @@
 //! Caption sources for a single movie. Only small, checked text reaches mpv.
 //! No torrent filename or catalogue URL is passed to the player.
 use super::*;
-use std::sync::Weak;
+use anyhow::Context;
 
-pub(super) const LIMIT: u64 = 2 * 1024 * 1024;
+/// The most a caption file may weigh.
+pub const LIMIT: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Remote {
@@ -12,31 +13,12 @@ pub(super) struct Remote {
     lang: String,
 }
 
-#[derive(Clone)]
-pub(super) struct Sidecar {
-    pub index: usize,
-    len: u64,
-    label: String,
-}
-
-impl Sidecar {
-    pub fn new(index: usize, path: &Path, len: u64) -> Self {
-        let name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default();
-        let label = name.rsplit('.').next().unwrap_or(name);
-        Self {
-            index,
-            len,
-            label: label.to_string(),
-        }
-    }
-}
+/// Reads a caption out of a transfer; the transfer cancels it when it closes.
+pub type Reader = Arc<dyn Fn() -> Result<Vec<u8>> + Send + Sync>;
 
 #[derive(Clone)]
 enum Location {
-    Peer(Weak<OnceLock<Torrent>>, Sidecar),
+    Transfer(Reader),
     Remote(String),
 }
 
@@ -64,15 +46,8 @@ impl MovieStream {
 impl MoviePlayback {
     pub fn subtitles(&self) -> Vec<MovieSubtitle> {
         let mut out = Vec::new();
-        if let Some(torrent) = self._transfer.get() {
-            for sub in &torrent.captions {
-                let lang = sub.label.rsplit([' ', '_', '-']).next().unwrap_or_default();
-                out.push(MovieSubtitle {
-                    label: sub.label.clone(),
-                    lang: lang.into(),
-                    location: Location::Peer(Arc::downgrade(&self._transfer), sub.clone()),
-                });
-            }
+        if let Some(transfer) = &self.transfer {
+            out.extend(transfer.captions());
         }
         out.extend(self.captions.iter().map(|s| MovieSubtitle {
             label: s.label.clone(),
@@ -84,6 +59,19 @@ impl MoviePlayback {
 }
 
 impl MovieSubtitle {
+    /// A caption that came along in a transfer.
+    pub fn carried(label: &str, read: Reader) -> Self {
+        Self {
+            label: label.into(),
+            lang: label
+                .rsplit([' ', '_', '-'])
+                .next()
+                .unwrap_or_default()
+                .into(),
+            location: Location::Transfer(read),
+        }
+    }
+
     pub fn remote(&self) -> bool {
         matches!(self.location, Location::Remote(_))
     }
@@ -93,26 +81,7 @@ impl MovieSubtitle {
     pub fn text(&self) -> Result<String> {
         let data = match &self.location {
             Location::Remote(url) => net::bytes(url, "", LIMIT)?,
-            Location::Peer(weak, sidecar) => {
-                let slot = weak.upgrade().context("Film closed")?;
-                let torrent = slot.get().context("Film closed")?;
-                let read = async {
-                    let stream = torrent.handle.clone().stream(sidecar.index).await?;
-                    let mut data = Vec::new();
-                    stream.take(sidecar.len).read_to_end(&mut data).await?;
-                    ensure!(data.len() as u64 == sidecar.len, "Truncated subtitle");
-                    Ok::<_, anyhow::Error>(data)
-                };
-                let result = runtime()?.block_on(async {
-                    torrent
-                        .stop
-                        .run_until_cancelled(timeout(Duration::from_secs(20), read))
-                        .await
-                });
-                let completed = result.context("Film closed")?;
-                let bytes = completed.context("Subtitle timed out")?;
-                bytes?
-            }
+            Location::Transfer(read) => read()?,
         };
         caption_text(data)
     }
@@ -174,8 +143,8 @@ mod tests {
         source.add_subtitle("https://example.org/file.vtt", "Duplicate", "en");
         let guard = MoviePlayback {
             captions: source.1,
-            stop: CancellationToken::new(),
-            _transfer: Default::default(),
+            closed: Default::default(),
+            transfer: None,
             _links: Default::default(),
         };
         let tracks = guard.subtitles();

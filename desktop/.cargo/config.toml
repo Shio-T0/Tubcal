@@ -1,4 +1,8 @@
-# Windows: the C runtime goes inside the program, so it runs on a Windows that
-# hasn't installed the Visual C++ Redistributable.
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+# The core and the modules are Rust libraries loaded while Tubcal runs, so they
+# share one copy of Rust's standard library (it ships beside the core).
+[build]
+rustflags = ["-C", "prefer-dynamic"]
+
+# The window shows a module's pages through Slint's ComponentContainer.
+[env]
+SLINT_ENABLE_EXPERIMENTAL_FEATURES = "component-container"
