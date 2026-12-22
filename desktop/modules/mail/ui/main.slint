@@ -2,9 +2,10 @@
 
 import { AppState, Icon, IconButton, Icons, Pill, Scroller, SideHead, Tap, Theme } from "@TcCore";
 import { ComposeSheet } from "compose.slint";
-import { Compose, Mail, MailPrefs } from "data.slint";
+import { Compose, Mail, MailPrefs, Photo } from "data.slint";
 import { MailRoom, SourceSheet } from "mail.slint";
 import { BoxIcon } from "parts.slint";
+import { PhotoView } from "photo.slint";
 import { MailSettings } from "settings.slint";
 
 export * from "data.slint";
@@ -164,6 +165,7 @@ export component OverView inherits Window {
         if Mail.source != "": SourceSheet { }
         if Compose.open: ComposeSheet { }
     }
+    if Photo.shown: PhotoView { x: 0; y: 0; width: parent.width; height: parent.height; }
 }
 
 export component SettingsView inherits Window {

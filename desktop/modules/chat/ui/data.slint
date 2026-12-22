@@ -1,0 +1,554 @@
+// What the Chat room's pages show and what they ask for.
+
+import { Choice } from "@TcCore";
+
+// ── the list ─────────────────────────────────────────────────────────────────
+
+export struct ChatRow {
+    key: string,            // the account and the room
+    name: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    direct: bool,
+    who: string,            // whose the last words are, in a group
+    words: string,
+    time: string,
+    unread: int,
+    named: bool,            // somebody named you
+    marked: bool,           // you marked it unread
+    quiet: bool,            // its notifications are off
+    pinned: bool,
+    going: int,             // the last words: 0 there, 1 on their way, 2 stuck
+    draft: bool,
+    account: string,        // whose it is, when you have several
+    account-crest: image,
+    asker: string,          // who invites you
+    head: string,           // a heading over it
+}
+
+export struct ChatSpace {
+    id: string,
+    name: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    unread: int,
+}
+
+export struct ChatAccount {
+    id: string,
+    user: string,
+    name: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    state: string,          // in words; empty: all is well
+    bad: bool,
+    waits: bool,            // this device isn't confirmed yet
+    recovery: string,       // on | off | part | ""
+}
+
+export global Chat {
+    in property <bool> ready;               // what's kept has been read
+    in property <bool> locked;              // a passphrase opens it
+    in property <string> trouble;           // why what's kept can't be opened
+    in property <bool> trying;
+    callback try-again();
+    in property <[ChatAccount]> accounts;
+    in property <[ChatSpace]> spaces;
+    in property <string> space;             // the one you're in
+    in property <[ChatRow]> asks;           // invitations
+    in property <[ChatRow]> rows;
+    in property <int> hidden;               // how many more there are
+    in property <[Choice]> filters;
+    in property <string> filter: "all";
+    in-out property <string> find;
+    in property <string> open;              // the conversation on the page
+    in property <int> unread;
+    in property <string> banner;            // an account that needs a look
+    in property <string> banner-action;
+    in property <bool> banner-waits;        // it can be put away
+    callback banner-later();
+    in property <int> find-tick;            // the cursor goes to the find field
+    in property <bool> pictures: true;
+    in property <bool> wide-names: true;
+    callback pick(string);
+    callback pick-filter(string);
+    callback typed();
+    callback pick-space(string);
+    callback show-more();
+    callback answer(string, bool);
+    callback act(string, string);           // a row, and: pin | unread | quiet | leave
+    callback banner-act();
+    callback start-new();
+    callback unlock(string);
+    in property <string> unlock-trouble;
+    in property <bool> unlocking;
+    callback space-inside(string);
+}
+
+// ── the open conversation ────────────────────────────────────────────────────
+
+export struct ChatPara {
+    kind: string,           // text | quote | head | code | rule
+    text: styled-text,
+    plain: string,
+    level: int,
+}
+
+export struct ChatMark {
+    key: string,
+    count: int,
+    mine: bool,
+    who: string,
+}
+
+export struct ChatReader {
+    name: string,
+    face: image,
+    face-url: string,
+    crest: image,
+}
+
+export struct ChatAnswer {
+    id: string,
+    text: string,
+    votes: int,
+    share: float,
+    mine: bool,
+}
+
+export struct ChatLine {
+    id: string,
+    kind: string,           // day | start | new | note | said
+    // day
+    day: string,
+    sign: string,           // the weekday in kanji
+    // note
+    note: string,
+    more: int,              // how many it stands for
+    // said
+    who: string,
+    user: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    mine: bool,
+    first: bool,            // of a run by the same person
+    last: bool,
+    time: string,
+    when: string,           // the whole date
+    body: string,           // text | picture | video | sound | voice | file | place | poll | gone | shut | other
+    paras: [ChatPara],
+    caption: [ChatPara],
+    emote: bool,
+    faint: bool,            // a bot's words
+    big: bool,              // only emoji
+    picture: image,
+    picture-url: string,
+    picture-w: length,
+    picture-h: length,
+    sticker: bool,
+    file-name: string,
+    file-note: string,
+    file-busy: bool,
+    wave: [float],
+    seconds: float,
+    length-text: string,
+    poll-title: string,
+    poll-note: string,
+    answers: [ChatAnswer],
+    poll-over: bool,
+    quoted: bool,
+    quote-who: string,
+    quote-words: string,
+    quote-event: string,
+    marks: [ChatMark],
+    readers: [ChatReader],
+    readers-text: string,
+    edited: bool,
+    state: int,             // 0 there, 1 on its way, 2 stuck
+    waits: bool,            // on its way, once one above it has gone
+    progress: float,        // of a file; under 0 when it isn't known
+    stuck: string,
+    shield: string,
+    shield-red: bool,
+    can-edit: bool,
+    can-reply: bool,
+    can-remove: bool,
+    loud: bool,
+    lit: bool,              // you jumped to it, or found it
+}
+
+export global Talk {
+    in property <bool> shown;
+    in property <bool> opening;
+    in property <string> key;
+    in property <string> name;
+    in property <image> face;
+    in property <string> face-url;
+    in property <image> crest;
+    in property <bool> direct;
+    in property <bool> encrypted;
+    in property <string> under;             // the line under the name
+    in property <string> sure;              // yes | changed | ""
+    in property <bool> column;              // a script, not slips
+    in property <[ChatLine]> lines;
+    in property <bool> more;                // there's more before these
+    in property <bool> loading;
+    in property <string> typing;
+    in property <string> trouble;
+    in property <string> asked;             // an invitation: who from
+    in property <string> closed;            // why you can't write here
+    in property <string> closed-action;
+    in property <string> warning;           // something to know before you write
+    in property <string> warning-action;
+    in property <int> below;                // new ones under what you see
+    // the place: how far up from the newest words, 0 at the bottom
+    in-out property <length> up;
+    in-out property <length> most;          // how far up it goes
+    in-out property <bool> held;            // what comes in goes under what you see
+    in property <int> bottom-tick;
+    in property <int> show-tick;            // bring the lit line into view
+    in-out property <string> menu;          // the line whose menu is open
+    in property <bool> finding;
+    in-out property <string> find;
+    in property <string> find-note;
+    in property <int> size: 14;             // of the words
+    callback near-top();
+    callback moved();                       // you scrolled
+    callback to-bottom();
+    callback link(string, string);          // the line, the address
+    callback reply(string);
+    callback edit(string);
+    callback react(string, string);
+    callback remove(string);
+    callback copy(string);
+    callback again(string);
+    callback drop(string);
+    callback quote(string);                 // to the message it answers
+    callback vote(string, string);
+    callback play(string);
+    callback seek(string, float);
+    callback look(string);                  // a picture, large
+    callback open-file(string);
+    callback save-file(string);
+    callback person(string);
+    callback closed-act();
+    callback warning-act();
+    callback open-find();
+    callback close-find();
+    callback typed-find();
+    callback find-step(int);
+    callback close();
+    // the voice message that plays
+    in property <string> voice;             // its line
+    in property <bool> voice-busy;
+    in property <bool> voice-paused;
+    in property <float> voice-at;           // seconds
+    in property <string> voice-text;
+    in property <string> voice-speed: "1×";
+    callback next-speed();
+    in property <[string]> quick;           // the emoji offered first
+}
+
+// ── writing ──────────────────────────────────────────────────────────────────
+
+export struct ChatParcel {
+    name: string,
+    note: string,
+    picture: image,
+    w: length,
+    warn: string,
+}
+
+export struct ChatFace {
+    id: string,
+    name: string,
+    note: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    sure: string,
+    role: string,
+    me: bool,
+    on: bool,
+    ignored: bool,
+}
+
+export struct ChatEmoji {
+    sign: string,
+    name: string,
+}
+
+export global Pen {
+    in-out property <string> text;
+    in property <int> cursor-to;            // where the cursor goes, with `cursor-tick`
+    in property <int> cursor-tick;
+    in property <int> focus-tick;
+    in property <string> emoji-font;     // the system's, in colour
+    in-out property <bool> waits;        // the field takes the cursor once it's there
+    in-out property <bool> has-focus;
+    in property <string> hint;
+    in property <string> about;             // "" | reply | edit
+    in property <string> about-who;
+    in property <string> about-words;
+    in property <[ChatFace]> names;         // who "@an" could be
+    in property <int> name-at;
+    in property <[ChatParcel]> parcels;
+    in property <bool> packing;
+    in property <bool> can-send;
+    in property <bool> recording;
+    in property <string> record-time;
+    in property <[float]> record-wave;
+    in-out property <string> emoji-for;     // "" | text | a line's id
+    in property <[ChatEmoji]> emoji;
+    in property <[Choice]> emoji-groups;
+    in property <string> emoji-group;
+    in-out property <string> emoji-find;
+    callback typed(string, int);
+    callback send();
+    callback leave();                       // Esc
+    callback up();                          // ↑ in an empty field: your last one
+    callback name-step(int);
+    callback name-pick(int);
+    callback attach();
+    callback drop-parcel(int);
+    callback foot(length);                  // how tall the field is now
+    callback record();
+    callback record-stop(bool);             // send it, or not
+    callback open-emoji(string);
+    callback pick-emoji(string);
+    callback pick-group(string);
+    callback find-emoji(string);
+    callback paste() -> bool;               // a picture on the clipboard
+}
+
+// ── who's here and how it's set ──────────────────────────────────────────────
+
+export global About {
+    in property <bool> shown;
+    in property <string> topic;
+    in property <string> address;
+    in property <string> lock-title;
+    in property <string> lock-note;
+    in property <[ChatFace]> people;
+    in property <int> count;
+    in property <bool> loading;
+    in property <string> ring: "all";
+    in property <[Choice]> rings;
+    in property <bool> pinned;
+    in property <bool> may-name;
+    in property <bool> may-invite;
+    in property <bool> may-lock;
+    in property <string> person;            // the one you're looking at; empty: the room
+    in property <ChatFace> card;
+    in property <string> card-note;
+    in property <bool> may-remove;
+    in-out property <bool> naming;
+    in-out property <string> new-name;
+    in-out property <string> new-topic;
+    in-out property <string> sure-of;       // what waits for a second press
+    callback toggle();
+    callback pick(string);
+    callback back();
+    callback set-ring(string);
+    callback pin();
+    callback save-name();
+    callback invite();
+    callback lock();
+    callback leave();
+    callback write-to(string);
+    callback verify(string);
+    callback go-on(string);
+    callback ignore(string, bool);
+    callback remove(string);
+    callback copy(string);
+}
+
+// ── finding and starting ─────────────────────────────────────────────────────
+
+export struct ChatPlace {
+    address: string,
+    name: string,
+    topic: string,
+    note: string,
+    face: image,
+    face-url: string,
+    crest: image,
+    inside: bool,
+    door: string,           // open | ask | invite
+    space: bool,
+    busy: bool,
+}
+
+export global Seek {
+    in property <bool> shown;
+    in property <string> view: "people";    // people | group | rooms | space
+    in property <string> title;
+    in property <string> account;
+    in property <[Choice]> accounts;
+    in-out property <string> typed;
+    in-out property <string> server;
+    in property <[ChatFace]> people;
+    in property <[ChatFace]> chosen;
+    in property <[ChatPlace]> places;
+    in property <bool> more;
+    in property <bool> busy;
+    in property <string> note;
+    in property <string> trouble;
+    in-out property <string> name;
+    in-out property <string> topic;
+    in-out property <bool> open;
+    in property <int> focus-tick;
+    callback close();
+    callback pick-view(string);
+    callback pick-account(string);
+    callback search();
+    callback write-to(string);
+    callback choose(string);
+    callback make();
+    callback join(int);
+    callback load-more();
+}
+
+// ── signing in ───────────────────────────────────────────────────────────────
+
+export global SignIn {
+    in property <bool> shown;
+    in property <string> step: "server";    // server | doors | browser | done
+    in-out property <string> server;
+    in-out property <string> user;
+    in-out property <string> password;
+    in property <string> home;
+    in property <bool> by-browser;
+    in property <bool> by-password;
+    in property <bool> busy;
+    in property <string> trouble;
+    in property <bool> first: true;         // nobody's signed in yet
+    in property <int> focus-tick;
+    callback look();
+    callback enter();
+    callback browser();
+    callback back();
+    callback close();
+}
+
+// ── making sure ──────────────────────────────────────────────────────────────
+
+export struct ChatSign {
+    sign: string,
+    name: string,
+}
+
+export global Proof {
+    in property <string> whose;             // the account, when you have several
+    in property <string> view;              // "" | ask | wait | compare | confirmed | done | ended | device | key | made | reset
+    in property <string> who;
+    in property <string> user;
+    in property <bool> own;
+    in property <[ChatSign]> signs;
+    in property <string> why;
+    in property <string> account;
+    in property <string> made-key;
+    in-out property <string> key;
+    in-out property <string> password;
+    in property <bool> busy;
+    in property <string> trouble;
+    in property <bool> has-others;          // other devices could confirm this one
+    in property <bool> kept;                // the new key was copied or saved
+    callback yes();
+    callback no();
+    callback close();
+    callback other-device();
+    callback use-key();
+    callback try-key();
+    callback make-key();
+    callback copy-key();
+    callback save-key();
+    callback start-over();
+    callback do-start-over();
+}
+
+// ── a picture, large ─────────────────────────────────────────────────────────
+
+export global Look {
+    in property <bool> shown;
+    in property <image> picture;
+    in property <string> picture-url;
+    in property <bool> loading;
+    in property <string> name;
+    in property <string> who;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    callback close();
+    callback step(int);
+    callback save();
+}
+
+// ── the pond ─────────────────────────────────────────────────────────────────
+
+export global Pond {
+    in property <image> picture;
+    in property <bool> ready;
+    in-out property <length> width;
+    in-out property <length> height;
+    in-out property <length> shore;         // the list's width: nothing floats under it
+    in-out property <bool> right;           // the list is on the right
+    in-out property <float> calm;           // 1: words are over it, so it's fainter
+    in property <bool> shown: true;
+    callback touch(length, length);
+}
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+export struct ChatDevice {
+    id: string,
+    name: string,
+    note: string,
+    this: bool,
+    sure: bool,
+}
+
+export global ChatSet {
+    in property <[ChatDevice]> devices;
+    in property <string> devices-of;        // the account whose devices are listed
+    in property <bool> devices-busy;
+    in property <bool> receipts;
+    in property <bool> typing;
+    in property <bool> strict: true;
+    in property <bool> strip: true;
+    in property <bool> invite-pictures;
+    in property <string> notify: "all";
+    in property <[Choice]> notifies;
+    in property <bool> notify-words;
+    in property <bool> pond: true;
+    in property <string> look: "auto";
+    in property <[Choice]> looks;
+    in property <string> side: "left";      // where the list of conversations is
+    in property <[Choice]> sides;
+    in property <int> size: 14;
+    in property <string> lock-how;          // in words
+    in property <bool> has-passphrase;
+    in-out property <string> pass;
+    in-out property <string> pass-again;
+    in property <string> pass-trouble;
+    in-out property <string> leaving;       // the account whose sign-out waits for a second press
+    in-out property <string> naming;
+    in-out property <string> new-name;
+    callback set(string, bool);
+    callback set-notify(string);
+    callback set-look(string);
+    callback set-side(string);
+    callback set-size(int);
+    callback add-account();
+    callback sign-out(string);
+    callback confirm(string);
+    callback recovery(string);
+    callback show-devices(string);
+    callback save-name(string);
+    callback set-pass();
+    callback drop-pass();
+    callback lock-now();
+}

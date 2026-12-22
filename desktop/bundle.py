@@ -598,7 +598,7 @@ def cmd_check(args):
     with tempfile.TemporaryDirectory() as tmp:
         # what's asked for, what should be on the computer then
         for asked, wanted in (("none", set()), ("news", {"news"}), ("podcasts", {"podcasts", "mpv"}),
-                              ("all", set(everything)), ("mail", None)):
+                              ("chat", {"chat", "mpv"}), ("all", set(everything)), ("mail", None)):
             home = Path(tmp, "home")
             store, data = home / "modules", home / f"data-{asked}"
             data.mkdir(parents=True, mode=0o700)

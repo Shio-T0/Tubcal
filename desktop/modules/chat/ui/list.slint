@@ -1,0 +1,344 @@
+// Beside the conversation: everyone you talk to.
+
+import { Button, ButtonKind, Choice, FocusRing, Icon, IconButton, Icons, Kicker, Nav, Scroller, SearchBox, Tap, Theme } from "@TcCore";
+import { Chat, ChatRow, Pond } from "data.slint";
+import { Face, MenuLine, Seal, Signs } from "parts.slint";
+
+component RowMenu inherits PopupWindow {
+    in property <ChatRow> r;
+    width: 212px;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow;
+        VerticalLayout {
+            padding: 6px;
+            MenuLine {
+                icon: Icons.pin;
+                text: root.r.pinned ? "Unpin" : "Pin to the top";
+                clicked => { Chat.act(root.r.key, "pin"); }
+            }
+            MenuLine {
+                icon: root.r.unread > 0 || root.r.marked ? Icons.check-check : Icons.mail;
+                text: root.r.unread > 0 || root.r.marked ? "Mark as read" : "Mark as unread";
+                clicked => { Chat.act(root.r.key, "unread"); }
+            }
+            MenuLine {
+                icon: Icons.bell;
+                text: root.r.quiet ? "Notify me again" : "Turn its notices off";
+                clicked => { Chat.act(root.r.key, "quiet"); }
+            }
+            MenuLine {
+                icon: Icons.log-out;
+                text: "Leave…";
+                bad: true;
+                clicked => { Chat.act(root.r.key, "leave"); }
+            }
+        }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <ChatRow> r;
+    property <bool> on: Chat.open == root.r.key;
+    property <bool> new: root.r.unread > 0 || root.r.marked || root.r.named;
+    height: root.r.head.is-empty ? 62px : 94px;
+    if !root.r.head.is-empty: Kicker {
+        x: 14px;
+        y: 0;
+        height: 32px;
+        text: root.r.head;
+    }
+    tap := Tap {
+        y: parent.height - self.height;
+        height: 62px;
+        accessible-role: list-item;
+        accessible-label: root.r.name;
+        clicked => { Chat.pick(root.r.key); }
+        // a right click has the rest
+        right := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                    menu.show();
+                }
+            }
+            clicked => { Chat.pick(root.r.key); }
+        }
+        Rectangle {
+            x: 6px;
+            y: 1px;
+            width: parent.width - 12px;
+            height: parent.height - 2px;
+            border-radius: 8px;
+            background: root.on ? Theme.panel : right.pressed ? Theme.press : right.has-hover ? Theme.hover : transparent;
+            border-width: 1px;
+            border-color: root.on ? Theme.rule : transparent;
+            FocusRing { shown: tap.has-focus; radius: 8px; }
+        }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 38px;
+                    height: 38px;
+                    Face { source: root.r.face; crest: root.r.crest; size: 38px; room: !root.r.direct; }
+                    // which of your accounts it belongs to
+                    if !root.r.account.is-empty: Rectangle {
+                        x: 25px;
+                        y: 25px;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: root.on ? Theme.panel : Theme.bg;
+                        Face { x: 1px; y: 1px; size: 16px; crest: root.r.account-crest; }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.r.name;
+                        color: Theme.ink;
+                        font-size: 13.5px;
+                        font-weight: root.new ? 600 : 400;
+                        overflow: elide;
+                    }
+                    if root.r.pinned: VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.pin; size: 11px; tint: Theme.ink-4; }
+                    }
+                    if root.r.quiet: VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.volume-x; size: 11px; tint: Theme.ink-4; }
+                    }
+                    Text {
+                        text: root.r.time;
+                        color: root.new ? Theme.ink-2 : Theme.ink-3;
+                        font-size: 10.5px;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 18px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.r.draft ? "Draft: " + root.r.words
+                            : root.r.going == 2 ? "Not sent: " + root.r.words
+                            : root.r.who.is-empty ? root.r.words : root.r.who + ": " + root.r.words;
+                        color: root.r.going == 2 ? Theme.shu : root.new ? Theme.ink-2 : Theme.ink-3;
+                        font-size: 12px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.r.named: VerticalLayout {
+                        alignment: center;
+                        Seal { }
+                    }
+                    if root.r.unread > 0 && !root.r.named: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 17px;
+                            width: max(17px, n.preferred-width + 10px);
+                            border-radius: 8.5px;
+                            background: root.r.quiet ? Theme.ink-4 : Theme.paper;
+                            n := Text {
+                                text: root.r.unread > 99 ? "99+" : root.r.unread;
+                                color: Theme.paper-ink;
+                                font-size: 10px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if root.r.marked && root.r.unread == 0: VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.paper; }
+                    }
+                }
+            }
+        }
+    }
+    menu := RowMenu {
+        r: root.r;
+        x: min(root.width - 220px, right.mouse-x + 8px);
+        y: root.height - 40px;
+    }
+}
+
+// Somebody asks you in.
+component Ask inherits Rectangle {
+    in property <ChatRow> r;
+    height: lay.preferred-height + 12px;
+    Rectangle {
+        x: 8px;
+        y: 4px;
+        width: parent.width - 16px;
+        height: lay.preferred-height;
+        border-radius: 8px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        lay := VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 11px;
+                VerticalLayout {
+                    alignment: start;
+                    Face { source: root.r.face; crest: root.r.crest; size: 34px; room: !root.r.direct; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    Text { text: root.r.name; color: Theme.ink; font-size: 13.5px; font-weight: 600; overflow: elide; }
+                    Text { text: root.r.asker; color: Theme.ink-3; font-size: 11.5px; wrap: word-wrap; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button { text: "Accept"; small: true; kind: ButtonKind.primary; clicked => { Chat.answer(root.r.key, true); } }
+                Button { text: "Decline"; small: true; clicked => { Chat.answer(root.r.key, false); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+export component ListPane inherits Rectangle {
+    in property <bool> right;            // of the conversation
+    background: Theme.surface.with-alpha(Theme.dark ? 78% : 72%);
+    // it isn't the pond here: a press goes nowhere
+    TouchArea { }
+    VerticalLayout {
+        // find, and somebody new
+        Rectangle {
+            height: 58px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 6px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    find := SearchBox {
+                        placeholder: "Find a conversation";
+                        hint-key: "/";
+                        text <=> Chat.find;
+                        edited(t) => { Chat.typed(); }
+                        accepted(t) => { if (Chat.rows.length > 0) { Chat.pick(Chat.rows[0].key); } }
+                        escaped => { Chat.find = ""; Chat.typed(); }
+                        property <int> tick: Chat.find-tick;
+                        changed tick => { self.focus-it(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton { icon: Icons.square-pen; label: "New conversation"; size: 34px; icon-size: 17px; clicked => { Chat.start-new(); } }
+                }
+            }
+        }
+        // which of them
+        Rectangle {
+            height: 34px;
+            HorizontalLayout {
+                padding-left: 15px;
+                padding-right: 10px;
+                spacing: 16px;
+                alignment: start;
+                for f in Chat.filters: fl := Tap {
+                    property <bool> on: Chat.filter == f.key;
+                    width: ft.preferred-width;
+                    accessible-role: tab;
+                    accessible-label: f.label;
+                    clicked => { Chat.pick-filter(f.key); }
+                    ft := Text {
+                        text: f.label;
+                        color: fl.on ? Theme.ink : fl.hovered ? Theme.ink-2 : Theme.ink-3;
+                        font-size: Theme.t-small;
+                        font-weight: fl.on ? 600 : 400;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        y: parent.height - 5px;
+                        height: 1.5px;
+                        background: fl.on ? Theme.ink : transparent;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.rule; }
+        // an account that needs a look
+        if !Chat.banner.is-empty: Rectangle {
+            height: bl.preferred-height;
+            background: Theme.dark ? #00000024 : #2a2b2e08;
+            bl := VerticalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 9px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: start;
+                        padding-top: 1px;
+                        Icon { source: Icons.shield-alert; size: 15px; tint: Theme.ink-2; }
+                    }
+                    Text { horizontal-stretch: 1; text: Chat.banner; color: Theme.ink-2; font-size: 12px; wrap: word-wrap; }
+                }
+                if !Chat.banner-action.is-empty: HorizontalLayout {
+                    padding-left: 25px;
+                    alignment: start;
+                    spacing: 4px;
+                    Button { text: Chat.banner-action; small: true; kind: ButtonKind.outline; clicked => { Chat.banner-act(); } }
+                    if Chat.banner-waits: Button { text: "Not now"; small: true; clicked => { Chat.banner-later(); } }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                near-end => { if (Chat.hidden > 0) { Chat.show-more(); } }
+                VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 20px;
+                    if Chat.asks.length > 0: HorizontalLayout {
+                        height: 30px;
+                        padding-left: 14px;
+                        Kicker { text: "INVITATIONS"; }
+                    }
+                    for a in Chat.asks: Ask { r: a; }
+                    for r in Chat.rows: Row { r: r; }
+                    if Chat.rows.length == 0 && Chat.asks.length == 0: Text {
+                        height: 90px;
+                        text: Chat.find != "" ? "Nobody by that name here." : Chat.filter == "unread" ? "Everything is read." : "No conversations yet.";
+                        color: Theme.ink-3;
+                        font-size: Theme.t-small;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    Rectangle { x: root.right ? 0px : parent.width - 1px; width: 1px; background: Theme.rule; }
+}

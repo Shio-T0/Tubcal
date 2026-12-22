@@ -1,0 +1,105 @@
+// The Chat room: the list, the conversation, and the pond they lie over.
+
+import { Button, ButtonKind, Grain, Icon, Icons, Nav, Tap, Theme } from "@TcCore";
+import { About, Chat, ChatSet, Pond, SignIn, Talk } from "data.slint";
+import { AboutPane } from "about.slint";
+import { ListPane } from "list.slint";
+import { TalkPane } from "talk.slint";
+import { Welcome, Unlock, Unopened } from "sheets.slint";
+
+// The water, with the page's own paper laid over it.
+component PondView inherits Rectangle {
+    in property <length> shore;
+    in property <bool> right;
+    in property <float> calm;
+    property <float> paper: root.calm > 0.5 ? (Theme.dark ? 0.80 : 0.80) : (Theme.dark ? 0.46 : 0.50);
+    animate paper { duration: Theme.still ? 0ms : 700ms; easing: ease-in-out; }
+    clip: true;
+    function tell() {
+        Pond.width = root.width;
+        Pond.height = root.height;
+        Pond.shore = root.shore;
+        Pond.right = root.right;
+        Pond.calm = root.calm;
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+    changed shore => { root.tell(); }
+    changed right => { root.tell(); }
+    changed calm => { root.tell(); }
+    if Pond.ready && Pond.shown: Image {
+        width: parent.width;
+        height: parent.height;
+        source: Pond.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    Rectangle { background: Pond.ready && Pond.shown ? Theme.bg.with-alpha(root.paper) : Theme.bg; }
+    Grain { width: parent.width; height: parent.height; }
+    TouchArea { clicked => { Pond.touch(self.mouse-x, self.mouse-y); } }
+}
+
+component Nobody inherits Rectangle {
+    property <int> unread: Chat.unread - Chat.asks.length;    // the invitations are counted with them
+    VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "No conversations yet" : "Pick up a conversation";
+            font-family: Theme.display;
+            font-size: 25px;
+            color: Theme.ink;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "Start one with somebody’s name or Matrix address." : root.unread > 0 ? (root.unread == 1 ? "One message is waiting." : root.unread + " messages are waiting.") : Chat.asks.length == 1 ? "One invitation is waiting." : Chat.asks.length > 1 ? Chat.asks.length + " invitations are waiting." : "Everything is read.";
+            font-size: 13px;
+            color: Theme.ink-2;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Button { text: "New conversation"; icon: Icons.square-pen; kind: ButtonKind.soft; clicked => { Chat.start-new(); } }
+        }
+    }
+}
+
+export component ChatRoom inherits Rectangle {
+    property <bool> narrow: self.width < 700px;
+    property <bool> bare: Chat.accounts.length == 0 || Chat.locked || !Chat.trouble.is-empty || SignIn.shown;
+    property <length> list-w: root.bare ? 0px : root.narrow ? root.width : max(268px, min(330px, root.width * 0.29));
+    property <bool> right: ChatSet.side == "right" && !root.bare && !root.narrow;    // the list is
+    property <length> talk-x: root.right || root.narrow ? 0px : root.list-w;
+    property <length> talk-end: root.right ? root.width - root.list-w : root.width;
+    property <bool> beside: root.width - root.list-w >= 860px;     // the details have room of their own
+    property <length> about-w: Talk.shown && About.shown ? 304px : 0px;
+    clip: true;
+    PondView {
+        shore: root.narrow || root.bare ? 0px : root.list-w;
+        right: ChatSet.side == "right";      // in a narrow window too, or the pads would jump across
+        calm: Talk.shown && !root.bare ? 1 : 0;
+    }
+    if Chat.locked: Unlock { }
+    if !Chat.trouble.is-empty: Unopened { }
+    if !Chat.locked && Chat.trouble.is-empty && root.bare && Chat.ready: Welcome { }
+    if !root.bare && !(root.narrow && Talk.shown): ListPane { right: root.right; x: root.right ? root.talk-end : 0px; width: root.list-w; height: parent.height; }
+    if !root.bare && !Talk.shown && !root.narrow: Nobody { x: root.talk-x; width: root.talk-end - root.talk-x; height: parent.height; }
+    if !root.bare && Talk.shown: TalkPane {
+        alone: root.narrow;
+        x: root.talk-x;
+        width: root.talk-end - root.talk-x - (root.beside ? root.about-w : 0px);
+        height: parent.height;
+    }
+    // over the conversation: a press beside the details puts them away
+    if !root.bare && root.about-w > 0 && !root.beside: TouchArea { clicked => { About.toggle(); } }
+    if !root.bare && root.about-w > 0: AboutPane {
+        over: !root.beside;
+        x: root.talk-end - self.width;
+        width: min(parent.width, 304px);
+        height: parent.height;
+        drop-shadow-blur: root.beside ? 0px : 26px;
+        drop-shadow-color: Theme.shadow;
+    }
+}

@@ -10,7 +10,7 @@
 #   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
 # Modules: videos, anime, films, p2p (film streams from other people's computers,
-# with films), read, podcasts, news, mail. Only the ones you name are compiled and
+# with films), read, podcasts, news, mail, chat. Only the ones you name are compiled and
 # installed. Run it again with another list to add some or take some off; without
 # --modules it keeps the ones you have.
 #
@@ -20,7 +20,7 @@
 #   ~/.local/share/applications/tubcal-desktop.desktop           the menu entry
 #   ~/.local/share/icons/hicolor/256x256/apps/tubcal-desktop.png
 #
-# Videos, Anime, Films and Podcasts play through your own libmpv, and YouTube needs
+# Videos, Anime, Films, Podcasts and Chat play through your own libmpv, and YouTube needs
 # yt-dlp and Node from PATH. Building needs Rust (cargo).
 #
 # The released AppImage needs none of this. It takes a list too:
@@ -35,7 +35,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
 ICON_DIR="$ICONS/256x256/apps"
-MODULES=(videos anime films p2p read podcasts news mail)
+MODULES=(videos anime films p2p read podcasts news mail chat)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }

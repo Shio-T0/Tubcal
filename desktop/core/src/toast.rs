@@ -40,6 +40,13 @@ pub fn offer(msg: &str, label: &str, f: impl FnOnce() + 'static) {
     show(msg, false, label, 7);
 }
 
+/// Takes the line away, when what it said no longer holds.
+pub fn clear() {
+    ACTION.with(|a| a.borrow_mut().take());
+    TIMER.with(|t| t.stop());
+    ui().global::<AppState>().set_toast_shown(false);
+}
+
 pub fn init() {
     ui().global::<AppState>().on_toast_act(|| {
         let f = ACTION.with(|a| a.borrow_mut().take());

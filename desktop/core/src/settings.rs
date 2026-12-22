@@ -47,7 +47,9 @@ pub fn init() {
     let pr = p();
     pr.set_version(env!("CARGO_PKG_VERSION").into());
     pr.set_can_update(crate::update::installed());
-    pr.set_mono_font(mono_family().into());
+    let mono = mono_family();
+    pr.set_code_font(crate::fonts::code().unwrap_or(&mono).into());
+    pr.set_mono_font(mono.into());
     pr.set_server("Built into Tubcal".into());
     pr.set_state_dir(shown_path(&local::state_dir()).into());
     pr.set_cache_dir(shown_path(&crate::images::disk_dir()).into());

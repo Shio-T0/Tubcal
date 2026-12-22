@@ -1,0 +1,468 @@
+// The open conversation: who it's with, what was said, and where you write.
+
+import { Act, Button, ButtonKind, Icon, IconButton, Icons, Kicker, Scroller, SearchBox, Tap, Theme } from "@TcCore";
+import { About, Chat, ChatFace, ChatParcel, Pen, Talk } from "data.slint";
+import { Face, Signs, Wave } from "parts.slint";
+import { Script } from "lines.slint";
+
+component Head inherits Rectangle {
+    callback narrow-back();
+    in property <bool> alone;            // the list isn't beside it
+    height: 58px;
+    HorizontalLayout {
+        padding-left: root.alone ? 10px : 22px;
+        padding-right: 14px;
+        spacing: 12px;
+        if root.alone: VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.arrow-left; label: "All conversations"; clicked => { Talk.close(); } }
+        }
+        who := Tap {
+            horizontal-stretch: 1;
+            accessible-role: button;
+            accessible-label: "About " + Talk.name;
+            clicked => { if (Talk.asked.is-empty) { About.toggle(); } }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout { alignment: center; Face { size: 34px; source: Talk.face; crest: Talk.crest; room: !Talk.direct; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        alignment: start;
+                        Text { text: Talk.name; font-family: Theme.display; font-size: 17.5px; color: Theme.ink; overflow: elide; vertical-alignment: center; }
+                        if Talk.sure == "yes": VerticalLayout { alignment: center; Icon { source: Signs.shield-check; size: 14px; tint: Theme.moss; } }
+                        if Talk.sure == "changed": VerticalLayout { alignment: center; Icon { source: Icons.shield-alert; size: 14px; tint: Theme.shu; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        alignment: start;
+                        VerticalLayout { alignment: center; Icon { source: Talk.encrypted ? Icons.lock : Icons.lock-open; size: 10.5px; tint: Talk.encrypted ? Theme.ink-3 : Theme.gold; } }
+                        Text { text: Talk.typing.is-empty ? Talk.under : Talk.typing; color: Theme.ink-3; font-size: 11.5px; overflow: elide; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        if Talk.asked.is-empty: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                IconButton { icon: Icons.search; label: "Find in this conversation"; on: Talk.finding; clicked => { if (Talk.finding) { Talk.close-find(); } else { Talk.open-find(); } } }
+                IconButton { icon: Icons.info; label: "About it"; on: About.shown; clicked => { About.toggle(); } }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+}
+
+component FindBar inherits Rectangle {
+    height: 48px;
+    background: Theme.surface.with-alpha(70%);
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 14px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            fb := SearchBox {
+                placeholder: "Find in what's been loaded";
+                text <=> Talk.find;
+                edited(t) => { Talk.typed-find(); }
+                accepted(t) => { Talk.find-step(-1); }
+                escaped => { Talk.close-find(); }
+                init => { self.focus-it(); }
+            }
+        }
+        Text { text: Talk.find-note; color: Theme.ink-3; font-size: 11.5px; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                IconButton { icon: Icons.chevron-up; label: "The one before"; size: 30px; icon-size: 16px; clicked => { Talk.find-step(-1); } }
+                IconButton { icon: Icons.chevron-down; label: "The one after"; size: 30px; icon-size: 16px; clicked => { Talk.find-step(1); } }
+                IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 14px; clicked => { Talk.close-find(); } }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+}
+
+// ── writing ──────────────────────────────────────────────────────────────────
+
+component Names inherits Rectangle {
+    width: 290px;
+    height: min(236px, nl.preferred-height);
+    border-radius: Theme.radius-l;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.rule;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    nl := VerticalLayout {
+        padding: 6px;
+        for n[i] in Pen.names: nt := Tap {
+            height: 37px;
+            clicked => { Pen.name-pick(i); }
+            Rectangle { border-radius: Theme.radius; background: Pen.name-at == i ? Theme.accent-soft : nt.hovered ? Theme.hover : transparent; }
+            HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                spacing: 10px;
+                VerticalLayout { alignment: center; Face { size: 24px; source: n.face; crest: n.crest; } }
+                Text { text: n.name; color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                Text { horizontal-stretch: 1; text: n.note; color: Theme.ink-3; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+            }
+        }
+    }
+}
+
+component EmojiTray inherits Rectangle {
+    width: 352px;
+    height: 316px;
+    border-radius: Theme.radius-l;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.rule;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea { scroll-event(e) => { accept } }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        eb := SearchBox {
+            placeholder: Pen.emoji-for == "text" ? "Find an emoji" : "React with…";
+            text <=> Pen.emoji-find;
+            edited(t) => { Pen.find-emoji(t); }
+            accepted(t) => { if (Pen.emoji.length > 0) { Pen.pick-emoji(Pen.emoji[0].sign); } }
+            escaped => { Pen.emoji-for = ""; Pen.leave(); }
+            init => { self.focus-it(); }
+        }
+        HorizontalLayout {
+            height: 26px;
+            for g in Pen.emoji-groups: gt := Tap {
+                accessible-role: tab;
+                accessible-label: g.label;
+                clicked => { Pen.pick-group(g.key); }
+                Rectangle { border-radius: 6px; background: Pen.emoji-group == g.key && Pen.emoji-find.is-empty ? Theme.accent-soft : gt.hovered ? Theme.hover : transparent; }
+                Text { text: g.note; font-family: Pen.emoji-font; font-size: 14px; color: Theme.ink; }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                grid := Rectangle {
+                    height: ceil(Pen.emoji.length / 8) * 40px;
+                    for e[i] in Pen.emoji: et := Tap {
+                        x: mod(i, 8) * 40.5px;
+                        y: floor(i / 8) * 40px;
+                        width: 40px;
+                        height: 40px;
+                        accessible-role: button;
+                        accessible-label: e.name;
+                        clicked => { Pen.pick-emoji(e.sign); }
+                        Rectangle { border-radius: 7px; background: et.hovered ? Theme.hover : transparent; }
+                        Text { text: e.sign; font-family: Pen.emoji-font; font-size: 21px; color: Theme.ink; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Parcel inherits Rectangle {
+    in property <ChatParcel> p;
+    in property <int> at;
+    height: 58px;
+    width: 250px;
+    border-radius: 8px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.rule;
+    HorizontalLayout {
+        padding: 7px;
+        spacing: 10px;
+        if root.p.picture.width > 0: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 42px; height: 42px; border-radius: 5px; clip: true; Image { source: root.p.picture; width: 42px; height: 42px; image-fit: cover; } }
+        }
+        if root.p.picture.width == 0: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 42px; height: 42px; border-radius: 5px; background: Theme.sunken; Icon { source: Signs.file; size: 18px; } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.p.name; color: Theme.ink; font-size: 12.5px; overflow: elide; }
+            Text { text: root.p.warn.is-empty ? root.p.note : root.p.warn; color: root.p.warn.is-empty ? Theme.ink-3 : Theme.gold; font-size: 11px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.close; label: "Take it out"; size: 26px; icon-size: 13px; clicked => { Pen.drop-parcel(root.at); } }
+        }
+    }
+}
+
+component Writer inherits Rectangle {
+    height: lay.preferred-height;
+    init => { Pen.foot(self.height); }
+    changed height => { Pen.foot(self.height); }
+    lay := VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 4px;
+        padding-bottom: 18px;
+        spacing: 8px;
+        if !Talk.warning.is-empty: Rectangle {
+            border-radius: 10px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 14px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; Icon { source: Icons.shield-alert; size: 15px; tint: Theme.gold; } }
+                Text { horizontal-stretch: 1; text: Talk.warning; color: Theme.ink-2; font-size: 12.5px; wrap: word-wrap; vertical-alignment: center; }
+                if !Talk.warning-action.is-empty: VerticalLayout { alignment: center; Button { text: Talk.warning-action; small: true; kind: ButtonKind.outline; clicked => { Talk.warning-act(); } } }
+            }
+        }
+        box := Rectangle {
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Pen.has-focus ? Theme.ink-4 : Theme.rule-strong;
+            animate border-color { duration: Theme.quick; }
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: Theme.dark ? #00000030 : #3a302014;
+            VerticalLayout {
+                // what it answers, or what's being put right
+                if !Pen.about.is-empty: Rectangle {
+                    height: 46px;
+                    HorizontalLayout {
+                        padding-left: 15px;
+                        padding-right: 8px;
+                        spacing: 11px;
+                        VerticalLayout { alignment: center; Icon { source: Pen.about == "edit" ? Icons.pencil : Icons.reply; size: 14px; tint: Theme.ink-3; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text { text: Pen.about == "edit" ? "Edit your message" : "Reply to " + Pen.about-who; color: Theme.ink-2; font-size: 11.5px; font-weight: 600; overflow: elide; }
+                            Text { text: Pen.about-words; color: Theme.ink-3; font-size: 12px; overflow: elide; }
+                        }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.close; label: "Never mind"; size: 28px; icon-size: 14px; clicked => { Pen.leave(); } } }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+                }
+                if Pen.parcels.length > 0 || Pen.packing: Rectangle {
+                    height: 76px;
+                    HorizontalLayout {
+                        padding: 9px;
+                        padding-left: 12px;
+                        spacing: 8px;
+                        alignment: start;
+                        for p[i] in Pen.parcels: Parcel { p: p; at: i; }
+                        if Pen.packing: Text { text: "Getting it ready…"; color: Theme.ink-3; font-size: 12px; vertical-alignment: center; }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+                }
+                if !Pen.recording: HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    spacing: 2px;
+                    VerticalLayout { alignment: end; padding-bottom: 7px; IconButton { icon: Icons.paperclip; label: "Attach a file"; size: 34px; icon-size: 17px; tint: Theme.ink-3; clicked => { Pen.attach(); } } }
+                    keys := FocusScope {
+                        horizontal-stretch: 1;
+                        height: max(48px, min(190px, input.preferred-height + 27px));
+                        capture-key-pressed(e) => {
+                            if (Pen.names.length > 0) {
+                                if (e.text == Key.UpArrow) { Pen.name-step(-1); return accept; }
+                                if (e.text == Key.DownArrow) { Pen.name-step(1); return accept; }
+                                if (e.text == Key.Return || e.text == Key.Tab) { Pen.name-pick(Pen.name-at); return accept; }
+                            }
+                            if (e.text == Key.Return && !e.modifiers.shift) { Pen.send(); return accept; }
+                            if (e.text == Key.UpArrow && Pen.text.is-empty) { Pen.up(); return accept; }
+                            if (e.text == Key.Escape) { Pen.leave(); return accept; }
+                            if (e.modifiers.control && !e.modifiers.shift && e.text == "v" && Pen.paste()) { return accept; }
+                            reject
+                        }
+                        fl := Flickable {
+                            interactive: false;
+                            content-height: max(self.height, input.preferred-height + 27px);
+                            input := TextInput {
+                                x: 6px;
+                                y: 13px;
+                                width: fl.width - 12px;
+                                height: max(self.preferred-height, fl.height - 27px);
+                                text <=> Pen.text;
+                                single-line: false;
+                                wrap: word-wrap;
+                                font-family: Theme.sans;
+                                font-size: Talk.size * 1px;
+                                color: Theme.ink;
+                                selection-background-color: Theme.dark ? #ffffff24 : #2a2b2e1f;
+                                selection-foreground-color: Theme.ink;
+                                edited => { Pen.typed(self.text, self.cursor-position-byte-offset); }
+                                changed has-focus => { Pen.has-focus = self.has-focus; }
+                                property <int> put: Pen.cursor-tick;
+                                changed put => { self.set-selection-offsets(Pen.cursor-to, Pen.cursor-to); self.focus(); }
+                                property <int> want: Pen.focus-tick;
+                                changed want => { Pen.waits = false; self.focus(); }
+                                // the field can come later than the wish: an invitation is accepted first
+                                init => {
+                                    if (Pen.waits) {
+                                        Pen.waits = false;
+                                        self.focus();
+                                        Pen.has-focus = true;
+                                    }
+                                }
+                                cursor-position-changed(p) => {
+                                    if (p.y + self.y + fl.content-y < 10px) {
+                                        fl.content-y = min(0px, -(p.y + self.y - 10px));
+                                    } else if (p.y + self.y + 32px + fl.content-y > fl.height) {
+                                        fl.content-y = max(fl.height - fl.content-height, -(p.y + self.y + 32px - fl.height));
+                                    }
+                                }
+                            }
+                            if Pen.text.is-empty: Text {
+                                x: 7px;
+                                y: 13px;
+                                width: fl.width - 14px;
+                                text: Pen.hint;
+                                color: Theme.ink-4;
+                                font-size: Talk.size * 1px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    VerticalLayout { alignment: end; padding-bottom: 7px; IconButton { icon: Signs.smile; label: "Emoji"; size: 34px; icon-size: 18px; tint: Theme.ink-3; on: Pen.emoji-for == "text"; clicked => { Pen.open-emoji("text"); } } }
+                    VerticalLayout {
+                        alignment: end;
+                        padding-bottom: 7px;
+                        go := Tap {
+                            width: 34px;
+                            height: 34px;
+                            accessible-role: button;
+                            accessible-label: Pen.can-send ? "Send" : "Record a voice message";
+                            clicked => { if (Pen.can-send) { Pen.send(); } else { Pen.record(); } }
+                            Rectangle {
+                                border-radius: 17px;
+                                background: Pen.can-send ? (go.down ? Theme.paper-2 : Theme.paper) : go.hovered ? Theme.hover : transparent;
+                                animate background { duration: Theme.quick; }
+                            }
+                            Icon { source: Pen.can-send ? Icons.send-horizontal : Icons.mic; size: Pen.can-send ? 16px : 18px; tint: Pen.can-send ? Theme.paper-ink : Theme.ink-3; }
+                        }
+                    }
+                }
+                if Pen.recording: FocusScope {
+                    height: 48px;
+                    init => { self.focus(); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { Pen.record-stop(false); return accept; }
+                        if (e.text == Key.Return) { Pen.record-stop(true); return accept; }
+                        accept
+                    }
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; label: "Throw it away"; size: 34px; icon-size: 17px; clicked => { Pen.record-stop(false); } } }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 9px;
+                                height: 9px;
+                                border-radius: 4.5px;
+                                background: Theme.shu;
+                                opacity: Theme.still ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(animation-tick() * 360deg / 1.8s));
+                            }
+                        }
+                        Text { text: Pen.record-time; color: Theme.ink; font-size: 13px; vertical-alignment: center; min-width: 38px; }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            clip: true;
+                            Wave { x: min(0px, parent.width - self.width); height: 26px; y: 11px; loud: Pen.record-wave; ink: Theme.ink-2; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            rs := Tap {
+                                width: 34px;
+                                height: 34px;
+                                accessible-role: button;
+                                accessible-label: "Send the voice message";
+                                clicked => { Pen.record-stop(true); }
+                                Rectangle { border-radius: 17px; background: rs.down ? Theme.paper-2 : Theme.paper; }
+                                Icon { source: Icons.send-horizontal; size: 16px; tint: Theme.paper-ink; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Shut inherits Rectangle {
+    height: 64px;
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-bottom: 10px;
+        spacing: 14px;
+        alignment: center;
+        Text { text: Talk.closed; color: Theme.ink-3; font-size: 12.5px; vertical-alignment: center; }
+        if !Talk.closed-action.is-empty: VerticalLayout { alignment: center; Button { text: Talk.closed-action; small: true; kind: ButtonKind.outline; clicked => { Talk.closed-act(); } } }
+    }
+}
+
+// An invitation, before you answer it.
+component Asked inherits VerticalLayout {
+    alignment: center;
+    padding-left: 60px;
+    padding-right: 60px;
+    padding-bottom: 60px;
+    spacing: 10px;
+    HorizontalLayout { alignment: center; Face { size: 72px; source: Talk.face; crest: Talk.crest; room: !Talk.direct; } }
+    Text { text: Talk.name; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+    Text { text: Talk.asked + "."; color: Theme.ink-2; font-size: 13.5px; horizontal-alignment: center; wrap: word-wrap; }
+    Text { text: "Nobody is told that you've seen this until you answer."; color: Theme.ink-3; font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
+    Rectangle { height: 8px; }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Button { text: "Accept"; kind: ButtonKind.primary; clicked => { Chat.answer(Talk.key, true); } }
+        Button { text: "Decline"; kind: ButtonKind.outline; clicked => { Chat.answer(Talk.key, false); } }
+    }
+}
+
+export component TalkPane inherits Rectangle {
+    in property <bool> alone;
+    // it isn't the pond here: a press goes nowhere
+    TouchArea { }
+    VerticalLayout {
+        Head { alone: root.alone; }
+        if Talk.finding: FindBar { }
+        Rectangle {
+            vertical-stretch: 1;
+            if Talk.key != "" && !Talk.opening && Talk.asked.is-empty: Script { }
+            if !Talk.asked.is-empty: Asked { }
+            if Talk.opening: Text { text: "Opening…"; color: Theme.ink-3; font-size: 12.5px; }
+            if !Talk.trouble.is-empty: Text { text: Talk.trouble; color: Theme.shu; font-size: 12.5px; width: parent.width - 80px; wrap: word-wrap; horizontal-alignment: center; }
+        }
+        if Talk.closed.is-empty && Talk.asked.is-empty: writer := Writer { }
+        if !Talk.closed.is-empty: Shut { }
+    }
+    // over the field
+    if Pen.names.length > 0: Names { x: 60px; y: parent.height - self.height - 74px; }
+    if !Pen.emoji-for.is-empty: Rectangle {
+        TouchArea { clicked => { Pen.emoji-for = ""; Act.take-keys(); } }
+        EmojiTray { x: parent.width - self.width - 24px; y: max(8px, parent.height - self.height - 78px); }
+    }
+}

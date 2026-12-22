@@ -229,6 +229,35 @@ fn disk_path(url: &str) -> PathBuf {
     cache_dir().join("desktop-img").join(name)
 }
 
+/// The file a picture came as, whole: from the module it's in, the cache, or
+/// the web. Off the interface thread.
+pub fn original(url: &str) -> Option<Vec<u8>> {
+    file_of(url).map(|(bytes, _)| bytes)
+}
+
+/// A picture's file, and whether it was fetched now, so it goes in the cache
+/// once it's known to be a picture.
+fn file_of(url: &str) -> Option<(Vec<u8>, bool)> {
+    let source = source_of(url);
+    if source.is_some_and(|s| s.local) {
+        return source.and_then(|s| (s.fetch)(url)).map(|b| (b, false));
+    }
+    let path = disk_path(url);
+    let fresh_on_disk = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < DISK_DAYS * 86400);
+    if fresh_on_disk {
+        return std::fs::read(&path).ok().map(|b| (b, false));
+    }
+    let bytes = match source {
+        Some(s) => (s.fetch)(url)?,
+        None => api().bytes(&format!("/img{}", query(&[("u", url)]))).ok()?,
+    };
+    Some((bytes, true))
+}
+
 /// Fetch (or read from disk), decode, crop YouTube's letterbox and size it.
 /// `wide:<address>` is that picture (a poster) made wide: set at full height
 /// on a dimmed blur of itself.
@@ -243,25 +272,10 @@ fn load(url: &str, max: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
         let (w, h) = out.dimensions();
         return Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(out.as_raw(), w, h));
     }
-    let path = disk_path(url);
-    let fresh_on_disk = std::fs::metadata(&path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age.as_secs() < DISK_DAYS * 86400);
-    let source = source_of(url);
-    let local = source.is_some_and(|s| s.local);
-    let bytes = if !local && fresh_on_disk {
-        std::fs::read(&path).map_err(|_| url.to_string())?
-    } else {
-        match source {
-            Some(s) => (s.fetch)(url).ok_or_else(|| url.to_string())?,
-            None => api().bytes(&format!("/img{}", query(&[("u", url)]))).map_err(|_| url.to_string())?,
-        }
-    };
+    let (bytes, fetched) = file_of(url).ok_or_else(|| url.to_owned())?;
     let mut rgba = decode(&bytes, Picture::Artwork).ok_or_else(|| url.to_owned())?;
-    if !local && !fresh_on_disk {
-        let _ = crate::local::write_private(&path, &bytes, false);
+    if fetched {
+        let _ = crate::local::write_private(&disk_path(url), &bytes, false);
     }
     let (w, h) = rgba.dimensions();
     // a missing full-size still is a 120 px grey placeholder, not an error
@@ -310,7 +324,13 @@ pub fn decode(bytes: &[u8], kind: Picture) -> Option<image::RgbaImage> {
     }
     limits.reserve(decoder.total_bytes()).ok()?;
     decoder.set_limits(limits).ok()?;
-    Some(image::DynamicImage::from_decoder(decoder).ok()?.into_rgba8())
+    // a phone held upright writes its photo on its side, with a note to turn it
+    let turn = decoder.orientation().ok();
+    let mut img = image::DynamicImage::from_decoder(decoder).ok()?;
+    if let Some(turn) = turn {
+        img.apply_orientation(turn);
+    }
+    Some(img.into_rgba8())
 }
 
 /// A tall picture on a 16:9 ground made of itself: stretched over the whole
@@ -395,6 +415,21 @@ mod tests {
             assert_eq!(decode(&bytes, Picture::Artwork).is_some(), h <= 16_384);
         }
         assert!(decode(&[], Picture::Page).is_none());
+    }
+
+    #[test]
+    fn a_photo_taken_upright_is_shown_upright() {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(40, 20).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        let plain = out.into_inner();
+        // the note a camera leaves: turn it a quarter to the right
+        let note = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let mut turned = plain[..2].to_vec();
+        turned.extend([0xff, 0xe1, 0, note.len() as u8 + 2]);
+        turned.extend(note);
+        turned.extend(&plain[2..]);
+        assert_eq!(decode(&plain, Picture::Artwork).unwrap().dimensions(), (40, 20));
+        assert_eq!(decode(&turned, Picture::Artwork).unwrap().dimensions(), (20, 40));
     }
 
     #[test]

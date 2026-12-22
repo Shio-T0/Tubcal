@@ -1,0 +1,872 @@
+// What was said: soft slips of paper between two people, a script with the
+// names in its margin when there are more.
+
+import { Button, ButtonKind, Icon, IconButton, Icons, Nav, Tap, Theme } from "@TcCore";
+import { ChatLine, ChatReader, Pen, Talk } from "data.slint";
+import { Face, MenuLine, Paras, Signs, Slips, Wave } from "parts.slint";
+
+// ── what a message holds ─────────────────────────────────────────────────────
+
+component Quoted inherits Tap {
+    in property <ChatLine> l;
+    height: 38px;
+    preferred-width: 13px + max(qw.preferred-width, qt.preferred-width);
+    min-width: 0px;
+    accessible-role: button;
+    accessible-label: "The message this answers";
+    clicked => { Talk.quote(root.l.id); }
+    Rectangle { x: 0; width: 2px; border-radius: 1px; background: root.hovered ? Theme.ink-2 : Theme.ink-4; }
+    qw := Text {
+        x: 12px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 17px;
+        text: root.l.quote-who;
+        color: Theme.ink-2;
+        font-size: 11.5px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    qt := Text {
+        x: 12px;
+        y: 18px;
+        width: parent.width - 12px;
+        height: 18px;
+        text: root.l.quote-words;
+        color: root.hovered ? Theme.ink-2 : Theme.ink-3;
+        font-size: 12px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+component PictureBody inherits Rectangle {
+    in property <ChatLine> l;
+    in property <length> most;
+    property <float> fit: min(1, root.most / max(1px, root.l.picture-w));
+    width: root.l.picture-w * root.fit;
+    height: root.l.picture-h * root.fit;
+    border-radius: root.l.sticker ? 0px : 4px;
+    clip: true;
+    background: root.l.sticker || root.l.picture.width > 0 ? transparent : (Theme.dark ? #00000030 : #2a2b2e0f);
+    if root.l.picture.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.l.picture;
+        image-fit: root.l.sticker ? contain : cover;
+    }
+    if root.l.picture.width == 0 && root.l.picture-url.is-empty: Icon {
+        source: root.l.body == "video" ? Icons.film : Icons.image;
+        size: 20px;
+        tint: Theme.ink-4;
+    }
+    pt := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.l.body == "video" ? "Play the video" : "Open the picture";
+        clicked => {
+            if (root.l.body == "video") { Talk.open-file(root.l.id); } else { Talk.look(root.l.id); }
+        }
+    }
+    if root.l.body == "video": Rectangle {
+        width: 46px;
+        height: 46px;
+        border-radius: 23px;
+        background: #16171acc;
+        Icon { source: root.l.file-busy ? Icons.download : Icons.play-fill; size: 18px; tint: #f1ede5; }
+    }
+    if root.l.body == "video" && !root.l.length-text.is-empty: Rectangle {
+        x: parent.width - self.width - 7px;
+        y: parent.height - self.height - 7px;
+        width: vt.preferred-width + 12px;
+        height: 19px;
+        border-radius: 4px;
+        background: #16171acc;
+        vt := Text { text: root.l.length-text; color: #f1ede5; font-size: 11px; }
+    }
+}
+
+component VoiceBody inherits HorizontalLayout {
+    in property <ChatLine> l;
+    property <bool> here: Talk.voice == root.l.id;
+    property <float> share: root.here && root.l.seconds > 0 ? Talk.voice-at / root.l.seconds : 0;
+    spacing: 12px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        vb := Tap {
+            width: 36px;
+            height: 36px;
+            accessible-role: button;
+            accessible-label: root.here && !Talk.voice-paused ? "Pause" : "Play the voice message";
+            clicked => { Talk.play(root.l.id); }
+            Rectangle {
+                border-radius: 18px;
+                background: vb.down ? Theme.paper-2 : Theme.paper;
+                Icon {
+                    x: (parent.width - self.width) / 2 + (root.here && !Talk.voice-paused ? 0px : 1px);
+                    source: root.here && !Talk.voice-paused ? Icons.pause-fill : Icons.play-fill;
+                    size: 14px;
+                    tint: Theme.paper-ink;
+                    opacity: root.here && Talk.voice-busy ? 0.4 : 1;
+                }
+            }
+        }
+    }
+    if root.l.wave.length > 0: VerticalLayout {
+        alignment: center;
+        Wave {
+            height: 26px;
+            loud: root.l.wave;
+            played: root.here ? root.share : 0;
+            ink: Theme.ink;
+            ink-off: root.here ? Theme.ink-4 : Theme.ink-3;
+            seek(f) => { Talk.seek(root.l.id, f); }
+        }
+    }
+    if root.l.wave.length == 0: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 150px;
+            height: 16px;
+            Rectangle { height: 2px; border-radius: 1px; background: Theme.ink-4; }
+            Rectangle { x: 0; height: 2px; width: parent.width * root.share; border-radius: 1px; background: Theme.ink; }
+            st := TouchArea { clicked => { Talk.seek(root.l.id, max(0, min(1, self.mouse-x / self.width))); } }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.here ? Talk.voice-text : root.l.length-text;
+            color: Theme.ink-2;
+            font-size: 11.5px;
+            min-width: 30px;
+        }
+    }
+    if root.here: VerticalLayout {
+        alignment: center;
+        sp := Tap {
+            width: 34px;
+            height: 22px;
+            accessible-role: button;
+            accessible-label: "How fast it plays";
+            clicked => { Talk.next-speed(); }
+            Rectangle { border-radius: 11px; border-width: 1px; border-color: sp.hovered ? Theme.ink-3 : Theme.rule-strong; }
+            Text { text: Talk.voice-speed; color: Theme.ink-2; font-size: 11px; }
+        }
+    }
+}
+
+component FileBody inherits Rectangle {
+    in property <ChatLine> l;
+    in property <length> most;
+    width: min(root.most, 300px);
+    height: 46px;
+    HorizontalLayout {
+        spacing: 11px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 6px;
+                background: Theme.dark ? #00000030 : #2a2b2e0d;
+                Icon { source: root.l.body == "place" ? Signs.map-pin : root.l.body == "sound" ? Icons.volume-2 : Signs.file; size: 18px; tint: Theme.ink-2; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.l.file-name; color: Theme.ink; font-size: 13px; overflow: elide; }
+            Text { text: root.l.file-note; color: Theme.ink-3; font-size: 11.5px; overflow: elide; }
+        }
+        if root.l.body != "place" && root.l.state == 0: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                IconButton { icon: Icons.external-link; label: "Open it"; size: 30px; icon-size: 15px; active: !root.l.file-busy; clicked => { Talk.open-file(root.l.id); } }
+                IconButton { icon: Icons.download; label: "Save it"; size: 30px; icon-size: 15px; active: !root.l.file-busy; clicked => { Talk.save-file(root.l.id); } }
+            }
+        }
+    }
+}
+
+component PollBody inherits VerticalLayout {
+    in property <ChatLine> l;
+    in property <length> most;
+    width: min(root.most, 340px);
+    spacing: 6px;
+    Text { text: root.l.poll-title; color: Theme.ink; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+    for a in root.l.answers: at := Tap {
+        height: 34px;
+        active: !root.l.poll-over;
+        accessible-role: checkbox;
+        accessible-checked: a.mine;
+        accessible-label: a.text;
+        clicked => { Talk.vote(root.l.id, a.id); }
+        Rectangle {
+            border-radius: 5px;
+            clip: true;
+            border-width: 1px;
+            border-color: a.mine ? Theme.ink-3 : at.hovered ? Theme.rule-strong : Theme.dark ? #ffffff14 : #2a2b2e17;
+            Rectangle { x: 0; width: parent.width * a.share; background: Theme.dark ? #ffffff12 : #2a2b2e12; }
+        }
+        HorizontalLayout {
+            padding-left: 11px;
+            padding-right: 11px;
+            spacing: 8px;
+            Text { horizontal-stretch: 1; text: a.text; color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+            if a.mine: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 13px; tint: Theme.ink-2; } }
+            Text { text: a.votes; color: Theme.ink-3; font-size: 12px; vertical-alignment: center; }
+        }
+    }
+    Text { text: root.l.poll-note; color: Theme.ink-3; font-size: 11.5px; }
+}
+
+// Everything a message holds, one under the other.
+component Held inherits VerticalLayout {
+    in property <ChatLine> l;
+    in property <length> most;
+    alignment: start;
+    spacing: 7px;
+    if root.l.quoted: HorizontalLayout { alignment: start; Quoted { l: root.l; max-width: root.most; } }
+    if root.l.body == "text": Paras {
+        items: root.l.paras;
+        size: root.l.big ? 34px : Talk.size * 1px;
+        family: root.l.big ? Pen.emoji-font : Theme.sans;
+        ink: root.l.faint || root.l.emote ? Theme.ink-2 : Theme.ink;
+        link(a) => { Talk.link(root.l.id, a); }
+    }
+    if root.l.body == "picture" || root.l.body == "video": HorizontalLayout {
+        alignment: start;
+        PictureBody { l: root.l; most: root.most; }
+    }
+    if root.l.body == "voice" || root.l.body == "sound": VoiceBody { l: root.l; }
+    if root.l.body == "file" || root.l.body == "place": HorizontalLayout {
+        alignment: start;
+        FileBody { l: root.l; most: root.most; }
+    }
+    if root.l.body == "poll": HorizontalLayout {
+        alignment: start;
+        PollBody { l: root.l; most: root.most; }
+    }
+    if root.l.body == "gone" || root.l.body == "shut" || root.l.body == "other": HorizontalLayout {
+        spacing: 9px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.l.body == "shut" ? Icons.lock : root.l.body == "gone" ? Icons.trash-2 : Icons.info; size: 13px; tint: Theme.ink-3; }
+        }
+        Text { text: root.l.note; color: Theme.ink-3; font-size: 13px; max-width: root.most - 24px; wrap: word-wrap; }
+    }
+    if root.l.caption.length > 0: HorizontalLayout {
+        padding-left: root.l.body == "picture" || root.l.body == "video" ? 8px : 0px;
+        padding-right: self.padding-left;
+        padding-top: root.l.body == "picture" || root.l.body == "video" ? 2px : 0px;
+        Paras {
+            items: root.l.caption;
+            link(a) => { Talk.link(root.l.id, a); }
+        }
+    }
+
+    if root.l.state == 1 && root.l.progress >= 0: Rectangle {
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.dark ? #ffffff14 : #2a2b2e14;
+        Rectangle { x: 0; width: parent.width * root.l.progress; border-radius: 1.5px; background: Theme.ink-2; }
+    }
+}
+
+component Marks inherits HorizontalLayout {
+    in property <ChatLine> l;
+    in property <bool> right;
+    spacing: 4px;
+    alignment: root.right ? end : start;
+    for m in root.l.marks: mt := Tap {
+        height: 24px;
+        width: ml.preferred-width;
+        accessible-role: button;
+        accessible-label: m.key + ", " + m.who;
+        clicked => { Talk.react(root.l.id, m.key); }
+        Rectangle {
+            border-radius: 12px;
+            background: m.mine ? (Theme.dark ? #ffffff17 : #2a2b2e14) : Theme.panel;
+            border-width: 1px;
+            border-color: m.mine ? Theme.ink-3 : mt.hovered ? Theme.rule-strong : Theme.rule;
+        }
+        ml := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 9px;
+            spacing: 5px;
+            Text { text: m.key; font-family: Pen.emoji-font; font-size: 13px; color: Theme.ink; vertical-alignment: center; }
+            Text {
+                text: mt.hovered ? m.who : m.count;
+                font-size: 11px;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// What went wrong on the way.
+// Why it didn't go: beside the buttons, or on lines of its own over them. The
+// box is measured by hand: a layout measures wrapped words at another width.
+component Why inherits Rectangle {
+    in property <string> text;
+    in property <bool> right;
+    height: words.preferred-height;
+    words := Text {
+        width: parent.width;
+        text: root.text;
+        color: Theme.shu;
+        font-size: 12px;
+        wrap: word-wrap;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    }
+}
+
+component Stuck inherits HorizontalLayout {
+    in property <ChatLine> l;
+    in property <bool> right;
+    property <bool> short: root.l.stuck.character-count <= 72;
+    alignment: root.right ? end : start;
+    spacing: 8px;
+    if root.short: VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.shu; } }
+    if root.short: Text { text: root.l.stuck; color: Theme.shu; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    Button { text: "Send again"; small: true; kind: ButtonKind.outline; clicked => { Talk.again(root.l.id); } }
+    Button { text: "Delete"; small: true; clicked => { Talk.drop(root.l.id); } }
+}
+
+component Guard inherits HorizontalLayout {
+    in property <ChatLine> l;
+    in property <bool> right;
+    alignment: root.right ? end : start;
+    spacing: 6px;
+    VerticalLayout { alignment: center; Icon { source: Icons.shield-alert; size: 12px; tint: root.l.shield-red ? Theme.shu : Theme.ink-3; } }
+    Text { text: root.l.shield; color: root.l.shield-red ? Theme.shu : Theme.ink-3; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+}
+
+component When inherits HorizontalLayout {
+    in property <string> text;
+    Text { text: root.text; color: Theme.ink-3; font-size: 10.5px; vertical-alignment: center; }
+}
+
+// What a press can do with it, shown while the pointer is there. `when` is written
+// on the slip's side of the buttons, where there's room for it.
+component Deeds inherits Rectangle {
+    in property <ChatLine> l;
+    in property <bool> shown;
+    in property <string> when;
+    in property <length> room;
+    in property <bool> left;             // of what was said
+    property <bool> tells: root.when != "" && root.room >= probe.preferred-width + 108px;
+    callback menu(length, length);
+    out property <bool> over: a.hovered || b.hovered || c.hovered;
+    width: lay.preferred-width;
+    height: 30px;
+    opacity: root.shown || self.over ? 1 : 0;
+    animate opacity { duration: Theme.still ? 0ms : 120ms; }
+    border-radius: 15px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.rule;
+    lay := HorizontalLayout {
+        padding: 1px;
+        if root.tells && !root.left: When { text: root.when; padding-left: 12px; padding-right: 5px; }
+        a := IconButton { icon: Signs.smile; label: "React"; size: 28px; icon-size: 15px; clicked => { Pen.open-emoji(root.l.id); } }
+        b := IconButton { icon: Icons.reply; label: "Reply"; size: 28px; icon-size: 15px; clicked => { Talk.reply(root.l.id); } }
+        c := IconButton { icon: Icons.ellipsis; label: "More"; size: 28px; icon-size: 15px; clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + 32px); } }
+        if root.tells && root.left: When { text: root.when; padding-left: 5px; padding-right: 12px; }
+    }
+    probe := Text { visible: false; text: root.when; font-size: 10.5px; }
+}
+
+component Faces inherits HorizontalLayout {
+    in property <[ChatReader]> readers;
+    in property <string> text;
+    alignment: end;
+    spacing: 3px;
+    for r[i] in root.readers: Face { size: 14px; source: r.face; crest: r.crest; }
+    if !root.text.is-empty: Text { text: " " + root.text; color: Theme.ink-3; font-size: 10.5px; vertical-alignment: center; }
+}
+
+// ── between two people ───────────────────────────────────────────────────────
+
+component Slip inherits Rectangle {
+    in property <ChatLine> l;
+    callback menu(length, length);
+    property <length> side: root.width < 620px ? 18px : 34px;
+    property <length> most: min(540px, (root.width - 2 * root.side) * 0.76);
+    property <bool> bare: (root.l.big && !root.l.quoted) || root.l.sticker;
+    property <bool> tight: root.l.body == "picture" || root.l.body == "video";
+    property <length> pad: root.bare ? 0px : root.tight ? 5px : 13px;
+    property <string> when: root.l.state == 1 ? (root.l.waits ? "Waiting" : "Sending") : root.l.edited ? "Edited " + root.l.time : root.l.time;
+    property <bool> on-deeds;
+    property <bool> deeds: (over.has-hover || root.on-deeds) && root.l.state == 0 && root.l.body != "gone";
+    height: col.preferred-height + (root.l.first ? 14px : 4px);
+    over := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        double-clicked => { if (root.l.can-reply) { Talk.reply(root.l.id); } }
+        Rectangle {
+            visible: root.l.lit;
+            background: Theme.accent-soft;
+        }
+        col := VerticalLayout {
+            x: root.side;
+            y: root.l.first ? 14px : 4px;
+            width: parent.width - 2 * root.side;
+            spacing: 5px;
+            // more than two people: whose slips these are
+            if root.l.first && !root.l.mine && !Talk.direct: HorizontalLayout {
+                spacing: 7px;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    Face { size: 18px; source: root.l.face; crest: root.l.crest; }
+                }
+                Text {
+                    text: root.l.who;
+                    color: Theme.ink-2;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            body := Rectangle {
+                height: slip.height;
+                slip := Rectangle {
+                    x: root.l.mine ? parent.width - self.width : 0px;
+                    width: min(root.most, held.preferred-width);
+                    height: held.preferred-height;
+                    border-top-left-radius: !root.l.mine && !root.l.first ? 3px : 9px;
+                    border-bottom-left-radius: !root.l.mine && !root.l.last ? 3px : 9px;
+                    border-top-right-radius: root.l.mine && !root.l.first ? 3px : 9px;
+                    border-bottom-right-radius: root.l.mine && !root.l.last ? 3px : 9px;
+                    background: root.bare ? transparent : root.l.mine ? Slips.mine : Slips.theirs;
+                    border-width: root.bare ? 0px : 1px;
+                    border-color: root.l.loud ? Theme.shu.transparentize(40%) : root.l.mine ? Slips.mine-edge : Slips.theirs-edge;
+                    drop-shadow-blur: root.bare ? 0px : 7px;
+                    drop-shadow-offset-y: 1.5px;
+                    drop-shadow-color: root.bare ? transparent : Theme.dark ? #00000030 : #3a302012;
+                    opacity: root.l.state == 1 ? 0.72 : 1;
+                    animate opacity { duration: Theme.still ? 0ms : 260ms; }
+                    held := HorizontalLayout {
+                        width: parent.width;
+                        padding-left: root.pad;
+                        padding-right: root.pad;
+                        padding-top: root.bare ? 0px : root.tight ? 5px : 8px;
+                        padding-bottom: root.bare ? 0px : root.tight && root.l.caption.length == 0 ? 5px : 9px;
+                        Held { l: root.l; most: root.most - 2 * root.pad; }
+                    }
+                }
+                // when, beside the slip; the buttons take its place, and say it too
+                VerticalLayout {
+                    opacity: root.deeds ? 0 : 1;
+                    animate opacity { duration: Theme.still ? 0ms : 120ms; }
+                    x: root.l.mine ? slip.x - self.width - 9px : slip.x + slip.width + 9px;
+                    y: parent.height - self.height - 3px;
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    if root.l.mine && !root.l.readers-text.is-empty: Text {
+                        text: root.l.readers-text;
+                        color: Theme.ink-3;
+                        font-size: 10px;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.when;
+                        opacity: root.l.last || over.has-hover || root.l.state == 1 || root.l.edited ? 1 : 0;
+                        color: Theme.ink-3;
+                        font-size: 10.5px;
+                        horizontal-alignment: root.l.mine ? right : left;
+                    }
+                }
+                if root.l.state == 0 && root.l.body != "gone": Deeds {
+                    l: root.l;
+                    shown: root.deeds;
+                    left: root.l.mine;
+                    when: (root.l.mine && !root.l.readers-text.is-empty ? root.l.readers-text + " · " : "") + root.when;
+                    room: parent.width + root.side - 6px - slip.width - 8px;
+                    changed over => { root.on-deeds = self.over; }
+                    x: root.l.mine ? max(6px - root.side, slip.x - self.width - 8px) : min(parent.width + root.side - 6px - self.width, slip.x + slip.width + 8px);
+                    // in the middle of one line, at the last of several
+                    y: parent.height < 62px ? (parent.height - self.height) / 2 : parent.height - self.height - 4px;
+                    menu(x, y) => { root.menu(x, y); }
+                }
+            }
+            if root.l.marks.length > 0: Marks { l: root.l; right: root.l.mine; }
+            if root.l.state == 2 && root.l.stuck.character-count > 72: Why { text: root.l.stuck; right: root.l.mine; }
+            if root.l.state == 2: Stuck { l: root.l; right: root.l.mine; }
+            if !root.l.shield.is-empty: Guard { l: root.l; right: root.l.mine; }
+        }
+    }
+}
+
+// ── more than two: a script ──────────────────────────────────────────────────
+
+component Spoken inherits Rectangle {
+    in property <ChatLine> l;
+    callback menu(length, length);
+    property <bool> narrow: root.width < 600px;
+    property <length> margin: root.narrow ? 14px : 138px;    // where the thread runs, less half a bead
+    property <length> bead: 26px;
+    property <length> words-x: root.margin + root.bead + 16px;
+    property <length> aside: root.narrow ? 10px : 22px;      // of the buttons, which have room of their own
+    property <length> most: min(660px, root.width - root.words-x - root.aside - 94px);
+    // a line of talk sits close to the one before; anything bigger gets room
+    property <length> above: root.l.first ? 16px : root.l.quoted || root.l.body != "text" ? 12px : 6px;
+    height: col.preferred-height + root.above;
+    over := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        double-clicked => { if (root.l.can-reply) { Talk.reply(root.l.id); } }
+        Rectangle {
+            visible: root.l.lit || root.l.loud;
+            background: root.l.lit ? Theme.accent-soft : Theme.shu-soft;
+        }
+        // the thread, and whoever speaks as a bead on it
+        Rectangle {
+            x: root.margin + root.bead / 2 - 0.5px;
+            width: 1px;
+            background: Theme.rule-strong;
+            opacity: 0.8;
+        }
+        if root.l.first: who := Tap {
+            x: root.margin;
+            y: 16px;
+            width: root.bead;
+            height: root.bead;
+            accessible-role: button;
+            accessible-label: root.l.who;
+            clicked => { Talk.person(root.l.user); }
+            Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; border-radius: 16px; background: Theme.bg; }
+            Face { size: root.bead; source: root.l.face; crest: root.l.crest; }
+        }
+        if root.l.first && !root.narrow: Text {
+            x: 14px;
+            y: 18px;
+            width: root.margin - 28px;
+            height: 20px;
+            text: root.l.who;
+            font-family: Theme.serif;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: root.l.mine ? Theme.ink-2 : Theme.ink;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.narrow: Text {
+            x: 14px;
+            y: root.l.first ? 37px : root.above;
+            width: root.margin - 28px;
+            height: root.l.first ? 14px : 20px;
+            text: root.l.state == 1 ? (root.l.waits ? "Waiting" : "Sending") : root.l.time;
+            color: Theme.ink-3;
+            font-size: 10.5px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            opacity: root.l.first || over.has-hover || root.l.state == 1 ? 1 : 0;
+        }
+        col := VerticalLayout {
+            x: root.words-x;
+            y: root.above;
+            width: root.most;
+            spacing: 5px;
+            if root.narrow && root.l.first: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: root.l.who; font-family: Theme.serif; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+                Text { text: root.l.time; color: Theme.ink-3; font-size: 10.5px; vertical-alignment: center; }
+            }
+            Rectangle {
+                min-height: root.l.first && !root.narrow ? 36px : 0px;
+                preferred-height: held.preferred-height + (root.l.first && !root.narrow ? 3px : 0px);
+                held := HorizontalLayout {
+                    y: root.l.first && !root.narrow ? 3px : 0px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    opacity: root.l.state == 1 ? 0.6 : 1;
+                    Held { l: root.l; most: root.most; }
+                }
+            }
+            if root.l.edited: Text { text: "Edited"; color: Theme.ink-3; font-size: 10.5px; }
+            if root.l.marks.length > 0: Marks { l: root.l; }
+            if root.l.state == 2 && root.l.stuck.character-count > 72: Why { text: root.l.stuck; }
+            if root.l.state == 2: Stuck { l: root.l; }
+            if !root.l.shield.is-empty: Guard { l: root.l; }
+            if root.l.readers.length > 0: Faces { readers: root.l.readers; text: root.l.readers-text; }
+        }
+        if root.l.state == 0 && root.l.body != "gone": Deeds {
+            l: root.l;
+            shown: over.has-hover;
+            x: parent.width - self.width - root.aside;
+            // on the first line
+            y: root.above + (root.l.first && !root.narrow ? 3px : 0px) + (root.l.first && root.narrow ? 17px : Talk.size * 1.45px) / 2 - self.height / 2;
+            menu(x, y) => { root.menu(x, y); }
+        }
+    }
+}
+
+// ── between messages ─────────────────────────────────────────────────────────
+
+component Day inherits Rectangle {
+    in property <ChatLine> l;
+    height: 62px;
+    HorizontalLayout {
+        padding-left: 34px;
+        padding-right: 34px;
+        padding-top: 10px;
+        spacing: 13px;
+        VerticalLayout { alignment: center; horizontal-stretch: 1; Rectangle { height: 1px; background: @linear-gradient(90deg, Theme.rule-strong.transparentize(100%) 0%, Theme.rule-strong 100%); } }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 25px;
+                height: 25px;
+                border-radius: 12.5px;
+                border-width: 1px;
+                border-color: Theme.ink-3;
+                Text { text: root.l.sign; font-family: Theme.serif; font-size: 12px; color: Theme.ink-2; }
+            }
+        }
+        Text { text: root.l.day; font-family: Theme.serif; font-size: 12px; color: Theme.ink-2; vertical-alignment: center; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; Rectangle { height: 1px; background: @linear-gradient(90deg, Theme.rule-strong 0%, Theme.rule-strong.transparentize(100%) 100%); } }
+    }
+}
+
+component New inherits Rectangle {
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 34px;
+        padding-right: 34px;
+        padding-top: 8px;
+        spacing: 11px;
+        VerticalLayout { alignment: center; horizontal-stretch: 1; Rectangle { height: 1px; background: Theme.shu; opacity: 0.55; } }
+        Text { text: "New"; color: Theme.shu; font-size: 11px; vertical-alignment: center; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; Rectangle { height: 1px; background: Theme.shu; opacity: 0.55; } }
+    }
+}
+
+component Aside inherits Rectangle {
+    in property <ChatLine> l;
+    height: at.preferred-height + 12px;
+    at := Text {
+        x: 60px;
+        width: parent.width - 120px;
+        text: root.l.note;
+        color: Theme.ink-3;
+        font-size: 11.5px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+component Start inherits VerticalLayout {
+    padding-top: 46px;
+    padding-bottom: 12px;
+    padding-left: 60px;
+    padding-right: 60px;
+    spacing: 9px;
+    HorizontalLayout { alignment: center; Face { size: 68px; source: Talk.face; crest: Talk.crest; room: !Talk.direct; } }
+    Text { text: Talk.name; font-family: Theme.display; font-size: 23px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+    Text {
+        text: Talk.direct ? "The beginning of your conversation." : "The beginning of this room.";
+        color: Theme.ink-3;
+        font-size: 12.5px;
+        horizontal-alignment: center;
+    }
+}
+
+component LineView inherits VerticalLayout {
+    in property <ChatLine> l;
+    callback menu(length, length);
+    if root.l.kind == "said" && !Talk.column: Slip { l: root.l; menu(x, y) => { root.menu(x, y); } }
+    if root.l.kind == "said" && Talk.column: Spoken { l: root.l; menu(x, y) => { root.menu(x, y); } }
+    if root.l.kind == "day": Day { l: root.l; }
+    if root.l.kind == "note": Aside { l: root.l; }
+    if root.l.kind == "new": New { }
+    if root.l.kind == "start": Start { }
+}
+
+// The menu of a message.
+component Rest inherits PopupWindow {
+    in property <ChatLine> l;
+    width: 208px;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow;
+        VerticalLayout {
+            padding: 6px;
+            HorizontalLayout {
+                height: 36px;
+                padding-left: 3px;
+                padding-right: 3px;
+                for e in Talk.quick: qt := Tap {
+                    accessible-role: button;
+                    accessible-label: e;
+                    clicked => { Talk.react(root.l.id, e); }
+                    Rectangle { border-radius: 6px; background: qt.hovered ? Theme.hover : transparent; }
+                    Text { text: e; font-family: Pen.emoji-font; font-size: 17px; color: Theme.ink; }
+                }
+            }
+            Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.rule; } }
+            if root.l.can-reply: MenuLine { icon: Icons.reply; text: "Reply"; clicked => { Talk.reply(root.l.id); } }
+            if root.l.can-edit: MenuLine { icon: Icons.pencil; text: "Edit"; clicked => { Talk.edit(root.l.id); } }
+            if root.l.body == "text" || root.l.caption.length > 0: MenuLine { icon: Icons.copy; text: "Copy the words"; clicked => { Talk.copy(root.l.id); } }
+            if root.l.body == "picture" || root.l.body == "video" || root.l.body == "voice" || root.l.body == "sound" || root.l.body == "file": MenuLine {
+                icon: Icons.download;
+                text: "Save the file…";
+                clicked => { Talk.save-file(root.l.id); }
+            }
+            if root.l.can-remove: MenuLine { icon: Icons.trash-2; text: "Delete for everyone"; bad: true; clicked => { Talk.remove(root.l.id); } }
+            Rectangle {
+                height: 26px;
+                Text { x: 12px; text: root.l.when; color: Theme.ink-3; font-size: 11px; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+// ── the whole conversation, held at its foot ─────────────────────────────────
+
+export component Script inherits Rectangle {
+    clip: true;
+    property <length> most: max(0px, content.height - root.height);
+    property <length> glide: Talk.up;
+    property <bool> settled;
+    property <ChatLine> menu-line;
+    property <length> menu-x;
+    property <length> menu-y;
+    animate glide { duration: Theme.still || !root.settled || ta-bar.pressed ? 0ms : 150ms; easing: ease-out; }
+    function move(by: length) {
+        Talk.up = max(0px, min(root.most, Talk.up + by));
+        Talk.moved();
+        root.check();
+    }
+    function check() {
+        if (Talk.more && !Talk.loading && root.most - Talk.up < 900px) { Talk.near-top(); }
+    }
+    function bring(y: length, h: length) {
+        Talk.up = max(0px, min(root.most, content.height - (y + h / 2) - root.height / 2));
+        Talk.moved();
+    }
+    init => { Talk.most = root.most; }
+    changed most => {
+        Talk.most = root.most;
+        if (Talk.up > root.most) { Talk.up = root.most; }
+        root.check();
+    }
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => { root.move(-Nav.nudge); }
+    Timer { interval: 260ms; running: !root.settled; triggered => { root.settled = true; } }
+    wheel := TouchArea {
+        scroll-event(e) => { root.move(e.delta-y); accept }
+        content := VerticalLayout {
+            x: 0px;
+            y: root.height - self.height + root.glide;
+            width: parent.width;
+            height: self.preferred-height;
+            alignment: start;
+            padding-bottom: 20px;
+            property <length> was;
+            init => { self.was = self.height; }
+            changed height => {
+                if (Talk.held && Talk.up > 0px) { Talk.up += self.height - self.was; }
+                self.was = self.height;
+            }
+            if Talk.more: Rectangle {
+                height: 54px;
+                if Talk.loading: Text { text: "Earlier messages…"; color: Theme.ink-3; font-size: 12px; }
+            }
+            for l in Talk.lines: row := LineView {
+                l: l;
+                property <int> tick: Talk.show-tick;
+                changed tick => { if (l.lit) { root.bring(self.y, self.height); } }
+                menu(x, y) => {
+                    if (l.state == 0 && l.body != "gone") {
+                        root.menu-line = l;
+                        root.menu-x = max(8px, min(root.width - 216px, x - root.absolute-position.x));
+                        root.menu-y = max(8px, min(root.height - 270px, y - root.absolute-position.y));
+                        rest.show();
+                    }
+                }
+            }
+        }
+    }
+    // how far you are, faint until the pointer is here
+    if root.most > 1px: Rectangle {
+        x: parent.width - 8px;
+        width: 4px;
+        height: max(32px, root.height * root.height / content.height);
+        y: (1 - Talk.up / root.most) * (root.height - self.height);
+        border-radius: 2px;
+        background: Theme.ink-3;
+        opacity: wheel.has-hover || ta-bar.pressed ? 0.5 : 0.14;
+        animate opacity { duration: Theme.calm; }
+    }
+    ta-bar := TouchArea {
+        x: parent.width - 12px;
+        width: 12px;
+        property <length> from;
+        property <length> up-from;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.from = self.mouse-y; self.up-from = Talk.up; }
+        }
+        moved => {
+            if (self.pressed) {
+                Talk.up = max(0px, min(root.most, self.up-from - (self.mouse-y - self.from) * content.height / max(1px, root.height)));
+                Talk.moved();
+                root.check();
+            }
+        }
+        scroll-event(e) => { root.move(e.delta-y); accept }
+    }
+    rest := Rest { l: root.menu-line; x: root.menu-x; y: root.menu-y; }
+    // back to the newest
+    down := Tap {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 14px;
+        width: dl.preferred-width;
+        height: 32px;
+        visible: Talk.up > 260px || Talk.below > 0;
+        accessible-role: button;
+        accessible-label: "To the newest";
+        clicked => { Talk.to-bottom(); }
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: down.hovered ? Theme.rule-strong : Theme.rule;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: Theme.shadow;
+        }
+        dl := HorizontalLayout {
+            padding-left: 13px;
+            padding-right: 15px;
+            spacing: 7px;
+            VerticalLayout { alignment: center; Icon { source: Icons.chevron-down; size: 14px; tint: Theme.ink-2; } }
+            Text {
+                text: Talk.below == 0 ? "To the newest" : Talk.below == 1 ? "One new message" : Talk.below + " new messages";
+                color: Theme.ink;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

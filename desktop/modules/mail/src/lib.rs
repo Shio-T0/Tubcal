@@ -63,6 +63,10 @@ impl Module for It {
         mail::prefs::shown();
     }
     fn grab(&self, text: &str, ctrl: bool, _shift: bool) -> Option<bool> {
+        // a picture is over everything else
+        if mail::photo::shown() {
+            return Some(mail::photo::key(text, ctrl));
+        }
         // the composer is open, over any room: its keys only
         let open = slint::ComponentHandle::global::<Compose>(ui()).get_open();
         open.then(|| mail::compose_key(text, ctrl))

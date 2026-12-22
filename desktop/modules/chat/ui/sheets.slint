@@ -1,0 +1,487 @@
+// What opens over the room: signing in, finding people and rooms, making sure
+// of somebody, and a picture seen large.
+
+import { Act, Button, ButtonKind, Icon, IconButton, Icons, Kicker, Prefs, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
+import { Chat, ChatFace, ChatPlace, Look, Proof, Seek, SignIn, Pen } from "data.slint";
+import { Amiss, Face, Say, Sheet, Signs } from "parts.slint";
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <bool> secret;
+    in property <int> focus-tick;
+    in property <bool> first;
+    callback accepted();
+    callback edited();
+    callback escaped();
+    height: root.label.is-empty ? 42px : 63px;
+    changed focus-tick => { input.focus(); }
+    init => { if (root.first) { input.focus(); } }
+    if !root.label.is-empty: Text { x: 1px; y: 0; text: root.label; color: Theme.ink-2; font-size: 12px; }
+    Rectangle {
+        y: parent.height - 42px;
+        height: 42px;
+        border-radius: 9px;
+        background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 28px;
+            single-line: true;
+            input-type: root.secret ? InputType.password : InputType.text;
+            font-size: 14px;
+            color: Theme.ink;
+            vertical-alignment: center;
+            accepted => { root.accepted(); }
+            edited => { root.edited(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.escaped(); return accept; }
+                reject
+            }
+        }
+        if input.text.is-empty: Text { x: 14px; width: parent.width - 28px; text: root.placeholder; color: Theme.ink-4; font-size: 14px; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+component Paper inherits Rectangle {
+    in property <length> w: 420px;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(20px, (parent.height - self.height) * 0.44);
+        width: min(root.w, parent.width - 40px);
+        height: lay.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.surface.with-alpha(Theme.dark ? 92% : 90%);
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 34px;
+            padding-top: 30px;
+            padding-bottom: 30px;
+            spacing: 18px;
+            @children
+        }
+    }
+}
+
+// The passphrase that opens your chats.
+export component Unlock inherits Rectangle {
+    Paper {
+        w: 380px;
+        HorizontalLayout { alignment: center; Icon { source: Icons.lock; size: 22px; tint: Theme.ink-2; } }
+        Text { text: "Your chats are locked"; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; }
+        ps := Field { first: true; secret: true; placeholder: "Your passphrase"; accepted => { Chat.unlock(self.text); } }
+        if !Chat.unlock-trouble.is-empty: Amiss { text: Chat.unlock-trouble; }
+        Button { text: Chat.unlocking ? "Opening…" : "Open them"; big: true; kind: ButtonKind.primary; active: !Chat.unlocking && ps.text != ""; clicked => { Chat.unlock(ps.text); } }
+    }
+}
+
+// What's kept is there, and can't be opened now.
+export component Unopened inherits Rectangle {
+    Paper {
+        w: 420px;
+        HorizontalLayout { alignment: center; Icon { source: Icons.lock; size: 22px; tint: Theme.ink-2; } }
+        Text { text: "Your chats can't be opened"; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; }
+        Say { text: Chat.trouble; horizontal-alignment: center; }
+        Button { text: Chat.trying ? "Trying…" : "Try again"; big: true; kind: ButtonKind.primary; active: !Chat.trying; clicked => { Chat.try-again(); } }
+    }
+}
+
+// Signing in to an account.
+export component Welcome inherits Rectangle {
+    Paper {
+        if SignIn.step == "server": VerticalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                spacing: 7px;
+                Text { text: SignIn.first ? "Chat over Matrix" : "Add an account"; font-family: Theme.display; font-size: 28px; color: Theme.ink; horizontal-alignment: center; }
+                Say { text: "Sign in with a Matrix account from any server. Your conversations are kept encrypted on this computer."; horizontal-alignment: center; font-size: 13px; }
+            }
+            Field {
+                first: true;
+                label: "Your address, or your server";
+                placeholder: "@you:example.org";
+                text <=> SignIn.server;
+                focus-tick: SignIn.focus-tick;
+                accepted => { SignIn.look(); }
+                escaped => { SignIn.close(); }
+            }
+            if !SignIn.trouble.is-empty: Amiss { text: SignIn.trouble; }
+            HorizontalLayout {
+                spacing: 8px;
+                if !SignIn.first: Button { text: "Cancel"; clicked => { SignIn.close(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: SignIn.busy ? "Looking…" : "Continue"; kind: ButtonKind.primary; active: !SignIn.busy && SignIn.server != ""; clicked => { SignIn.look(); } }
+            }
+            Text {
+                text: "No account yet? The server you choose makes one for you, on its own website.";
+                color: Theme.ink-3;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if SignIn.step == "doors": VerticalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                spacing: 5px;
+                Text { text: SignIn.home; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: SignIn.by-password ? "Sign in with your name and password" : "This server signs you in on its own page"; color: Theme.ink-2; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            }
+            if SignIn.by-password: VerticalLayout {
+                spacing: 12px;
+                Field { first: SignIn.user == ""; label: "Name"; text <=> SignIn.user; accepted => { pw.ask += 1; } escaped => { SignIn.back(); } }
+                pw := Field { first: SignIn.user != ""; property <int> ask; focus-tick: self.ask; secret: true; label: "Password"; text <=> SignIn.password; accepted => { SignIn.enter(); } escaped => { SignIn.back(); } }
+            }
+            if !SignIn.trouble.is-empty: Amiss { text: SignIn.trouble; }
+            VerticalLayout {
+                spacing: 9px;
+                if SignIn.by-password: Button { text: SignIn.busy ? "Signing in…" : "Sign in"; big: true; kind: ButtonKind.primary; active: !SignIn.busy && SignIn.user != "" && SignIn.password != ""; clicked => { SignIn.enter(); } }
+                if SignIn.by-browser: Button { text: "Sign in with the browser"; big: true; icon: Icons.external-link; kind: SignIn.by-password ? ButtonKind.outline : ButtonKind.primary; active: !SignIn.busy; clicked => { SignIn.browser(); } }
+                HorizontalLayout { alignment: center; Button { text: "Another server"; small: true; active: !SignIn.busy; clicked => { SignIn.back(); } } }
+            }
+        }
+        if SignIn.step == "browser": VerticalLayout {
+            spacing: 16px;
+            Text { text: "Finish in your browser"; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; }
+            Say { text: SignIn.home + " has opened there. Tubcal goes on by itself once you've signed in."; horizontal-alignment: center; font-size: 13px; }
+            if !SignIn.trouble.is-empty: Amiss { text: SignIn.trouble; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Button { text: "Open it again"; small: true; clicked => { SignIn.browser(); } }
+                Button { text: "Cancel"; small: true; clicked => { SignIn.back(); } }
+            }
+        }
+        if SignIn.step == "done": VerticalLayout {
+            spacing: 14px;
+            Text { text: "Getting your conversations…"; font-family: Theme.display; font-size: 22px; color: Theme.ink; horizontal-alignment: center; }
+        }
+    }
+}
+
+// ── finding people and rooms ─────────────────────────────────────────────────
+
+component Found inherits Tap {
+    in property <ChatFace> p;
+    in property <bool> many;
+    height: 50px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    Rectangle { border-radius: 8px; background: root.hovered || root.has-focus ? Theme.hover : transparent; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Face { size: 34px; source: root.p.face; crest: root.p.crest; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.p.name; color: Theme.ink; font-size: 13.5px; overflow: elide; }
+            Text { text: root.p.id; color: Theme.ink-3; font-size: 11.5px; overflow: elide; }
+        }
+        if root.many: VerticalLayout { alignment: center; Icon { source: root.p.on ? Icons.check : Icons.plus; size: 15px; tint: root.p.on ? Theme.ink : Theme.ink-3; } }
+    }
+}
+
+component PlaceRow inherits Rectangle {
+    in property <ChatPlace> p;
+    in property <int> at;
+    height: max(68px, lay.preferred-height);
+    lay := HorizontalLayout {
+        padding: 10px;
+        spacing: 13px;
+        VerticalLayout { alignment: start; Face { size: 40px; source: root.p.face; crest: root.p.crest; room: true; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.p.name; color: Theme.ink; font-size: 13.5px; font-weight: 600; overflow: elide; }
+            if !root.p.topic.is-empty: Text { text: root.p.topic; color: Theme.ink-2; font-size: 12px; wrap: word-wrap; max-height: 34px; overflow: elide; }
+            Text { text: root.p.note; color: Theme.ink-3; font-size: 11.5px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.p.busy ? "…" : root.p.inside ? "Open" : root.p.door == "ask" ? "Ask to join" : root.p.door == "invite" ? "By invitation" : "Join";
+                small: true;
+                kind: root.p.inside ? ButtonKind.soft : ButtonKind.outline;
+                active: !root.p.busy && (root.p.inside || root.p.door != "invite");
+                clicked => { Seek.join(root.at); }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; x: 10px; width: parent.width - 20px; height: 1px; background: Theme.rule; }
+}
+
+export component SeekSheet inherits Sheet {
+    w: 560px;
+    h: 640px;
+    title: Seek.title;
+    close => { Seek.close(); }
+    if Seek.view != "invite" && Seek.view != "space": HorizontalLayout {
+        spacing: 10px;
+        Segmented {
+            options: [{ key: "people", label: "A person" }, { key: "group", label: "A new group" }, { key: "rooms", label: "Public rooms" }];
+            current: Seek.view;
+            picked(k) => { Seek.pick-view(k); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Seek.accounts.length > 1 && Seek.view != "invite" && Seek.view != "space": HorizontalLayout {
+        spacing: 12px;
+        Text { text: "As"; color: Theme.ink-3; font-size: 12.5px; vertical-alignment: center; }
+        for a in Seek.accounts: at := Tap {
+            height: 28px;
+            width: al.preferred-width + 22px;
+            clicked => { Seek.pick-account(a.key); }
+            Rectangle { border-radius: 14px; border-width: 1px; border-color: Seek.account == a.key ? Theme.ink-2 : at.hovered ? Theme.rule-strong : Theme.rule; background: Seek.account == a.key ? Theme.accent-soft : transparent; }
+            al := Text { text: a.label; font-size: 12px; color: Seek.account == a.key ? Theme.ink : Theme.ink-2; vertical-alignment: center; horizontal-alignment: center; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Seek.view == "group": VerticalLayout {
+        spacing: 12px;
+        Field { first: true; placeholder: "The group's name"; text <=> Seek.name; escaped => { Seek.close(); } }
+        HorizontalLayout {
+            spacing: 14px;
+            Switch { on: Seek.open; toggled => { Seek.open = !Seek.open; } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: "Anyone can find it and join"; color: Theme.ink; font-size: 13px; }
+                Text {
+                    text: Seek.open ? "What's written there isn't encrypted, and the servers can read it." : "Only people who are invited get in, and what's written is encrypted.";
+                    color: Theme.ink-3;
+                    font-size: 11.5px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if Seek.view != "space": HorizontalLayout {
+        spacing: 8px;
+        Field {
+            first: Seek.view != "group";
+            horizontal-stretch: 1;
+            placeholder: Seek.view == "rooms" ? "A subject, or #room:example.org" : "A name, or @somebody:example.org";
+            text <=> Seek.typed;
+            focus-tick: Seek.focus-tick;
+            edited => { Seek.search(); }
+            accepted => { Seek.search(); }
+            escaped => { Seek.close(); }
+        }
+        if Seek.view == "rooms": Field { width: 160px; placeholder: "On which server"; text <=> Seek.server; accepted => { Seek.search(); } escaped => { Seek.close(); } }
+    }
+    if (Seek.view == "group" || Seek.view == "invite") && Seek.chosen.length > 0: Rectangle {
+        height: 32px;
+        clip: true;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for c in Seek.chosen: ct := Tap {
+                width: cl.preferred-width;
+                height: 30px;
+                accessible-role: button;
+                accessible-label: "Take out " + c.name;
+                clicked => { Seek.choose(c.id); }
+                Rectangle { border-radius: 15px; background: Theme.panel; border-width: 1px; border-color: ct.hovered ? Theme.rule-strong : Theme.rule; }
+                cl := HorizontalLayout {
+                    padding-left: 5px;
+                    padding-right: 11px;
+                    spacing: 7px;
+                    VerticalLayout { alignment: center; Face { size: 20px; source: c.face; crest: c.crest; } }
+                    Text { text: c.name; color: Theme.ink; font-size: 12px; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Icon { source: Icons.close; size: 10px; tint: Theme.ink-3; } }
+                }
+            }
+        }
+    }
+    if !Seek.trouble.is-empty: Amiss { text: Seek.trouble; }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 120px;
+        Scroller {
+            width: parent.width;
+            height: parent.height;
+            clip: true;
+            near-end => { if (Seek.more && !Seek.busy) { Seek.load-more(); } }
+            VerticalLayout {
+                if Seek.view == "rooms" || Seek.view == "space": VerticalLayout { for p[i] in Seek.places: PlaceRow { p: p; at: i; } }
+                if Seek.view != "rooms" && Seek.view != "space": VerticalLayout {
+                    for p in Seek.people: Found {
+                        p: p;
+                        many: Seek.view != "people";
+                        clicked => { if (Seek.view == "people") { Seek.write-to(p.id); } else { Seek.choose(p.id); } }
+                    }
+                }
+                if !Seek.note.is-empty: Text { height: 70px; text: Seek.note; color: Theme.ink-3; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+            }
+        }
+    }
+    if Seek.view == "group" || Seek.view == "invite": HorizontalLayout {
+        alignment: end;
+        Button {
+            text: Seek.busy ? "One moment…" : Seek.view == "invite" ? "Invite" : "Start the group";
+            kind: ButtonKind.primary;
+            active: !Seek.busy && (Seek.view == "invite" ? Seek.chosen.length > 0 : Seek.name != "");
+            clicked => { Seek.make(); }
+        }
+    }
+}
+
+// ── making sure ──────────────────────────────────────────────────────────────
+
+component Busy inherits HorizontalLayout {
+    alignment: center;
+    spacing: 7px;
+    for i in 3: Rectangle {
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.ink-3;
+        opacity: Theme.still ? 0.6 : 0.25 + 0.75 * (0.5 + 0.5 * sin((animation-tick() / 1.6s) * 360deg - i * 50deg));
+    }
+}
+
+export component ProofSheet inherits Sheet {
+    w: Proof.view == "compare" ? 560px : 470px;
+    closes: Proof.view != "made" || Proof.kept;
+    kicker: Proof.whose;
+    title: Proof.view == "ask" ? (Proof.own ? "Is this you?" : Proof.who + " asks to check")
+        : Proof.view == "wait" ? (Proof.own ? "Look at your other device" : "Waiting for " + Proof.who)
+        : Proof.view == "compare" ? "Do these match?"
+        : Proof.view == "confirmed" ? "Waiting for the other side"
+        : Proof.view == "done" ? (Proof.own ? "This device is confirmed" : "It's really " + Proof.who)
+        : Proof.view == "ended" ? "That didn't work out"
+        : Proof.view == "device" ? "Confirm this device"
+        : Proof.view == "key" ? "Your recovery key"
+        : Proof.view == "made" ? "Keep this key"
+        : "Start over with a new identity";
+    close => { Proof.close(); }
+    if Proof.view == "device": VerticalLayout {
+        spacing: 14px;
+        Say { text: "Until this device is confirmed, it can't read your earlier encrypted messages, and other people see it as one they can't be sure of."; }
+        VerticalLayout {
+            spacing: 8px;
+            if Proof.has-others: Button { text: "Use another device you're signed in on"; big: true; kind: ButtonKind.primary; icon: Signs.laptop; active: !Proof.busy; clicked => { Proof.other-device(); } }
+            Button { text: "Use your recovery key"; big: true; kind: Proof.has-others ? ButtonKind.outline : ButtonKind.primary; icon: Icons.key-round; active: !Proof.busy; clicked => { Proof.use-key(); } }
+            HorizontalLayout { alignment: center; Button { text: Proof.has-others ? "I have neither" : "I don't have it"; small: true; active: !Proof.busy; clicked => { Proof.start-over(); } } }
+        }
+    }
+    if Proof.view == "key": VerticalLayout {
+        spacing: 14px;
+        Say { text: "It's the long key you were given when your messages were first backed up. A security phrase works too."; }
+        Field { first: true; secret: true; placeholder: "Recovery key or phrase"; text <=> Proof.key; accepted => { Proof.try-key(); } escaped => { Proof.close(); } }
+        HorizontalLayout { alignment: end; Button { text: Proof.busy ? "Trying it…" : "Use it"; kind: ButtonKind.primary; active: !Proof.busy && Proof.key != ""; clicked => { Proof.try-key(); } } }
+    }
+    if Proof.view == "made": VerticalLayout {
+        spacing: 14px;
+        Say { text: "With this key you can read your encrypted messages again if you lose every device. Tubcal doesn't keep it and can't show it a second time. Keep it somewhere safe, such as a password manager."; }
+        Rectangle {
+            border-radius: 9px;
+            background: Theme.sunken;
+            VerticalLayout {
+                padding: 16px;
+                TextInput { text: Proof.made-key; read-only: true; font-family: Prefs.mono-font; font-size: 14px; color: Theme.ink; wrap: word-wrap; single-line: false; horizontal-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { text: "Copy it"; icon: Icons.copy; kind: ButtonKind.outline; clicked => { Proof.copy-key(); } }
+            Button { text: "Save it to a file…"; icon: Icons.download; kind: ButtonKind.outline; clicked => { Proof.save-key(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "Done"; kind: ButtonKind.primary; active: Proof.kept; clicked => { Proof.close(); } }
+        }
+    }
+    if Proof.view == "reset": VerticalLayout {
+        spacing: 14px;
+        Say { text: "You'll have a new identity and a new recovery key. Encrypted messages that this device can't read now stay that way. The people you've checked with will see that something changed, and you'll have to check each other again."; }
+        Field { first: true; secret: true; placeholder: "Your account's password, if it has one"; text <=> Proof.password; accepted => { Proof.do-start-over(); } escaped => { Proof.close(); } }
+        HorizontalLayout { alignment: end; Button { text: Proof.busy ? "One moment…" : "Start over"; kind: ButtonKind.danger; active: !Proof.busy; clicked => { Proof.do-start-over(); } } }
+    }
+    if Proof.view == "ask": VerticalLayout {
+        spacing: 16px;
+        Say {
+            text: Proof.own ? "Another device of yours, or one signed in to your account, wants to be confirmed. Go on only if you started this."
+                : Proof.user + " wants to make sure you're both who you say you are. You'll each see seven small pictures and compare them, best over a call or face to face.";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button { text: "No"; clicked => { Proof.no(); } }
+            Button { text: "Go on"; kind: ButtonKind.primary; clicked => { Proof.yes(); } }
+        }
+    }
+    if Proof.view == "wait" || Proof.view == "confirmed": VerticalLayout {
+        spacing: 22px;
+        Say {
+            text: Proof.view == "confirmed" ? "You said they match. The other side has to say so too."
+                : Proof.own ? "Open Matrix on a device where you're already signed in and accept the request there."
+                : "They have to accept it on their side. Both of you keep the conversation open.";
+        }
+        Busy { }
+    }
+    if Proof.view == "compare": VerticalLayout {
+        spacing: 20px;
+        Say { text: Proof.own ? "Your other device should show the same seven pictures in the same order." : Proof.who + " should see the same seven pictures in the same order. Ask over a call or face to face, not in this chat."; }
+        HorizontalLayout {
+            spacing: 4px;
+            for s in Proof.signs: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Rectangle { height: 52px; border-radius: 9px; background: Theme.sunken; Text { text: s.sign; font-family: Pen.emoji-font; font-size: 28px; color: Theme.ink; } }
+                Text { text: s.name; color: Theme.ink-2; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button { text: "They don't match"; kind: ButtonKind.danger; clicked => { Proof.no(); } }
+            Button { text: "They match"; kind: ButtonKind.primary; clicked => { Proof.yes(); } }
+        }
+    }
+    if Proof.view == "done" || Proof.view == "ended": VerticalLayout {
+        spacing: 16px;
+        HorizontalLayout { alignment: center; Icon { source: Proof.view == "done" ? Signs.shield-check : Icons.shield-alert; size: 34px; tint: Proof.view == "done" ? Theme.moss : Theme.shu; } }
+        Say { horizontal-alignment: center; text: Proof.view == "ended" ? Proof.why : Proof.own ? "It can read your encrypted messages, and other people can be sure it's yours." : "A small shield beside their name says so from now on."; }
+        HorizontalLayout { alignment: center; Button { text: "Close"; kind: ButtonKind.soft; clicked => { Proof.close(); } } }
+    }
+    if !Proof.trouble.is-empty: Amiss { text: Proof.trouble; }
+}
+
+// ── a picture, large ─────────────────────────────────────────────────────────
+
+export component LookView inherits Rectangle {
+    background: #0c0d0ef2;
+    TouchArea { clicked => { Look.close(); } scroll-event(e) => { if (e.delta-y > 0) { Look.step(-1); } else if (e.delta-y < 0) { Look.step(1); } accept } }
+    if Look.picture.width > 0: Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        property <float> fit: min(1, min((parent.width - 120px) / (Look.picture.width * 1px), (parent.height - 130px) / (Look.picture.height * 1px)));
+        width: Look.picture.width * 1px * self.fit;
+        height: Look.picture.height * 1px * self.fit;
+        source: Look.picture;
+        image-rendering: smooth;
+        TouchArea { }
+    }
+    if Look.loading: Text { text: "Opening…"; color: Theme.stage-ink-2; font-size: 13px; }
+    HorizontalLayout {
+        y: 0;
+        height: 56px;
+        padding-left: 22px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text { text: Look.name; color: Theme.stage-ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+        Text { horizontal-stretch: 1; text: Look.who; color: Theme.stage-ink-3; font-size: 12px; vertical-alignment: center; overflow: elide; }
+        VerticalLayout { alignment: center; IconButton { on-stage: true; tint: Theme.stage-ink-2; icon: Icons.download; label: "Save it"; clicked => { Look.save(); } } }
+        VerticalLayout { alignment: center; IconButton { on-stage: true; tint: Theme.stage-ink-2; icon: Icons.close; label: "Close"; clicked => { Look.close(); } } }
+    }
+    if Look.has-prev: IconButton { x: 14px; on-stage: true; tint: Theme.stage-ink-2; icon: Icons.chevron-left; label: "The one before"; size: 42px; icon-size: 24px; clicked => { Look.step(-1); } }
+    if Look.has-next: IconButton { x: parent.width - 56px; on-stage: true; tint: Theme.stage-ink-2; icon: Icons.chevron-right; label: "The one after"; size: 42px; icon-size: 24px; clicked => { Look.step(1); } }
+}

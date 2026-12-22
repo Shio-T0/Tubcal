@@ -207,6 +207,7 @@ export global AppState {
     in property <string> toast-action;  // a button on the toast ("Undo"), or empty
     in property <bool> toast-bad;
     callback toast-act();
+    in property <length> foot;          // what a page keeps along its own foot (a field to write in), which a toast stays above
     callback retry-start();
     callback theme-cycle();
     out property <length> side: 252px;  // the sidebar's width
@@ -219,6 +220,7 @@ export global AppState {
     in property <bool> has-podcasts;
     in property <bool> has-news;
     in property <bool> has-mail;
+    in property <bool> has-chat;
     in property <bool> has-player;
 }
 
@@ -422,6 +424,7 @@ export global Prefs {
     in property <bool> sub-default: true;        // nothing changed from the defaults
     in-out property <bool> sub-night;            // the preview's picture is a night one
     in property <string> mono-font: "monospace";
+    in property <string> code-font: "monospace";    // for code among words, at 0.85 of their size (fonts.rs)
     callback set-sub(string, string);            // a field, and its value as text
     callback reset-sub();
 

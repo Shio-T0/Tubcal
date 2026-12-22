@@ -101,8 +101,10 @@ impl Module for It {
     fn elsewhere(&self, text: &str) -> bool {
         podcasts::sound_key(text)
     }
-    fn sound_started(&self, _who: &str) {
-        podcasts::sound::video_started();
+    fn sound_started(&self, who: &str) {
+        if who != "podcasts" {
+            podcasts::sound::video_started();
+        }
     }
     #[cfg(debug_assertions)]
     fn drive(&self, cmd: &str, arg: &str) -> bool {

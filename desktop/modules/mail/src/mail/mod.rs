@@ -23,7 +23,9 @@ pub mod imap;
 pub mod net;
 pub mod oauth;
 pub mod parse;
+pub mod photo;
 pub mod prefs;
+pub mod retouch;
 pub mod secret;
 pub mod smtp;
 pub mod store;
@@ -300,6 +302,7 @@ pub fn init() {
     mm.on_show_pictures(|id, always| show_pictures(id as i64, always));
     mm.on_open_file(|id, part| file(id as i64, part as usize, false));
     mm.on_save_file(|id, part| file(id as i64, part as usize, true));
+    mm.on_open_picture(|url| photo::open(&url));
     mm.on_link(|l| link(&l));
     mm.on_write_to(|a| {
         let p = compose::people_in(&a);
@@ -326,6 +329,7 @@ pub fn init() {
     m().set_text_size(prefs().text_size);
     work::set_plan(plan_of(&prefs()));
     writer::init();
+    photo::init();
     prefs::init();
 }
 
@@ -478,6 +482,7 @@ pub fn forget_passwords() {
 
 pub fn left() {
     m().set_menu(ss(""));
+    photo::shut();
 }
 
 /// Every minute: snoozes that have run out come back, and the times in the
@@ -1242,9 +1247,19 @@ fn open_conv() -> Option<Conv> {
     .flatten()
 }
 
+/// A picture to look at here. Some programs send a photo as a file of no kind,
+/// so its name counts too. A drawing in SVG can run code: it's a file.
+fn is_photo(mime: &str, name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    match mime {
+        "application/octet-stream" => [".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".avif"].iter().any(|e| low.ends_with(e)),
+        _ => mime.starts_with("image/") && !mime.contains("svg"),
+    }
+}
+
 fn file_kind(mime: &str, name: &str) -> &'static str {
     let low = name.to_ascii_lowercase();
-    if mime.starts_with("image/") {
+    if mime.starts_with("image/") || is_photo(mime, name) {
         "Picture"
     } else if mime == "application/pdf" {
         "PDF"
@@ -1555,7 +1570,7 @@ pub(crate) fn letters() {
                         .iter()
                         .filter(|f| !f.inline)
                         .map(|f| {
-                            let pic = if f.mime.starts_with("image/") && !f.mime.contains("svg") { format!("mail-part:{}:{}", msg.id, f.part) } else { String::new() };
+                            let pic = if is_photo(&f.mime, &f.name) { format!("mail-part:{}:{}", msg.id, f.part) } else { String::new() };
                             if !pic.is_empty() {
                                 want_pics.push(pic.clone());
                             }
@@ -2171,21 +2186,9 @@ fn files_dir() -> std::path::PathBuf {
     d
 }
 
-/// Files that run code when opened: saved, never opened from here.
-fn runs_code(name: &str) -> bool {
-    let low = name.trim_end_matches(|c: char| c == '.' || c.is_whitespace()).to_ascii_lowercase();
-    [
-        ".exe", ".bat", ".cmd", ".com", ".msi", ".scr", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".hta", ".lnk", ".jar", ".sh", ".desktop", ".appimage", ".run", ".py", ".pl", ".reg", ".iso",
-        ".dmg", ".app", ".deb", ".rpm", ".docm", ".xlsm", ".pptm", ".svg", ".html", ".htm", ".xhtml",
-        ".command", ".scpt", ".pkg", ".url", ".website", ".webloc", ".shortcut", ".application", ".gadget", ".cpl", ".msc", ".msix", ".msp",
-        ".vbe", ".ws", ".wsh", ".sct", ".psm1", ".psd1", ".bash", ".zsh", ".fish", ".svgz", ".mht", ".mhtml",
-    ]
-    .iter()
-    .any(|e| low.ends_with(e))
-}
-
 #[test]
 fn executable_mail_attachments_are_save_only() {
+    use crate::desk::runs_code;
     for name in ["notes.Cmd. ", "invoice.pdf.url", "shortcut.desktop", "setup.command", "image.svgz"] {
         assert!(runs_code(&parse::safe_name(name)));
     }
@@ -2201,42 +2204,47 @@ fn file(id: i64, part: usize, save: bool) {
     let l = parse::letter(&raw);
     let Some(f) = l.files.iter().find(|f| f.part == part).cloned() else { return };
     let Some(bytes) = parse::part_bytes(&raw, part) else { return };
-    if save || runs_code(&f.name) {
+    if save || crate::desk::runs_code(&f.name) {
         if !save {
             toast::say("Files that can run things are saved, not opened from here.");
         }
-        let name = f.name.clone();
-        std::thread::spawn(move || {
-            let dl = dirs_download();
-            let picked = rfd::FileDialog::new().set_file_name(&name).set_directory(&dl).save_file();
-            let res = match picked {
-                Some(p) => std::fs::write(&p, &bytes).map(|_| Some(p)).map_err(|e| e.to_string()),
-                None => Ok(None),
-            };
-            let _ = slint::invoke_from_event_loop(move || match res {
+        save_where_you_say(&f.name, move |_| Ok(bytes), |_| {});
+        return;
+    }
+    open_outside(&format!("{id}-{part}"), &f.name, &bytes);
+}
+
+/// Asks where a file goes. `make` gives its bytes once there's a place, off the
+/// interface thread; `done` hears whether it was saved, on it.
+fn save_where_you_say(name: &str, make: impl FnOnce(&std::path::Path) -> Result<Vec<u8>, String> + Send + 'static, done: impl FnOnce(bool) + Send + 'static) {
+    let name = name.to_string();
+    std::thread::spawn(move || {
+        let picked = rfd::FileDialog::new().set_file_name(&name).set_directory(crate::desk::downloads()).save_file();
+        let res = match picked {
+            Some(p) => make(&p).and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())).map(|_| Some(p)),
+            None => Ok(None),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            done(matches!(res, Ok(Some(_))));
+            match res {
                 Ok(Some(p)) => toast::say(&format!("Saved {}", p.display())),
                 Ok(None) => {}
                 Err(e) => toast::bad(&format!("Couldn't save it ({e}).")),
-            });
+            }
         });
-        return;
-    }
-    let dir = files_dir().join(format!("{id}-{part}"));
+    });
+}
+
+/// Hands a file to the program that opens its kind, from a folder of its own.
+fn open_outside(key: &str, name: &str, bytes: &[u8]) {
+    let dir = files_dir().join(key);
     let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join(&f.name);
-    if account::write_private(&path, &bytes).is_err() {
+    let path = dir.join(name);
+    if account::write_private(&path, bytes).is_err() {
         toast::bad("Couldn't put the file where it can be opened.");
         return;
     }
-    if open::that_detached(&path).is_err() {
-        toast::bad("Nothing on this computer opens that kind of file.");
-    }
-}
-
-fn dirs_download() -> std::path::PathBuf {
-    let home = local::home();
-    let d = home.join("Downloads");
-    if d.is_dir() { d } else { home }
+    crate::desk::open_file(&path);
 }
 
 fn show_source(id: i64) {
@@ -2317,31 +2325,7 @@ fn notify(account: &str, ids: &[i64]) {
         }
         (format!("{} new mails", msgs.len()), uniq.join(", "))
     };
-    send_notice(&title, &body);
-}
-
-#[cfg(not(windows))]
-fn send_notice(title: &str, body: &str) {
-    let one_line = |t: &str| t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>();
-    let (title, body) = (one_line(title), one_line(body));
-    std::thread::spawn(move || {
-        let mut cmd = if cfg!(target_os = "macos") {
-            // the words go in as arguments, never into the script
-            let mut c = std::process::Command::new("osascript");
-            c.args(["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", "--", &title, &body]);
-            c
-        } else {
-            let mut c = std::process::Command::new("notify-send");
-            c.args(["-a", "Tubcal", "-i", "mail-unread", "--", &title, &body]);
-            c
-        };
-        let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
-    });
-}
-
-#[cfg(windows)]
-fn send_notice(title: &str, body: &str) {
-    toast::say(&if body.is_empty() { title.to_string() } else { format!("{title}: {body}") });
+    crate::desk::notice("mail-unread", &title, &body);
 }
 
 // ── keys ────────────────────────────────────────────────────────────────────

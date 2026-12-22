@@ -244,12 +244,18 @@ pub fn arrange() {
     st.set_has_podcasts(has("podcasts"));
     st.set_has_news(has("news"));
     st.set_has_mail(has("mail"));
+    st.set_has_chat(has("chat"));
     st.set_has_player(has("player"));
     crate::settings::arrange();
     strips();
     for m in all() {
         m.arranged();
     }
+}
+
+/// `who` starts to sound: everything else is quiet meanwhile.
+pub fn sounds(who: &str) {
+    all().iter().for_each(|m| m.sound_started(who));
 }
 
 fn list<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {

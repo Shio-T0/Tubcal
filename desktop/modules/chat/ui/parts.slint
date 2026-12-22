@@ -1,0 +1,283 @@
+// The small pieces of the Chat room.
+
+import { Button, ButtonKind, FocusRing, Icon, IconButton, Icons, Kicker, Prefs, Scroller, Tap, Theme } from "@TcCore";
+import { ChatPara, Talk } from "data.slint";
+
+// Icons only this room has. Lucide (ISC licence), as the others.
+export global Signs {
+    out property <image> smile: @image-url("icons/smile.svg");
+    out property <image> shield-check: @image-url("icons/shield-check.svg");
+    out property <image> file: @image-url("icons/file.svg");
+    out property <image> map-pin: @image-url("icons/map-pin.svg");
+    out property <image> laptop: @image-url("icons/laptop.svg");
+}
+
+// The paper messages are written on.
+export global Slips {
+    out property <color> theirs: Theme.dark ? #282a2e : #f8f6f1;
+    out property <color> mine: Theme.dark ? #37393e : #e1dacd;
+    out property <color> theirs-edge: Theme.dark ? #33353a : #ddd6ca;
+    out property <color> mine-edge: Theme.dark ? #45484e : #cfc6b6;
+}
+
+// Somebody's picture, or the crest that stands for them. People are round,
+// rooms are a tile with soft corners.
+export component Face inherits Rectangle {
+    in property <image> source;
+    in property <image> crest;
+    in property <length> size: 36px;
+    in property <bool> room;
+    in property <color> ground: Theme.dark ? #2b2d31 : #f4f1ea;
+    width: size;
+    height: size;
+    border-radius: root.room ? size * 0.24 : size / 2;
+    background: root.ground;
+    clip: true;
+    if root.source.width == 0: Image {
+        source: root.crest;
+        width: root.size * (root.room ? 0.74 : 0.8);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: Theme.dark ? #a9a59c : #5b5751;
+        image-fit: contain;
+    }
+    if root.source.width > 0: Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff14 : #2a2b2e17;
+    }
+}
+
+// A small vermilion seal: somebody named you.
+export component Seal inherits Rectangle {
+    width: 17px;
+    height: 17px;
+    border-radius: 3.5px;
+    background: Theme.shu;
+    accessible-role: text;
+    accessible-label: "You were named";
+    Text {
+        text: "@";
+        color: Theme.dark ? #1d1e21 : #f7f1e8;
+        font-size: 11px;
+        font-weight: 600;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// What was said, paragraph by paragraph.
+export component Paras inherits VerticalLayout {
+    in property <[ChatPara]> items;
+    in property <length> size: Talk.size * 1px;
+    in property <color> ink: Theme.ink;
+    in property <string> family: Theme.sans;
+    callback link(string);
+    spacing: 7px;
+    for p in root.items: VerticalLayout {
+        if p.kind == "text": StyledText {
+            text: p.text;
+            default-font-family: root.family;
+            default-font-size: root.size;
+            default-color: root.ink;
+            link-color: Theme.mist;
+            selectable: true;
+            selection-background-color: Theme.dark ? #ffffff24 : #2a2b2e1f;
+            selection-foreground-color: root.ink;
+            link-clicked(l) => { root.link(l); }
+        }
+        if p.kind == "head": Text {
+            text: p.plain;
+            font-family: Theme.serif;
+            font-size: root.size * (p.level <= 1 ? 1.35 : p.level == 2 ? 1.2 : 1.08);
+            font-weight: 600;
+            color: root.ink;
+            wrap: word-wrap;
+        }
+        if p.kind == "quote": HorizontalLayout {
+            spacing: 11px;
+            Rectangle { width: 2px; border-radius: 1px; background: Theme.ink-4; }
+            StyledText {
+                horizontal-stretch: 1;
+                text: p.text;
+                default-font-family: root.family;
+                default-font-size: root.size;
+                default-color: Theme.ink-2;
+                link-color: Theme.mist;
+                selectable: true;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+                link-clicked(l) => { root.link(l); }
+            }
+        }
+        if p.kind == "code": Rectangle {
+            border-radius: 5px;
+            background: Theme.dark ? #00000038 : #2a2b2e0d;
+            VerticalLayout {
+                padding: 9px;
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: p.plain;
+                    font-family: Prefs.code-font;
+                    font-size: root.size * 0.85;
+                    color: root.ink;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if p.kind == "rule": Rectangle {
+            height: 9px;
+            Rectangle { height: 1px; background: Theme.rule-strong; }
+        }
+    }
+}
+
+// The shape of a voice, played as far as the ink goes.
+export component Wave inherits Rectangle {
+    in property <[float]> loud;
+    in property <float> played: 1;
+    in property <length> bar: 2px;
+    in property <length> gap: 2px;
+    in property <color> ink: Theme.ink;
+    in property <color> ink-off: Theme.ink-4;
+    callback seek(float);
+    width: root.loud.length * (root.bar + root.gap);
+    for v[i] in root.loud: Rectangle {
+        x: i * (root.bar + root.gap);
+        width: root.bar;
+        height: max(2px, v * parent.height);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: (i + 0.5) / root.loud.length <= root.played ? root.ink : root.ink-off;
+    }
+    ta := TouchArea {
+        clicked => { root.seek(max(0, min(1, self.mouse-x / self.width))); }
+    }
+}
+
+// A sheet over the page: a dimmed ground that closes it, and paper in the middle.
+export component Sheet inherits Rectangle {
+    in property <length> w: 460px;
+    in property <length> h: lay.preferred-height;
+    in property <string> title;
+    in property <string> kicker;
+    in property <bool> closes: true;
+    callback close();
+    background: Theme.dark ? #0b0c0dab : #38322a5c;
+    TouchArea {
+        clicked => { if (root.closes) { root.close(); } }
+        scroll-event(e) => { accept }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(24px, (parent.height - self.height) * 0.42);
+        width: min(root.w, parent.width - 48px);
+        height: min(root.h, parent.height - 48px);
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 28px;
+            padding-top: 24px;
+            spacing: 20px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    if !root.kicker.is-empty: Kicker { text: root.kicker; }
+                    Text {
+                        text: root.title;
+                        font-family: Theme.display;
+                        font-size: Theme.t-h2;
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.closes: VerticalLayout {
+                    alignment: start;
+                    IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 15px; clicked => { root.close(); } }
+                }
+            }
+            @children
+        }
+    }
+}
+
+// Words in a sheet.
+export component Say inherits Text {
+    color: Theme.ink-2;
+    font-size: Theme.t-body;
+    wrap: word-wrap;
+}
+
+// Something went wrong, in a line.
+export component Amiss inherits Rectangle {
+    in property <string> text;
+    border-radius: Theme.radius-l;
+    background: Theme.shu-soft;
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding: 11px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 11px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.shu; }
+        }
+        Text {
+            text: root.text;
+            color: Theme.ink;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A line of a menu.
+export component MenuLine inherits Tap {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> bad;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.down ? Theme.press : root.hovered || root.has-focus ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 16px;
+        spacing: 11px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 15px; tint: root.bad ? Theme.shu : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.bad ? Theme.shu : Theme.ink;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}

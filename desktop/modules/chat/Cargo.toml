@@ -1,0 +1,50 @@
+[package]
+name = "tubcal_chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Chat room: Matrix"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+cpal.workspace = true
+dom_query.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+glow.workspace = true
+image.workspace = true
+mime.workspace = true
+matrix-sdk.workspace = true
+matrix-sdk-base.workspace = true
+matrix-sdk-store-encryption.workspace = true
+matrix-sdk-ui.workspace = true
+ogg.workspace = true
+open.workspace = true
+regex.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+slint.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tubcal-mpv.workspace = true
+unsafe-libopus.workspace = true
+url.workspace = true
+zeroize.workspace = true
+emojis.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+] }
+
+[build-dependencies]
+slint-build.workspace = true

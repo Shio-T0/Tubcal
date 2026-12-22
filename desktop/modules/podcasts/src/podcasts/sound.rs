@@ -349,6 +349,7 @@ fn begin(ep: Episode, show: Show, at: Option<f64>) {
     if ui().global::<Player>().get_active() {
         player::close();
     }
+    crate::shell::sounds("podcasts");
     let _ = m.command(&["stop"]);
     let start = at.unwrap_or_else(|| resume(&ep, show.skip_start));
     let (speed, trim, even) = ways(&show);
@@ -603,6 +604,7 @@ pub fn set_paused(on: bool) {
         if ui().global::<Player>().get_active() {
             player::close();
         }
+        crate::shell::sounds("podcasts");
         // after a while away, a few seconds again to find the thread
         let away = with(|st| st.paused_at.take()).map(|t| t.elapsed().as_secs()).unwrap_or(0);
         let back = match away {
@@ -628,7 +630,7 @@ pub fn set_paused(on: bool) {
     super::sea::show_if_open();
 }
 
-/// A video starts: the podcast gives way.
+/// A video or a voice message starts: the podcast gives way.
 pub fn video_started() {
     set_paused(true);
 }

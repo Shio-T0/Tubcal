@@ -1,0 +1,270 @@
+// Beside the conversation: who's in it, and how it's set.
+
+import { Button, ButtonKind, Icon, IconButton, Icons, Kicker, Scroller, Segmented, Switch, Tap, Theme } from "@TcCore";
+import { About, ChatFace, Talk } from "data.slint";
+import { Face, Signs } from "parts.slint";
+
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback accepted();
+    height: 36px;
+    border-radius: 8px;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        single-line: true;
+        font-size: 13px;
+        color: Theme.ink;
+        vertical-alignment: center;
+        accepted => { root.accepted(); }
+    }
+    if input.text.is-empty: Text { x: 12px; width: parent.width - 24px; text: root.placeholder; color: Theme.ink-4; font-size: 13px; vertical-alignment: center; overflow: elide; }
+}
+
+component Deed inherits Tap {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> bad;
+    height: 36px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle { x: -10px; width: parent.width + 20px; border-radius: 7px; background: root.down ? Theme.press : root.hovered ? Theme.hover : transparent; }
+    HorizontalLayout {
+        spacing: 11px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 15px; tint: root.bad ? Theme.shu : Theme.ink-3; } }
+        Text { horizontal-stretch: 1; text: root.text; color: root.bad ? Theme.shu : Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+component Someone inherits Tap {
+    in property <ChatFace> p;
+    height: 44px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { About.pick(root.p.id); }
+    Rectangle { x: -10px; width: parent.width + 20px; border-radius: 7px; background: root.hovered ? Theme.hover : transparent; }
+    HorizontalLayout {
+        spacing: 11px;
+        VerticalLayout { alignment: center; Face { size: 30px; source: root.p.face; crest: root.p.crest; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.p.name; color: Theme.ink; font-size: 13px; overflow: elide; }
+            Text { text: root.p.note; color: Theme.ink-3; font-size: 11px; overflow: elide; }
+        }
+        if root.p.sure == "yes": VerticalLayout { alignment: center; Icon { source: Signs.shield-check; size: 13px; tint: Theme.moss; } }
+        if root.p.sure == "changed": VerticalLayout { alignment: center; Icon { source: Icons.shield-alert; size: 13px; tint: Theme.shu; } }
+        if !root.p.role.is-empty: Text { text: root.p.role; color: Theme.ink-3; font-size: 11px; vertical-alignment: center; }
+    }
+}
+
+component RoomCard inherits VerticalLayout {
+    spacing: 18px;
+    // the name, or the fields to change it
+    VerticalLayout {
+        spacing: 9px;
+        HorizontalLayout { alignment: center; Face { size: 72px; source: Talk.face; crest: Talk.crest; room: !Talk.direct; } }
+        if !About.naming: VerticalLayout {
+            spacing: 5px;
+            Text { text: Talk.name; font-family: Theme.display; font-size: 20px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+            if !About.address.is-empty: ad := Tap {
+                height: 18px;
+                accessible-role: button;
+                accessible-label: "Copy the address";
+                clicked => { About.copy(About.address); }
+                Text { width: parent.width; text: About.address; color: ad.hovered ? Theme.ink-2 : Theme.ink-3; font-size: 11.5px; horizontal-alignment: center; overflow: elide; }
+            }
+            if !About.topic.is-empty: Text { text: About.topic; color: Theme.ink-2; font-size: 12.5px; horizontal-alignment: center; wrap: word-wrap; }
+            if About.may-name && !Talk.direct: HorizontalLayout {
+                alignment: center;
+                Button { text: "Change the name"; small: true; icon: Icons.pencil; clicked => { About.new-name = Talk.name; About.new-topic = About.topic; About.naming = true; } }
+            }
+        }
+        if About.naming: VerticalLayout {
+            spacing: 7px;
+            Field { placeholder: "Its name"; text <=> About.new-name; accepted => { About.save-name(); } }
+            Field { placeholder: "What it's about"; text <=> About.new-topic; accepted => { About.save-name(); } }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                Button { text: "Cancel"; small: true; clicked => { About.naming = false; } }
+                Button { text: "Save"; small: true; kind: ButtonKind.primary; clicked => { About.save-name(); } }
+            }
+        }
+    }
+    // the lock
+    Rectangle {
+        border-radius: 9px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        VerticalLayout {
+            padding: 13px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: start; padding-top: 1px; Icon { source: Talk.encrypted ? Icons.lock : Icons.lock-open; size: 14px; tint: Talk.encrypted ? Theme.ink-2 : Theme.gold; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text { text: About.lock-title; color: Theme.ink; font-size: 12.5px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: About.lock-note; color: Theme.ink-3; font-size: 11.5px; wrap: word-wrap; }
+                }
+            }
+            if About.may-lock: HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: About.sure-of == "lock" ? "Encrypt it for good" : "Turn encryption on";
+                    small: true;
+                    kind: ButtonKind.outline;
+                    clicked => { if (About.sure-of == "lock") { About.lock(); } else { About.sure-of = "lock"; } }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 9px;
+        Kicker { text: "NOTIFY YOU OF"; }
+        for r in About.rings: rt := Tap {
+            height: 28px;
+            accessible-role: radio-button;
+            accessible-checked: About.ring == r.key;
+            accessible-label: r.label;
+            clicked => { About.set-ring(r.key); }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: About.ring == r.key ? Theme.ink : rt.hovered ? Theme.ink-3 : Theme.ink-4;
+                        if About.ring == r.key: Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.ink; }
+                    }
+                }
+                Text { horizontal-stretch: 1; text: r.label; color: About.ring == r.key ? Theme.ink : Theme.ink-2; font-size: 13px; vertical-alignment: center; }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            height: 26px;
+            Kicker { text: Talk.direct ? "THE TWO OF YOU" : "PEOPLE"; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: About.count; color: Theme.ink-3; font-size: 11.5px; vertical-alignment: center; }
+            if About.may-invite && !Talk.direct: VerticalLayout { alignment: center; IconButton { icon: Icons.user-plus; label: "Invite somebody"; size: 26px; icon-size: 15px; clicked => { About.invite(); } } }
+        }
+        for p in About.people: Someone { p: p; }
+        if About.loading: Text { text: "Looking…"; color: Theme.ink-3; font-size: 12px; }
+    }
+    VerticalLayout {
+        Deed { icon: Icons.pin; text: About.pinned ? "Unpin it" : "Pin it to the top"; clicked => { About.pin(); } }
+        Deed {
+            icon: Icons.log-out;
+            text: About.sure-of == "leave" ? "Press again to leave" : "Leave this conversation";
+            bad: true;
+            clicked => { if (About.sure-of == "leave") { About.leave(); } else { About.sure-of = "leave"; } }
+        }
+    }
+}
+
+component PersonCard inherits VerticalLayout {
+    spacing: 18px;
+    VerticalLayout {
+        spacing: 9px;
+        HorizontalLayout { alignment: center; Face { size: 84px; source: About.card.face; crest: About.card.crest; } }
+        VerticalLayout {
+            spacing: 4px;
+            Text { text: About.card.name; font-family: Theme.display; font-size: 20px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+            pa := Tap {
+                height: 18px;
+                accessible-role: button;
+                accessible-label: "Copy the address";
+                clicked => { About.copy(About.card.id); }
+                Text { width: parent.width; text: About.card.id; color: pa.hovered ? Theme.ink-2 : Theme.ink-3; font-size: 11.5px; horizontal-alignment: center; overflow: elide; }
+            }
+        }
+    }
+    if !About.card-note.is-empty: Rectangle {
+        border-radius: 9px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.rule;
+        HorizontalLayout {
+            padding: 13px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+                Icon {
+                    source: About.card.sure == "yes" ? Signs.shield-check : About.card.sure == "changed" ? Icons.shield-alert : Icons.key-round;
+                    size: 14px;
+                    tint: About.card.sure == "yes" ? Theme.moss : About.card.sure == "changed" ? Theme.shu : Theme.ink-3;
+                }
+            }
+            Text { horizontal-stretch: 1; text: About.card-note; color: Theme.ink-2; font-size: 12px; wrap: word-wrap; }
+        }
+    }
+    if !About.card.me: VerticalLayout {
+        if !Talk.direct: Deed { icon: Icons.message-square; text: "Write to them"; clicked => { About.write-to(About.card.id); } }
+        if About.card.sure != "yes": Deed { icon: Signs.shield-check; text: "Check it's really them"; clicked => { About.verify(About.card.id); } }
+        if About.card.sure == "changed": Deed { icon: Icons.check; text: "Go on without checking"; clicked => { About.go-on(About.card.id); } }
+        Deed {
+            icon: Icons.eye-off;
+            text: About.card.ignored ? "Show their messages again" : About.sure-of == "ignore" ? "Press again to ignore them" : "Ignore them everywhere";
+            clicked => {
+                if (About.card.ignored) { About.ignore(About.card.id, false); }
+                else if (About.sure-of == "ignore") { About.ignore(About.card.id, true); }
+                else { About.sure-of = "ignore"; }
+            }
+        }
+        if About.may-remove: Deed {
+            icon: Icons.log-out;
+            text: About.sure-of == "remove" ? "Press again to remove them" : "Remove from this room";
+            bad: true;
+            clicked => { if (About.sure-of == "remove") { About.remove(About.card.id); } else { About.sure-of = "remove"; } }
+        }
+    }
+}
+
+export component AboutPane inherits Rectangle {
+    in property <bool> over;             // it lies on the conversation
+    background: root.over ? Theme.surface : Theme.surface.with-alpha(Theme.dark ? 96% : 94%);
+    TouchArea { }
+    VerticalLayout {
+        Rectangle {
+            height: 58px;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 12px;
+                spacing: 8px;
+                if !About.person.is-empty: VerticalLayout { alignment: center; IconButton { icon: Icons.arrow-left; label: "Back"; size: 30px; icon-size: 16px; clicked => { About.back(); } } }
+                Text { horizontal-stretch: 1; text: About.person.is-empty ? (Talk.direct ? "About them" : "About this room") : "About them"; font-family: Theme.serif; font-size: 13.5px; color: Theme.ink-2; vertical-alignment: center; }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 15px; clicked => { About.toggle(); } } }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                VerticalLayout {
+                    padding: 20px;
+                    padding-bottom: 34px;
+                    if About.person.is-empty: RoomCard { }
+                    if !About.person.is-empty: PersonCard { }
+                }
+            }
+        }
+    }
+    Rectangle { x: 0; width: 1px; background: Theme.rule; }
+}

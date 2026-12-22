@@ -59,6 +59,11 @@ impl Module for It {
     fn saved_changed(&self, id: &str) {
         player::saved_changed(id);
     }
+    fn sound_started(&self, who: &str) {
+        if who != "player" {
+            player::hush();
+        }
+    }
     fn grab(&self, text: &str, ctrl: bool, _shift: bool) -> Option<bool> {
         keys::theatre(text, ctrl)
     }

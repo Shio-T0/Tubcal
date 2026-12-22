@@ -6,6 +6,7 @@
 //!   go <route> · back · scroll <px> · key <text|esc|space|left|right|up|down|enter>
 //!   type <words, \n for Enter>
 //!   theme auto|light|dark · size <w> <h> · move <x> <y> · click <x> <y>
+//!   drag <x> <y> <x> <y> … (pressed at the first place, let go at the last)
 //!   play <item id> · open <video id> · seek <s> · pause · expand · minimize · close
 //!   tab <about|chapters|comments|queue> · shot <file.png> · quit
 //!   episode <anilist id> <n> · quality <auto|1080p|…> · probe (what mpv plays, to stderr)
@@ -114,11 +115,29 @@ fn run(line: &str) {
             w.dispatch_event(WindowEvent::PointerMoved { position });
             w.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: nums[2] });
         }
-        "click" if nums.len() == 2 => {
+        "hover" if nums.len() == 2 => {
+            w.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(nums[0], nums[1]) });
+        }
+        "click" | "rclick" if nums.len() == 2 => {
             let position = slint::LogicalPosition::new(nums[0], nums[1]);
+            let button = if cmd == "click" { PointerEventButton::Left } else { PointerEventButton::Right };
             w.dispatch_event(WindowEvent::PointerMoved { position });
-            w.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
-            w.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+            w.dispatch_event(WindowEvent::PointerPressed { position, button });
+            w.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        "drag" if nums.len() >= 4 && nums.len() % 2 == 0 => {
+            let button = PointerEventButton::Left;
+            let at: Vec<_> = nums.chunks(2).map(|p| slint::LogicalPosition::new(p[0], p[1])).collect();
+            w.dispatch_event(WindowEvent::PointerMoved { position: at[0] });
+            w.dispatch_event(WindowEvent::PointerPressed { position: at[0], button });
+            for p in at.windows(2) {
+                for n in 1..=8 {
+                    let share = n as f32 / 8.0;
+                    let position = slint::LogicalPosition::new(p[0].x + (p[1].x - p[0].x) * share, p[0].y + (p[1].y - p[0].y) * share);
+                    w.dispatch_event(WindowEvent::PointerMoved { position });
+                }
+            }
+            w.dispatch_event(WindowEvent::PointerReleased { position: at[at.len() - 1], button });
         }
         "play" => ui().global::<Act>().invoke_play(arg.into()),
         "open" => player::open_video(arg, None),

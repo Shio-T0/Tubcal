@@ -45,7 +45,7 @@ else
 fi
 
 say "the app's build tools"
-dnf install -y -q --setopt=install_weak_deps=False fontconfig-devel >/dev/null
+dnf install -y -q --setopt=install_weak_deps=False fontconfig-devel alsa-lib-devel >/dev/null
 export RUSTUP_HOME=$OUT/rustup CARGO_HOME=$OUT/cargo
 if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
   curl -sSf --proto '=https' --tlsv1.2 https://sh.rustup.rs |

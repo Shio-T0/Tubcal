@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What Velopack writes by itself, and why the microphone is used: macOS ends a
+     program that opens it without saying so. The workflow fills in the version. -->
+<plist version="1.0">
+  <dict>
+    <key>CFBundleName</key>
+    <string>Tubcal</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.shio-t0.tubcal</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleSignature</key>
+    <string>????</string>
+    <key>CFBundleExecutable</key>
+    <string>Tubcal</string>
+    <key>CFBundleIconFile</key>
+    <string>tubcal.icns</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Tubcal listens only while you record a voice message in Chat.</string>
+  </dict>
+</plist>

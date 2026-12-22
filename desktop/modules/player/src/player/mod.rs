@@ -899,7 +899,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
         return;
     };
     // one thing sounds at a time
-    crate::shell::all().iter().for_each(|m| m.sound_started("player"));
+    crate::shell::sounds("player");
     post_progress(false);
     store::remember(&item);
     let kind = kind_of(&item);
@@ -1865,6 +1865,15 @@ pub fn toggle_pause() {
     let _ = m.command(&["cycle", "pause"]);
     S.with(|s| s.borrow_mut().last_poke = Instant::now());
     pl.set_controls_shown(true);
+}
+
+/// Something else is heard now, such as a voice message.
+pub fn hush() {
+    if p().get_active()
+        && let Some(m) = mpv()
+    {
+        let _ = m.set_flag("pause", true);
+    }
 }
 
 pub fn seek_to(t: f64) {

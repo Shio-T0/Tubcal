@@ -163,6 +163,7 @@ export global Mail {
     callback show-pictures(int, bool);
     callback open-file(int, int);
     callback save-file(int, int);
+    callback open-picture(string);       // a picture of the open conversation, by its address
     callback link(string);
     callback write-to(string);
     callback copy(string);
@@ -175,6 +176,75 @@ export global Mail {
     callback edit-draft();
     callback send-now();
     callback empty-folder();
+}
+
+export struct Ink {
+    ink: color,
+    label: string,
+}
+
+// A picture from the open conversation, over the whole window, and the quick
+// editor. Places on it are shares of what's on screen, 0 to 1.
+export global Photo {
+    in property <bool> shown;
+    in property <bool> loading;
+    in property <string> name;
+    in property <string> line;           // "Anna · 4032 × 3024 · 3.1 MB · 2 of 5"
+    in property <string> trouble;        // why it can't be shown
+    in property <image> picture;         // with everything done to it but the crop
+    in property <int> full-w;            // its real size, as it's turned now
+    in property <int> full-h;
+    in property <bool> see-through;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <bool> can-save;
+    in property <bool> can-edit;
+    in-out property <int> fresh;         // another picture: back to its whole
+    in-out property <int> zoom-tick;     // the keys: larger or smaller by `zoom-by`, 0 for its whole
+    in property <float> zoom-by;
+
+    // the editor
+    in property <bool> editing;
+    in property <bool> busy;             // writing the copy
+    in property <bool> altered;
+    in property <bool> can-undo;
+    in property <string> tool: "crop";   // crop | light | draw
+    in property <float> crop-x;
+    in property <float> crop-y;
+    in property <float> crop-w: 1;
+    in property <float> crop-h: 1;
+    in property <string> grip;           // of the frame, under the pointer: "" | nw | ne | we | ns | all
+    in property <bool> holding;
+    in property <string> shape: "free";
+    in property <bool> upright;          // the shapes stand (3:4), not lie (4:3)
+    in property <float> light;
+    in property <float> contrast;
+    in property <float> colour;
+    in property <float> warmth;
+    in property <bool> covering;
+    in property <[Ink]> inks;
+    in property <int> ink;
+    in property <int> nib: 1;
+
+    callback close();
+    callback step(int);
+    callback save();                     // into the downloads folder
+    callback save-as();
+    callback elsewhere();
+    callback edit();
+    callback undo();
+    callback start-over();
+    callback pick-tool(string);
+    callback turn(int);                  // -1 left, 1 right, 0 mirrored
+    callback pick-shape(string);
+    callback tune(string, float, bool);
+    callback pick-cover(bool);
+    callback pick-ink(int);
+    callback pick-nib(int);
+    callback hover(float, float, float, float);   // where, and how near is near
+    callback press(float, float, float, float);
+    callback drag(float, float);
+    callback let-go();
 }
 
 export struct Recipient {

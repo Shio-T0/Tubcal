@@ -291,7 +291,7 @@ export component AppWindow inherits Window {
         }
         if AppState.toast-shown: Toast {
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - (AppState.strip > 0px ? 96px : 28px);
+            y: parent.height - self.height - (AppState.strip > 0px ? 68px : 0px) - max(28px, AppState.foot + 6px);
             text: AppState.toast;
             action: AppState.toast-action;
             bad: AppState.toast-bad;

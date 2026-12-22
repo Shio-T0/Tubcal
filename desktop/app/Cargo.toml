@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Tubcal: videos, anime, films, books, podcasts, news and mail in one window"
+description = "Tubcal: videos, anime, films, books, podcasts, news, mail and chat in one window"
 
 [[bin]]
 name = "tubcal-desktop"

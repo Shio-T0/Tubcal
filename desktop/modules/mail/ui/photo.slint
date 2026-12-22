@@ -1,0 +1,467 @@
+// A picture from a mail, seen large, and the quick editor on the same stage.
+// The host (src/mail/photo.rs) reads the picture and draws what's done to it;
+// the crop is only a window on the picture here, so its frame moves at once.
+
+import { Button, ButtonKind, Choice, FocusRing, Icon, IconButton, Icons, Segmented, Tap, Theme } from "@TcCore";
+import { Photo } from "data.slint";
+
+global PhotoSigns {
+    out property <image> crop: @image-url("icons/crop.svg");
+    out property <image> mirror: @image-url("icons/flip-horizontal-2.svg");
+}
+
+// ── the picture and its frame ───────────────────────────────────────────────
+
+// A corner of the crop's frame: two short bars.
+component Hook inherits Rectangle {
+    in property <bool> right;
+    in property <bool> bottom;
+    width: 20px;
+    height: 20px;
+    Rectangle { x: 0; y: root.bottom ? parent.height - self.height : 0px; width: parent.width; height: 3px; background: #ffffff; }
+    Rectangle { x: root.right ? parent.width - self.width : 0px; y: 0; width: 3px; height: parent.height; background: #ffffff; }
+}
+
+// The crop over the picture: what goes is dimmed.
+component Frame inherits Rectangle {
+    property <length> l: Photo.crop-x * root.width;
+    property <length> t: Photo.crop-y * root.height;
+    property <length> w: Photo.crop-w * root.width;
+    property <length> h: Photo.crop-h * root.height;
+    property <color> shade: #000000a8;
+    // a pixel past the picture's right and lower edges, which can fall between pixels
+    Rectangle { x: 0; y: 0; width: parent.width + 1px; height: root.t; background: root.shade; }
+    Rectangle { x: 0; y: root.t + root.h; width: parent.width + 1px; height: max(0px, parent.height + 1px - self.y); background: root.shade; visible: root.t + root.h < parent.height - 0.5px; }
+    Rectangle { x: 0; y: root.t; width: root.l; height: root.h; background: root.shade; }
+    Rectangle { x: root.l + root.w; y: root.t; width: max(0px, parent.width + 1px - self.x); height: root.h; background: root.shade; visible: root.l + root.w < parent.width - 0.5px; }
+    Rectangle {
+        x: root.l;
+        y: root.t;
+        width: root.w;
+        height: root.h;
+        border-width: 1px;
+        border-color: #ffffffb8;
+        // thirds, while it moves
+        for n in 2: Rectangle { x: parent.width * (n + 1) / 3; y: 0; width: 1px; height: parent.height; background: #ffffff66; visible: Photo.holding; }
+        for n in 2: Rectangle { x: 0; y: parent.height * (n + 1) / 3; width: parent.width; height: 1px; background: #ffffff66; visible: Photo.holding; }
+        for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }]: Hook {
+            x: c.x == 1 ? parent.width - self.width + 2px : -2px;
+            y: c.y == 1 ? parent.height - self.height + 2px : -2px;
+            right: c.x == 1;
+            bottom: c.y == 1;
+        }
+    }
+}
+
+// ── the tray ────────────────────────────────────────────────────────────────
+
+// How much of something, from less than it was to more: 0 is in the middle.
+component Tune inherits FocusScope {
+    in property <string> label;
+    in property <float> value;
+    callback tune(float, bool);          // the new value, and whether it's put down
+    property <bool> dragging;
+    property <float> held;
+    property <float> shown: root.dragging ? root.held : root.value;
+    property <length> line: root.width - 16px;
+    height: 44px;
+    min-width: 130px;
+    horizontal-stretch: 1;
+    focus-on-click: false;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.shown;
+    accessible-value-minimum: -100;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    function at(x: length) -> float {
+        let v = round(clamp((x - 8px) / root.line, 0, 1) * 200 - 100);
+        abs(v) <= 3 ? 0 : v
+    }
+    key-pressed(e) => {
+        if (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+            root.tune(clamp(root.value + (e.text == Key.LeftArrow ? -5 : 5), -100, 100), true);
+            return accept;
+        }
+        reject
+    }
+    Text {
+        x: 8px;
+        y: 0;
+        text: root.label;
+        color: Theme.stage-ink-2;
+        font-size: Theme.t-small;
+    }
+    Text {
+        x: parent.width - self.width - 8px;
+        y: 0;
+        text: (root.shown > 0 ? "+" : "") + round(root.shown);
+        color: root.shown == 0 ? Theme.stage-ink-3 : Theme.stage-ink;
+        font-size: Theme.t-small;
+    }
+    Rectangle { x: 8px; y: 30px; width: root.line; height: 3px; border-radius: 1.5px; background: #ffffff1f; }
+    Rectangle { x: 8px + root.line / 2 - 0.5px; y: 26px; width: 1px; height: 11px; background: #ffffff47; }
+    Rectangle {
+        x: 8px + root.line * (0.5 + min(0, root.shown) / 200);
+        y: 30px;
+        width: root.line * abs(root.shown) / 200;
+        height: 3px;
+        background: Theme.stage-ink-2;
+    }
+    Rectangle {
+        x: 8px + root.line * (root.shown + 100) / 200 - self.width / 2;
+        y: 31.5px - self.height / 2;
+        width: ta.pressed || ta.has-hover || root.has-focus ? 16px : 14px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.stage-ink;
+        animate width { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; radius: Theme.radius; border-color: Theme.stage-accent; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        // back to the middle
+        double-clicked => {
+            root.dragging = false;
+            root.tune(0, true);
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.held = root.at(self.mouse-x);
+                root.dragging = true;
+                root.tune(root.held, false);
+            } else if (e.kind != PointerEventKind.move && root.dragging) {
+                root.dragging = false;
+                root.tune(root.held, true);
+            }
+        }
+        moved => {
+            if (root.dragging && root.at(self.mouse-x) != root.held) {
+                root.held = root.at(self.mouse-x);
+                root.tune(root.held, false);
+            }
+        }
+    }
+}
+
+// An ink, or a line's thickness, to choose.
+component Spot inherits Tap {
+    in property <color> ink;
+    in property <length> size: 20px;
+    in property <bool> on;
+    in property <string> label;
+    width: 32px;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        border-width: root.on ? 2px : 0px;
+        border-color: Theme.stage-ink;
+        background: !root.on && root.hovered ? #ffffff14 : transparent;
+    }
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: self.width / 2;
+        background: root.ink;
+        border-width: 1px;
+        border-color: #ffffff3d;
+    }
+    FocusRing { shown: root.has-focus; radius: 16px; border-color: Theme.stage-accent; }
+}
+
+component Tray inherits Rectangle {
+    height: 124px;
+    border-radius: Theme.radius-xl;
+    background: Theme.stage-panel;
+    border-width: 1px;
+    border-color: Theme.stage-rule;
+    TouchArea { }
+    VerticalLayout {
+        padding: 14px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 6px;
+            Segmented {
+                on-stage: true;
+                options: [{ key: "crop", label: "Crop and turn" }, { key: "light", label: "Light" }, { key: "draw", label: "Draw" }];
+                current: Photo.tool;
+                picked(k) => { Photo.pick-tool(k); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: "The mail keeps its own picture as it is.";
+                color: Theme.stage-ink-3;
+                font-size: Theme.t-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button { on-stage: true; small: true; icon: Icons.undo-2; text: "Undo"; active: Photo.can-undo; opacity: self.active ? 1 : 0.4; clicked => { Photo.undo(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button { on-stage: true; small: true; text: "Start over"; active: Photo.altered; opacity: self.active ? 1 : 0.4; clicked => { Photo.start-over(); } }
+            }
+        }
+        if Photo.tool == "crop": HorizontalLayout {
+            height: 44px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    on-stage: true;
+                    options: [
+                        { key: "free", label: "Free" },
+                        { key: "whole", label: "As it is" },
+                        { key: "1:1", label: "Square" },
+                        { key: "4:3", label: Photo.upright ? "3:4" : "4:3" },
+                        { key: "3:2", label: Photo.upright ? "2:3" : "3:2" },
+                        { key: "16:9", label: Photo.upright ? "9:16" : "16:9" },
+                    ];
+                    current: Photo.shape;
+                    picked(k) => { Photo.pick-shape(k); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; Button { on-stage: true; small: true; icon: Icons.rotate-ccw; text: "Turn left"; clicked => { Photo.turn(-1); } } }
+            VerticalLayout { alignment: center; Button { on-stage: true; small: true; icon: Icons.rotate-cw; text: "Turn right"; clicked => { Photo.turn(1); } } }
+            VerticalLayout { alignment: center; Button { on-stage: true; small: true; icon: PhotoSigns.mirror; text: "Mirror"; clicked => { Photo.turn(0); } } }
+        }
+        if Photo.tool == "light": HorizontalLayout {
+            height: 44px;
+            spacing: 22px;
+            Tune { label: "Brightness"; value: Photo.light; tune(v, down) => { Photo.tune("light", v, down); } }
+            Tune { label: "Contrast"; value: Photo.contrast; tune(v, down) => { Photo.tune("contrast", v, down); } }
+            Tune { label: "Colour"; value: Photo.colour; tune(v, down) => { Photo.tune("colour", v, down); } }
+            Tune { label: "Warmth"; value: Photo.warmth; tune(v, down) => { Photo.tune("warmth", v, down); } }
+        }
+        if Photo.tool == "draw": HorizontalLayout {
+            height: 44px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    on-stage: true;
+                    options: [{ key: "pen", label: "Pen" }, { key: "cover", label: "Cover" }];
+                    current: Photo.covering ? "cover" : "pen";
+                    picked(k) => { Photo.pick-cover(k == "cover"); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    for c[i] in Photo.inks: Spot { ink: c.ink; label: c.label; on: Photo.ink == i; clicked => { Photo.pick-ink(i); } }
+                }
+            }
+            if !Photo.covering: VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    for s[i] in ["Thin line", "Medium line", "Thick line"]: Spot { ink: Theme.stage-ink; size: i == 0 ? 5px : i == 1 ? 10px : 17px; label: s; on: Photo.nib == i; clicked => { Photo.pick-nib(i); } }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: Photo.covering ? "Drag over what should be hidden. The copy has nothing under it." : "Drag on the picture to draw.";
+                color: Theme.stage-ink-3;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// ── the stage ───────────────────────────────────────────────────────────────
+
+// To the picture before or after, with a ground of its own when it's over the picture.
+component Turner inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> over;
+    callback go();
+    width: 42px;
+    height: 42px;
+    border-radius: self.width / 2;
+    background: root.over ? Theme.stage.transparentize(35%) : transparent;
+    IconButton { on-stage: true; tint: root.over ? Theme.stage-ink : Theme.stage-ink-2; icon: root.icon; label: root.label; size: 42px; icon-size: 24px; clicked => { root.go(); } }
+}
+
+export component PhotoView inherits Rectangle {
+    background: Theme.stage;
+    property <bool> framing: Photo.editing && Photo.tool == "crop";
+    // the room the picture has
+    property <length> side: Photo.editing ? 44px : 76px;
+    property <length> top: 68px;
+    property <length> foot: Photo.editing ? 124px + 48px : 28px;
+    property <length> room-w: max(1px, root.width - 2 * root.side);
+    property <length> room-h: max(1px, root.height - root.top - root.foot);
+    // how much of it is shown, and how large: never larger than it is, until
+    // you ask or cut a small piece out of it
+    property <float> part-w: Photo.full-w * (root.framing ? 1 : Photo.crop-w);
+    property <float> part-h: Photo.full-h * (root.framing ? 1 : Photo.crop-h);
+    property <float> fit: root.part-w > 0 && root.part-h > 0 ? min(Photo.editing ? 4 : 1, min(root.room-w / (root.part-w * 1px), root.room-h / (root.part-h * 1px))) : 1;
+    property <float> zoom: 1;
+    property <float> most: max(8, 3 / root.fit);
+    property <length> pan-x;
+    property <length> pan-y;
+    property <length> pic-w: root.part-w * root.fit * root.zoom * 1px;
+    property <length> pic-h: root.part-h * root.fit * root.zoom * 1px;
+    property <length> pic-x: root.side + (root.room-w - root.pic-w) / 2 + root.pan-x;
+    property <length> pic-y: root.top + (root.room-h - root.pic-h) / 2 + root.pan-y;
+    pure function held(at: length, size: length, room: length) -> length {
+        clamp(at, -max(0px, (size - room) / 2), max(0px, (size - room) / 2))
+    }
+    // the point under x, y (from the middle of the room) stays where it is
+    function zoom-to(want: float, x: length, y: length) {
+        let by = clamp(want, 1, root.most) / root.zoom;
+        root.zoom *= by;
+        root.pan-x = root.held(x - (x - root.pan-x) * by, root.pic-w, root.room-w);
+        root.pan-y = root.held(y - (y - root.pan-y) * by, root.pic-h, root.room-h);
+    }
+    property <int> fresh: Photo.fresh;
+    changed fresh => { root.zoom = 1; root.pan-x = 0px; root.pan-y = 0px; }
+    property <int> asked: Photo.zoom-tick;
+    changed asked => { root.zoom-to(Photo.zoom-by == 0 ? 1 : root.zoom * Photo.zoom-by, 0px, 0px); }
+
+    // a see-through picture on paper: dark lines on the dark stage don't show
+    if Photo.see-through && Photo.picture.width > 0: Rectangle {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        background: #f2efe9;
+    }
+    if Photo.picture.width > 0: Image {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        source: Photo.picture;
+        source-clip-x: root.framing ? 0 : round(Photo.crop-x * Photo.picture.width);
+        source-clip-y: root.framing ? 0 : round(Photo.crop-y * Photo.picture.height);
+        source-clip-width: root.framing ? Photo.picture.width : max(1, round(Photo.crop-w * Photo.picture.width));
+        source-clip-height: root.framing ? Photo.picture.height : max(1, round(Photo.crop-h * Photo.picture.height));
+        image-fit: fill;
+        image-rendering: smooth;
+        accessible-role: image;
+        accessible-label: Photo.name;
+    }
+    if root.framing && Photo.picture.width > 0: Frame { x: root.pic-x; y: root.pic-y; width: root.pic-w; height: root.pic-h; }
+
+    // the pointer on the stage: moves a large picture, or works on it
+    hand := TouchArea {
+        property <length> from-x;
+        property <length> from-y;
+        property <bool> moved-it;
+        property <float> at-x: root.pic-w > 0px ? (self.mouse-x - root.pic-x) / root.pic-w : 0;
+        property <float> at-y: root.pic-h > 0px ? (self.mouse-y - root.pic-y) / root.pic-h : 0;
+        property <bool> on-it: self.at-x >= 0 && self.at-x <= 1 && self.at-y >= 0 && self.at-y <= 1;
+        // how near counts as on an edge of the frame
+        property <float> reach-x: root.pic-w > 0px ? 14px / root.pic-w : 0;
+        property <float> reach-y: root.pic-h > 0px ? 14px / root.pic-h : 0;
+        mouse-cursor: root.framing ? (Photo.grip == "nw" ? MouseCursor.nwse-resize : Photo.grip == "ne" ? MouseCursor.nesw-resize
+                : Photo.grip == "we" ? MouseCursor.ew-resize : Photo.grip == "ns" ? MouseCursor.ns-resize : Photo.grip == "all" ? MouseCursor.move : MouseCursor.default)
+            : Photo.editing ? (Photo.tool == "draw" && self.on-it ? MouseCursor.crosshair : MouseCursor.default)
+            : root.zoom > 1 && self.on-it ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+        clicked => {
+            if (!Photo.editing && !self.moved-it && !self.on-it) {
+                Photo.close();
+            }
+        }
+        double-clicked => {
+            if (!Photo.editing && self.on-it) {
+                root.zoom-to(root.zoom > 1.01 ? 1 : max(2, 1 / root.fit), self.mouse-x - root.side - root.room-w / 2, self.mouse-y - root.top - root.room-h / 2);
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.move) {
+                if (Photo.editing && !self.pressed) {
+                    Photo.hover(self.at-x, self.at-y, self.reach-x, self.reach-y);
+                }
+            } else if (e.kind == PointerEventKind.down) {
+                if (e.button == PointerEventButton.left) {
+                    self.moved-it = false;
+                    self.from-x = self.mouse-x - root.pan-x;
+                    self.from-y = self.mouse-y - root.pan-y;
+                    if (Photo.editing) {
+                        Photo.press(self.at-x, self.at-y, self.reach-x, self.reach-y);
+                    }
+                }
+            } else if (Photo.editing) {
+                Photo.let-go();
+            }
+        }
+        moved => {
+            if (Photo.editing) {
+                Photo.drag(self.at-x, self.at-y);
+            } else if (self.pressed) {
+                self.moved-it = self.moved-it || abs((self.mouse-x - self.pressed-x) / 1px) > 4 || abs((self.mouse-y - self.pressed-y) / 1px) > 4;
+                root.pan-x = root.held(self.mouse-x - self.from-x, root.pic-w, root.room-w);
+                root.pan-y = root.held(self.mouse-y - self.from-y, root.pic-h, root.room-h);
+            }
+        }
+        scroll-event(e) => {
+            if (!Photo.editing && e.delta-y != 0) {
+                root.zoom-to(root.zoom * (e.delta-y > 0 ? 1.2 : 1 / 1.2), self.mouse-x - root.side - root.room-w / 2, self.mouse-y - root.top - root.room-h / 2);
+            }
+            accept
+        }
+    }
+
+    if Photo.loading && Photo.picture.width == 0: Text { text: "Opening…"; color: Theme.stage-ink-2; font-size: 13px; }
+    if !Photo.trouble.is-empty: Text {
+        width: min(parent.width - 160px, 620px);
+        text: Photo.trouble;
+        color: Theme.stage-ink-2;
+        font-size: Theme.t-body;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    // ── what it is, and what to do with it ──
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 56px;
+        background: root.zoom > 1 ? Theme.stage.transparentize(18%) : transparent;
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 14px;
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+                Text { text: Photo.name; color: Theme.stage-ink; font-size: 13px; overflow: elide; min-width: 0; }
+                Text { text: Photo.line; color: Theme.stage-ink-3; font-size: Theme.t-tiny; overflow: elide; min-width: 0; }
+            }
+            if !Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; icon: Icons.sliders-horizontal; text: "Edit"; active: Photo.can-edit; opacity: self.active ? 1 : 0.4; clicked => { Photo.edit(); } } }
+            if !Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; text: "Save as…"; active: Photo.can-save; opacity: self.active ? 1 : 0.4; clicked => { Photo.save-as(); } } }
+            if !Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; kind: ButtonKind.soft; icon: Icons.download; text: "Download"; active: Photo.can-save; opacity: self.active ? 1 : 0.4; clicked => { Photo.save(); } } }
+            if !Photo.editing: VerticalLayout { alignment: center; IconButton { on-stage: true; tint: Theme.stage-ink-2; icon: Icons.external-link; label: "Open in another app"; active: Photo.can-save; opacity: self.active ? 1 : 0.4; clicked => { Photo.elsewhere(); } } }
+            if !Photo.editing: VerticalLayout { alignment: center; IconButton { on-stage: true; tint: Theme.stage-ink-2; icon: Icons.close; label: "Close"; clicked => { Photo.close(); } } }
+            if Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; text: "Cancel"; active: !Photo.busy; opacity: self.active ? 1 : 0.4; clicked => { Photo.close(); } } }
+            if Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; text: "Save as…"; active: Photo.altered && !Photo.busy; opacity: self.active ? 1 : 0.4; clicked => { Photo.save-as(); } } }
+            if Photo.editing: VerticalLayout { alignment: center; Button { on-stage: true; kind: ButtonKind.soft; icon: Icons.download; text: "Save a copy"; busy: Photo.busy; active: Photo.altered && !Photo.busy; opacity: self.active ? 1 : 0.4; clicked => { Photo.save(); } } }
+        }
+    }
+    if !Photo.editing && Photo.has-prev: Turner { x: 18px; y: root.top + (root.room-h - self.height) / 2; icon: Icons.chevron-left; label: "The one before"; over: root.zoom > 1; go => { Photo.step(-1); } }
+    if !Photo.editing && Photo.has-next: Turner { x: parent.width - 60px; y: root.top + (root.room-h - self.height) / 2; icon: Icons.chevron-right; label: "The one after"; over: root.zoom > 1; go => { Photo.step(1); } }
+    if Photo.editing: Tray {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        width: min(parent.width - 40px, 880px);
+    }
+}

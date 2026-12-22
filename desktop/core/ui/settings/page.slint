@@ -361,6 +361,30 @@ component KeysPage inherits Column {
             b: ["Esc"]; b-text: "Close it";
         }
     }
+    if AppState.has-mail: Group {
+        title: "A PICTURE IN A MAIL";
+        pad: 8px;
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "The mail's other pictures";
+            b: ["+", "-", "0"]; b-join: "/"; b-text: "Closer, further, the whole of it";
+        }
+        Keys {
+            a: ["s"]; a-text: "Download it; edited, save the copy";
+            b: ["S"]; b-text: "Save it where you choose";
+        }
+        Keys {
+            a: ["e"]; a-text: "Edit a copy";
+            b: ["o"]; b-text: "Open it in another app";
+        }
+        Keys {
+            a: ["1", "3"]; a-join: "–"; a-text: "Crop, light, draw, in the editor";
+            b: ["Ctrl", "z"]; b-join: "+"; b-text: "Undo";
+        }
+        Keys {
+            a: ["r", "R"]; a-join: "/"; a-text: "Turn right, left";
+            b: ["m"]; b-text: "Mirror";
+        }
+    }
     if AppState.has-player: Group {
         title: "WHILE SOMETHING PLAYS";
         pad: 8px;
@@ -542,6 +566,34 @@ component KeysPage inherits Column {
         Keys {
             a: ["r"]; a-text: "Look for new episodes";
             b: ["x"]; b-text: "Stop and close the player";
+        }
+    }
+    if AppState.has-chat: Group {
+        title: "IN CHAT";
+        pad: 8px;
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "The next conversation, the one before";
+            b: ["u"]; b-text: "The next with something new";
+        }
+        Keys {
+            a: ["1", "4"]; a-join: "–"; a-text: "All, people, groups, unread";
+            b: ["/"]; b-text: "Find a conversation";
+        }
+        Keys {
+            a: ["Enter"]; a-text: "Write (Shift+Enter: a new line)";
+            b: ["Esc"]; b-text: "Out of the field, then out of the conversation";
+        }
+        Keys {
+            a: ["d", "e"]; a-join: "/"; a-text: "Down, up half a page";
+            b: ["G"]; b-text: "To the newest";
+        }
+        Keys {
+            a: ["↑"]; a-text: "In an empty field: change your last message";
+            b: ["f"]; b-text: "Find in the conversation";
+        }
+        Keys {
+            a: ["n"]; a-text: "Start a conversation";
+            b: ["a"]; b-text: "Who's in it, and how it's set";
         }
     }
     if AppState.has-anime: Group {

@@ -11,9 +11,11 @@ pub mod api;
 mod appimage;
 pub mod blocks;
 pub mod catalogue;
+pub mod desk;
 #[cfg(debug_assertions)]
 pub mod devtools;
 pub mod fmt;
+pub mod fonts;
 pub mod images;
 pub mod keys;
 pub mod local;
@@ -173,8 +175,8 @@ pub fn run() -> anyhow::Result<()> {
     win::fonts(window);
     #[cfg(target_os = "macos")]
     mac::fonts(window);
-
     let theme = window.global::<Theme>();
+    fonts::init(&theme.get_sans());
     theme.set_choice(match local::get("theme").as_str() {
         Some("light") => ThemeChoice::Light,
         Some("dark") => ThemeChoice::Dark,

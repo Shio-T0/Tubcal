@@ -240,6 +240,7 @@ export component MailPiece inherits VerticalLayout {
     in property <length> measure;
     in property <bool> preview;          // in the composer: links go to the composer
     callback link(string);
+    callback open-picture(string);
     if root.b.kind == "text": StyledText {
         text: root.b.text;
         default-font-family: Theme.sans;
@@ -307,6 +308,12 @@ export component MailPiece inherits VerticalLayout {
                 clip: true;
                 background: root.b.picture.width > 0 ? transparent : Theme.sunken;
                 Image { width: parent.width; height: parent.height; source: root.b.picture; image-fit: contain; }
+                if !root.preview && !root.b.picture-url.is-empty: look := Tap {
+                    accessible-role: button;
+                    accessible-label: root.b.plain.is-empty ? "Open the picture" : "Open the picture: " + root.b.plain;
+                    clicked => { root.open-picture(root.b.picture-url); }
+                    FocusRing { shown: look.has-focus; }
+                }
             }
         }
         if !root.b.plain.is-empty && root.b.picture.width == 0: Text {
@@ -653,6 +660,7 @@ export component LetterCard inherits Rectangle {
                 body: root.body;
                 measure: root.measure - 104px;
                 link(u) => { Mail.link(u); }
+                open-picture(u) => { Mail.open-picture(u); }
             }
             // what it quotes, folded away
             if root.l.earlier.length > 0 && !root.l.show-earlier: HorizontalLayout {
@@ -692,6 +700,7 @@ export component LetterCard inherits Rectangle {
                     body: root.body * 0.94;
                     measure: root.measure - 118px;
                     link(u) => { Mail.link(u); }
+                    open-picture(u) => { Mail.open-picture(u); }
                     opacity: 0.86;
                 }
             }
@@ -722,7 +731,13 @@ export component LetterCard inherits Rectangle {
                     spacing: 8px;
                     for f in root.l.files: FileTile {
                         f: f;
-                        open => { Mail.open-file(f.id, f.part); }
+                        open => {
+                            if (f.picture-url.is-empty) {
+                                Mail.open-file(f.id, f.part);
+                            } else {
+                                Mail.open-picture(f.picture-url);
+                            }
+                        }
                         save => { Mail.save-file(f.id, f.part); }
                     }
                 }

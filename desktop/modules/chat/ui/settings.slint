@@ -1,0 +1,203 @@
+// Settings: the Chat room.
+
+import { Button, ButtonKind, Column, Field, Group, Head, Icon, IconButton, Icons, Row, Segmented, Select, Shell, Switch, Theme, Wide } from "@TcCore";
+import { ChatAccount, ChatSet, Chat } from "data.slint";
+import { Amiss, Face, Signs } from "parts.slint";
+
+component AccountRow inherits Rectangle {
+    in property <ChatAccount> a;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rectangle { x: 22px; y: 0; width: parent.width - 44px; height: 1px; background: Theme.rule; }
+    lay := VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 17px;
+        padding-bottom: 19px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout { alignment: center; Face { size: 42px; source: root.a.face; crest: root.a.crest; } }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.a.name; color: Theme.ink; font-size: Theme.t-body; font-weight: 500; overflow: elide; }
+                Text { text: root.a.user; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; }
+                if !root.a.state.is-empty: Text { text: root.a.state; color: root.a.bad ? Theme.shu : Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: ChatSet.leaving == root.a.id ? "Press again to sign out" : "Sign out";
+                    small: true;
+                    kind: ButtonKind.danger;
+                    clicked => { if (ChatSet.leaving == root.a.id) { ChatSet.sign-out(root.a.id); } else { ChatSet.leaving = root.a.id; } }
+                }
+            }
+        }
+        if ChatSet.leaving == root.a.id: Text {
+            text: "Its conversations are deleted from this computer. Without a recovery key or another device, encrypted messages can't be read again.";
+            color: Theme.shu;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if root.a.waits: Button { text: "Confirm this device"; small: true; icon: Signs.shield-check; kind: ButtonKind.primary; clicked => { ChatSet.confirm(root.a.id); } }
+            Button { text: root.a.recovery == "on" ? "New recovery key" : "Set up a recovery key"; small: true; icon: Icons.key-round; kind: ButtonKind.outline; active: !root.a.waits; clicked => { ChatSet.recovery(root.a.id); } }
+            Button { text: ChatSet.devices-of == root.a.id ? "Hide its devices" : "Its devices"; small: true; icon: Signs.laptop; kind: ButtonKind.outline; clicked => { ChatSet.show-devices(root.a.id); } }
+            Button { text: "Change the name"; small: true; clicked => { ChatSet.new-name = root.a.name; ChatSet.naming = ChatSet.naming == root.a.id ? "" : root.a.id; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if ChatSet.naming == root.a.id: HorizontalLayout {
+            spacing: 8px;
+            nf := Field { horizontal-stretch: 1; placeholder: "What people see"; text <=> ChatSet.new-name; accepted(t) => { ChatSet.save-name(root.a.id); } init => { self.take-focus(); } }
+            VerticalLayout { alignment: center; Button { text: "Save"; small: true; kind: ButtonKind.primary; clicked => { ChatSet.save-name(root.a.id); } } }
+        }
+        if ChatSet.devices-of == root.a.id: VerticalLayout {
+            spacing: 10px;
+            if ChatSet.devices-busy: Text { text: "Looking…"; color: Theme.ink-3; font-size: Theme.t-small; }
+            for d in ChatSet.devices: HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout { alignment: center; Icon { source: d.sure ? Signs.shield-check : Icons.shield-alert; size: 15px; tint: d.sure ? Theme.moss : Theme.gold; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: d.name + (d.this ? " (this one)" : ""); color: Theme.ink; font-size: Theme.t-small; overflow: elide; }
+                    Text { text: d.note; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+                }
+            }
+            if !ChatSet.devices-busy: Text {
+                text: "To sign another device out, use that device, or your account's page on its server.";
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ChatSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Chat";
+        blurb: "Conversations over Matrix. Tubcal talks to your account's own server, and encrypts your messages and keys on this computer.";
+    }
+    Group {
+        title: "ACCOUNTS";
+        for a[i] in Chat.accounts: AccountRow { first: i == 0; a: a; }
+        Row {
+            first: Chat.accounts.length == 0;
+            label: Chat.accounts.length == 0 ? "No account yet" : "Another account";
+            hint: "Every account's conversations are shown together.";
+            Button { text: Chat.accounts.length == 0 ? "Sign in" : "Add an account"; icon: Icons.plus; kind: ButtonKind.outline; active: !Chat.locked && Chat.trouble.is-empty; clicked => { ChatSet.add-account(); } }
+        }
+    }
+    Group {
+        title: "PRIVACY";
+        Row {
+            first: true;
+            label: "Tell people when you've read their messages";
+            hint: "Off, only your own devices know how far you've read.";
+            Switch { on: ChatSet.receipts; toggled(v) => { ChatSet.set("receipts", v); } }
+        }
+        Row {
+            label: "Show when you're writing";
+            Switch { on: ChatSet.typing; toggled(v) => { ChatSet.set("typing", v); } }
+        }
+        Row {
+            label: "Take hidden details out of pictures and videos";
+            hint: "Where and when a picture was taken, and with what, are removed before it's sent, and its file name isn't sent either. Formats Tubcal can't clean are marked before you send them.";
+            Switch { on: ChatSet.strip; toggled(v) => { ChatSet.set("strip", v); } }
+        }
+        Row {
+            label: "Only send to confirmed devices";
+            hint: "A device its owner hasn't confirmed can't read what you write. Off, every device of the people in a room can.";
+            Switch { on: ChatSet.strict; toggled(v) => { ChatSet.set("strict", v); } }
+        }
+        Row {
+            label: "Show pictures on invitations";
+            hint: "Off, an invitation's picture isn't loaded until you accept.";
+            Switch { on: ChatSet.invite-pictures; toggled(v) => { ChatSet.set("invite_pictures", v); } }
+        }
+    }
+    Group {
+        title: "THE LOCK";
+        Wide {
+            first: true;
+            label: ChatSet.has-passphrase ? "A passphrase opens your chats" : "Your chats open by themselves";
+            hint: ChatSet.lock-how;
+            VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { secret: true; placeholder: ChatSet.has-passphrase ? "A new passphrase" : "A passphrase"; text <=> ChatSet.pass; }
+                    Field { secret: true; placeholder: "The same again"; text <=> ChatSet.pass-again; accepted(t) => { ChatSet.set-pass(); } }
+                }
+                if !ChatSet.pass-trouble.is-empty: Amiss { text: ChatSet.pass-trouble; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: ChatSet.has-passphrase ? "Change it" : "Lock with it"; small: true; kind: ButtonKind.primary; active: ChatSet.pass != "" && Chat.accounts.length > 0; clicked => { ChatSet.set-pass(); } }
+                    if ChatSet.has-passphrase: Button { text: "Lock now"; small: true; icon: Icons.lock; kind: ButtonKind.outline; clicked => { ChatSet.lock-now(); } }
+                    if ChatSet.has-passphrase: Button { text: "Open without a passphrase"; small: true; clicked => { ChatSet.drop-pass(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Text { text: "A forgotten passphrase can't be reset. You'd sign in again, and need your recovery key for earlier encrypted messages."; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
+            }
+        }
+    }
+    Group {
+        title: "NOTICES";
+        Row {
+            first: true;
+            label: "Notify me";
+            Select {
+                options: ChatSet.notifies;
+                current: ChatSet.notify;
+                text: ChatSet.notify == "none" ? "Never" : ChatSet.notify == "people" ? "Of people, and when I'm named" : "Of every new message";
+                picked(k) => { ChatSet.set-notify(k); }
+            }
+        }
+        Row {
+            label: "Show the message in the notice";
+            hint: "Off, a notice says who wrote and where, not what.";
+            Switch { on: ChatSet.notify-words; toggled(v) => { ChatSet.set("notify_words", v); } }
+        }
+    }
+    Group {
+        title: "HOW IT LOOKS";
+        Row {
+            first: true;
+            label: "Messages";
+            hint: "Slips of paper on two sides, or one column with the names in its margin. By kind: slips for two people, a column for groups.";
+            Segmented {
+                options: ChatSet.looks;
+                current: ChatSet.look;
+                picked(k) => { ChatSet.set-look(k); }
+            }
+        }
+        Row {
+            label: "List of conversations";
+            hint: "The side of the room it's on. The messages are on the other.";
+            Segmented {
+                options: ChatSet.sides;
+                current: ChatSet.side;
+                picked(k) => { ChatSet.set-side(k); }
+            }
+        }
+        Row {
+            label: "Size of the words";
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout { alignment: center; IconButton { icon: Icons.minus; label: "Smaller"; clicked => { ChatSet.set-size(ChatSet.size - 1); } } }
+                Text { width: 34px; text: ChatSet.size; color: Theme.ink; font-size: Theme.t-body; horizontal-alignment: center; vertical-alignment: center; }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.plus; label: "Larger"; clicked => { ChatSet.set-size(ChatSet.size + 1); } } }
+            }
+        }
+        Row {
+            label: "The pond";
+            hint: "Water behind the room, with a ring when a message comes or goes. It doesn't move while Appearance keeps everything still.";
+            Switch { on: ChatSet.pond; toggled(v) => { ChatSet.set("pond", v); } }
+        }
+    }
+}

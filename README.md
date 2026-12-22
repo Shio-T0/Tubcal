@@ -27,7 +27,8 @@ ones you want and it downloads those.
 | Read | Manga, webtoons and web novels | the AniList account |
 | Podcasts | The shows you follow, marks, episodes kept offline | libmpv |
 | News | Feeds laid out as a paper, with a reader | |
-| Mail | Proton Mail, Gmail, Outlook or any IMAP account | |
+| Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
+| Chat | Encrypted conversations over Matrix, on any server | libmpv |
 
 - **Settings → Modules** adds a module while Tubcal runs, or takes one off.
   Taking one off starts Tubcal again and deletes its files, and the shared parts
@@ -64,7 +65,8 @@ the list inside the program.
 ## Build from source
 
 Use a current stable Rust toolchain and a native compiler. On Debian or Ubuntu,
-install `build-essential`, `pkg-config` and `libfontconfig1-dev`. To play
+install `build-essential`, `pkg-config`, `libfontconfig1-dev` and
+`libasound2-dev`. To play
 anything, have libmpv installed (`libmpv2` on Debian or Ubuntu, `mpv` on Arch).
 For YouTube playback, install a recent `yt-dlp` with its JavaScript challenge
 support and Node.js on your PATH.
@@ -97,7 +99,7 @@ and its menu entry. Your data stays in place.
   `src/modules.rs` downloads, checks, opens and removes modules.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
-  `read`, `podcasts`, `news` and `mail`; `p2p` adds to Films; `player` and
+  `read`, `podcasts`, `news`, `mail` and `chat`; `p2p` adds to Films; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
   (`core/src/player.rs`, `shell::all()`).
@@ -158,6 +160,40 @@ chapters, the transcript if the show publishes one, and the moments you marked.
 
 Shows, episodes, your place in each, the queue, marks and transcripts are in
 `tubcal.db`. The keys are under **Settings → Keys**.
+
+## Chat
+
+Chat is a client for [Matrix](https://matrix.org), an open network of chat
+servers. You need an account on a Matrix server; Tubcal doesn't make one. Give
+your address (`@you:example.org`) or your server's name, then sign in with your
+password or on the server's own page. You can add several accounts, and their
+conversations are shown together.
+
+One-to-one chats are slips of paper on two sides. Groups are one column with the
+names in the margin. **Settings → Chat** can use either for everything, and can
+move the list of conversations to the right.
+
+- Messages can be answered, edited, reacted to and deleted. You can name people
+  with `@`, send files, pictures and voice messages, and use Markdown.
+- **New conversation** finds people, makes groups and lists a server's public
+  rooms. Spaces are in the sidebar.
+- **Recovery key**: make one when Tubcal offers it, and keep it outside this
+  computer. If you lose every device you're signed in on, it is the only way to
+  read earlier encrypted messages.
+- **Confirm this device** after you sign in to an account you already use, from
+  another device or with the recovery key. Until then, people who only write to
+  confirmed devices can't reach it.
+- To make sure of somebody, open their card and compare seven pictures with them,
+  in person or over a call. If their identity changes later, Tubcal warns you and
+  holds your messages to them until you have looked at their card.
+- There are no voice or video calls, and replies in a thread are shown in the
+  conversation itself.
+
+Chat encrypts your messages, keys and sign-ins on this computer. Your own Matrix
+address can still be read in its files. The key is in the desktop's keyring or
+Windows' Credential Manager. Without either, it is in a file that only your account
+can read. In **Settings → Chat → The lock** you can use a passphrase
+instead, which Tubcal then asks for each time it starts.
 
 ## Films catalogue
 
@@ -361,6 +397,16 @@ lookup for videos identified as private, unlisted, or restricted.
   address and which episode you play. Many shows count downloads through other
   companies' redirects in the episode's address; Tubcal follows them. What you
   listen to, mark and write is not sent anywhere.
+- Chat talks to your account's Matrix server, over HTTPS. As you sign in, it also
+  asks the website your address is named after where that server is.
+  In an encrypted conversation the servers can't read messages or files. They do
+  see who is in it, when each one writes, and how much. Reactions, room names,
+  topics and pictures are not encrypted; this is how Matrix works. By default
+  Tubcal tells nobody that you're online, writing or have read a message, sends
+  messages only to devices their owner has confirmed, removes place, time and
+  camera from the pictures and videos it can clean, makes no link previews, and
+  leaves the message out of notices. A file you open goes to a private temporary
+  folder until Tubcal closes.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.
   Settings, film records and mail credentials are written to a separate
   temporary file before replacing the previous one. Protect the profile
@@ -368,6 +414,9 @@ lookup for videos identified as private, unlisted, or restricted.
 - Outlook sign-in requires a matching one-time browser response on the local
   callback port. Mail saves potentially executable attachments through a
   file picker. Saving a file does not establish that it is safe to open.
+- A picture downloaded from a mail is the file that was sent, with whatever
+  place, time and camera it carries. An edited copy leaves those out, and
+  nothing remains under a part you covered.
 - Tubcal sets no client-side request rate or per-site cooldown. Providers
   may still decline requests, including with HTTP 429. If playback workers
   are busy, additional connections wait for a worker.

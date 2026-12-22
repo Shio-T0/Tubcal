@@ -1,0 +1,137 @@
+// The Chat module: the room, what opens over it, its settings and its corner of the sidebar.
+
+import { Icon, IconButton, Icons, Nav, Pill, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { About, Chat, ChatSet, Look, Pen, Pond, Proof, Seek, SignIn, Talk } from "data.slint";
+import { ChatRoom } from "chat.slint";
+import { ChatSettings } from "settings.slint";
+import { Face, Signs } from "parts.slint";
+import { LookView, ProofSheet, SeekSheet } from "sheets.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Chat.unread > 99 ? "99+" : Chat.unread > 0 ? "\{Chat.unread}" : "";
+    out property <bool> side: Chat.accounts.length > 0 && !Chat.locked;
+    out property <bool> strip: false;
+    out property <string> state: !Chat.trouble.is-empty ? "Not open" : Chat.locked ? "Locked" : Chat.accounts.length == 0 ? "No account" : Chat.accounts.length == 1 ? Chat.accounts[0].user : "\{Chat.accounts.length} accounts";
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "chat": ChatRoom { x: 0px; width: parent.width; height: parent.height; }
+}
+
+component Place inherits Tap {
+    in property <image> face;
+    in property <image> crest;
+    in property <string> name;
+    in property <int> unread;
+    in property <bool> on;
+    in property <bool> all;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: root.name;
+    Rectangle { border-radius: Theme.radius; background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 11px;
+        VerticalLayout {
+            alignment: center;
+            if root.all: Rectangle { width: 26px; height: 26px; Icon { source: Icons.message-square; size: 16px; tint: root.on ? Theme.ink : Theme.ink-3; } }
+            if !root.all: Face { size: 26px; source: root.face; crest: root.crest; room: true; }
+        }
+        Text { horizontal-stretch: 1; text: root.name; color: root.on || root.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; }
+        if root.unread > 0: VerticalLayout { alignment: center; Pill { text: root.unread > 99 ? "99+" : root.unread; } }
+    }
+}
+
+// Your spaces, and the accounts under them.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        vertical-stretch: 1;
+        SideHead {
+            text: "SPACES";
+            IconButton { icon: Icons.compass; label: "Find public rooms"; size: 24px; icon-size: 14px; tint: Theme.ink-3; clicked => { Chat.space-inside(""); } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                VerticalLayout {
+                    alignment: start;
+                    Place { name: "Every conversation"; all: true; on: Chat.space.is-empty; clicked => { Chat.pick-space(""); } }
+                    for s in Chat.spaces: Place {
+                        name: s.name;
+                        face: s.face;
+                        crest: s.crest;
+                        unread: s.unread;
+                        on: Chat.space == s.id;
+                        clicked => { Chat.pick-space(s.id); }
+                    }
+                    if !Chat.space.is-empty: more := Tap {
+                        height: 34px;
+                        accessible-role: button;
+                        accessible-label: "Every room in this space";
+                        clicked => { Chat.space-inside(Chat.space); }
+                        Text { x: 49px; text: "Every room in this space"; color: more.hovered ? Theme.ink : Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        for a in Chat.accounts: at := Tap {
+            height: 42px;
+            accessible-role: button;
+            accessible-label: a.user;
+            clicked => { Nav.go("settings:chat"); }
+            Rectangle { border-radius: Theme.radius; background: at.hovered ? Theme.hover : transparent; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 11px;
+                VerticalLayout { alignment: center; Face { size: 26px; source: a.face; crest: a.crest; } }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: a.name; color: Theme.ink-2; font-size: Theme.t-small; overflow: elide; }
+                    Text { text: a.state.is-empty ? a.user : a.state; color: a.bad ? Theme.shu : Theme.ink-3; font-size: 10.5px; overflow: elide; }
+                }
+                if a.waits: VerticalLayout { alignment: center; Icon { source: Icons.shield-alert; size: 14px; tint: Theme.gold; } }
+            }
+        }
+    }
+}
+
+// Over the whole window, when something is open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    Rectangle {
+        if Look.shown: LookView { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Seek.shown: SeekSheet { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Proof.view != "": ProofSheet { x: 0; y: 0; width: parent.width; height: parent.height; }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    ChatSettings { x: 0px; }
+}

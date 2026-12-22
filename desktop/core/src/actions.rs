@@ -164,6 +164,23 @@ fn clipboard_set(text: &str) -> bool {
     })
 }
 
+/// The picture on the clipboard, if that's what is there: its size and pixels.
+pub fn clipboard_picture() -> Option<(u32, u32, Vec<u8>)> {
+    CLIPBOARD.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        let c = c.as_mut()?;
+        // words that come with a picture (a table, a page) are words
+        if c.get_text().is_ok_and(|t| !t.trim().is_empty()) {
+            return None;
+        }
+        let i = c.get_image().ok()?;
+        Some((u32::try_from(i.width).ok()?, u32::try_from(i.height).ok()?, i.bytes.into_owned()))
+    })
+}
+
 pub fn copy(text: &str) {
     if !clipboard_set(text) {
         toast::bad("The clipboard isn't available.");

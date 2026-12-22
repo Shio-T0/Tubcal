@@ -22,7 +22,7 @@ script, but its page patterns necessarily match the same pages.
 
 The Rust desktop application
 bundles two pieces of artwork:
-- The icons in `desktop/core/ui/icons/` are from [Lucide](https://lucide.dev): ISC
+- The icons in `desktop/core/ui/icons/` and in the modules' `ui/icons/` are from [Lucide](https://lucide.dev): ISC
   licence, © Lucide Contributors, with parts © Cole Bemis (Feather, MIT).
 - `desktop/core/ui/fonts/GildaDisplay-Regular.ttf` is
   [Gilda Display](https://github.com/etunni/gilda-display) by Eduardo Tunni: SIL Open
@@ -32,7 +32,7 @@ bundles two pieces of artwork:
 Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` and
 `desktop/Cargo.lock` list them all). Some are only in the module that uses them,
 so only on a computer that has it: librqbit and Tokio in P2P film streams,
-dom_smoothie in News, and the mail libraries in Mail.
+dom_smoothie in News, the mail libraries in Mail, and the Matrix ones in Chat.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
 - Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
   Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
@@ -73,6 +73,18 @@ dom_smoothie in News, and the mail libraries in Mail.
   [rfd](https://github.com/PolyMeilie/rfd) (MIT) for the file chooser (through
   the desktop portal on Linux: ashpd and zbus, MIT); base64 (MIT or Apache-2.0);
   and the same rustls and webpki-roots as above.
+- For the Chat room: the
+  [Matrix Rust SDK](https://github.com/matrix-org/matrix-rust-sdk) (matrix-sdk,
+  matrix-sdk-ui and the crates beside them, Apache-2.0), with
+  [Ruma](https://github.com/ruma/ruma) (MIT) and
+  [vodozemac](https://github.com/matrix-org/vodozemac) (Apache-2.0) for the
+  encryption; Tokio and futures-util (MIT or Apache-2.0);
+  [cpal](https://github.com/RustAudio/cpal) (Apache-2.0) for the microphone;
+  [unsafe-libopus](https://github.com/DCNick3/unsafe-libopus), a Rust translation
+  of [Opus](https://opus-codec.org) (BSD-3-Clause), and
+  [ogg](https://github.com/RustAudio/ogg) (BSD-3-Clause) for voice messages;
+  [emojis](https://github.com/rossmacarthur/emojis) (MIT or Apache-2.0, with Unicode data under Unicode-3.0); zeroize
+  (Apache-2.0 or MIT).
 - [Velopack](https://velopack.io) (MIT): the Windows installer, the Mac's .pkg,
   the Linux AppImage's runtime ([type2-runtime](https://github.com/AppImage/type2-runtime),
   MIT, with libfuse, LGPL-2.1, and squashfuse, BSD-2-Clause, built in) and the

@@ -37,6 +37,39 @@ data that weren't asked for**, so keep these:
   and `linux/distros.sh` do it with the AppImage. `TUBCAL_MODULES_FROM=<folder>`
   takes modules from a folder instead of GitHub.
 
+### Chat (`desktop/modules/chat/`)
+
+A Matrix client on matrix-rust-sdk. `src/matrix/` talks to the SDK on a tokio runtime
+of its own and knows nothing of the window; `src/chat/` is the room, all on the UI
+thread. `engine::ask(future, done)` crosses over and back, `engine::tell(Event)`
+brings news to `chat::on_event`.
+- Everything on disk is encrypted: `vault.rs` (`state/chat/vault.json`) holds the
+  sign-ins and each store's key, opened by the keyring, else a 0600 file, or a
+  passphrase. Media stays in the SDK's encrypted store; a file you open waits in
+  `$XDG_RUNTIME_DIR/tubcal-chat` and is cleared at the next start.
+- One Tubcal at a time has the chats: `vault::alone` holds a file lock on
+  `state/chat/in-use`, and a second copy shows `Unopened`. The SDK is told so
+  (`CrossProcessLockConfig::SingleProcess`); its default writes to disk for every
+  message it reads, which made opening a chat slow.
+- The SDK stops a room's queue after a network error: `account::keep_sending` starts
+  it again. Answers in a check made inside a room wait for the encryption sync:
+  `verify::nudge` wakes it.
+- Everything a person or server wrote goes through `text.rs` (words) or `rooms::clean`
+  (names) before it's shown, and a link whose words name another host asks first.
+- Never hold a `RefCell` borrow in the head of a `match` whose arms borrow again: it
+  compiles, and panics (it did, on sending a voice message).
+- Try it with two debug copies against a local Synapse container
+  (`TUBCAL_DRIVE=<file>`: `chat open|say|line|proof|seek|space …`), never a real
+  account. A copy that records needs a virtual microphone with PipeWire's fallback
+  off, or it records the real one.
+- `core/src/fonts.rs` puts the colour emoji font among the fallbacks, behind a font
+  that has letters. It also gives Slint a copy of the monospace font at another scale
+  ("Tubcal Code"): Slint draws `code` at 85% of the text's size, which is too small in
+  many fonts. For a block of code use `Prefs.code-font` at 0.85 of the words' size.
+- `core/src/desk.rs` has notices, opening files and what counts as
+  a file that can run code; Mail uses it too. `shell::sounds(who)` keeps one sound at
+  a time between rooms. macOS needs `desktop/macos/Info.plist` for the microphone.
+
 The notes below predate the Rust backend and the modules. References to the Python
 server, web client, Android app, terminal client, and modular installer are
 historical. Their sources and build steps have been retired. In the notes on the
@@ -826,6 +859,16 @@ only for remote pictures you let a mail load (`/api/img`).
   without a file warns once, drafts kept locally as you type and on the server's
   Drafts on close; a reply nothing was typed into isn't kept). `prefs.rs`: Settings →
   Mail (09).
+- `photo.rs` + `retouch.rs` (`ui/photo.slint`, global `Photo`): a picture in the open
+  conversation, over the whole window: zoom, the mail's other pictures, Download
+  (`~/Downloads`, never over a file), Save as…, another app, and an editor (crop, turn,
+  mirror, light, pen, cover) that only ever saves a copy. `photo.rs` is the state, the
+  files and the keys (`lib.rs`'s `grab` gives it every key while it's shown);
+  `retouch.rs` is pure and tested. An `Edit` is replayed: on a small copy to show
+  (`Bench`), on the whole picture to save (`finish`). Frame and marks are in shares, the
+  marks of the picture before it's turned. A picture saved unedited is the mail's own
+  bytes; a copy keeps the colour profile and drops the EXIF. `images::original(url)` in
+  the core gives a picture's file, and `images.rs` turns photos by their EXIF tag.
 - UI: `ui/pages/mail.slint`, `ui/pages/compose.slint`, `ui/mail/{data,parts}.slint`,
   the sidebar's MAILBOXES and FOLDERS. Keys: `g m`; j/k, Enter, Esc, c, r, a, f, e,
   #, !, s, U, z, v, x/X, /, 1–3 piles, R, Space, +/−, G; Ctrl+Enter sends.

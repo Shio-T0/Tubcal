@@ -675,6 +675,18 @@ pub fn from_html(html: &str, base: &str) -> Vec<Block> {
     }
 }
 
+/// The blocks of a chat message's HTML. An article's repeats and stray headings
+/// are tidied away; what somebody said stays as they said it.
+pub fn from_message(html: &str) -> Vec<Block> {
+    let doc = dom_query::Document::from(format!("<div id=\"tubcal-root\">{html}</div>"));
+    let root = doc.select("#tubcal-root");
+    let Some(n) = root.nodes().first().cloned() else { return Vec::new() };
+    let mut w = Walk { base: String::new(), blocks: Vec::new(), line: Line::default(), quote: None, words: 0, mail: None, fold_at: None };
+    w.element(&n, &Style::default(), 0);
+    w.flush();
+    w.blocks
+}
+
 /// The blocks of a mail's HTML, and apart from them the earlier mail a reply
 /// quotes (shown only when asked for).
 pub fn from_mail(html: &str, opts: MailOpts) -> (Vec<Block>, Vec<Block>) {
@@ -840,6 +852,13 @@ let y = 2;</pre><figure><img src="/p.jpg" width="900"><figcaption>A caption</fig
         assert_eq!(b.len(), 3, "{b:?}");
         assert!(!b.iter().any(|x| matches!(x, Block::Text { plain, .. } if plain.contains("Preview"))));
         assert!(earlier.iter().any(|x| matches!(x, Block::Quote { plain, .. } if plain == "Earlier words")), "{earlier:?}");
+    }
+
+    #[test]
+    fn a_message_keeps_what_an_article_loses() {
+        let b = from_message("<p>no</p><p>no</p><h1>Really</h1>");
+        assert_eq!(b.len(), 3, "{b:?}");
+        assert!(matches!(&b[2], Block::Head { text, .. } if text == "Really"));
     }
 
     #[test]
