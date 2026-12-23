@@ -157,7 +157,7 @@ fn needs() -> Vec<(&'static str, u64)> {
         out.push(("The model", OFFERS.iter().find(|o| o.model == model).map_or(0, |o| o.size)));
     }
     if ALOUD.with(Cell::get) {
-        let left: u64 = speech::needs(lang).iter().filter(|t| !fetch::here(t, &speech::store())).map(|t| t.size).sum();
+        let left: u64 = speech::needs(lang, prefs().fine).iter().filter(|t| !fetch::here(t, &speech::store())).map(|t| t.size).sum();
         if left > 0 {
             out.push(("Its hearing and its voice", left));
         }
@@ -185,7 +185,7 @@ fn show() {
     );
     let aloud = ALOUD.with(Cell::get);
     g.set_aloud(aloud);
-    let speech: u64 = speech::needs(lang).iter().filter(|t| !fetch::here(t, &speech::store())).map(|t| t.size).sum();
+    let speech: u64 = speech::needs(lang, prefs().fine).iter().filter(|t| !fetch::here(t, &speech::store())).map(|t| t.size).sum();
     g.set_aloud_size(if speech == 0 { "Here".into() } else { fetch::size_words(speech).into() });
     let sum: u64 = needs().iter().map(|n| n.1).sum();
     g.set_total(if sum == 0 { "Everything it needs is here.".into() } else { format!("{} to download.", fetch::size_words(sum)).into() });
@@ -227,7 +227,7 @@ fn go() {
         return;
     }
     let lang = langs::lang(&LANG.with(|l| l.borrow().clone()));
-    let aloud = ALOUD.with(Cell::get);
+    let (aloud, fine) = (ALOUD.with(Cell::get), prefs().fine);
     let need = needs();
     LINES.with(|l| l.set_vec(need.iter().map(|(n, s)| Fetching { name: (*n).into(), line: fetch::size_words(*s).into(), share: 0.0, state: 0 }).collect::<Vec<_>>()));
     let halt = Arc::new(Halt::default());
@@ -269,7 +269,7 @@ fn go() {
             }
             let model = host.models()?.into_iter().find(|m| m.name == name).ok_or("The model isn't in Ollama any more.")?;
             if let Some(i) = i_speech {
-                let left: Vec<_> = speech::needs(lang).into_iter().filter(|t| !fetch::here(t, &speech::store())).collect();
+                let left: Vec<_> = speech::needs(lang, fine).into_iter().filter(|t| !fetch::here(t, &speech::store())).collect();
                 let all: u64 = left.iter().map(|t| t.size).sum();
                 let (tell, mut before) = (teller(i), 0);
                 for t in &left {
@@ -294,7 +294,7 @@ fn go() {
                         p.voice = aloud;
                     });
                     if aloud {
-                        std::thread::spawn(move || speech::tidy(lang, wake));
+                        std::thread::spawn(move || speech::tidy(lang, None, wake));
                     }
                     room::ready();
                 }

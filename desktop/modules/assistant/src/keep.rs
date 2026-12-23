@@ -31,6 +31,9 @@ pub struct Line {
     pub refs: Vec<usize>,
     /// What went between the question and the answer, as the model had it.
     pub steps: Vec<Value>,
+    /// Names of the user's own that were heard as something else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     /// For the model alone: how a letter fared, what a search brought.
     pub aside: String,
 }

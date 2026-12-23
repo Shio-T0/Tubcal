@@ -423,6 +423,7 @@ impl YouTube {
                 self.video(id, lookup)
             }
             ["search"] => innertube::search(q.arg("q"), q.page(), next),
+            ["find"] => innertube::find(q.arg("q"), q.arg("kind")),
             ["related", id] => innertube::related(id, next),
             ["comments", id] => self.comments(id, q, false),
             ["comments", id, "replies"] => self.comments(id, q, true),
@@ -436,6 +437,11 @@ impl YouTube {
                         .s
                         .videos
                         .get(format!("about/{cid}"), 3600, || self.resolve_channel(cid)),
+                    // the last fifteen, with the day and the hour of each
+                    "newest" => self
+                        .s
+                        .videos
+                        .get(format!("newest/{cid}"), 300, || rss(cid)),
                     "videos" if next.starts_with("flat-") => {
                         let page = next[5..].parse::<i64>()?;
                         ensure!((2..=10000).contains(&page), "Invalid page.");

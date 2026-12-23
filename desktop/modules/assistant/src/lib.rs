@@ -9,8 +9,10 @@
 slint::include_modules!();
 
 mod fetch;
+mod honest;
 mod keep;
 mod langs;
+mod meant;
 mod mind;
 mod prefs;
 mod ring;

@@ -123,7 +123,39 @@ A local AI over Ollama that looks things up in the other rooms, by writing or al
   that isn't there or is switched off (`Prefs.off`) isn't in the prompt, the tools' enums or
   an answer. A new room with something to find gets a `knows.rs`. `ask::terms/fit/around`
   are the words, the score and the excerpt. A source answers from what's on the computer;
-  only `look_up` asks a site.
+  only `look_up` and `by_name` ask a site.
+- **What it says has to be so**, and a small model is careless, so the code does the work:
+  - Names, pages and wishes are understood in Rust. `ask::called(title, name)` says how surely
+    something is called that (4 the same, under 1.4 it isn't), `ask/wish.rs` takes a wish apart
+    ("romance of 2023", "films by X from the fifties"; `only_names` is "Tokyo Story cast" →
+    "Tokyo Story"), and each room's `plan()` in `knows.rs` (the Anime's in `wanted.rs`) says what
+    is asked of its site. What couldn't be asked for is told in the answer's text.
+  - `Source::pages()` are the pages it can open; `Page::of_time()` is one that takes a year and
+    nothing else. `Source::facts()` are the words of questions its site answers.
+  - A tool's result says what happened, in words that can't be taken for something else: "On the
+    screen now: …", "NOT found, and nothing was opened". Dates are whole and with the year
+    (`fmt::day_ahead`), counts are counted, and who made something is always in a list: what's
+    left out, a model fills in from memory.
+  - `Desk::glance` has the call ready for "open …" and for facts, when the model answers without
+    a look; `with_page` opens the page itself for "show me …"; `elsewhere` goes on to the other
+    rooms when the one the model chose has nothing.
+- **Plain sentences don't wait for the model.** `src/meant.rs` reads "open up …", "play my next
+  episode of …", "pause", "jump to one minute twenty", "that story about …", "the second one"
+  (pure, with the user's own phrasings as tests); `Desk::sure` makes a call of it and
+  `Question.first` runs it before the model says a word. `Question.hint` (from `glance`) is
+  used only when the model starts answering without a tool. What isn't plain stays the model's.
+- `src/honest.rs` holds an answer against the tools that ran ("I've opened it" with nothing
+  opened, "I can't pause"): the answer is dropped and asked for once more, and said again it
+  becomes `SORRY`. `Question.own` is the look taken for the model when it won't look itself at
+  something of the user's.
+- What was heard wrong: `core/src/ask/sound.rs` compares by sound with `Source::names()`, the
+  names in every room (`with_names`, kept two minutes). A long name of one word may end
+  another way ("Veritasian"), and one with another number in it is never meant. It never puts a person's name right by
+  itself. `Source::lists()/list()` are the user's own lists (tool `list`), `Source::also()` what
+  a room is called besides, `Module::playing()/control()` the player's side of the tool `player`.
+- Talking pauses what plays (`HUSHED` in `room.rs`), and `unhush` lets it go on after, unless it
+  was told to pause. Something that starts to sound ends the conversation aloud.
+- An anime's NEXT EPISODE is the first one the user hasn't seen, not the next to air.
 - `src/tools.rs` is what the model can do. Text from a mail or a page is data: nothing is sent
   (`write`) without a yes on the screen or aloud, and once a private room was read
   (`Talk.private`) a web search waits for one too. Keep it so when you add a tool.
@@ -135,6 +167,10 @@ A local AI over Ollama that looks things up in the other rooms, by writing or al
   loudspeaker and the echo canceller, `speech/` sherpa-onnx through its C API (`sys.rs` holds the
   structs of version 2.0.4: check them again when `SHERPA_VERSION` in `bundle.py` goes up).
   Only models pinned by SHA-256 are opened: one it can't read ends the process.
+- What hears a language is `Lang::ear(fine)`: English has a larger model too (`Prefs.fine`,
+  Settings → Hearing, `prefs::hear_with`), and `speech::needs/ready/unused/tidy` go by the same
+  choice. It's chosen once it's here; the other stays until "Delete what isn't used". Try it with
+  `assistant hearing fine|plain|stop`.
 - `src/ring.rs` + `ring.frag` is the ring, a shader into a texture (`player::Painter`). Slint
   takes such a texture as straight alpha.
 - The library comes with the `speech` part. For a build from the repository:
@@ -144,7 +180,11 @@ A local AI over Ollama that looks things up in the other rooms, by writing or al
   Mail from a GreenMail container, a feed from a local server. Aloud only on a PipeWire of its own
   (`XDG_RUNTIME_DIR` of its own, null sinks, a loopback as the microphone, WirePlumber with the hardware
   switched off), or it records the real microphone. `OLLAMA_HOST=127.0.0.1:9` is a computer
-  without Ollama. Never pull or delete models in the user's own Ollama.
+  without Ollama. `assistant where` prints the page that's shown; `TUBCAL_ANILIST_AT=http://127.0.0.1:<port>`
+  points a debug build at a stand-in for AniList. After a change to a prompt, a tool or a `knows.rs`, ask it
+  some thirty questions, each more than once: one right answer proves little. `assistant say <words>`
+  goes the way of something heard (names put right, `Desk.aloud`), `assistant playing` prints
+  what the player does. Never pull or delete models in the user's own Ollama.
 
 The notes below predate the Rust backend and the modules. References to the Python
 server, web client, Android app, terminal client, and modular installer are

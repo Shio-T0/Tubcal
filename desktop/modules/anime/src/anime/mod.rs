@@ -15,6 +15,7 @@ mod social;
 pub mod shape;
 mod studio;
 mod title;
+mod wanted;
 pub mod watching;
 
 use crate::api::{Get, api, query};

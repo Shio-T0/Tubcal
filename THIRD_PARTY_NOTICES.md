@@ -194,7 +194,9 @@ SHA-256 sums in Tubcal (the language models by Ollama), and only what you chose.
   code is MIT and the model is under the BigScience Open RAIL-M licence, whose
   Attachment A lists what it may not be used for.
 - Hearing English and most of Europe's languages:
-  [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) and
+  [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m),
+  [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (the more accurate
+  one for English, chosen in Settings) and
   [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC-BY-4.0),
   converted and quantized by the sherpa-onnx project.
 - Hearing Japanese, Korean, Arabic and Vietnamese: models by

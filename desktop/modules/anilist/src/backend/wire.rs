@@ -3,6 +3,18 @@ use super::*;
 
 const ANILIST: &str = "https://graphql.anilist.co";
 
+/// Where to ask. A debug build can be given a stand-in, to be tried without an
+/// account.
+fn door() -> (ureq::Agent, String) {
+    if cfg!(debug_assertions)
+        && let Ok(at) = std::env::var("TUBCAL_ANILIST_AT")
+    {
+        // the backend's own only goes to https
+        return (ureq::Agent::new_with_defaults(), at);
+    }
+    (net::agent().clone(), ANILIST.into())
+}
+
 fn anilist_status(status: u16, headers: &ureq::http::HeaderMap, now: i64) -> Result<()> {
     match status {
         429 => {
@@ -36,8 +48,9 @@ fn anilist_status(status: u16, headers: &ureq::http::HeaderMap, now: i64) -> Res
 /// Ask AniList's API, as the account `token` belongs to if there is one.
 pub fn post(data: &Value, token: Option<&str>) -> Result<Value> {
     // Keep the response headers so the UI can retry when AniList asks.
-    let mut req = net::agent()
-        .post(ANILIST)
+    let (agent, address) = door();
+    let mut req = agent
+        .post(&address)
         .header("Accept", "application/json")
         .config()
         .http_status_as_error(false)

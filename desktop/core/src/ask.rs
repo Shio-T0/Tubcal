@@ -7,8 +7,12 @@
 //! looking off it (`pool`, or a runtime of its own) and calls `done` back on it.
 
 mod saved;
+pub mod sound;
+mod wish;
 
-use crate::{catalogue, shell};
+pub use wish::{Wish, only_names};
+
+use crate::{catalogue, nav, shell};
 use serde_json::Value;
 
 /// What somebody looks for.
@@ -59,12 +63,117 @@ pub struct Letter {
     pub answers: String,
 }
 
+/// All of what one thing says, and what's in it that can be opened by itself: a
+/// channel's videos, the season that comes after.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Whole {
+    pub text: String,
+    pub within: Vec<Found>,
+}
+
+impl<T: Into<String>> From<T> for Whole {
+    fn from(text: T) -> Self {
+        Whole { text: text.into(), within: Vec::new() }
+    }
+}
+
+/// A list of the user's own in a room: the channels they follow, what they plan to
+/// watch.
+#[derive(Clone, Copy, Debug)]
+pub struct List {
+    pub key: &'static str,
+    /// As it's told: "the channels they follow".
+    pub name: &'static str,
+    /// All it's called, with commas between.
+    pub also: &'static str,
+}
+
+impl Whole {
+    /// A list, with how many are on it said in words: "The channels they follow: 212 in
+    /// all, 30 of them here."
+    pub fn list(name: &str, mut all: Vec<Found>, most: usize) -> Whole {
+        let n = all.len();
+        all.truncate(most);
+        let text = match n {
+            0 => format!("There's nothing on this list: {name}."),
+            _ if all.len() < n => format!("{}: {n} in all, {} of them here.", crate::regions::capital(name), all.len()),
+            _ => format!("{}: {n} in all.", crate::regions::capital(name)),
+        };
+        Whole { text, within: all }
+    }
+}
+
+/// A page of a room, by the names people have for it.
+pub struct Page {
+    pub name: String,
+    /// Other names for it, with commas between.
+    pub also: &'static str,
+    /// What the words that come with it are, when it takes any: "what to search
+    /// for". Without, it's only itself.
+    pub takes: &'static str,
+    /// Given all the words, and those that aren't the page's own name.
+    #[allow(clippy::type_complexity)]
+    pub open: Box<dyn Fn(&str, &str)>,
+    /// It takes a time and nothing else: "French comedies from the 1990s" aren't
+    /// what the page of the 1990s shows.
+    pub times: bool,
+}
+
+impl Page {
+    /// One that's always the same.
+    pub fn at(name: &str, also: &'static str, route: &str) -> Page {
+        let route = route.to_string();
+        Page { name: name.into(), also, takes: "", open: Box::new(move |_, _| nav::go(&route)), times: false }
+    }
+    /// One that something is done for.
+    pub fn done(name: &str, also: &'static str, go: impl Fn() + 'static) -> Page {
+        Page { name: name.into(), also, takes: "", open: Box::new(move |_, _| go()), times: false }
+    }
+    /// One that takes words.
+    pub fn with(name: &str, also: &'static str, takes: &'static str, go: impl Fn(&str, &str) + 'static) -> Page {
+        Page { name: name.into(), also, takes, open: Box::new(go), times: false }
+    }
+    /// One that takes a year, a season or the like, and nothing else.
+    pub fn of_time(self) -> Page {
+        Page { times: true, ..self }
+    }
+    /// Which of these words it can do nothing with.
+    pub fn over(&self, rest: &str) -> String {
+        if !self.times {
+            return String::new();
+        }
+        let mut w = Wish::of(rest);
+        w.years(2100);
+        w.any(&["anime", "films", "film", "movies", "movie", "shows", "season", "year", "decade", "page"]);
+        w.rest()
+    }
+}
+
 pub type Done<T> = Box<dyn FnOnce(Result<T, String>)>;
 
 /// A room that knows something.
 pub trait Source {
     /// What it holds, in a few words: "your email, from every account".
     fn holds(&self) -> &'static str;
+    /// What people call the room and what's in it, with commas between: "youtube,
+    /// video, channel".
+    fn also(&self) -> &'static str {
+        ""
+    }
+    /// Names from it that somebody could say, and be misheard: the channels they
+    /// follow, the titles on their list, who they write to.
+    fn names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The lists in it that can be asked for whole.
+    fn lists(&self) -> &'static [List] {
+        &[]
+    }
+    /// One of them, the latest first. The text says how many there are; `most` of
+    /// them come with it.
+    fn list(&self, _key: &str, _most: usize, done: Done<Whole>) {
+        done(Ok(Whole::default()));
+    }
     /// Other people's words to you are in it: what's read here isn't taken to a
     /// site on the web without asking you.
     fn private(&self) -> bool {
@@ -83,13 +192,29 @@ pub trait Source {
     fn find(&self, ask: Ask, done: Done<Vec<Found>>);
     /// What's new or waiting for you, the most pressing first.
     fn latest(&self, ask: Ask, done: Done<Vec<Found>>);
-    /// All of what one says, as plain text.
-    fn read(&self, id: &str, done: Done<String>);
-    /// Show it in its room.
-    fn open(&self, id: &str) -> Result<(), String>;
-    /// Play it. A room that plays nothing shows it.
-    fn play(&self, id: &str) -> Result<(), String> {
-        self.open(id)
+    /// A line about the latest of it says little: it's read whole to say what's new.
+    fn latest_whole(&self) -> bool {
+        false
+    }
+    /// What one says, as plain text. `about` is what's asked of it ("cast",
+    /// "comments"), when it's more than what everybody asks.
+    fn read(&self, id: &str, about: &str, done: Done<Whole>);
+    /// Reading one takes no time, and tells what the line about it can't: the best
+    /// of a search comes whole.
+    fn at_once(&self) -> bool {
+        self.private()
+    }
+    /// Show it in its room, at a part of it if one is named ("discussion").
+    fn open(&self, id: &str, part: &str) -> Result<(), String>;
+    /// Play it, or one of its episodes, and say what plays. `which` is its number, 0
+    /// for the newest there is; without one it goes on where they are. A room that
+    /// plays nothing shows it.
+    fn play(&self, id: &str, _which: Option<i64>, done: Done<String>) {
+        done(self.open(id, "").map(|()| String::new()));
+    }
+    /// Its pages, apart from the things in it.
+    fn pages(&self) -> Vec<Page> {
+        Vec::new()
     }
     /// It as Saved keeps it.
     fn keep(&self, _id: &str) -> Option<Value> {
@@ -100,9 +225,36 @@ pub trait Source {
     fn site(&self) -> Option<&'static str> {
         None
     }
-    /// Asks that site.
-    fn look_up(&self, _ask: Ask, done: Done<Vec<Found>>) {
-        done(Ok(Vec::new()));
+    /// What can be asked of that site besides a name, as an example or two.
+    fn asks(&self) -> &'static str {
+        ""
+    }
+    /// Words that a question about something on that site has, with commas between:
+    /// "episodes, voiced". What a model says to those from memory is often wrong.
+    fn facts(&self) -> &'static str {
+        ""
+    }
+    /// Asks that site, in a person's words: a name, or what's wanted. The text says
+    /// what the list is of, when it's more than what goes by that name.
+    fn look_up(&self, _words: &str, done: Done<Whole>) {
+        done(Ok(Whole::default()));
+    }
+    /// What there is by a name, the likeliest first: on that site, with what isn't
+    /// on this computer. `Found::score` is how surely it's called that, as `called`
+    /// has it.
+    fn by_name(&self, name: &str, done: Done<Vec<Found>>) {
+        let words = name.to_string();
+        self.look_up(
+            name,
+            Box::new(move |r| {
+                done(r.map(|w| {
+                    let mut all = w.within;
+                    all.iter_mut().for_each(|f| f.score = called(&f.title, &words));
+                    all.sort_by(|a, b| b.score.total_cmp(&a.score));
+                    all
+                }))
+            }),
+        );
     }
     fn writer(&self) -> Option<&'static dyn Writer> {
         None
@@ -128,6 +280,10 @@ pub trait Writer {
     fn send(&self, letter: Letter, done: Done<String>);
     /// Puts it in the room's own composer instead, to finish by hand.
     fn edit(&self, letter: Letter);
+    /// Its composer takes one that has nobody to go to yet.
+    fn unaddressed(&self) -> bool {
+        false
+    }
 }
 
 /// A source with its room's name.
@@ -295,6 +451,74 @@ pub fn around(words: &[String], text: &str, most: usize) -> String {
     if from > 0 { format!("…{cut}") } else { cut }
 }
 
+/// Every telling word of a name is in a title: it's what was meant.
+pub fn named(name: &str, title: &str) -> bool {
+    let (words, title) = (terms(name), fold(title));
+    !words.is_empty() && words.iter().all(|w| at(&title, w).is_some())
+}
+
+/// Two names are the same, whatever stands between the words.
+pub fn same(a: &str, b: &str) -> bool {
+    let bare = |s: &str| fold(s).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !matches!(*w, "the" | "a" | "an")).collect::<Vec<_>>().join(" ");
+    !a.is_empty() && bare(a) == bare(b)
+}
+
+/// How surely something of this title is what a name means: 4 it's its name, 3.5 up
+/// to the colon, 2.3 it's in it word for word, 2 every word is in it, under 1 it only came up. "Nine Lana" is
+/// 9Lana's name too.
+pub fn called(title: &str, name: &str) -> f32 {
+    if same(title, name) || sound::alike(title, name) == 1.0 {
+        4.0
+    } else if title.split_once(':').is_some_and(|(a, _)| same(a, name)) {
+        3.5
+    } else if named(name, title) {
+        // word for word in it, or here and there
+        let bare = |s: &str| format!(" {} ", fold(s).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+        if bare(title).contains(&bare(name)) { 2.3 } else { 2.0 }
+    } else {
+        0.5
+    }
+}
+
+/// The page some words mean, how surely, and those of them that aren't its name. 3:
+/// they're nothing but its name; 2 and more: its name and words it can take; 1 and
+/// more: a part of its name. None when they don't mean one: a title, most likely.
+pub fn page<'a>(words: &str, pages: &'a [Page], room: &str) -> Option<(f32, &'a Page, String)> {
+    const NOT_SAID: &str = " page tab folder screen section view the my your of in on for with to a an all show open go me what is are see look at here there ";
+    let own = fold(room);
+    let bare = |s: &str| -> Vec<String> {
+        let all: Vec<String> = fold(s).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| stem(w).to_string()).collect();
+        let kept: Vec<String> = all.iter().filter(|w| !NOT_SAID.contains(&format!(" {w} ")) && **w != stem(&own)).cloned().collect();
+        if kept.is_empty() { all } else { kept }
+    };
+    let asked = bare(words);
+    if asked.is_empty() {
+        return None;
+    }
+    let mut best: Option<(f32, &Page, String)> = None;
+    for p in pages {
+        for name in std::iter::once(p.name.as_str()).chain(p.also.split(',')).map(str::trim).filter(|n| !n.is_empty()) {
+            let name = bare(name);
+            let here = name.iter().filter(|w| asked.contains(w)).count();
+            let left: Vec<&str> = words.split_whitespace().filter(|w| bare(w).iter().any(|w| asked.contains(w) && !name.contains(w))).collect();
+            let score = if here == name.len() && here == asked.len() {
+                3.0
+            } else if here == name.len() && !p.takes.is_empty() {
+                2.0 + here as f32 / asked.len() as f32
+            } else if here == asked.len() {
+                // "schedule" for "airing schedule"
+                1.0 + here as f32 / name.len() as f32
+            } else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|b| score > b.0) {
+                best = Some((score, p, left.join(" ")));
+            }
+        }
+    }
+    best
+}
+
 /// The best first, the later of two that fit as well; no more than asked for.
 pub fn ranked(mut all: Vec<Found>, ask: &Ask) -> Vec<Found> {
     all.retain(|f| f.score > 0.0 && (ask.since == 0 || f.at == 0 || f.at >= ask.since));
@@ -345,6 +569,38 @@ mod tests {
         assert!(cut.contains("gate closes at 07:10 for Lisbon"), "{cut}");
         assert!(cut.chars().count() <= 122 && cut.starts_with('…') && cut.ends_with('…'));
         assert_eq!(around(&t("gate"), "The gate  is\nopen", 120), "The gate is open");
+    }
+
+    #[test]
+    fn a_page_goes_by_many_names() {
+        let pages = [
+            Page::at("This week's episodes", "schedule, calendar, airing this week", "a"),
+            Page::with("Seasons", "season, winter, spring, summer, autumn, fall", "a season and a year", |_, _| {}),
+            Page::with("Browse", "search", "what to look for", |_, _| {}),
+            Page::at("Watchlist", "want to watch", "b"),
+        ];
+        let is = |w: &str| page(w, &pages, "Anime").map(|(_, p, left)| (p.name.clone(), left));
+        assert_eq!(is("this week's episodes").unwrap().0, "This week's episodes");
+        assert_eq!(is("the anime schedule page").unwrap().0, "This week's episodes");
+        assert_eq!(is("my watchlist").unwrap().0, "Watchlist");
+        assert_eq!(is("winter 2027"), Some(("Seasons".into(), "2027".into())));
+        assert_eq!(is("search mecha from the 90s"), Some(("Browse".into(), "mecha from 90s".into())));
+        // names of things, not of pages
+        assert_eq!(is("Frieren"), None);
+        // it could be a title: it's not as sure
+        assert!(page("The Winter Soldier", &pages, "Anime").is_some_and(|(sure, _, left)| sure < 3.0 && left == "Soldier"));
+        assert_eq!(page("anime schedule", &pages, "Anime").unwrap().0, 3.0);
+        assert_eq!(is("Watchlist of the dead"), None);
+        assert_eq!(is("the"), None);
+    }
+
+    #[test]
+    fn a_name_is_known_again() {
+        assert!(named("Frieren", "Frieren: Beyond Journey's End") && named("attack on titan", "Attack on Titan Season 2"));
+        assert!(!named("Frieren season 9", "Frieren: Beyond Journey's End"));
+        assert!(same("The Godfather", "Godfather") && same("Steins Gate", "Steins;Gate") && !same("", ""));
+        assert!(!same("Naruto", "Naruto: Shippuden"));
+        assert!(called("Naruto", "naruto") > called("Naruto: Shippuden", "naruto") && called("Boruto", "naruto") < 1.0);
     }
 
     #[test]

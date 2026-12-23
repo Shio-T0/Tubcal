@@ -1,6 +1,6 @@
 //! What you saved, for somebody who asks.
 
-use super::{Ask, Done, Found, Source, around, fit, ranked, short};
+use super::{Ask, Done, Found, Page, Source, Whole, around, fit, ranked, short};
 use crate::api::{Get, api};
 use crate::{pool, saved, store};
 use serde_json::Value;
@@ -58,6 +58,9 @@ impl Source for Saved {
     fn holds(&self) -> &'static str {
         "what they saved for later from any room, with their own notes"
     }
+    fn also(&self) -> &'static str {
+        "saved, save, bookmark, bookmarked"
+    }
     fn dated(&self) -> &'static str {
         "saved "
     }
@@ -67,7 +70,7 @@ impl Source for Saved {
     fn latest(&self, ask: Ask, done: Done<Vec<Found>>) {
         look(Ask { words: Vec::new(), ..ask }, done);
     }
-    fn read(&self, id: &str, done: Done<String>) {
+    fn read(&self, id: &str, _about: &str, done: Done<Whole>) {
         entry(id, |r| {
             done(r.map(|i| {
                 let extra = i.at("extra");
@@ -77,16 +80,19 @@ impl Source for Saved {
                         out.push_str(&if what.is_empty() { format!("\n{text}") } else { format!("\n{what}: {text}") });
                     }
                 }
-                out
+                out.into()
             }))
         });
     }
-    fn open(&self, id: &str) -> Result<(), String> {
+    fn open(&self, id: &str, _part: &str) -> Result<(), String> {
         entry(id, |r| match r {
             Ok(i) => saved::open_item(&i),
             Err(e) => crate::toast::bad(&e),
         });
         Ok(())
+    }
+    fn pages(&self) -> Vec<Page> {
+        vec![Page::at("Saved", "saved things, saved items, bookmarks, for later", "saved")]
     }
     fn keep(&self, id: &str) -> Option<Value> {
         store::item(id)

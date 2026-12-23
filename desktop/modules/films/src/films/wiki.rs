@@ -75,7 +75,24 @@ enum Body<'a> {
     Form(&'a [(&'a str, &'a str)]),
 }
 
+const BUSY: &str = "Wikipedia’s search is busy. Try again later.";
+
+/// One request. Wikipedia's search turns some away while it's busy, for a moment:
+/// those are asked once more.
 fn call(url: &str, body: Body, accept: &str) -> Result<Value, String> {
+    match body {
+        Body::None => call_once(url, Body::None, accept).or_else(|e| {
+            if e != BUSY {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            call_once(url, Body::None, accept)
+        }),
+        form => call_once(url, form, accept),
+    }
+}
+
+fn call_once(url: &str, body: Body, accept: &str) -> Result<Value, String> {
     #[cfg(test)]
     if std::env::var_os("TUBCAL_TEST_FILM_PROFILE").is_some() {
         return Err("Offline film test profile.".into());
@@ -114,7 +131,7 @@ fn call(url: &str, body: Body, accept: &str) -> Result<Value, String> {
         }
         let info = e.get("info").and_then(Value::as_str).unwrap_or(code);
         if info.contains("too busy") || code.contains("too-busy") {
-            return Err("Wikipedia’s search is busy. Try again later.".into());
+            return Err(BUSY.into());
         }
         return Err(format!("Wikipedia said: {info}"));
     }

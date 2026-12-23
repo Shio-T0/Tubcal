@@ -8,6 +8,7 @@
 use super::{lists, page, prefs, ss};
 use crate::api::api;
 use crate::player;
+use crate::shell::{self, Control};
 use tubcal_mpv::{EndReason, Event, Mpv, Prop, PropFormat};
 use crate::{Player, Sound, fmt, images, local, pool, toast, ui};
 use slint::ComponentHandle;
@@ -813,6 +814,69 @@ pub fn next() {
             None => toast::say("Nothing is up next."),
         },
     );
+}
+
+pub fn playing() -> Option<shell::Playing> {
+    let sound = s();
+    let ep = with(|st| st.playing.as_ref().map(|p| (p.ep.title.clone(), p.ep.show.clone())))?;
+    sound.get_active().then(|| shell::Playing { title: ep.0, from: ep.1, at: position(), long: duration(), paused: sound.get_paused() || sound.get_ended() })
+}
+
+/// Asked for in words rather than with a key.
+pub fn control(what: &Control) -> Option<Result<String, String>> {
+    if !s().get_active() {
+        return None;
+    }
+    let at = |t: f64| fmt::length(t.max(0.5));
+    let long = duration();
+    let seek = |t: f64| {
+        if long > 0.0 && t >= long {
+            return Err(format!("It's only {} long, so it didn't move.", at(long)));
+        }
+        seek_to(t.max(0.0));
+        Ok(format!("It's at {} now.", at(t)))
+    };
+    Some(Ok(match *what {
+        Control::Pause => {
+            set_paused(true);
+            "It's paused.".into()
+        }
+        Control::Go => {
+            if s().get_ended() { toggle() } else { set_paused(false) }
+            "It plays on.".into()
+        }
+        Control::Close => {
+            close();
+            "The podcast is closed.".into()
+        }
+        Control::Next => {
+            next();
+            "The next episode is being looked for, and starts by itself if there is one.".into()
+        }
+        Control::Again => {
+            shell::sounds("podcasts");
+            seek_to(0.0);
+            set_paused(false);
+            "It plays from the beginning.".into()
+        }
+        Control::To(t) => return Some(seek(t)),
+        Control::By(d) => return Some(seek(position() + d)),
+        Control::Volume(v) => {
+            set_volume(v);
+            format!("The volume is at {:.0}%.", v.clamp(0.0, 1.0) * 100.0)
+        }
+        Control::Louder(d) => {
+            set_volume(with(|st| st.volume) + d);
+            format!("The volume is at {:.0}%.", with(|st| st.volume) * 100.0)
+        }
+        Control::Mute(on) => {
+            if let Some(m) = mpv() {
+                let _ = m.set_flag("mute", on);
+            }
+            if on { "It's muted." } else { "Its sound is on." }.into()
+        }
+        Control::Speed(_) | Control::Small | Control::Large | Control::Full(_) => return Some(Err("That can't be done to a podcast from here.".into())),
+    }))
 }
 
 pub fn close() {

@@ -6,6 +6,8 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ear {
     English,
+    /// The same, larger: `Lang::finer`.
+    EnglishLarge,
     /// One model for most of Europe.
     Europe,
     Japanese,
@@ -40,6 +42,17 @@ pub struct Lang {
 
 const fn l(code: &'static str, name: &'static str, own: &'static str, ear: Ear, hello: &'static str, yes: &'static str, no: &'static str) -> Lang {
     Lang { code, name, own, ear, hello, yes, no }
+}
+
+impl Lang {
+    /// A larger model that hears this language better, where there's one to choose.
+    pub fn finer(&self) -> Option<Ear> {
+        (self.ear == Ear::English).then_some(Ear::EnglishLarge)
+    }
+    /// What hears it: the larger model if that's wanted and there is one.
+    pub fn ear(&self, fine: bool) -> Ear {
+        self.finer().filter(|_| fine).unwrap_or(self.ear)
+    }
 }
 
 pub const LANGS: &[Lang] = &[

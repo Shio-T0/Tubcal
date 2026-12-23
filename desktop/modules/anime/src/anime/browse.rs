@@ -279,6 +279,41 @@ pub fn genre(g: &str) {
     arrive_and_ask();
 }
 
+/// The page with what somebody asked for in words chosen in its drawers.
+pub(super) fn wanted(w: &super::wanted::Wants) {
+    let length = LENGTHS.iter().find(|l| w.episodes_max > 0 && l.3 == w.episodes_max || w.episodes_min > 0 && l.2 == w.episodes_min && l.3 == 0).map(|l| l.0.to_string()).unwrap_or_default();
+    let (from, to) = w.years.unwrap_or_default();
+    with(|s| {
+        s.kind = "titles".into();
+        s.f = Filters {
+            genres: w.genres.clone(),
+            tags: w.tags.clone(),
+            formats: w.formats.clone(),
+            statuses: w.statuses.clone(),
+            season: w.season.clone(),
+            year_from: if from <= 1900 { 0 } else { from },
+            year_to: to,
+            length,
+            country: w.country.clone(),
+            on_list: w.on_list.clone(),
+            ..Filters::default()
+        };
+        s.sort = if w.sort.is_empty() { "popular".into() } else { w.sort.clone() };
+    });
+    ui().global::<crate::Anime>().set_query("".into());
+    arrive_and_ask();
+}
+
+/// The page finding titles ("titles"), "characters", "staff" or "studios" by a name.
+pub(super) fn find(kind: &str, q: &str) {
+    with(|s| {
+        s.kind = kind.into();
+        s.f = Filters::default();
+    });
+    ui().global::<crate::Anime>().set_query(q.into());
+    search(q);
+}
+
 fn set_kind(k: &str) {
     let q = ui().global::<crate::Anime>().get_query().to_string();
     with(|s| {

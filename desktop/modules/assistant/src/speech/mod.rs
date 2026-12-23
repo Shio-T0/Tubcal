@@ -10,7 +10,7 @@ pub mod sys;
 use crate::fetch::{self, Form, Thing};
 use crate::langs::{Ear, Lang};
 use std::ffi::{CStr, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 
 /// Everything here works at this rate, one channel.
@@ -38,6 +38,9 @@ const WAKE: Thing = tar("sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", 
 const fn ear(e: Ear) -> Thing {
     match e {
         Ear::English => tar("sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8", "asr-models", 108_035_095, "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b"),
+        // of the larger ones tried, the best at names and at real voices in a noisy room;
+        // the 0.6b-v3 below is close, "ultra" and "redux" are behind both
+        Ear::EnglishLarge => tar("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", "asr-models", 482_440_461, "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714"),
         Ear::Europe => tar("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "asr-models", 488_251_891, "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1"),
         Ear::Japanese => tar("sherpa-onnx-moonshine-base-ja-quantized-2026-02-27", "asr-models", 104_162_109, "c66eb87d229a52d43bbe3b7c52a1d23f6208c0fd7c2e81802ecbda83b192798a"),
         Ear::Korean => tar("sherpa-onnx-moonshine-tiny-ko-quantized-2026-02-27", "asr-models", 49_153_415, "d3b6c5390a7859c9ef20ff4f20b0766fcbad1dc06c0f509fe4840a3a302112dc"),
@@ -48,8 +51,13 @@ const fn ear(e: Ear) -> Thing {
 }
 
 /// What a language needs to be heard and spoken.
-pub fn needs(lang: &Lang) -> Vec<Thing> {
-    vec![GATE, ear(lang.ear), VOICE]
+pub fn needs(lang: &Lang, fine: bool) -> Vec<Thing> {
+    vec![GATE, ear(lang.ear(fine)), VOICE]
+}
+
+/// What hears it alone, for when another is chosen.
+pub fn hearing(e: Ear) -> Thing {
+    ear(e)
 }
 
 pub fn wake_needs() -> Vec<Thing> {
@@ -65,24 +73,71 @@ fn at(t: &Thing) -> PathBuf {
     store().join(t.name)
 }
 
-pub fn ready(lang: &Lang) -> bool {
-    sys::here() && needs(lang).iter().all(|t| fetch::here(t, &store()))
+pub fn ready(lang: &Lang, fine: bool) -> bool {
+    sys::here() && needs(lang, fine).iter().all(|t| fetch::here(t, &store()))
 }
 
 pub fn wake_ready() -> bool {
     sys::here() && wake_needs().iter().all(|t| fetch::here(t, &store()))
 }
 
-/// Models no language chosen now needs: after another is chosen.
-pub fn tidy(lang: &Lang, wake: bool) {
-    let mut keep: Vec<&str> = needs(lang).iter().map(|t| t.name).collect();
+/// The folders of models that aren't needed as it's set now; without `fine`, of either
+/// model for the language. One that's being downloaded isn't among them, until it's a
+/// day old and nobody's any more.
+pub fn unused(lang: &Lang, fine: Option<bool>, wake: bool) -> Vec<PathBuf> {
+    unused_in(&store(), lang, fine, wake)
+}
+
+fn unused_in(store: &Path, lang: &Lang, fine: Option<bool>, wake: bool) -> Vec<PathBuf> {
+    let mut keep: Vec<&str> = Vec::new();
+    for f in [false, true] {
+        if fine.is_none_or(|x| x == f) {
+            keep.extend(needs(lang, f).iter().map(|t| t.name));
+        }
+    }
     if wake {
         keep.extend(wake_needs().iter().map(|t| t.name));
     }
-    let Ok(all) = std::fs::read_dir(store()) else { return };
-    for e in all.flatten() {
-        if !e.file_name().to_str().is_some_and(|n| keep.contains(&n)) {
-            let _ = std::fs::remove_dir_all(e.path());
+    let left = |e: &std::fs::DirEntry| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 86_400));
+    std::fs::read_dir(store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| match e.file_name().to_str() {
+            Some(n) if n.starts_with(".new-") => left(e),
+            Some(n) => !keep.contains(&n),
+            None => true,
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// What such a folder is, for whoever is asked whether it may go.
+pub fn called(dir: &Path) -> &'static str {
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let is = |e: Ear| ear(e).name == name;
+    match name {
+        n if n.starts_with('.') => "a download that wasn't finished",
+        n if n == WAKE.name => "what hears \"Hey Tubcal\"",
+        _ if is(Ear::English) => "the standard hearing model",
+        _ if is(Ear::EnglishLarge) => "the more accurate hearing model",
+        _ => "a hearing model for another language",
+    }
+}
+
+/// Deletes those: after another language is chosen, or when asked to. Each loses its
+/// name first: on Windows one that's still open can't, and then it stays whole. Half
+/// a model would end the program the next time it's opened.
+pub fn tidy(lang: &Lang, fine: Option<bool>, wake: bool) {
+    tidy_in(&store(), lang, fine, wake);
+}
+
+fn tidy_in(store: &Path, lang: &Lang, fine: Option<bool>, wake: bool) {
+    for dir in unused_in(store, lang, fine, wake) {
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()) else { continue };
+        let gone = if name.starts_with('.') { dir.clone() } else { dir.with_file_name(format!(".old-{name}")) };
+        if gone == dir || std::fs::rename(&dir, &gone).is_ok() {
+            let _ = std::fs::remove_dir_all(gone);
         }
     }
 }
@@ -118,9 +173,9 @@ pub struct Ears(*const sys::OfflineRecognizer);
 unsafe impl Send for Ears {}
 
 impl Ears {
-    pub fn new(lang: &Lang) -> Result<Ears, String> {
+    pub fn new(e: Ear) -> Result<Ears, String> {
         let api = sys::api()?;
-        let t = ear(lang.ear);
+        let t = ear(e);
         if !fetch::here(&t, &store()) {
             return Err(TROUBLE.into());
         }
@@ -132,8 +187,8 @@ impl Ears {
         m.num_threads = threads();
         m.provider = w.put("cpu");
         m.tokens = w.file(&t, "tokens.txt");
-        match lang.ear {
-            Ear::English | Ear::Europe => {
+        match e {
+            Ear::English | Ear::EnglishLarge | Ear::Europe => {
                 m.transducer.encoder = w.file(&t, "encoder.int8.onnx");
                 m.transducer.decoder = w.file(&t, "decoder.int8.onnx");
                 m.transducer.joiner = w.file(&t, "joiner.int8.onnx");
@@ -386,5 +441,37 @@ impl Drop for Waker {
                 (api.DestroyKeywordSpotter)(self.0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::langs;
+
+    #[test]
+    fn only_what_is_not_needed_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let en = langs::lang("en");
+        let all = [GATE.name, VOICE.name, WAKE.name, ear(Ear::English).name, ear(Ear::EnglishLarge).name, ear(Ear::Korean).name, ".new-abc", ".old-abc"];
+        let make = || all.iter().for_each(|n| std::fs::create_dir_all(dir.path().join(n).join("in")).unwrap());
+        let left = || all.iter().filter(|n| dir.path().join(n).is_dir()).copied().collect::<Vec<_>>();
+        // set up again: either model for the language stays, and so does a download
+        make();
+        tidy_in(dir.path(), en, None, true);
+        assert_eq!(left(), [GATE.name, VOICE.name, WAKE.name, ear(Ear::English).name, ear(Ear::EnglishLarge).name, ".new-abc"]);
+        // asked to: only the one in use
+        make();
+        tidy_in(dir.path(), en, Some(true), false);
+        assert_eq!(left(), [GATE.name, VOICE.name, ear(Ear::EnglishLarge).name, ".new-abc"]);
+        assert_eq!(called(&dir.path().join(ear(Ear::English).name)), "the standard hearing model");
+        assert_eq!(called(&dir.path().join(ear(Ear::Korean).name)), "a hearing model for another language");
+    }
+
+    #[test]
+    fn a_language_without_a_larger_model_keeps_its_own() {
+        let (en, pt) = (langs::lang("en"), langs::lang("pt"));
+        assert_eq!([en.ear(false), en.ear(true)], [Ear::English, Ear::EnglishLarge]);
+        assert_eq!([pt.ear(false), pt.ear(true)], [Ear::Europe; 2]);
     }
 }

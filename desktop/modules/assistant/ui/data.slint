@@ -133,6 +133,11 @@ export global AssistSet {
     in property <float> speed: 1;
     in property <bool> wake;
     in property <string> wake-line;      // "Downloading… 40%"
+    in property <[Choice]> hears;        // the models that could hear the language, if there's a choice
+    in property <string> hearing;
+    in property <string> hearing-name;
+    in property <string> hearing-line;   // "Downloading… 120 MB of 482 MB"
+    in property <bool> hearing-busy;
     in property <bool> interrupt: true;
     in property <bool> aloud;            // a written question is answered aloud too
     in property <[RoomSwitch]> rooms;
@@ -144,6 +149,8 @@ export global AssistSet {
     callback pick-speaker(string);
     callback set-speed(float, bool);
     callback hear();
+    callback pick-hearing(string);
+    callback stop-hearing();
     callback put(string, bool);
     callback room(string, bool);
     callback clear();

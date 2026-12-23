@@ -4,7 +4,7 @@
 use super::*;
 use crate::matrix::kept::{self, Said};
 use crate::matrix::rooms::Card;
-use tubcal_core::ask::{Ask, Done, Found, Letter, Person, Source, Writer, around, fit, fold, short, terms};
+use tubcal_core::ask::{Ask, Done, Found, Letter, Page, Person, Source, Whole, Writer, around, fit, fold, short, terms};
 use std::collections::HashMap;
 use tubcal_core::post::Carrier;
 
@@ -60,6 +60,15 @@ impl Source for Knows {
     fn private(&self) -> bool {
         true
     }
+    fn also(&self) -> &'static str {
+        "chat, message, conversation, dm, talk to, talked to, talk with, talked with"
+    }
+    fn latest_whole(&self) -> bool {
+        true
+    }
+    fn names(&self) -> Vec<String> {
+        talks().into_iter().map(|c| c.name).collect()
+    }
     fn trouble(&self) -> Option<String> {
         letters::Us.trouble()
     }
@@ -100,7 +109,7 @@ impl Source for Knows {
         all.sort_by_key(|c| (c.mentions == 0, c.rings == 0, c.unread == 0, std::cmp::Reverse(c.at)));
         done(Ok(all.iter().take(ask.most).map(of_card).collect()));
     }
-    fn read(&self, id: &str, done: Done<String>) {
+    fn read(&self, id: &str, _about: &str, done: Done<Whole>) {
         let Some((account, room, event)) = parts(id) else { return done(Err("That isn't a conversation.".into())) };
         let name = talks().iter().find(|c| c.account == account && c.id == room).map(place).unwrap_or_default();
         engine::ask(kept::stretch(account, room, event, 24), move |r| {
@@ -115,11 +124,14 @@ impl Source for Knows {
                     }
                     out.push_str(&format!("\n{} {}: {}", fmt::clock_at(s.at), if s.mine { "you" } else { &s.who }, s.words));
                 }
-                out
+                out.into()
             }))
         });
     }
-    fn open(&self, id: &str) -> Result<(), String> {
+    fn pages(&self) -> Vec<Page> {
+        vec![Page::at("Chat", "chats, messages, conversations, home", "chat")]
+    }
+    fn open(&self, id: &str, _part: &str) -> Result<(), String> {
         let (account, room, _) = parts(id).ok_or("That isn't a conversation.")?;
         nav::go(&format!("chat:{}", list::key(&account, &room)));
         Ok(())

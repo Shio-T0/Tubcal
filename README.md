@@ -255,6 +255,30 @@ Space or say nothing for 15 seconds, and the microphone is closed the rest of th
 In **Settings → Assistant** you can switch on "Hey Tubcal", which starts a conversation from any
 page. The microphone then stays open while Tubcal runs.
 
+**Hearing English better.** **Settings → Assistant → Hearing** has a second model for
+English, "More accurate". It gets more words and names right, most of all in a noisy room.
+It is a 482 MB download and takes about 1 GB of memory while you talk. The standard one is
+used until it has arrived. The one you don't use stays on the computer until you press
+"Delete what isn't used" on the same page.
+
+**What to ask.** Say "open", "show me" or "play" with a name or a page: "open Frieren",
+"show me the anime of winter 2026", "open the mail settings", "play episode 3 of Cowboy
+Bebop", "open the newest Veritasium video". It also looks things up that aren't on your
+computer: AniList for anime ("romance from 2023", "who voices Spike Spiegel in English",
+"like Mushishi"), Wikipedia for films ("Swedish drama films", "films by Akira Kurosawa from
+the 1950s", "free films with Buster Keaton"), YouTube, Apple's podcast directory, and the
+sites Read has. It can't change your anime list or scores.
+
+It controls what's playing ("pause", "jump to 0:38", "go back ten seconds", "minimize the
+video", "close it") and reads your own lists aloud or in writing: the channels you follow,
+your anime by shelf, your film watchlist, your podcasts, what you watched. "The next episode
+of One Piece" is the next one you haven't seen. "Open that story" or "open the second one"
+means something it just told you about. A name that was heard wrong is compared with the
+names in your own rooms, so "nine lana" finds 9Lana. If it still gets a name wrong, say
+only the name again.
+
+A video or episode that plays is paused while you talk and goes on afterwards.
+
 **What it may do.** It reads your modules, and opens, plays or saves something when
 you ask. It sends an email or a chat message only after showing it to you and getting a
 yes. After it has read your mail or chats, it also asks before it searches a site

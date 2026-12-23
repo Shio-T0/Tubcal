@@ -130,6 +130,15 @@ query ($id:Int) {
         createdAt
     }
     tags { name rank isMediaSpoiler }
+    staff(sort:[RELEVANCE, ID], perPage:25) {
+      edges {
+        role node {
+          id name { userPreferred native }
+          image { large }
+        }
+      }
+    }
+    rankings { rank type allTime season year }
     characters(sort:[ROLE, RELEVANCE, ID], perPage:24) {
       edges {
         role node {
@@ -748,6 +757,55 @@ query {
   }
 }
 "#;
+
+/// Everybody who made a title, a hundred at most.
+pub const CREW: &str = r#"
+query ($id:Int) {
+  Media(id:$id, type:ANIME) {
+    a: staff(sort:[RELEVANCE, ID], page:1, perPage:25) { edges { role node { id name { userPreferred } } } }
+    b: staff(sort:[RELEVANCE, ID], page:2, perPage:25) { edges { role node { id name { userPreferred } } } }
+    c: staff(sort:[RELEVANCE, ID], page:3, perPage:25) { edges { role node { id name { userPreferred } } } }
+    d: staff(sort:[RELEVANCE, ID], page:4, perPage:25) { edges { role node { id name { userPreferred } } } }
+  }
+}
+"#;
+
+/// Everything that goes by a name, in one request.
+pub const BY_NAME: &str = concat!(
+    r#"
+query ($q:String) {
+  titles: Page(perPage:8) {
+    media(search:$q, type:ANIME, isAdult:false, sort:[SEARCH_MATCH]) {
+      synonyms
+"#,
+    media_fields!(),
+    r#"
+    }
+  }
+  chars: Page(perPage:4) {
+    characters(search:$q, sort:[SEARCH_MATCH]) {
+      id name { userPreferred native alternative }
+      image { large }
+      favourites media(perPage:1, type:ANIME, sort:[POPULARITY_DESC]) {
+        nodes {
+          id type title { romaji english }
+        }
+      }
+    }
+  }
+  folks: Page(perPage:4) {
+    staff(search:$q, sort:[SEARCH_MATCH]) {
+      id name { userPreferred native alternative }
+      image { large }
+      favourites primaryOccupations languageV2
+    }
+  }
+  houses: Page(perPage:3) {
+    studios(search:$q, sort:[SEARCH_MATCH]) { id name isAnimationStudio favourites }
+  }
+}
+"#
+);
 
 pub const RENDER_MARKDOWN: &str = r#"
 query ($md:String!) {

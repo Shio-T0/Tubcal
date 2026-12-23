@@ -6,7 +6,7 @@
 //! and otherwise only with the wake word on. What it hears isn't kept: a sentence
 //! is forgotten once it's words.
 
-use crate::langs;
+use crate::langs::Ear;
 use crate::sound::{Clean, Eye, Look, Mic, Out, Played};
 use crate::speech::{Ears, Gate, Mouth, RATE, WINDOW, Waker};
 use std::collections::VecDeque;
@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Set {
     pub lang: &'static str,
+    /// The model that hears it.
+    pub ear: Ear,
     pub voice: i32,
     pub speed: f32,
     /// The microphone stays open for "Hey Tubcal".
@@ -83,7 +85,7 @@ struct Hear {
     job: u64,
     pcm: Vec<f32>,
     last: bool,
-    lang: &'static str,
+    ear: Ear,
 }
 
 struct Speak {
@@ -236,8 +238,8 @@ impl<F: Fn(News)> Loop<F> {
         let ears = worker(
             "tubcal-ears",
             me.clone(),
-            |j: &Hear| Ears::new(langs::lang(j.lang)).map(|e| (e, langs::lang(j.lang).ear)),
-            |j, m| langs::lang(j.lang).ear == m.1,
+            |j: &Hear| Ears::new(j.ear).map(|e| (e, j.ear)),
+            |j, m| j.ear == m.1,
             |m, mut j, rx| {
                 // the latest is all that counts
                 while let Ok(n) = rx.try_recv() {
@@ -263,7 +265,7 @@ impl<F: Fn(News)> Loop<F> {
         Loop {
             me,
             on,
-            set: Set { lang: "en", voice: 0, speed: 1.0, wake: false, interrupt: true },
+            set: Set { lang: "en", ear: Ear::English, voice: 0, speed: 1.0, wake: false, interrupt: true },
             mic: None,
             out: None,
             clean: Clean::new(),
@@ -518,7 +520,7 @@ impl<F: Fn(News)> Loop<F> {
             return;
         }
         // both models come now, while the first words are being said
-        let _ = self.ears.send(Hear { job: 0, pcm: Vec::new(), last: false, lang: self.set.lang });
+        let _ = self.ears.send(Hear { job: 0, pcm: Vec::new(), last: false, ear: self.set.ear });
         let _ = self.mouth.send(Speak { turn: 0, id: 0, text: String::new(), lang: self.set.lang, voice: 0, speed: 1.0 });
         self.talking = true;
         self.listen();
@@ -607,11 +609,11 @@ impl<F: Fn(News)> Loop<F> {
                 if (self.quiet >= PAUSE || long) && !self.asked {
                     self.asked = true;
                     self.job += 1;
-                    let _ = self.ears.send(Hear { job: self.job, pcm: self.said.clone(), last: true, lang: self.set.lang });
+                    let _ = self.ears.send(Hear { job: self.job, pcm: self.said.clone(), last: true, ear: self.set.ear });
                 } else if !self.asked && !self.part_busy && self.said.len() > self.part_at + secs(6) && self.said.len() < secs(250) {
                     self.part_at = self.said.len();
                     self.part_busy = true;
-                    let _ = self.ears.send(Hear { job: self.job, pcm: self.said.clone(), last: false, lang: self.set.lang });
+                    let _ = self.ears.send(Hear { job: self.job, pcm: self.said.clone(), last: false, ear: self.set.ear });
                 }
                 self.settle();
             }

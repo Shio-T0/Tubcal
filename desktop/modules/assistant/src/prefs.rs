@@ -11,7 +11,9 @@ use serde_json::json;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tubcal_core::{Choice, ask, catalogue, local, nav, pool, shell, toast};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +30,8 @@ pub struct Prefs {
     pub own: bool,
     /// It hears and speaks.
     pub voice: bool,
+    /// With the larger model, where its language has one.
+    pub fine: bool,
     pub speaker: i32,
     pub speed: f32,
     pub wake: bool,
@@ -48,6 +52,7 @@ impl Default for Prefs {
             reach: 8192,
             own: false,
             voice: true,
+            fine: false,
             speaker: 0,
             speed: 1.0,
             wake: false,
@@ -75,6 +80,8 @@ impl Prefs {
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(serde_json::from_value(local::get("assistant")).unwrap_or_default());
     static WAKING: Cell<bool> = const { Cell::new(false) };
+    /// Another hearing model is on its way: how to stop it.
+    static HEARING: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
 pub fn prefs() -> Prefs {
@@ -95,9 +102,9 @@ pub fn change(f: impl FnOnce(&mut Prefs)) {
 /// Tells the voice how it's set.
 pub fn apply() {
     let p = prefs();
-    if p.ready && p.voice && speech::ready(p.lang()) {
+    if p.ready && p.voice && speech::ready(p.lang(), p.fine) {
         voice::start(room::on_news);
-        voice::tell(Cmd::Set(Set { lang: p.lang().code, voice: p.speaker, speed: p.speed, wake: p.wake && speech::wake_ready(), interrupt: p.interrupt }));
+        voice::tell(Cmd::Set(Set { lang: p.lang().code, ear: p.lang().ear(p.fine), voice: p.speaker, speed: p.speed, wake: p.wake && speech::wake_ready(), interrupt: p.interrupt }));
     }
     show();
 }
@@ -169,9 +176,79 @@ pub fn show() {
     if !WAKING.with(Cell::get) {
         g.set_wake_line("".into());
     }
+    let fetching = HEARING.with(|h| h.borrow().is_some());
+    g.set_hearing_busy(fetching);
+    if !fetching {
+        g.set_hearing_line("".into());
+    }
+    g.set_hears(list(hears(lang)));
+    g.set_hearing(if p.fine { FINE } else { PLAIN }.into());
+    g.set_hearing_name(HEARS[p.fine as usize].1.into());
     g.set_interrupt(p.interrupt);
     g.set_aloud(p.aloud);
     g.set_summary(if p.ready { format!("{}, {}", lang.own, setup::name_of(&p.model)).into() } else { "Not set up".into() });
+}
+
+const PLAIN: &str = "plain";
+const FINE: &str = "fine";
+const HEARS: [(&str, &str); 2] = [(PLAIN, "Standard"), (FINE, "More accurate")];
+
+/// The models that could hear this language, where there's more than one.
+fn hears(lang: &Lang) -> Vec<Choice> {
+    if lang.finer().is_none() {
+        return Vec::new();
+    }
+    HEARS
+        .iter()
+        .map(|(key, name)| {
+            let t = speech::hearing(lang.ear(*key == FINE));
+            choice(key, name, &if fetch::here(&t, &speech::store()) { "Here".to_string() } else { fetch::size_words(t.size) })
+        })
+        .collect()
+}
+
+/// Another model to hear with. It's fetched first, and the one in use goes on until
+/// it's there.
+fn hear_with(fine: bool) {
+    let p = prefs();
+    let t = speech::hearing(p.lang().ear(fine));
+    if p.fine == fine || HEARING.with(|h| h.borrow().is_some()) {
+        return;
+    }
+    if fetch::here(&t, &speech::store()) {
+        change(|p| p.fine = fine);
+        shown();
+        return;
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    HEARING.with(|h| *h.borrow_mut() = Some(stop.clone()));
+    let size = fetch::size_words(t.size);
+    g().set_hearing_busy(true);
+    g().set_hearing_line(format!("Downloading {size}…").into());
+    pool::bg(
+        move || {
+            let told = Cell::new(Instant::now());
+            fetch::bring(&t, &speech::store(), &|_| true, &stop, &|n| {
+                if told.get().elapsed() > Duration::from_millis(250) {
+                    told.set(Instant::now());
+                    let line = format!("Downloading… {} of {size}", fetch::size_words(n));
+                    let _ = slint::invoke_from_event_loop(move || g().set_hearing_line(line.into()));
+                }
+            })
+        },
+        move |res| {
+            HEARING.with(|h| *h.borrow_mut() = None);
+            match res {
+                Ok(()) => change(|p| p.fine = fine),
+                Err(e) => {
+                    if e != fetch::STOPPED {
+                        toast::bad(&e);
+                    }
+                }
+            }
+            shown();
+        },
+    );
 }
 
 /// Its section is on screen: what takes a look at the disk too.
@@ -192,14 +269,21 @@ pub fn shown() {
     );
 }
 
-/// The models in Tubcal's own Ollama that nothing uses, by name.
+/// The models Tubcal fetched that nothing uses, by name.
 fn spare(p: &Prefs) -> Vec<String> {
-    match (own::here(), p.own) {
+    let mut out: Vec<String> = match (own::here(), p.own) {
         (false, _) => Vec::new(),
         // the computer's own answers: this one isn't started just to be asked
         (true, false) => vec!["Tubcal's copy of Ollama, with its models".into()],
         (true, true) => unused(p).unwrap_or_default().iter().map(|m| setup::name_of(m)).collect(),
+    };
+    for dir in speech::unused(p.lang(), Some(p.fine), p.wake) {
+        let name = speech::called(&dir).to_string();
+        if !out.contains(&name) {
+            out.push(name);
+        }
     }
+    out
 }
 
 fn unused(p: &Prefs) -> Result<Vec<String>, String> {
@@ -270,6 +354,12 @@ pub fn init() {
         if done { change(|p| p.speed = (v * 20.0).round() / 20.0) } else { ui().global::<AssistSet>().set_speed(v) }
     });
     g.on_hear(room::sample);
+    g.on_pick_hearing(|k| hear_with(k == FINE));
+    g.on_stop_hearing(|| HEARING.with(|h| {
+        if let Some(stop) = h.borrow().as_ref() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }));
     g.on_put(|key, on| match key.as_str() {
         "wake" => wake(on),
         "interrupt" => change(|p| p.interrupt = on),
@@ -292,12 +382,17 @@ pub fn init() {
         shown();
     });
     g.on_clear_spare(|| {
-        if setup::busy() {
+        if setup::busy() || HEARING.with(|h| h.borrow().is_some()) || WAKING.with(Cell::get) {
+            toast::bad("Something is still being downloaded. Try again when that's done.");
             return;
         }
         let p = prefs();
         pool::bg(
             move || {
+                speech::tidy(p.lang(), Some(p.fine), p.wake);
+                if !own::here() {
+                    return Ok(());
+                }
                 if !p.own {
                     return own::remove();
                 }
