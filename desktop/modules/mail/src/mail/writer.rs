@@ -312,13 +312,13 @@ fn act(what: &str, a: usize, cur: usize) {
 
 // ── opening ─────────────────────────────────────────────────────────────────
 
-fn default_account() -> Option<Account> {
+pub(super) fn default_account() -> Option<Account> {
     let accounts: Vec<Account> = super::accounts().into_iter().filter(|a| a.on).collect();
     let filter = m().get_account().to_string();
     accounts.iter().find(|a| a.id == filter).cloned().or_else(|| accounts.first().cloned())
 }
 
-fn open(d: Draft) {
+pub(super) fn open(d: Draft) {
     if with(|x| x.draft.is_some()) {
         // the one being written is kept first
         close(false);

@@ -1,0 +1,90 @@
+// What a look back makes of a move: a round sign on its square, and a note beside
+// it when there's something to say (signs/draw.py draws the signs).
+
+import { IconButton, Icons, Theme } from "@TcCore";
+import { Perch, Table } from "data.slint";
+
+// By number: 1 brilliant, 2 great, 3 best, 4 excellent, 5 good, 6 book,
+// 7 inaccuracy, 8 mistake, 9 miss, 10 blunder, 11 forced.
+export global Verdicts {
+    out property <[image]> pictures: [
+        @image-url("signs/brilliant.svg"), @image-url("signs/great.svg"), @image-url("signs/best.svg"), @image-url("signs/excellent.svg"), @image-url("signs/good.svg"), @image-url("signs/book.svg"),
+        @image-url("signs/inaccuracy.svg"), @image-url("signs/mistake.svg"), @image-url("signs/miss.svg"), @image-url("signs/blunder.svg"), @image-url("signs/forced.svg"),
+    ];
+    out property <[color]> colours: [#2fa698, #6a8fb4, #7ba552, #7ba552, #8ba676, #b0906d, #d9ac3c, #d98a4a, #d97568, #c94a3b, #8a9a86];
+    out property <[string]> names: ["brilliant", "a great move", "the best move", "excellent", "good", "in the book", "an inaccuracy", "a mistake", "a missed chance", "a blunder", "the only move"];
+}
+
+export component Sign inherits Image {
+    in property <int> kind;
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    source: Verdicts.pictures[max(0, root.kind - 1)];
+    image-fit: contain;
+    accessible-role: none;
+}
+
+// The note. Its place comes in squares, from the board's upper left.
+export component RemarkNote inherits Rectangle {
+    in property <length> cell;
+    in property <length> spare-left;     // room beside the board it may stand in
+    in property <length> spare-right;
+    property <Perch> at: Table.perch(root.width / root.cell, root.height / root.cell, root.spare-left / root.cell, root.spare-right / root.cell, Table.remark.ply, Table.flipped);
+    property <bool> here;
+    property <length> tip: max(16px, min((root.at.side < 2 ? root.width : root.height) - 16px, root.at.tip * root.cell));
+    x: root.at.x * root.cell + (root.here ? 0px : root.at.side == 2 ? 5px : root.at.side == 3 ? -5px : 0px);
+    y: root.at.y * root.cell + (root.here ? 0px : root.at.side == 0 ? 5px : root.at.side == 1 ? -5px : 0px);
+    width: max(232px, min(304px, root.cell * 3.6));
+    height: lay.preferred-height;
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: Theme.calm; easing: ease-out; }
+    init => { root.here = true; }
+    accessible-role: text;
+    accessible-label: Table.remark.title + ". " + Table.remark.words + " " + Table.remark.note;
+
+    // nothing under it is pressed by mistake
+    TouchArea { }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-color: Theme.shadow;
+    }
+    // what it points with; it covers the edge it stands on
+    Path {
+        width: root.at.side < 2 ? 18px : 10px;
+        height: root.at.side < 2 ? 10px : 18px;
+        x: root.at.side < 2 ? root.tip - 9px : root.at.side == 2 ? root.width - 1.5px : -8.5px;
+        y: root.at.side >= 2 ? root.tip - 9px : root.at.side == 0 ? root.height - 1.5px : -8.5px;
+        viewbox-width: root.at.side < 2 ? 18 : 10;
+        viewbox-height: root.at.side < 2 ? 10 : 18;
+        commands: root.at.side == 0 ? "M 0 0 L 9 9 L 18 0" : root.at.side == 1 ? "M 0 10 L 9 1 L 18 10" : root.at.side == 2 ? "M 0 0 L 9 9 L 0 18" : "M 10 0 L 1 9 L 10 18";
+        fill: Theme.raised;
+        stroke: Theme.rule-strong;
+        stroke-width: 1px;
+    }
+    lay := HorizontalLayout {
+        padding: 12px;
+        padding-top: 11px;
+        padding-right: 13px;
+        spacing: 11px;
+        VerticalLayout { alignment: start; Sign { kind: Table.remark.sign; size: 26px; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            padding-top: 3px;
+            spacing: 3px;
+            HorizontalLayout {
+                padding-right: 20px;
+                Text { text: Table.remark.title; color: Theme.ink; font-size: Theme.t-body; font-weight: 600; wrap: word-wrap; }
+            }
+            if !Table.remark.words.is-empty: Text { text: Table.remark.words; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+            if !Table.remark.note.is-empty: Text { text: Table.remark.note; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
+        }
+    }
+    IconButton { x: parent.width - self.width - 7px; y: 8px; icon: Icons.x; label: "Put this away"; size: 24px; icon-size: 13px; clicked => { Table.hush(); } }
+}

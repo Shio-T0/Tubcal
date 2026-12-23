@@ -33,7 +33,7 @@ fn share_c() {
                 println!("cargo:rustc-link-arg=/EXPORT:sqlite3_{name}");
             }
             let aws = aws_lc();
-            for name in ["EVP_DigestInit_ex", "EVP_DigestUpdate", "EVP_DigestFinal"] {
+            for name in AWS_LC {
                 println!("cargo:rustc-link-arg=/EXPORT:{aws}_{name}");
             }
         }
@@ -53,6 +53,17 @@ fn aws_lc() -> String {
         .expect("aws-lc-sys in Cargo.lock");
     format!("aws_lc_{}", version.replace('.', "_"))
 }
+
+/// What the parts of aws-lc-rs that end up in a module call of aws-lc: hashes,
+/// HMACs, and the ciphers of a connection (TLS and QUIC, in Minigames).
+const AWS_LC: &[&str] = &[
+    "CRYPTO_memcmp", "EVP_AEAD_CTX_free", "EVP_AEAD_CTX_init", "EVP_AEAD_CTX_init_with_direction",
+    "EVP_AEAD_CTX_new", "EVP_AEAD_CTX_open", "EVP_AEAD_CTX_open_gather", "EVP_AEAD_CTX_seal",
+    "EVP_AEAD_CTX_seal_scatter", "EVP_AEAD_CTX_zero", "EVP_DigestFinal", "EVP_DigestInit_ex",
+    "EVP_DigestUpdate", "EVP_MD_CTX_cleanup", "EVP_MD_CTX_copy", "EVP_MD_CTX_init", "EVP_PKEY_free", "HMAC",
+    "HMAC_CTX_cleanup", "HMAC_CTX_copy_ex", "HMAC_CTX_init", "HMAC_Final", "HMAC_Init_ex", "HMAC_Update",
+    "OPENSSL_free", "RAND_bytes",
+];
 
 /// What rusqlite calls of SQLite (its source's `ffi::sqlite3_…`).
 const SQLITE: &[&str] = &[

@@ -5,6 +5,7 @@ module is made of, which Tubcal downloads when someone picks that module
 (desktop/core/src/modules.rs):
 
     bundle.py mpv DIR      get libmpv for Windows or macOS
+    bundle.py speech DIR   get what the Assistant hears and speaks with
     bundle.py stage ...    OUT/core    what the installer puts on a computer
                            OUT/parts   Tubcal-<version>-<system>-<part>.zip, and
                                        the list of them with sizes and SHA-256
@@ -36,6 +37,9 @@ RELEASES = "https://github.com/Shio-T0/Tubcal/releases/download"
 
 HERE = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 YTDLP_VERSION = "2026.12.06"
+# what the Assistant hears and speaks with. Its `sys.rs` holds the shapes of this
+# version's C API: a newer one means looking those up again
+SHERPA_VERSION = "2.0.4"
 
 PINS = {
     "windows": {
@@ -54,6 +58,11 @@ PINS = {
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp.exe",
             "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
         ),
+        "speech": (
+            f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
+            f"sherpa-onnx-v{SHERPA_VERSION}-win-x64-shared-MT-Release-lib.tar.bz2",
+            "895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050",
+        ),
     },
     "macos": {
         # media-kit's libmpv for macOS: mpv and FFmpeg built as LGPL dylibs (macOS 11+),
@@ -71,6 +80,11 @@ PINS = {
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp_macos",
             "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
         ),
+        "speech": (
+            f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
+            f"sherpa-onnx-v{SHERPA_VERSION}-osx-arm64-shared-lib.tar.bz2",
+            "9a4eed2cc5315d1de1edd5bba8c826605f1c2e319410c50c900f1b5df172751c",
+        ),
     },
     "linux": {
         "node": (
@@ -80,6 +94,11 @@ PINS = {
         "yt-dlp": (
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp_linux",
             "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
+        ),
+        "speech": (
+            f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
+            f"sherpa-onnx-v{SHERPA_VERSION}-linux-x64-shared-lib.tar.bz2",
+            "aa6c181dc00285bb56ad0c9d7dcce77e536d44e265f96cb87da29cc8761ab242",
         ),
     },
 }
@@ -199,6 +218,41 @@ def sevenzip():
     if not found:
         sys.exit("bundle: 7-Zip (7z) is needed to unpack mpv")
     return found
+
+
+# ── speech ────────────────────────────────────────────────────────────────────
+
+SPEECH = {
+    "windows": ("onnxruntime.dll", "sherpa-onnx-c-api.dll"),
+    "macos": ("libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"),
+    "linux": ("libonnxruntime.so", "libsherpa-onnx-c-api.so"),
+}
+
+
+def speech(out, os_name):
+    """sherpa-onnx and the ONNX Runtime it stands on, out of its release: each finds
+    the other in its own folder."""
+    left = set(SPEECH[os_name])
+    with tarfile.open(fetch(os_name, "speech")) as tar:
+        for member in tar:
+            name = member.name.rsplit("/", 1)[-1]
+            if member.isfile() and name in left:
+                with tar.extractfile(member) as src, open(out / name, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                executable(out / name)
+                left.remove(name)
+    if left:
+        sys.exit(f"bundle: {', '.join(sorted(left))} isn't in sherpa-onnx's archive")
+
+
+def cmd_speech(args):
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    speech(out, args.os)
+    say(f"{', '.join(SPEECH[args.os])} in {out}")
+
+
+# ── mpv, unpacked ─────────────────────────────────────────────────────────────
 
 
 def cmd_mpv(args):
@@ -475,7 +529,7 @@ def cmd_stage(args):
     if os_name == "windows":
         runtime |= set().union(*(pe_needs(p) for p in core.iterdir() if p.suffix in (".exe", ".dll")))
     with tempfile.TemporaryDirectory() as tmp:
-        for part in [*LIBRARIES, "mpv", "youtube-tools"]:
+        for part in [*LIBRARIES, "mpv", "youtube-tools", "speech"]:
             folder = Path(tmp, part)
             folder.mkdir()
             if part == "mpv":
@@ -490,6 +544,12 @@ def cmd_stage(args):
                     for path in (folder / t["node"], folder / t["yt-dlp"]):
                         if HERE == "macos" and subprocess.run(["codesign", "--verify", str(path)],
                                                               capture_output=True).returncode:
+                            run(["codesign", "--force", "--sign", "-", path])
+            elif part == "speech":
+                speech(folder, os_name)
+                if HERE == "macos":
+                    for path in sorted(folder.iterdir()):
+                        if subprocess.run(["codesign", "--verify", str(path)], capture_output=True).returncode:
                             run(["codesign", "--force", "--sign", "-", path])
             else:
                 src = library(part)
@@ -598,7 +658,8 @@ def cmd_check(args):
     with tempfile.TemporaryDirectory() as tmp:
         # what's asked for, what should be on the computer then
         for asked, wanted in (("none", set()), ("news", {"news"}), ("podcasts", {"podcasts", "mpv"}),
-                              ("chat", {"chat", "mpv"}), ("all", set(everything)), ("mail", None)):
+                              ("chat", {"chat", "mpv"}), ("games", {"games"}),
+                              ("assistant", {"assistant", "speech"}), ("all", set(everything)), ("mail", None)):
             home = Path(tmp, "home")
             store, data = home / "modules", home / f"data-{asked}"
             data.mkdir(parents=True, mode=0o700)
@@ -626,6 +687,9 @@ def main():
     m = sub.add_parser("mpv")
     m.add_argument("out")
     m.add_argument("--os", choices=sorted(TARGETS), default=HERE)
+    v = sub.add_parser("speech")
+    v.add_argument("out")
+    v.add_argument("--os", choices=sorted(TARGETS), default=HERE)
     s = sub.add_parser("stage")
     s.add_argument("--build", required=True, help="Cargo's release folder")
     s.add_argument("--std", help="the folder of Rust's standard library (default: rustc's)")
@@ -636,7 +700,7 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("stage")
     args = ap.parse_args()
-    {"mpv": cmd_mpv, "stage": cmd_stage, "check": cmd_check}[args.cmd](args)
+    {"mpv": cmd_mpv, "speech": cmd_speech, "stage": cmd_stage, "check": cmd_check}[args.cmd](args)
 
 
 if __name__ == "__main__":

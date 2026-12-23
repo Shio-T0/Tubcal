@@ -1,0 +1,58 @@
+// The conversations before this one: by day, found by any word in them.
+
+import { BackLink, Button, ButtonKind, FocusRing, IconButton, Icons, Page, Rule, SearchBox, Tap, Theme } from "@TcCore";
+import { Assist, Past, Pasts } from "data.slint";
+
+component PastLine inherits Tap {
+    in property <Past> p;
+    height: 44px;
+    accessible-role: button;
+    accessible-label: root.p.title;
+    clicked => { Pasts.open(root.p.id); }
+    Rectangle { x: -14px; width: parent.width + 28px; border-radius: Theme.radius; background: root.hovered || bin.hovered ? Theme.hover : transparent; animate background { duration: Theme.quick; } FocusRing { shown: root.has-focus; radius: Theme.radius; } }
+    HorizontalLayout {
+        spacing: 16px;
+        Text { text: root.p.title; color: Theme.ink; font-size: Theme.t-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if Pasts.deleting != root.p.id: Text { text: root.p.when; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            bin := IconButton { icon: Icons.trash-2; label: "Delete this conversation"; size: 30px; icon-size: 15px; tint: Theme.ink-3; visible: Pasts.deleting != root.p.id; clicked => { Pasts.delete(root.p.id); } }
+        }
+    }
+    if Pasts.deleting == root.p.id: Button {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        text: "Press again to delete it";
+        small: true;
+        kind: ButtonKind.danger;
+        clicked => { Pasts.delete(root.p.id); }
+    }
+}
+
+export component PastPage inherits Page {
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(680px, root.width - 80px);
+            spacing: 22px;
+            padding-top: 10px;
+            HorizontalLayout {
+                Text { text: "Conversations"; color: Theme.ink; font-family: Theme.display; font-size: Theme.t-h1; vertical-alignment: center; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { text: "New conversation"; icon: Icons.square-pen; clicked => { Assist.fresh(); } } }
+            }
+            if Pasts.count > 0 || !Pasts.find.is-empty: SearchBox { text <=> Pasts.find; placeholder: "Find a word in them"; edited(t) => { Pasts.search(t); } }
+            if Pasts.found.length == 0: Text {
+                text: Pasts.find.is-empty ? "Nothing yet. What you talk about is kept here, on this computer only." : "None of them has that.";
+                color: Theme.ink-3;
+                wrap: word-wrap;
+            }
+            VerticalLayout {
+                for p in Pasts.found: VerticalLayout {
+                    if !p.day.is-empty: Text { text: p.day; color: Theme.ink-3; font-size: Theme.t-small; height: 40px; vertical-alignment: bottom; }
+                    if !p.day.is-empty: Rectangle { height: 6px; }
+                    PastLine { p: p; }
+                }
+            }
+        }
+    }
+}

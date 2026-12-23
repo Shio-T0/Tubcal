@@ -1,0 +1,84 @@
+// Settings: Assistant.
+
+import { Button, ButtonKind, Column, Group, Head, Icon, Measured, Row, Rule, Select, Shell, Switch, Theme } from "@TcCore";
+import { AssistSet, RoomSwitch } from "data.slint";
+
+component RoomRow inherits Rectangle {
+    in property <RoomSwitch> r;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    lay := HorizontalLayout {
+        padding: 13px;
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 16px;
+        VerticalLayout { alignment: center; Icon { source: root.r.icon; size: 18px; tint: root.r.on ? Theme.ink-2 : Theme.ink-4; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.r.name; color: root.r.on ? Theme.ink : Theme.ink-3; }
+            Text { text: root.r.words; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        VerticalLayout { alignment: center; Switch { on: root.r.on; accessible-label: root.r.name; toggled(v) => { AssistSet.room(root.r.id, v); } } }
+    }
+}
+
+export component AssistSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Assistant";
+        blurb: "A local AI to write or talk to. It runs on this computer and looks only in the rooms you leave switched on here.";
+    }
+    if !AssistSet.ready: Group {
+        Row { first: true; label: "It isn't set up yet"; hint: "Choose a language and a model first."; Button { text: "Set it up"; small: true; kind: ButtonKind.soft; clicked => { AssistSet.set-up(); } } }
+    }
+    if AssistSet.ready: Group {
+        title: "THE MODEL";
+        Row { first: true; label: AssistSet.mind-name; hint: AssistSet.mind-line; Button { text: "Change"; small: true; kind: ButtonKind.soft; clicked => { AssistSet.set-up(); } } }
+        Row { label: "Language"; hint: AssistSet.lang-name; Button { text: "Change"; small: true; kind: ButtonKind.soft; clicked => { AssistSet.set-up(); } } }
+    }
+    if AssistSet.voice: Group {
+        title: "ITS VOICE";
+        Row {
+            first: true;
+            label: "Voice";
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout { alignment: center; Button { text: "Listen"; small: true; clicked => { AssistSet.hear(); } } }
+                Select { options: AssistSet.voices; current: AssistSet.speaker; text: AssistSet.speaker-name; heading: "Voice"; picked(k) => { AssistSet.pick-speaker(k); } }
+            }
+        }
+        Row {
+            label: "Speed";
+            Measured { value: AssistSet.speed; minimum: 0.8; maximum: 1.5; step: 0.05; text: "\{round(AssistSet.speed * 100) / 100}×"; changed(v) => { AssistSet.set-speed(v, false); } settled(v) => { AssistSet.set-speed(v, true); } }
+        }
+        Row { label: "Stop when I speak over it"; hint: "Off: it finishes what it's saying, unless you press Space."; Switch { on: AssistSet.interrupt; toggled(v) => { AssistSet.put("interrupt", v); } } }
+        Row { label: "Read answers aloud when I write"; hint: "Answers to what you say are always spoken."; Switch { on: AssistSet.aloud; toggled(v) => { AssistSet.put("aloud", v); } } }
+        Row {
+            label: "Wake it with \"Hey Tubcal\"";
+            hint: !AssistSet.wake-line.is-empty ? AssistSet.wake-line : "The microphone stays open while Tubcal runs, so it can hear the two words. The sound is only listened to on this computer, and none of it is kept. Say them in English.";
+            Switch { on: AssistSet.wake; toggled(v) => { AssistSet.put("wake", v); } }
+        }
+    }
+    if AssistSet.rooms.length > 0: Group {
+        title: "WHERE IT MAY LOOK";
+        VerticalLayout { for r[i] in AssistSet.rooms: RoomRow { r: r; first: i == 0; } }
+    }
+    Group {
+        title: "WHAT'S KEPT";
+        Row {
+            first: true;
+            label: "Conversations";
+            hint: AssistSet.kept == 0 ? "None yet. The last 400 are kept, on this computer only." : AssistSet.kept + (AssistSet.kept == 1 ? " conversation" : " conversations") + ", on this computer only. The last 400 are kept. A private session keeps none.";
+            dim: AssistSet.kept == 0;
+            Button { text: AssistSet.clearing ? "Press again to delete them" : "Delete them all"; small: true; kind: ButtonKind.danger; active: AssistSet.kept > 0; clicked => { if (AssistSet.clearing) { AssistSet.clear(); } else { AssistSet.clearing = true; } } }
+        }
+        Row {
+            label: "Models Tubcal downloaded";
+            hint: AssistSet.disk + (AssistSet.spare.is-empty ? "" : " Not in use: " + AssistSet.spare + ".");
+            if !AssistSet.spare.is-empty: Button { text: "Delete what isn't used"; small: true; kind: ButtonKind.danger; clicked => { AssistSet.clear-spare(); } }
+        }
+    }
+}

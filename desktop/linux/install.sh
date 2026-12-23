@@ -10,8 +10,8 @@
 #   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
 # Modules: videos, anime, films, p2p (film streams from other people's computers,
-# with films), read, podcasts, news, mail, chat. Only the ones you name are compiled and
-# installed. Run it again with another list to add some or take some off; without
+# with films), read, podcasts, news, mail, chat, games, assistant. Only the ones you name are
+# compiled and installed. Run it again with another list to add some or take some off; without
 # --modules it keeps the ones you have.
 #
 # It installs:
@@ -35,7 +35,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
 ICON_DIR="$ICONS/256x256/apps"
-MODULES=(videos anime films p2p read podcasts news mail chat)
+MODULES=(videos anime films p2p read podcasts news mail chat games assistant)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -115,6 +115,15 @@ for m in core "${libraries[@]}"; do
   [[ -f $BUILT/libtubcal_$m.so ]] || die "$m isn't built. Run this without --no-build."
 done
 
+# what the Assistant hears and speaks with isn't built here: sherpa-onnx's own
+# release, checked against its hash
+SPEECH=
+if [[ " ${wanted[*]} " == *" assistant "* ]]; then
+  has python3 || die "python3 isn't installed. The Assistant's speech libraries are fetched with it."
+  SPEECH=$TARGET/speech
+  python3 "$ROOT/desktop/bundle.py" speech "$SPEECH"
+fi
+
 # ── the menu entry's command ──
 # Desktop entries have quoting rules of their own, and xdg-open on a bare window
 # manager takes quotes literally, so the path is written unquoted when it can be.
@@ -141,6 +150,10 @@ install -m 755 "$(cd "$ROOT/desktop" && rustc --print target-libdir)"/libstd-*.s
 for m in core "${libraries[@]}"; do
   install -m 755 "$BUILT/libtubcal_$m.so" "$NEW/"
 done
+if [[ -n $SPEECH ]]; then
+  mkdir "$NEW/speech"
+  install -m 755 "$SPEECH"/*.so "$NEW/speech/"
+fi
 if has strip; then
   # .rustc is what the compiler reads to build against a library
   strip --strip-all --remove-section=.rustc "$NEW/$NAME" "$NEW"/libtubcal_*.so

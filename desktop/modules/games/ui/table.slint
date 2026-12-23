@@ -1,0 +1,318 @@
+// The table: the board on the sand, who sits on each side of it, and a slip of
+// paper with the moves.
+
+import { BackLink, Button, ButtonKind, Icon, IconButton, Icons, Kicker, Rule, Scroller, Segmented, Tap, Theme } from "@TcCore";
+import { Garden, Said, Seat, Table } from "data.slint";
+import { Board, Token } from "board.slint";
+import { Signs } from "parts.slint";
+import { Sign, Verdicts } from "signs.slint";
+
+component Plate inherits Rectangle {
+    in property <Seat> seat;
+    height: 38px;
+    HorizontalLayout {
+        spacing: 10px;
+        padding-left: 4px;
+        padding-right: 4px;
+        VerticalLayout {
+            alignment: center;
+            Token { role: 6; white: root.seat.white; size: 26px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 9px;
+                Text { text: root.seat.name; color: Theme.ink; font-size: Theme.t-body; font-weight: 500; vertical-alignment: center; }
+                if root.seat.here > 0: VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: root.seat.here == 1 ? Theme.moss : transparent; border-width: root.seat.here == 1 ? 0px : 1px; border-color: Theme.ink-4; }
+                }
+                Text { text: root.seat.note; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        HorizontalLayout {
+            // they lie half over each other, like taken pieces do
+            spacing: -7px;
+            for r in root.seat.taken: VerticalLayout { alignment: center; Token { role: r; white: !root.seat.white; size: 19px; } }
+        }
+        Text { text: root.seat.lead; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+        if !root.seat.clock.is-empty: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: cl.preferred-width + 20px;
+                height: 28px;
+                border-radius: Theme.radius;
+                background: root.seat.turn ? Theme.panel : transparent;
+                border-width: 1px;
+                border-color: root.seat.turn ? Theme.rule-strong : Theme.rule.with-alpha(0.5);
+                cl := Text { text: root.seat.clock; color: root.seat.low ? Theme.shu : root.seat.turn ? Theme.ink : Theme.ink-3; font-size: Theme.t-body; font-weight: 500; vertical-alignment: center; horizontal-alignment: center; }
+            }
+        }
+    }
+}
+
+component Word inherits Tap {
+    in property <string> text;
+    in property <int> ply;
+    in property <int> mark;
+    property <bool> on: Table.ply == root.ply;
+    active: !root.text.is-empty;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: root.mark > 0 ? root.text + ", " + Verdicts.names[root.mark - 1] : root.text;
+    clicked => { Table.to(root.ply); }
+    Rectangle { border-radius: Theme.radius; background: root.on && !root.text.is-empty ? Theme.accent-soft : root.hovered && root.active ? Theme.hover : transparent; }
+    HorizontalLayout {
+        padding-left: 9px;
+        spacing: 6px;
+        alignment: start;
+        Text { text: root.text; color: root.on ? Theme.ink : Theme.ink-2; font-size: 13px; font-weight: root.on ? 600 : 400; vertical-alignment: center; }
+        if root.mark > 0 && !root.text.is-empty: VerticalLayout {
+            alignment: center;
+            Sign { kind: root.mark; size: 15px; }
+        }
+    }
+}
+
+component Moves inherits Rectangle {
+    property <int> at: Table.ply;
+    property <length> line: 28px;
+    function follow() {
+        if (Table.ply == 0) {
+            sc.viewport-y = 0px;
+        } else {
+            // the line you're on stays in sight
+            if (sc.viewport-y + floor((Table.ply - 1) / 2) * root.line < 0px) {
+                sc.viewport-y = 0px - floor((Table.ply - 1) / 2) * root.line;
+            } else if (sc.viewport-y + (floor((Table.ply - 1) / 2) + 1) * root.line > sc.visible-height) {
+                sc.viewport-y = min(0px, sc.visible-height - (floor((Table.ply - 1) / 2) + 1) * root.line);
+            }
+        }
+    }
+    changed at => { root.follow(); }
+    changed height => { root.follow(); }
+    if Table.said.length == 0: Text {
+        width: parent.width;
+        text: "The moves are written here.";
+        color: Theme.ink-4;
+        font-size: Theme.t-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    sc := Scroller {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        VerticalLayout {
+            alignment: start;
+            for s in Table.said: HorizontalLayout {
+                height: root.line;
+                Text { width: 32px; text: s.number; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; horizontal-alignment: right; }
+                Rectangle { width: 6px; }
+                Word { width: (sc.width - 38px) / 2; text: s.white; ply: s.white-ply; mark: s.white-mark; }
+                Word { width: (sc.width - 38px) / 2; text: s.black; ply: s.black-ply; mark: s.black-mark; }
+            }
+        }
+    }
+}
+
+// How the game went: a fine line for each move, as if raked, above the middle
+// when White stood better.
+component Course inherits Rectangle {
+    property <float> n: max(1, Table.worths.length);
+    height: 64px;
+    accessible-role: none;
+    Rectangle { y: parent.height / 2; height: 1px; background: Theme.rule-strong; }
+    for v[i] in Table.worths: Rectangle {
+        property <float> off: v - 0.5;
+        x: (i + 0.5) * root.width / root.n - self.width / 2;
+        width: max(1px, min(4px, root.width / root.n - 1px));
+        height: max(1px, abs(self.off) * root.height);
+        y: self.off > 0 ? root.height / 2 - self.height : root.height / 2;
+        border-radius: self.width / 2;
+        property <int> sign: i < Table.signs.length ? Table.signs[i] : 0;
+        background: self.sign > 0 ? Verdicts.colours[self.sign - 1] : i == Table.ply ? Theme.ink : i < Table.ply ? Theme.ink-3 : Theme.ink-4.with-alpha(0.7);
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        moved => { if (self.pressed) { Table.to(max(0, min(Table.worths.length - 1, floor(self.mouse-x / root.width * root.n)))); } }
+        clicked => { Table.to(max(0, min(Table.worths.length - 1, floor(self.mouse-x / root.width * root.n)))); }
+    }
+}
+
+component Slip inherits Rectangle {
+    border-radius: Theme.radius-xl;
+    background: Theme.panel.with-alpha(0.90);
+    border-width: 1px;
+    border-color: Theme.rule;
+    clip: true;
+    VerticalLayout {
+        padding: 20px;
+        padding-bottom: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 4px;
+            Kicker { text: Table.kicker.to-uppercase(); }
+            Text { text: Table.title; font-family: Theme.display; font-size: 24px; color: Theme.ink; wrap: word-wrap; }
+            if !Table.line.is-empty: Text { text: Table.line; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            if !Table.typed.is-empty: Text { text: Table.typed + "…"; color: Theme.ink-2; font-size: Theme.t-small; }
+        }
+
+        if !Table.code.is-empty: VerticalLayout {
+            spacing: 12px;
+            Rectangle {
+                height: 58px;
+                border-radius: Theme.radius-l;
+                background: Theme.sunken;
+                Text { text: Table.code; color: Theme.ink; font-size: 16.5px; font-weight: 600; letter-spacing: 0.8px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                Button { horizontal-stretch: 1; text: Table.copied ? "Copied" : "Copy the code"; icon: Table.copied ? Icons.check : Icons.copy; kind: ButtonKind.primary; clicked => { Table.copy-code(); } }
+            }
+        }
+
+        if !Table.asks.is-empty: Rectangle {
+            height: al.preferred-height;
+            border-radius: Theme.radius-l;
+            background: Theme.accent-soft;
+            al := VerticalLayout {
+                padding: 14px;
+                spacing: 12px;
+                Text { text: Table.asks; color: Theme.ink; font-size: Theme.t-body; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Button { text: Table.asks-yes; small: true; kind: ButtonKind.primary; clicked => { Table.answer(true); } }
+                    Button { text: "No, thank you"; small: true; kind: ButtonKind.outline; clicked => { Table.answer(false); } }
+                }
+            }
+        }
+
+        if Table.view == "puzzle": VerticalLayout {
+            spacing: 14px;
+            vertical-stretch: 1;
+            Segmented {
+                options: [{ key: "easy", label: "Easy" }, { key: "medium", label: "Medium" }, { key: "hard", label: "Hard" }];
+                current: Table.puzzle-level;
+                picked(k) => { Table.pick-level(k); }
+            }
+            if !Table.puzzle-hint.is-empty: HorizontalLayout {
+                spacing: 9px;
+                VerticalLayout { alignment: start; padding-top: 1px; Icon { source: Signs.lightbulb; size: 15px; tint: Theme.mist; } }
+                Text { horizontal-stretch: 1; text: Table.puzzle-hint; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Text { text: Table.puzzle-solved; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                if Table.puzzle-state != 2: Button { text: "A hint"; icon: Signs.lightbulb; kind: ButtonKind.outline; clicked => { Table.hint(); } }
+                if Table.puzzle-state != 2: Button { text: "Show me"; clicked => { Table.show-me(); } }
+                if Table.puzzle-state == 2: Button { horizontal-stretch: 1; text: "The next one"; icon: Icons.arrow-right; kind: ButtonKind.primary; clicked => { Table.next(); } }
+            }
+        }
+
+        if Table.view == "look" && Table.looked: Course { }
+        if Table.view == "look" && !Table.looked && Table.plies > 1: VerticalLayout {
+            spacing: 10px;
+            if Table.looking >= 0: Text { text: "The computer is going through the moves."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            if Table.looking >= 0: Rectangle {
+                height: 2px;
+                background: Theme.rule;
+                Rectangle { x: 0; width: parent.width * min(1, max(0, Table.looking)); background: Theme.ink-3; animate width { duration: Theme.calm; } }
+            }
+            if Table.looking < 0: HorizontalLayout { Button { horizontal-stretch: 1; text: "See where it turned"; icon: Icons.chart-column; kind: ButtonKind.soft; clicked => { Table.look(); } } }
+        }
+
+        if Table.view != "puzzle" && Table.code.is-empty: Rule { }
+        if Table.view != "puzzle" && Table.code.is-empty: Moves { vertical-stretch: 1; min-height: 84px; preferred-height: 100px; }
+        if Table.view != "puzzle" && !Table.code.is-empty: Rectangle { vertical-stretch: 1; }
+
+        if Table.view != "puzzle" && Table.plies > 0: HorizontalLayout {
+            spacing: 2px;
+            alignment: center;
+            IconButton { icon: Icons.skip-back; label: "The start"; icon-size: 16px; active: Table.ply > 0; clicked => { Table.to(0); } }
+            IconButton { icon: Icons.chevron-left; label: "One move back"; active: Table.ply > 0; clicked => { Table.to(Table.ply - 1); } }
+            Text { width: 74px; text: Table.ply == Table.plies ? (Table.over ? "the end" : "now") : Table.ply + " of " + Table.plies; color: Theme.ink-3; font-size: Theme.t-tiny; horizontal-alignment: center; vertical-alignment: center; }
+            IconButton { icon: Icons.chevron-right; label: "One move on"; active: Table.ply < Table.plies; clicked => { Table.to(Table.ply + 1); } }
+            IconButton { icon: Icons.skip-forward; label: "Where it stands"; icon-size: 16px; active: Table.ply < Table.plies; clicked => { Table.to(Table.plies); } }
+        }
+
+        if Table.view == "play" && (!Table.back-text.is-empty || Table.can-draw || Table.can-resign): Rule { }
+        if Table.view == "play" && !Table.resigning: HorizontalLayout {
+            spacing: 2px;
+            alignment: space-between;
+            if !Table.back-text.is-empty: Button { text: Table.back-text; icon: Icons.undo-2; small: true; active: !Table.back-off; clicked => { Table.take-back(); } }
+            if Table.can-draw: Button { text: "Draw"; icon: Signs.handshake; small: true; active: !Table.draw-off; clicked => { Table.draw(); } }
+            if Table.can-resign: Button { text: Table.resign-text; icon: Signs.flag; small: true; clicked => { Table.resigning = true; } }
+        }
+        if Table.view == "play" && Table.resigning: HorizontalLayout {
+            spacing: 6px;
+            alignment: space-between;
+            Button { text: Table.code.is-empty ? "Yes, give up" : "Yes, take it back"; small: true; kind: ButtonKind.danger; clicked => { Table.resign(); } }
+            Button { text: Table.code.is-empty ? "Play on" : "Keep it"; small: true; clicked => { Table.resigning = false; } }
+        }
+        if Table.view == "look": Rule { }
+        if Table.view == "look": HorizontalLayout {
+            spacing: 2px;
+            alignment: space-between;
+            if !Table.forgetting && !Table.again-text.is-empty: Button { text: Table.again-text; icon: Icons.rotate-ccw; small: true; clicked => { Table.again(); } }
+            if !Table.forgetting: Button { text: root.width < 280px ? "Copy" : "Copy as PGN"; icon: Icons.copy; small: true; clicked => { Table.copy-game(); } }
+            if !Table.forgetting: IconButton { icon: Icons.trash-2; label: "Delete this game"; size: 28px; icon-size: 15px; clicked => { Table.forgetting = true; } }
+            if Table.forgetting: Button { text: "Delete this game"; small: true; kind: ButtonKind.danger; clicked => { Table.forget(); } }
+            if Table.forgetting: Button { text: "Keep it"; small: true; clicked => { Table.forgetting = false; } }
+        }
+    }
+}
+
+export component TableView inherits Rectangle {
+    property <length> slip-w: max(256px, min(332px, root.width * 0.29));
+    property <length> gap: root.width < 860px ? 18px : 30px;
+    property <length> room-w: root.width - root.slip-w - 2 * root.gap - (root.width < 860px ? 14px : 26px);
+    property <length> top: 52px;
+    property <length> room-h: root.height - root.top - 2 * 42px - 22px;
+    property <length> frame: 2 * b.margin;
+    property <length> cell: max(28px, floor(min(root.room-w - root.frame, root.room-h - root.frame) / 8px) * 1px);
+    property <length> left: root.gap + max(0px, (root.room-w - b.width) / 2);
+    property <length> high: root.top + 42px + max(0px, (root.room-h - b.height) / 2);
+
+    // the sand goes round the board
+    function tell() {
+        Garden.board-x = b.x / 1px;
+        Garden.board-y = b.y / 1px;
+        Garden.board-w = b.width / 1px;
+        Garden.board-h = b.height / 1px;
+    }
+    init => { root.tell(); }
+    property <length> watched: b.x + b.y * 3 + b.width * 7;
+    changed watched => { root.tell(); }
+
+    BackLink { x: 24px; y: 14px; width: 320px; text: Table.back; }
+    IconButton {
+        x: b.x + b.width - self.width;
+        y: 14px;
+        icon: Icons.refresh-cw;
+        icon-size: 16px;
+        label: "Turn the board round";
+        clicked => { Table.turn-round(); }
+    }
+
+    if Table.view != "puzzle": Plate { x: b.x; y: b.y - 42px; width: b.width; seat: Table.top; }
+    b := Board {
+        x: root.left;
+        y: root.high;
+        cell: root.cell;
+        spare-left: max(0px, b.x - 10px);
+        spare-right: max(0px, slip.x - b.x - b.width - 10px);
+    }
+    if Table.view != "puzzle": Plate { x: b.x; y: b.y + b.height + 4px; width: b.width; seat: Table.bottom; }
+
+    slip := Slip {
+        x: root.width - self.width - (root.width < 860px ? 14px : 26px);
+        y: 24px;
+        width: root.slip-w;
+        height: root.height - 48px;
+    }
+}

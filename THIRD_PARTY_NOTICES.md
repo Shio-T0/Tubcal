@@ -32,7 +32,8 @@ bundles two pieces of artwork:
 Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` and
 `desktop/Cargo.lock` list them all). Some are only in the module that uses them,
 so only on a computer that has it: librqbit and Tokio in P2P film streams,
-dom_smoothie in News, the mail libraries in Mail, and the Matrix ones in Chat.
+dom_smoothie in News, the mail libraries in Mail, the Matrix ones in Chat,
+shakmaty and iroh in Minigames, and sonora in the Assistant.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
 - Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
   Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
@@ -85,6 +86,28 @@ dom_smoothie in News, the mail libraries in Mail, and the Matrix ones in Chat.
   [ogg](https://github.com/RustAudio/ogg) (BSD-3-Clause) for voice messages;
   [emojis](https://github.com/rossmacarthur/emojis) (MIT or Apache-2.0, with Unicode data under Unicode-3.0); zeroize
   (Apache-2.0 or MIT).
+- For the Minigames room: [shakmaty](https://github.com/niklasf/shakmaty)
+  (GPL-3.0-or-later) for the rules of chess;
+  [iroh](https://github.com/n0-computer/iroh) (MIT or Apache-2.0, with parts under BSD-3-Clause)
+  and its QUIC library noq (MIT or Apache-2.0) for games with a code.
+  `desktop/vendor/iroh` is a copy of it with a change of Tubcal's, described in
+  `desktop/vendor/README.md`;
+  [reqwest](https://github.com/seanmonstar/reqwest) (MIT or Apache-2.0) for Lichess;
+  Tokio, cpal, rustls and webpki-roots (as above). The puzzles in
+  `desktop/modules/games/src/chess/puzzles.txt` are from
+  [Lichess's public database](https://database.lichess.org) (CC0), and the names of
+  the openings in `openings.txt` beside it from
+  [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). The computer
+  player judges positions with the piece-square tables of
+  [PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by
+  Ronald Friederich. The pictures in `ui/art/` were made for Tubcal with an image
+  generator, and the pieces in `ui/pieces/` and the signs in `ui/signs/` were drawn for it.
+- For the Assistant: [sonora](https://github.com/dignifiedquire/sonora) (BSD-3-Clause), a Rust port of
+  WebRTC's audio processing, takes its own voice out of what the microphone hears;
+  cpal (as above); bzip2 (MIT or Apache-2.0, with bzip2's own licence), flate2, tar and
+  [ruzstd](https://github.com/KillingSpark/zstd-rs) (MIT) unpack what it downloads. The brush
+  strokes in `desktop/modules/assistant/ui/art/` were made for Tubcal with an image
+  generator.
 - [Velopack](https://velopack.io) (MIT): the Windows installer, the Mac's .pkg,
   the Linux AppImage's runtime ([type2-runtime](https://github.com/AppImage/type2-runtime),
   MIT, with libfuse, LGPL-2.1, and squashfuse, BSD-2-Clause, built in) and the
@@ -128,7 +151,8 @@ A release is made by `desktop/bundle.py`, which pins each of these by version an
 SHA-256. The installers carry the program, its core and Rust's standard library
 (MIT or Apache-2.0); [LICENSE](LICENSE) and this file are in the install folder.
 Tubcal as a whole is GPL-3.0. What follows comes only with the modules that use it:
-libmpv with Videos, Anime, Films and Podcasts, and Node.js and yt-dlp with Videos.
+libmpv with Videos, Anime, Films and Podcasts, Node.js and yt-dlp with Videos, and
+sherpa-onnx with the Assistant.
 - Windows also has Microsoft's C runtime (`vcruntime140.dll`) in the install folder,
   which the Visual Studio licence allows a program to bring along.
 - Windows: mpv's library, `libmpv-2.dll`, as built by
@@ -157,6 +181,35 @@ libmpv with Videos, Anime, Films and Podcasts, and Node.js and yt-dlp with Video
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp): the Unlicense. Its programs for
   Windows, macOS and Linux bundle Python and libraries whose licences are in
   THIRD_PARTY_LICENSES.txt in each yt-dlp release.
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4 (Apache-2.0), with
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), as its project builds them. The
+  libraries built into the first are listed in its repository.
+
+### What the Assistant downloads when you set it up
+
+None of this is in Tubcal's releases. It comes from its own publishers, checked against
+SHA-256 sums in Tubcal (the language models by Ollama), and only what you chose.
+- The voice: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone. Its
+  code is MIT and the model is under the BigScience Open RAIL-M licence, whose
+  Attachment A lists what it may not be used for.
+- Hearing English and most of Europe's languages:
+  [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) and
+  [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC-BY-4.0),
+  converted and quantized by the sherpa-onnx project.
+- Hearing Japanese, Korean, Arabic and Vietnamese: models by
+  [Moonshine AI](https://github.com/moonshine-ai/moonshine). This Moonshine AI Model is
+  licensed under the Moonshine AI Community License, Copyright © Moonshine AI Ltd. All
+  Rights Reserved. The licence comes with the model. Powered by Moonshine AI.
+- Hearing the other languages:
+  [Omnilingual ASR](https://github.com/facebookresearch/omnilingual-asr) by Meta (Apache-2.0).
+- Noticing speech: [Silero VAD](https://github.com/snakers4/silero-vad) (MIT). "Hey Tubcal": a
+  keyword model of the [icefall](https://github.com/k2-fsa/icefall) project (Apache-2.0), trained on
+  GigaSpeech.
+- [Ollama](https://github.com/ollama/ollama) 0.40.25 (MIT), when there's none on the computer. Its
+  graphics card libraries include NVIDIA's CUDA runtime, under NVIDIA's licence.
+- The language models it offers are [Qwen 3.5](https://huggingface.co/Qwen) by Alibaba
+  (Apache-2.0). Others in your Ollama have their own licences.
 
 ## Other services
 

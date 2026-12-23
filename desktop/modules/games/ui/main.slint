@@ -1,0 +1,83 @@
+// The Minigames module: the room, its sheets, its settings and its corner of the sidebar.
+
+import { Icon, Icons, Nav, SideHead, Tap, Theme } from "@TcCore";
+import { Garden, GameSet, Invite, Lobby, Table } from "data.slint";
+import { GamesRoom } from "games.slint";
+import { MiniBoard } from "board.slint";
+import { GamesSettings } from "settings.slint";
+import { Sheets } from "sheets.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: Lobby.waiting > 0 ? "\{Lobby.waiting}" : "";
+    out property <bool> side: Lobby.going.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: GameSet.summary;
+    out property <string> state-2: "";
+    // shapes a page may not be there to use yet
+    property <string> kept: Table.view + Invite.view + (Garden.ready ? "1" : "");
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "games": GamesRoom { x: 0px; width: parent.width; height: parent.height; }
+}
+
+// The games that go on.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        spacing: 2px;
+        alignment: start;
+        SideHead { text: "GOING ON"; }
+        for g[i] in Lobby.going: at := Tap {
+            property <bool> on: Lobby.side-now == g.id;
+            visible: i < 8;
+            height: i < 8 ? 46px : 0px;
+            accessible-role: button;
+            accessible-label: g.name + ". " + g.line;
+            clicked => { Lobby.open(g.id); }
+            Rectangle { border-radius: Theme.radius; background: at.on ? Theme.panel : at.hovered ? Theme.hover : transparent; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 11px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: g.name; color: at.on || at.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; overflow: elide; }
+                    Text { text: g.line; color: Theme.ink-3; font-size: 10.5px; overflow: elide; }
+                }
+                if g.yours: VerticalLayout { alignment: center; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.shu; } }
+            }
+        }
+    }
+}
+
+// Over the whole window, when something is open.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    Rectangle {
+        if Invite.view != "": Sheets { x: 0; y: 0; width: parent.width; height: parent.height; }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    GamesSettings { x: 0px; }
+}

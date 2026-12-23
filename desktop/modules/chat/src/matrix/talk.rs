@@ -57,6 +57,8 @@ pub struct Message {
     pub can_reply: bool,
     /// It names you.
     pub loud: bool,
+    /// Something another module can open comes with it.
+    pub letter: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -501,6 +503,7 @@ impl Talk {
             can_edit: e.is_editable(),
             can_reply: e.can_be_replied_to(),
             loud: e.is_highlighted(),
+            letter: e.original_json().filter(|_| matches!(m.kind, MsgLikeKind::Message(_))).and_then(|r| super::letters::beside(r, e.encryption_info())),
             body,
         })))
     }

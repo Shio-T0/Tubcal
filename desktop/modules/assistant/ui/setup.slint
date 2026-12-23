@@ -1,0 +1,162 @@
+// Getting it ready. Three choices on one sheet, everything with its size, and
+// nothing comes before the button is pressed.
+
+import { Button, ButtonKind, FocusRing, Icon, Icons, Progress, Rule, Scroller, Select, Switch, Tap, Theme, Loading } from "@TcCore";
+import { Fetching, Mind, Ring, Setup } from "data.slint";
+
+component MindLine inherits Tap {
+    in property <Mind> m;
+    in property <bool> first;
+    property <bool> on: Setup.mind == root.m.id;
+    height: lay.preferred-height;
+    accessible-role: radio-button;
+    accessible-checked: root.on;
+    accessible-label: root.m.name + ". " + root.m.words;
+    clicked => { Setup.pick-mind(root.m.id); }
+    Rectangle { x: 6px; y: 4px; width: parent.width - 12px; height: parent.height - 8px; border-radius: Theme.radius; background: root.hovered ? Theme.hover : transparent; animate background { duration: Theme.quick; } FocusRing { shown: root.has-focus; radius: Theme.radius; } }
+    if !root.first: Rule { x: 20px; y: 0; width: parent.width - 40px; }
+    lay := HorizontalLayout {
+        padding: 14px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.on ? Theme.ink : Theme.rule-strong;
+                if root.on: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ink; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Text { text: root.m.name; color: root.on ? Theme.ink : Theme.ink-2; font-weight: 600; }
+                if root.m.suits: Text { text: "Suits this computer"; color: Theme.moss; font-size: Theme.t-small; vertical-alignment: center; }
+            }
+            if !root.m.words.is-empty: Text { text: root.m.words; color: root.m.deaf ? Theme.gold : Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        Text { text: root.m.size; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+    }
+}
+
+component FetchLine inherits Rectangle {
+    in property <Fetching> f;
+    height: 50px;
+    HorizontalLayout {
+        padding-bottom: 8px;
+        spacing: 12px;
+        Text { horizontal-stretch: 1; text: root.f.name; color: root.f.state == 0 ? Theme.ink-3 : Theme.ink; vertical-alignment: center; overflow: elide; }
+        Text { text: root.f.line; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        if root.f.state == 2: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 14px; tint: Theme.moss; } }
+    }
+    Rectangle {
+        y: parent.height - 6px;
+        height: 2px;
+        background: Theme.rule;
+        Rectangle { x: 0; width: parent.width * root.f.share; background: Theme.ink-2; animate width { duration: Theme.calm; } }
+    }
+}
+
+export component SetupPage inherits Rectangle {
+    Scroller {
+        VerticalLayout {
+            alignment: center;
+            min-height: root.height;
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 44px;
+                padding-bottom: 44px;
+                VerticalLayout {
+                    width: min(620px, root.width - 64px);
+                    spacing: 26px;
+                    VerticalLayout {
+                        spacing: 10px;
+                        HorizontalLayout {
+                            alignment: start;
+                            padding-bottom: 6px;
+                            Image { width: 58px; height: 58px; source: Icons.enso; colorize: Theme.ink; accessible-role: none; }
+                        }
+                        Text { text: "Set up the Assistant"; color: Theme.ink; font-family: Theme.display; font-size: Theme.t-h1; wrap: word-wrap; }
+                        Text {
+                            text: "It answers questions, looks through your rooms in Tubcal, and can talk with you. All of it runs on this computer. Nothing you say leaves it, unless you ask for a search on a site or for something to be sent.";
+                            color: Theme.ink-2;
+                            font-size: Theme.t-lead;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if Setup.busy: VerticalLayout {
+                        spacing: 6px;
+                        for f in Setup.lines: FetchLine { f: f; }
+                        if Setup.lines.length == 0: Text { text: "Getting it ready…"; color: Theme.ink-3; }
+                        HorizontalLayout {
+                            padding-top: 14px;
+                            spacing: 14px;
+                            Text { horizontal-stretch: 1; text: "You can use the rest of Tubcal meanwhile."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
+                            Button { text: "Stop"; kind: ButtonKind.outline; clicked => { Setup.stop(); } }
+                        }
+                    }
+                    if !Setup.busy: VerticalLayout {
+                        spacing: 26px;
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Language"; color: Theme.ink; font-weight: 600; }
+                                Text { text: "What you speak with it. It can read others." + (Setup.lang-note.is-empty ? "" : " " + Setup.lang-note); color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                            }
+                            VerticalLayout { alignment: center; Select { options: Setup.langs; current: Setup.lang; text: Setup.lang-name; heading: "Language"; picked(k) => { Setup.pick-lang(k); } } }
+                        }
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Model"; color: Theme.ink; font-weight: 600; }
+                            if !Setup.about.is-empty: Text { text: Setup.about; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                            Rectangle {
+                                border-radius: Theme.radius-l;
+                                background: Theme.surface;
+                                border-width: 1px;
+                                border-color: Theme.rule;
+                                VerticalLayout {
+                                    if Setup.looking: Loading { label: "Looking at what's on this computer"; }
+                                    if !Setup.looking: VerticalLayout { for m[i] in Setup.minds: MindLine { m: m; first: i == 0; } }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Talk out loud"; color: Theme.ink; font-weight: 600; }
+                                Text { text: "It hears you through the microphone and answers with a voice. Without it, you write."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                            }
+                            Text { text: Setup.aloud-size; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Switch { on: Setup.aloud; toggled(v) => { Setup.set-aloud(v); } } }
+                        }
+                        if !Setup.trouble.is-empty: HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.gold; } }
+                            Text { horizontal-stretch: 1; text: Setup.trouble; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+                        }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Text { horizontal-stretch: 1; text: Setup.looking ? "" : Setup.total; color: Theme.ink-2; vertical-alignment: center; wrap: word-wrap; }
+                            if Setup.again: Button { text: "Cancel"; big: true; clicked => { Setup.leave(); } }
+                            Button { text: Setup.button; kind: ButtonKind.primary; big: true; active: !Setup.looking && !Setup.mind.is-empty; clicked => { Setup.go(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

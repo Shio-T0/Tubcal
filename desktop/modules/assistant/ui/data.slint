@@ -1,0 +1,151 @@
+// What the room shows, filled in by Rust.
+
+import { Choice } from "@TcCore";
+
+// Something an answer rests on: a press shows it in its room.
+export struct Slip { n: int, icon: image, title: string, line: string }
+export struct Said {
+    who: int,               // 0 you, 1 the Assistant, 2 what was done
+    words: styled-text,
+    plain: string,
+    slips: [Slip],
+    live: bool,             // it's still being written
+}
+// What waits for a yes: a letter, or a search on a site.
+export struct Waiting {
+    kind: string,           // "" | letter | search
+    what: string,           // "Email", "YouTube"
+    icon: image,
+    to: string,
+    subject: string,
+    words: string,
+    state: int,             // 0 it waits, 1 it's going
+}
+export struct Past { id: string, title: string, when: string, day: string }
+
+// The painted ring. The page says where it stands; Rust paints it there.
+export global Ring {
+    in property <image> picture;
+    in property <bool> ready;
+    in-out property <float> width;
+    in-out property <float> height;
+    in-out property <float> x;
+    in-out property <float> y;
+    in-out property <float> r;
+}
+
+export global Assist {
+    in property <string> view;           // setup | talk | past
+    in property <int> mode;              // 0 closed, 1 waiting for its name, 2 listening, 3 you speak, 4 thinking, 5 speaking
+    in property <bool> talking;          // a conversation aloud goes on
+    in property <bool> voice;            // it can hear and speak
+    in property <string> state;          // under the ring: "Listening", "Looking in Mail"
+    in property <string> hint;           // under that
+    in property <[Said]> said;
+    in property <string> heard;          // what you're saying, as it's understood so far
+    in property <string> saying;         // the sentence that sounds now
+    in property <bool> elsewhere;        // you're in another room, and still talking
+    in property <Waiting> waiting;
+    in property <string> trouble;
+    in property <string> trouble-act;
+    in property <string> greeting;
+    in property <[string]> tries;        // things to ask, of the rooms that are here
+    in property <int> grown;             // the last line got longer: follow it
+    in-out property <string> text;
+    in property <int> focus-tick;
+    in-out property <bool> writing;      // the field has the keyboard
+    callback ring();
+    callback send();
+    callback ask(string);
+    callback stop();
+    callback fresh();
+    callback slip(int);
+    callback yes();
+    callback no();
+    callback change();
+    callback copy(int);
+    callback act();                      // the button beside the trouble
+}
+
+export global Pasts {
+    in property <[Past]> side;           // the latest, for the sidebar
+    in property <string> now;
+    in property <[Past]> found;
+    in property <int> count;
+    in-out property <string> find;
+    in-out property <bool> clearing;
+    in property <string> deleting;       // pressed once
+    callback open(string);
+    callback search(string);
+    callback delete(string);
+    callback clear();
+}
+
+export struct Mind {
+    id: string,
+    name: string,
+    words: string,
+    size: string,           // "3.3 GB", or "Here"
+    here: bool,
+    suits: bool,
+    deaf: bool,             // it can't look in the rooms
+}
+export struct Fetching { name: string, line: string, share: float, state: int }   // 0 waits, 1 comes, 2 here, 3 failed
+
+// Getting it ready: a language, a model, a voice.
+export global Setup {
+    in property <[Choice]> langs;
+    in property <string> lang;
+    in property <string> lang-name;
+    in property <string> lang-note;      // whose model hears it, where its licence wants that said
+    in property <[Mind]> minds;
+    in property <string> mind;
+    in property <bool> looking;          // what's on this computer isn't known yet
+    in property <string> about;          // the computer, and whose Ollama
+    in property <bool> aloud: true;
+    in property <string> aloud-size;
+    in property <string> total;          // "4.1 GB to download"
+    in property <string> button;
+    in property <bool> busy;
+    in property <[Fetching]> lines;
+    in property <string> trouble;
+    in property <bool> again;            // it was ready before: there's a way back
+    callback pick-lang(string);
+    callback pick-mind(string);
+    callback set-aloud(bool);
+    callback go();
+    callback stop();
+    callback leave();
+}
+
+export struct RoomSwitch { id: string, name: string, icon: image, words: string, on: bool, private: bool }
+
+export global AssistSet {
+    in property <string> summary;
+    in property <bool> ready;
+    in property <string> lang-name;
+    in property <string> mind-name;
+    in property <string> mind-line;
+    in property <bool> voice;
+    in property <[Choice]> voices;
+    in property <string> speaker;
+    in property <string> speaker-name;
+    in property <float> speed: 1;
+    in property <bool> wake;
+    in property <string> wake-line;      // "Downloading… 40%"
+    in property <bool> interrupt: true;
+    in property <bool> aloud;            // a written question is answered aloud too
+    in property <[RoomSwitch]> rooms;
+    in property <int> kept;
+    in property <string> disk;
+    in property <string> spare;          // models of Tubcal's own that aren't in use
+    in-out property <bool> clearing;
+    callback set-up();
+    callback pick-speaker(string);
+    callback set-speed(float, bool);
+    callback hear();
+    callback put(string, bool);
+    callback room(string, bool);
+    callback clear();
+    callback clear-spare();
+}

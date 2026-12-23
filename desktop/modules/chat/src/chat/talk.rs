@@ -701,6 +701,7 @@ fn message(l: &mut ChatLine, p: &Plan, m: &Message, account: &str, may: find::Ma
         );
     }
     readers(l, p, m, account);
+    l.letter = if t().get_direct() { letters::label(m) } else { "" }.into();
     l.file_busy = p.busy;
     match &m.body {
         Body::Text { words, emote, notice, emoji } => {
@@ -1352,6 +1353,11 @@ pub fn init() {
             engine::ask(send::drop_it(id, m.item), told);
         }
     });
+    g.on_open_letter(|k| {
+        if let Some(m) = message_of(&k) {
+            letters::open(m);
+        }
+    });
     g.on_quote(|k| {
         if let Some(q) = message_of(&k).and_then(|m| m.reply) {
             seek(&q.event);
@@ -1523,6 +1529,7 @@ mod tests {
             can_edit: false,
             can_reply: true,
             loud: false,
+            letter: None,
         })))
     }
     fn note(who: &str, words: &str) -> Arc<Line> {

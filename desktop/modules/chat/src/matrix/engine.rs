@@ -72,6 +72,10 @@ pub enum Event {
     /// Somebody's identity is new, or not what it was, as this account sees it.
     Identities(String),
     Notice(Notice),
+    /// From another module here to the same one at a friend's, or back.
+    Letters(Vec<super::letters::Letter>),
+    /// One of yours couldn't go out, and why.
+    Unsent { account: String, room: String, why: String },
     Say(String),
 }
 

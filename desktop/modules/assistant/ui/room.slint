@@ -1,0 +1,371 @@
+// The room. With nothing said yet the ring stands alone in the middle. Once there
+// are words, it's a painting and its colophon: the ring on the left, what was said
+// in a column beside it; in a narrow window the ring is small, above the words.
+
+import { Button, ButtonKind, FocusRing, Icon, IconButton, Icons, Nav, Rule, Scroller, Tap, Theme } from "@TcCore";
+import { Assist, Ring, Said, Slip, Waiting } from "data.slint";
+
+// Where an answer comes from. A press shows it in its room.
+component SlipLine inherits Tap {
+    in property <Slip> s;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: root.s.title + ". " + root.s.line;
+    clicked => { Assist.slip(root.s.n); }
+    Rectangle { x: -8px; width: parent.width + 16px; border-radius: Theme.radius; background: root.hovered ? Theme.hover : transparent; animate background { duration: Theme.quick; } FocusRing { shown: root.has-focus; radius: Theme.radius; } }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: root.s.icon; size: 14px; tint: root.hovered ? Theme.ink-2 : Theme.ink-3; } }
+        Text { text: root.s.title; color: root.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; max-width: self.preferred-width; }
+        Text { text: root.s.line; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 70px; }
+    }
+}
+
+component SaidLine inherits Rectangle {
+    in property <Said> s;
+    in property <int> at;
+    height: lay.preferred-height;
+    over := TouchArea {
+        lay := VerticalLayout {
+            padding-top: root.s.who == 0 ? 30px : root.s.who == 1 ? 10px : 14px;
+            spacing: 10px;
+            if root.s.who == 0: Text {
+                text: root.s.plain;
+                color: Theme.ink-2;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+            }
+            if root.s.who == 1: StyledText {
+                text: root.s.words;
+                default-font-family: Theme.serif;
+                default-font-size: 17px;
+                default-color: Theme.ink;
+                link-color: Theme.mist;
+                selectable: !root.s.live;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.ink;
+            }
+            if root.s.who == 2: HorizontalLayout {
+                spacing: 9px;
+                VerticalLayout { alignment: center; Icon { source: Icons.check; size: 13px; tint: Theme.ink-3; } }
+                Text { horizontal-stretch: 1; text: root.s.plain; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
+            }
+            if root.s.slips.length > 0: VerticalLayout {
+                padding-top: 4px;
+                for x in root.s.slips: SlipLine { s: x; }
+            }
+        }
+    }
+    copy := IconButton {
+        x: parent.width + 6px;
+        y: 8px;
+        size: 28px;
+        icon-size: 14px;
+        icon: Icons.copy;
+        tint: Theme.ink-3;
+        label: "Copy";
+        visible: root.s.who == 1 && !root.s.live;
+        opacity: self.hovered || self.has-focus || over.has-hover ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+        clicked => { Assist.copy(root.at); }
+    }
+}
+
+// What waits for your yes.
+component Card inherits Rectangle {
+    in property <Waiting> w;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    lay := VerticalLayout {
+        padding: 18px;
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout { alignment: center; Icon { source: root.w.icon; size: 15px; tint: Theme.ink-3; } }
+            Text {
+                horizontal-stretch: 1;
+                text: root.w.kind == "search" ? "Search " + root.w.what + " for this?" : root.w.what + " to " + root.w.to;
+                color: Theme.ink-2;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+        if !root.w.subject.is-empty: Text { text: root.w.subject; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
+        Text { text: root.w.words; color: Theme.ink; font-family: Theme.serif; font-size: 15.5px; wrap: word-wrap; }
+        if root.w.kind == "search": Text {
+            text: "This conversation has private things in it, so nothing is searched on the web without your yes.";
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 8px;
+            alignment: start;
+            Button { text: root.w.state == 1 ? "Sending…" : root.w.kind == "search" ? "Search" : "Send it"; kind: ButtonKind.primary; active: root.w.state == 0; clicked => { Assist.yes(); } }
+            if root.w.kind == "letter": Button { text: "Change it"; active: root.w.state == 0; clicked => { Assist.change(); } }
+            Button { text: root.w.kind == "search" ? "Don't search" : "Don't send"; active: root.w.state == 0; clicked => { Assist.no(); } }
+        }
+    }
+}
+
+component Foot inherits Rectangle {
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 10px;
+        if !Assist.trouble.is-empty: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 15px; tint: Theme.gold; } }
+            Text { horizontal-stretch: 1; text: Assist.trouble; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
+            if !Assist.trouble-act.is-empty: VerticalLayout { alignment: center; Button { text: Assist.trouble-act; small: true; kind: ButtonKind.outline; clicked => { Assist.act(); } } }
+        }
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Assist.writing ? Theme.ink-4 : Theme.rule-strong;
+            animate border-color { duration: Theme.quick; }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 7px;
+                spacing: 2px;
+                keys := FocusScope {
+                    horizontal-stretch: 1;
+                    height: max(48px, min(160px, input.preferred-height + 27px));
+                    capture-key-pressed(e) => {
+                        if (e.text == Key.Return && !e.modifiers.shift) { Assist.send(); return accept; }
+                        if (e.text == Key.Escape) { root.leave(); return accept; }
+                        reject
+                    }
+                    TouchArea { mouse-cursor: text; clicked => { input.focus(); } }
+                    fl := Flickable {
+                        interactive: false;
+                        content-height: max(self.height, input.preferred-height + 27px);
+                        input := TextInput {
+                            x: 6px;
+                            y: 13px;
+                            width: fl.width - 12px;
+                            height: max(self.preferred-height, fl.height - 27px);
+                            text <=> Assist.text;
+                            single-line: false;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: 14.5px;
+                            color: Theme.ink;
+                            selection-background-color: Theme.dark ? #ffffff24 : #2a2b2e1f;
+                            selection-foreground-color: Theme.ink;
+                            accessible-label: "Write to the Assistant";
+                            changed has-focus => { Assist.writing = self.has-focus; }
+                            property <int> want: Assist.focus-tick;
+                            changed want => { self.focus(); }
+                            cursor-position-changed(p) => {
+                                if (p.y + self.y + fl.content-y < 10px) {
+                                    fl.content-y = min(0px, -(p.y + self.y - 10px));
+                                } else if (p.y + self.y + 32px + fl.content-y > fl.height) {
+                                    fl.content-y = max(fl.height - fl.content-height, -(p.y + self.y + 32px - fl.height));
+                                }
+                            }
+                        }
+                    }
+                    if input.text.is-empty: Text {
+                        x: 7px;
+                        y: 13px;
+                        text: "Ask something";
+                        color: Theme.ink-4;
+                        font-size: 14.5px;
+                    }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 7px;
+                    if Assist.mode == 4 || Assist.mode == 5: IconButton { icon: Icons.square-stop; label: "Stop it"; size: 34px; icon-size: 17px; clicked => { Assist.stop(); } }
+                    if Assist.mode != 4 && Assist.mode != 5 && (!input.text.is-empty || !Assist.voice): IconButton { icon: Icons.send-horizontal; label: "Ask"; size: 34px; icon-size: 17px; active: !input.text.is-empty; tint: input.text.is-empty ? Theme.ink-4 : Theme.ink; clicked => { Assist.send(); } }
+                    if Assist.mode != 4 && Assist.mode != 5 && input.text.is-empty && Assist.voice: IconButton { icon: Icons.mic; label: Assist.talking ? "End the conversation" : "Talk"; on: Assist.talking; size: 34px; icon-size: 17px; clicked => { Assist.ring(); } }
+                }
+            }
+        }
+    }
+    public function leave() { keys.focus(); keys.clear-focus(); }
+}
+
+export component TalkPage inherits Rectangle {
+    property <bool> alone: Assist.said.length == 0 && Assist.waiting.kind.is-empty;
+    property <bool> wide: root.width >= 940px;
+    // the column of words, and the ring's own part of the page
+    property <length> measure: root.alone ? min(560px, root.width - 64px) : root.wide ? min(600px, root.width * 0.52) : min(620px, root.width - 88px);
+    property <length> line-x: root.alone || !root.wide ? (root.width - root.measure) / 2 : root.width * 0.40 + max(0px, (root.width * 0.60 - root.measure - 56px) / 2);
+    property <length> ring-r: root.alone ? max(84px, min(158px, min(root.width, root.height) * 0.20)) : root.wide ? max(78px, min(138px, min(root.width * 0.40, root.height) * 0.27)) : 46px;
+    property <length> ring-x: root.alone || !root.wide ? root.width / 2 : root.width * 0.20 + 14px;
+    property <length> ring-y: root.alone ? (root.height - 90px) * 0.44 : root.wide ? root.height * 0.43 : 88px;
+    animate ring-r, ring-x, ring-y { duration: Theme.still ? 0ms : 620ms; easing: ease-in-out; }
+    property <length> words-y: root.wide || root.alone ? 0px : 196px;
+    clip: true;
+
+    function tell() {
+        Ring.width = root.width / 1px;
+        Ring.height = root.height / 1px;
+        Ring.x = root.ring-x / 1px;
+        Ring.y = root.ring-y / 1px;
+        Ring.r = root.ring-r / 1px;
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+    changed ring-r => { root.tell(); }
+    changed ring-x => { root.tell(); }
+    changed ring-y => { root.tell(); }
+
+    if Ring.ready: Image {
+        width: parent.width;
+        height: parent.height;
+        source: Ring.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    if !Ring.ready: Image {
+        x: root.ring-x - self.width / 2;
+        y: root.ring-y - self.height / 2;
+        width: root.ring-r * 2.4;
+        height: self.width;
+        source: Icons.enso;
+        colorize: Theme.ink;
+        accessible-role: none;
+    }
+
+    // the ring is the button
+    Tap {
+        x: root.ring-x - self.width / 2;
+        y: root.ring-y - self.height / 2;
+        width: root.ring-r * 2.3;
+        height: self.width;
+        accessible-role: button;
+        accessible-label: Assist.talking ? "End the conversation" : Assist.voice ? "Talk to the Assistant" : "Write to the Assistant";
+        clicked => { Assist.ring(); }
+        FocusRing { shown: parent.has-focus; radius: parent.width / 2; }
+    }
+    if root.alone: Text {
+        x: root.ring-x - self.width / 2;
+        y: root.ring-y - self.height / 2;
+        width: root.ring-r * 1.5;
+        text: Assist.greeting;
+        color: Theme.ink-2;
+        font-family: Theme.display;
+        font-size: root.ring-r > 120px ? 23px : 19px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        opacity: Assist.mode <= 1 ? 1 : 0;
+        animate opacity { duration: Theme.slow; }
+    }
+
+    // what it does, and what a key does
+    VerticalLayout {
+        x: root.ring-x - self.width / 2;
+        y: root.ring-y + root.ring-r * 1.28 + (root.alone ? 26px : root.wide ? 20px : 6px);
+        width: root.alone ? root.measure : root.wide ? root.width * 0.36 : root.measure;
+        height: self.preferred-height;
+        spacing: 7px;
+        if root.alone && !(Assist.heard + Assist.saying).is-empty: Text {
+            text: Assist.heard.is-empty ? Assist.saying : Assist.heard;
+            color: Theme.ink;
+            font-family: Theme.serif;
+            font-size: 17px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if !Assist.state.is-empty: Text {
+            text: Assist.state;
+            color: Theme.ink-2;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if root.alone || root.wide || Assist.state.is-empty: Text {
+            text: Assist.hint;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.alone && Assist.mode <= 1 && Assist.tries.length > 0: VerticalLayout {
+            padding-top: root.height > 620px ? 26px : 12px;
+            spacing: 2px;
+            for t in Assist.tries: ask := Tap {
+                height: 32px;
+                accessible-role: button;
+                accessible-label: t;
+                clicked => { Assist.ask(t); }
+                Text {
+                    text: t;
+                    color: ask.hovered ? Theme.ink : Theme.ink-2;
+                    font-family: Theme.serif;
+                    font-size: 14.5px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    animate color { duration: Theme.quick; }
+                }
+                FocusRing { shown: ask.has-focus; radius: Theme.radius; }
+            }
+        }
+    }
+
+    // the words
+    if !root.alone: talk := Rectangle {
+        x: root.line-x - 12px;
+        y: root.words-y;
+        width: root.measure + 56px;
+        height: root.height - root.words-y - foot.height - 34px;
+        clip: true;
+        sc := Scroller {
+            property <bool> follows: true;
+            changed viewport-y => {
+                if (self.viewport-y > min(0px, self.visible-height - self.viewport-height) + 60px) { self.follows = false; } else { self.follows = true; }
+            }
+            function down() { self.viewport-y = min(0px, self.visible-height - self.viewport-height); }
+            property <int> grew: Assist.grown;
+            property <length> long: self.viewport-height;
+            property <int> nudged: Nav.nudge-tick;
+            changed nudged => { self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge)); }
+            changed long => { if (self.follows) { self.down(); } }
+            changed visible-height => { if (self.follows) { self.down(); } }
+            init => { self.down(); }
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 44px;
+                padding-top: root.wide ? max(34px, root.height * 0.12) : 0px;
+                padding-bottom: 26px;
+                alignment: start;
+                for s[i] in Assist.said: SaidLine { s: s; at: i; }
+                if !Assist.heard.is-empty: VerticalLayout {
+                    padding-top: 30px;
+                    Text { text: Assist.heard; color: Theme.ink-3; font-size: Theme.t-body; wrap: word-wrap; }
+                }
+                if !Assist.waiting.kind.is-empty: VerticalLayout { padding-top: 20px; Card { w: Assist.waiting; } }
+            }
+        }
+        // where there's more, the words go under the edge softly
+        if sc.viewport-y > min(0px, sc.visible-height - sc.viewport-height) + 6px: Rectangle { y: parent.height - self.height; height: 26px; background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg.with-alpha(0) 100%); }
+        if sc.viewport-y < -6px: Rectangle { y: 0px; height: 26px; background: @linear-gradient(180deg, Theme.bg 0%, Theme.bg.with-alpha(0) 100%); }
+    }
+
+    foot := Foot {
+        x: root.line-x;
+        y: parent.height - self.height - 24px;
+        width: root.measure;
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 18px;
+        y: 16px;
+        width: self.preferred-width;
+        height: 34px;
+        spacing: 4px;
+        if !root.alone: IconButton { icon: Icons.square-pen; label: "New conversation"; tint: Theme.ink-3; clicked => { Assist.fresh(); } }
+        IconButton { icon: Icons.history; label: "Past conversations"; tint: Theme.ink-3; clicked => { Nav.go("assistant-past"); } }
+    }
+}

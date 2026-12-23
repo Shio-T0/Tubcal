@@ -1054,10 +1054,21 @@ fn link_of(item: &Value) -> Option<String> {
 }
 
 fn open() {
-    let Some(item) = chosen_item() else { return };
+    if let Some(item) = chosen_item() {
+        open_item(&item);
+    }
+}
+
+/// What an entry is, in a word: "Video", "Article".
+pub(crate) fn kind_word(item: &Value) -> &'static str {
+    one_of(kind_of(item))
+}
+
+/// Open an entry where it belongs, or on the web when its room isn't here.
+pub(crate) fn open_item(item: &Value) {
     let extra = item.at("extra");
-    let id = anilist_id(&item);
-    let kind = kind_of(&item);
+    let id = anilist_id(item);
+    let kind = kind_of(item);
     let room = |route: String| -> bool {
         let here = shell::of_page(route.split(':').next().unwrap_or_default()).is_some();
         if here {
@@ -1067,15 +1078,15 @@ fn open() {
     };
     let opened = match kind {
         "video" => {
-            player::play(playable(&item), None);
+            player::play(playable(item), None);
             true
         }
         "moment" => {
-            player::play(playable(&item), Some(extra.f("t").unwrap_or(0.0).max(0.0)));
+            player::play(playable(item), Some(extra.f("t").unwrap_or(0.0).max(0.0)));
             true
         }
         "episode" if shell::has("anime") => {
-            player::play(playable(&item), None);
+            player::play(playable(item), None);
             true
         }
         "playlist" => room(format!("playlist:{}", extra.s("playlist_id"))),
@@ -1085,7 +1096,7 @@ fn open() {
         "staff" => room(format!("person:{id}")),
         "studio" => room(format!("studio:{id}")),
         // a story, a film, a book, an episode: the room it came from knows how
-        _ => shell::all().iter().any(|m| m.open_saved(&item)),
+        _ => shell::all().iter().any(|m| m.open_saved(item)),
     };
     if opened {
         return;
@@ -1093,7 +1104,7 @@ fn open() {
     // its room isn't here, or it never had one
     let on_the_web = match kind {
         "subreddit" => Some(format!("https://www.reddit.com/r/{}", extra.s("subreddit"))),
-        _ => web_url(&item).or_else(|| other_web(&item)),
+        _ => web_url(item).or_else(|| other_web(item)),
     };
     match on_the_web {
         Some(u) => actions::open_web(&u),

@@ -478,6 +478,7 @@ async fn run(a: Account, client: Client) -> Result<Arc<Live>, String> {
     engine::add(live.clone());
     super::media::keep_tidy(&live);
     rooms::watch(&live);
+    super::letters::watch(&live);
     verify::watch(&live).await;
     signed_out(&live);
     keep_sending(&live);
@@ -573,13 +574,17 @@ fn keep_sending(live: &Arc<Live>) {
     let l = live.clone();
     let mut wrong = live.client.send_queue().subscribe_errors();
     live.keep(engine::go(async move {
+        super::letters::unstick(&l, None).await;
         let (mut tries, mut last) = (0u32, std::time::Instant::now());
         loop {
             tokio::select! {
                 _ = l.back.notified() => tries = 0,
                 r = wrong.recv() => {
                     match r {
-                        Ok(e) if !e.is_recoverable => continue,
+                        Ok(e) if !e.is_recoverable => {
+                            super::letters::unstick(&l, Some((&e.room_id, &e.error))).await;
+                            continue;
+                        }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                         _ => {}
                     }

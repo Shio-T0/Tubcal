@@ -12,6 +12,7 @@
 //! not matched to a site), `reading:<key>:<chapter id>` (the reader, which
 //! fills the window).
 
+pub mod knows;
 pub mod anilist;
 pub mod ao3;
 pub mod kakuyomu;

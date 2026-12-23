@@ -1,0 +1,42 @@
+[package]
+name = "tubcal_assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Assistant room: a local AI that talks, listens and looks in the other rooms"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+bzip2.workspace = true
+chrono.workspace = true
+cpal.workspace = true
+flate2.workspace = true
+glow.workspace = true
+image.workspace = true
+libloading.workspace = true
+ruzstd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+slint.workspace = true
+sonora.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }
+
+[build-dependencies]
+slint-build.workspace = true

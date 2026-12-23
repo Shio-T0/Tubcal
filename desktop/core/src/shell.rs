@@ -144,6 +144,10 @@ pub trait Module {
     fn pictures(&self) -> Option<crate::images::Source> {
         None
     }
+    /// What it can tell the Assistant, if it holds anything (ask.rs).
+    fn knows(&self) -> Option<&'static dyn crate::ask::Source> {
+        None
+    }
     /// A line of a development script (devtools.rs).
     fn drive(&self, _cmd: &str, _arg: &str) -> bool {
         false
@@ -245,6 +249,8 @@ pub fn arrange() {
     st.set_has_news(has("news"));
     st.set_has_mail(has("mail"));
     st.set_has_chat(has("chat"));
+    st.set_has_games(has("games"));
+    st.set_has_assistant(has("assistant"));
     st.set_has_player(has("player"));
     crate::settings::arrange();
     strips();

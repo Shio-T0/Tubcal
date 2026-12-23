@@ -147,6 +147,7 @@ component Sidebar inherits Rectangle {
         // the room's own list
         Rectangle {
             vertical-stretch: 1;
+            clip: true;
             if Shell.side-shown: ComponentContainer {
                 width: parent.width;
                 height: parent.height;

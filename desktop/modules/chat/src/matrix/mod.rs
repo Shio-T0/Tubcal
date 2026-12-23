@@ -5,6 +5,8 @@
 pub mod account;
 pub mod engine;
 pub mod find;
+pub mod kept;
+pub mod letters;
 pub mod media;
 pub mod rooms;
 pub mod send;

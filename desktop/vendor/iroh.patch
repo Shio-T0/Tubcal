@@ -1,0 +1,35 @@
+--- a/src/tls.rs
++++ b/src/tls.rs
+@@ -79,7 +79,7 @@
+         keylog: bool,
+     ) -> Result<QuicClientConfig, TlsConfigError> {
+         let mut crypto = rustls::ClientConfig::builder_with_provider(self.crypto_provider.clone())
+-            .with_protocol_versions(verifier::PROTOCOL_VERSIONS)?
++            .with_protocol_versions(&verifier::protocol_versions())?
+             .dangerous()
+             .with_custom_certificate_verifier(self.server_verifier.clone())
+             .with_client_cert_resolver(self.cert_resolver.clone());
+@@ -112,7 +112,7 @@
+         keylog: bool,
+     ) -> Result<QuicServerConfig, TlsConfigError> {
+         let mut crypto = rustls::ServerConfig::builder_with_provider(self.crypto_provider.clone())
+-            .with_protocol_versions(verifier::PROTOCOL_VERSIONS)?
++            .with_protocol_versions(&verifier::protocol_versions())?
+             .with_client_cert_verifier(self.client_verifier.clone())
+             .with_cert_resolver(self.cert_resolver.clone());
+         if keylog {
+--- a/src/tls/verifier.rs
++++ b/src/tls/verifier.rs
+@@ -15,7 +15,11 @@
+ use webpki_types::SubjectPublicKeyInfoDer;
+ 
+ /// The only TLS version we support is 1.3
+-pub(super) const PROTOCOL_VERSIONS: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
++///
++/// Tubcal: a function, as a constant can't hold an address from another DLL.
++pub(super) fn protocol_versions() -> [&'static SupportedProtocolVersion; 1] {
++    [&rustls::version::TLS13]
++}
+ 
+ const ED25519_DALEK: Ed25519Dalek = Ed25519Dalek;
+ const SUPPORTED_SIG_ALGS: WebPkiSupportedAlgorithms = WebPkiSupportedAlgorithms {

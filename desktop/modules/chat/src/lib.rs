@@ -52,6 +52,9 @@ impl Module for It {
     fn settings(&self, _section: &str) -> ComponentFactory {
         view!(SettingsView)
     }
+    fn knows(&self) -> Option<&'static dyn ask::Source> {
+        Some(&chat::knows::Knows)
+    }
     fn glance(&self) -> Glance {
         glance()
     }

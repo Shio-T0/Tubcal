@@ -8,6 +8,7 @@
 //! (`films-list:<shelf>`), `films-search`, `film:<id>`, `film-person:<id>`,
 //! `film-set:<series|company|genre|about>:<id>`.
 
+pub mod knows;
 pub mod ia;
 pub mod library;
 mod lists;
