@@ -12,6 +12,7 @@
 //! `podcast:<id>` (a show), `listening:<episode id>` (an episode, which fills
 //! the window).
 
+pub mod knows;
 pub mod find;
 pub mod lists;
 pub mod page;

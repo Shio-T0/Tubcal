@@ -1,0 +1,367 @@
+// The board and its pieces, big to play on and small to look at.
+
+import { Grain, Theme } from "@TcCore";
+import { Garden, Man, Men, Table } from "data.slint";
+import { RemarkNote, Sign, Verdicts } from "signs.slint";
+
+// Bone and ink wash, a step apart from the page in both moods.
+export global Wood {
+    out property <color> light: Theme.dark ? #4a4c50 : #f1ece1;
+    out property <color> dark: Theme.dark ? #36383c : #d5cdbf;
+    out property <color> frame: Theme.dark ? #2a2c2f : #e6dfd2;
+    out property <color> edge: Theme.dark ? #1a1b1d : #b9b0a0;
+    out property <color> line: Theme.dark ? #4e5055 : #c4bbab;
+    out property <color> ink: Theme.dark ? #8a867d : #857d70;
+    out property <color> last: Theme.dark ? #d8cfae26 : #8a764026;
+    out property <color> mark: Theme.dark ? #f3eee2 : #2b2a27;
+    // what you draw on it, and the best move
+    out property <color> red: Theme.dark ? #b9554a94 : #b8483a80;
+    out property <color> arrow: Theme.dark ? #d29b45c4 : #cf8b28c0;
+    out property <color> best: Theme.dark ? #7fac56cc : #6d9a45cc;
+}
+
+component Squares inherits Rectangle {
+    in property <length> cell;
+    background: Wood.light;
+    for i in 32: Rectangle {
+        property <int> line: floor(i / 4);
+        x: (mod(i, 4) * 2 + (mod(self.line, 2) == 0 ? 1 : 0)) * root.cell;
+        y: self.line * root.cell;
+        width: root.cell;
+        height: root.cell;
+        background: Wood.dark;
+    }
+}
+
+component Figure inherits Image {
+    in property <int> role;
+    in property <bool> white;
+    source: root.white ? Men.white[root.role - 1] : Men.black[root.role - 1];
+    image-fit: contain;
+    accessible-role: none;
+}
+
+// Over a king that's mated.
+component Fallen inherits Rectangle {
+    Image {
+        width: parent.width * 0.82;
+        height: parent.height * 0.82;
+        source: @image-url("signs/cross.svg");
+        image-fit: contain;
+        accessible-role: none;
+    }
+}
+
+// A piece by itself, beside a name.
+export component Token inherits Rectangle {
+    in property <int> role;
+    in property <bool> white;
+    in property <length> size: 22px;
+    width: root.size;
+    height: root.size;
+    Figure { width: parent.width; height: parent.height; role: root.role; white: root.white; }
+}
+
+// A position at a glance.
+export component MiniBoard inherits Rectangle {
+    in property <[Man]> men;
+    in property <bool> flipped;
+    in property <length> size: 128px;
+    property <length> cell: root.size / 8;
+    width: root.size + 8px;
+    height: root.size + 8px;
+    border-radius: 3px;
+    background: Wood.frame;
+    border-width: 1px;
+    border-color: Wood.edge.with-alpha(0.5);
+    accessible-role: none;
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: root.size;
+        height: root.size;
+        Squares { cell: root.cell; }
+        for m in root.men: Figure {
+            x: (root.flipped ? 7 - m.file : m.file) * root.cell;
+            y: (root.flipped ? m.rank : 7 - m.rank) * root.cell;
+            width: root.cell;
+            height: root.cell;
+            visible: !m.gone;
+            role: m.role;
+            white: m.white;
+            if m.fallen: Fallen { }
+        }
+    }
+}
+
+component Choose inherits Rectangle {
+    in property <length> cell;
+    property <[int]> roles: [5, 2, 4, 3];
+    width: root.cell * 4 + 16px;
+    height: root.cell + 16px;
+    border-radius: Theme.radius-l;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.shadow;
+    for r[i] in root.roles: ta := TouchArea {
+        x: 8px + i * root.cell;
+        y: 8px;
+        width: root.cell;
+        height: root.cell;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: r == 5 ? "Queen" : r == 2 ? "Knight" : r == 4 ? "Rook" : "Bishop";
+        clicked => { Table.promote(r); }
+        Rectangle { border-radius: Theme.radius; background: ta.has-hover ? Theme.accent-soft : transparent; }
+        Figure { width: parent.width; height: parent.height; role: r; white: Table.picking == 1; }
+    }
+}
+
+// The one you play on, in its frame.
+export component Board inherits Rectangle {
+    in property <length> cell;
+    in property <length> spare-left;     // room beside it for a note about a move
+    in property <length> spare-right;
+    out property <length> margin: Table.coords ? 24px : 13px;
+    property <duration> glide: Theme.still ? 0ms : 340ms;
+    width: root.cell * 8 + 2 * root.margin;
+    height: root.cell * 8 + 2 * root.margin;
+    border-radius: 6px;
+    background: Wood.frame;
+    border-width: 1px;
+    border-color: Wood.edge;
+    accessible-role: groupbox;
+    accessible-label: "Chessboard";
+    accessible-description: Table.spoken;
+
+    pure function left-of(file: int) -> length { return (Table.flipped ? 7 - file : file) * root.cell; }
+    pure function top-of(rank: int) -> length { return (Table.flipped ? rank : 7 - rank) * root.cell; }
+
+    Image {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        source: @image-url("art/wood.png");
+        image-fit: cover;
+        colorize: Theme.dark ? #000000 : #6d5f48;
+        opacity: Theme.dark ? 0.26 : 0.20;
+        accessible-role: none;
+    }
+    // light on the upper edge of the frame
+    Rectangle { x: 5px; y: 1px; width: parent.width - 10px; height: 1px; background: #ffffff.with-alpha(Theme.dark ? 0.09 : 0.75); }
+
+    if Table.coords: Rectangle {
+        for i in 8: Text {
+            x: root.margin + i * root.cell;
+            y: root.height - root.margin + 1px;
+            width: root.cell;
+            height: root.margin - 2px;
+            text: Table.flipped ? ["h", "g", "f", "e", "d", "c", "b", "a"][i] : ["a", "b", "c", "d", "e", "f", "g", "h"][i];
+            color: Wood.ink;
+            font-size: 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        for i in 8: Text {
+            x: 1px;
+            y: root.margin + i * root.cell;
+            width: root.margin - 2px;
+            height: root.cell;
+            text: Table.flipped ? i + 1 : 8 - i;
+            color: Wood.ink;
+            font-size: 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        x: root.margin - 1px;
+        y: root.margin - 1px;
+        width: root.cell * 8 + 2px;
+        height: root.cell * 8 + 2px;
+        border-width: 1px;
+        border-color: Wood.line;
+    }
+    field := Rectangle {
+        x: root.margin;
+        y: root.margin;
+        width: root.cell * 8;
+        height: root.cell * 8;
+        Squares { width: parent.width; height: parent.height; cell: root.cell; }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("art/wood.png");
+            image-fit: cover;
+            colorize: Theme.dark ? #000000 : #6d5f48;
+            opacity: Theme.dark ? 0.20 : 0.15;
+            accessible-role: none;
+        }
+
+        for m in Table.marks: Rectangle {
+            x: root.left-of(m.file);
+            y: root.top-of(m.rank);
+            width: root.cell;
+            height: root.cell;
+            background: m.kind == 7 ? Wood.red : m.kind == 1 && Table.remark.sign > 0 ? Verdicts.colours[Table.remark.sign - 1].with-alpha(Theme.dark ? 0.34 : 0.38) : m.kind == 1 ? Wood.last : m.kind == 2 ? Wood.mark.with-alpha(0.13) : m.kind == 6 ? Theme.mist.with-alpha(0.30) : transparent;
+            if m.kind == 5: Rectangle { background: @radial-gradient(circle, Theme.shu.with-alpha(0.62) 0%, Theme.shu.with-alpha(0.30) 42%, Theme.shu.with-alpha(0) 74%); }
+            if m.kind == 2 || m.kind == 6: Rectangle { border-width: 1px; border-color: Wood.mark.with-alpha(0.30); }
+        }
+
+        // the pieces; the one you hold is drawn again on top
+        for m[i] in Table.men: Rectangle {
+            property <bool> held: Table.holds == i;
+            x: self.held ? hand.mouse-x - self.width / 2 : root.left-of(m.file);
+            y: self.held ? hand.mouse-y - self.height * 0.58 : root.top-of(m.rank);
+            width: root.cell;
+            height: root.cell;
+            opacity: m.gone || self.held ? 0 : 1;
+            animate x, y { duration: self.held ? 0ms : root.glide; easing: cubic-bezier(0.3, 0.0, 0.15, 1.0); }
+            animate opacity { duration: m.gone ? root.glide * 1.3 : 0ms; easing: ease-in; }
+            Figure {
+                x: parent.width * 0.03;
+                y: parent.height * 0.02;
+                width: parent.width * 0.94;
+                height: parent.height * 0.94;
+                role: m.role;
+                white: m.white;
+            }
+            // once the piece that did it has landed
+            if m.role == 6: Fallen {
+                opacity: m.fallen ? 0.92 : 0;
+                animate opacity { delay: m.fallen ? root.glide : 0ms; duration: m.fallen ? Theme.calm : 0ms; easing: ease-out; }
+            }
+        }
+
+        // where it can go: over the pieces, so what can be taken shows
+        for m in Table.marks: Rectangle {
+            x: root.left-of(m.file);
+            y: root.top-of(m.rank);
+            width: root.cell;
+            height: root.cell;
+            if m.kind == 3: Rectangle { width: root.cell * 0.25; height: self.width; border-radius: self.width / 2; background: Wood.mark.with-alpha(0.22); }
+            if m.kind == 4: Rectangle { width: root.cell * 0.94; height: self.width; border-radius: self.width / 2; border-width: root.cell * 0.055; border-color: Wood.mark.with-alpha(0.30); }
+        }
+
+        for a in Table.arrows: Path {
+            property <bool> here: !a.best;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 8;
+            viewbox-height: 8;
+            commands: a.path;
+            fill: a.best ? Wood.best : Wood.arrow;
+            opacity: self.here ? 1 : 0;
+            animate opacity { duration: Theme.calm; easing: ease-out; }
+            init => { self.here = true; }
+        }
+
+        hand := TouchArea {
+            property <bool> drawing;     // with the right button
+            property <int> file: floor(self.mouse-x / root.cell);
+            property <int> down: floor(self.mouse-y / root.cell);
+            property <bool> on: self.mouse-x >= 0px && self.mouse-y >= 0px && self.file < 8 && self.down < 8;
+            mouse-cursor: !Table.live ? MouseCursor.default : Table.holds >= 0 ? MouseCursor.grabbing : MouseCursor.pointer;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left) {
+                    if (e.kind == PointerEventKind.down) {
+                        Table.press(Table.flipped ? 7 - self.file : self.file, Table.flipped ? self.down : 7 - self.down);
+                    } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                        if (self.on && e.kind == PointerEventKind.up) {
+                            Table.let-go(Table.flipped ? 7 - self.file : self.file, Table.flipped ? self.down : 7 - self.down);
+                        } else {
+                            Table.let-go(-1, -1);
+                        }
+                    }
+                } else if (e.button == PointerEventButton.right) {
+                    if (e.kind == PointerEventKind.down) {
+                        self.drawing = true;
+                        Table.scribble(0, Table.flipped ? 7 - self.file : self.file, Table.flipped ? self.down : 7 - self.down);
+                    } else if (self.drawing) {
+                        self.drawing = false;
+                        if (self.on) {
+                            Table.scribble(2, Table.flipped ? 7 - self.file : self.file, Table.flipped ? self.down : 7 - self.down);
+                        } else {
+                            Table.scribble(3, -1, -1);
+                        }
+                    }
+                } else if (self.drawing && e.kind == PointerEventKind.move) {
+                    if (self.on) {
+                        Table.scribble(1, Table.flipped ? 7 - self.file : self.file, Table.flipped ? self.down : 7 - self.down);
+                    } else {
+                        Table.scribble(1, -1, -1);
+                    }
+                } else if (e.kind == PointerEventKind.cancel) {
+                    self.drawing = false;
+                    Table.scribble(3, -1, -1);
+                    Table.let-go(-1, -1);
+                }
+            }
+        }
+
+        if Table.holds >= 0 && Table.holds < Table.men.length: Figure {
+            x: hand.mouse-x - self.width / 2;
+            y: hand.mouse-y - self.height * 0.60;
+            width: root.cell * 1.08;
+            height: root.cell * 1.08;
+            role: Table.men[Table.holds].role;
+            white: Table.men[Table.holds].white;
+        }
+
+        if Table.remark.sign > 0: sign := Sign {
+            property <bool> here;
+            property <length> full: root.cell * 0.42;
+            x: root.left-of(Table.remark.file) + root.cell * 0.94 - self.width / 2;
+            y: root.top-of(Table.remark.rank) + root.cell * 0.06 - self.height / 2;
+            kind: Table.remark.sign;
+            size: self.here ? self.full : self.full * 0.6;
+            opacity: self.here ? 1 : 0;
+            animate opacity, size { duration: Theme.quick; easing: ease-out; }
+            init => { self.here = true; }
+        }
+        if !Table.remark.title.is-empty: RemarkNote {
+            cell: root.cell;
+            spare-left: root.spare-left + root.margin;
+            spare-right: root.spare-right + root.margin;
+        }
+
+        if Table.picking > 0: TouchArea {
+            clicked => { Table.promote(0); }
+            Rectangle { background: Wood.frame.with-alpha(0.45); }
+            Choose {
+                property <bool> up: (Table.picking == 1) != Table.flipped;
+                cell: max(44px, root.cell);
+                x: max(0px, min(parent.width - self.width, root.left-of(Table.picking-file) + root.cell / 2 - self.width / 2));
+                y: self.up ? root.cell * 0.4 : parent.height - self.height - root.cell * 0.4;
+            }
+        }
+    }
+}
+
+// The garden under a page: the painted sand, and the shared paper over it.
+export component GardenView inherits Rectangle {
+    property <float> paper: (Theme.dark ? 0.40 : 0.42) + (Table.view.is-empty ? 0.12 : 0);
+    clip: true;
+    function tell() {
+        Garden.width = root.width / 1px;
+        Garden.height = root.height / 1px;
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+    animate paper { duration: Theme.slow; easing: ease-in-out; }
+    if Garden.ready && Garden.shown: Image {
+        width: parent.width;
+        height: parent.height;
+        source: Garden.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    Rectangle { background: Garden.ready && Garden.shown ? Theme.bg.with-alpha(root.paper) : Theme.bg; }
+    Grain { width: parent.width; height: parent.height; }
+}

@@ -98,6 +98,14 @@ fn show_section() {
     }
 }
 
+/// One of the page's parts: "episodes", "seasons", "community".
+pub(super) fn go(section: &str) {
+    if tv().get_section() != section {
+        tv().set_section(section.into());
+        show_section();
+    }
+}
+
 pub(super) fn refresh_section() {
     match tv().get_section().as_str() {
         "community" => community::first_page(),

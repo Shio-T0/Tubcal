@@ -1,0 +1,221 @@
+// What the room shows, filled in by Rust.
+
+import { Theme } from "@TcCore";
+
+// One of the pieces. It keeps its place in the list for the whole game, so it
+// glides when it moves. role: 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king.
+// fallen: a king that's mated.
+export struct Man { role: int, white: bool, file: int, rank: int, gone: bool, fallen: bool }
+// kind: 1 the last move, 2 picked up, 3 it can go there, 4 it can take there, 5 check, 6 a hint, 7 marked by you
+export struct Mark { kind: int, file: int, rank: int }
+// On the board, in squares from its upper left: yours, or the best move there was.
+export struct Arrow { path: string, best: bool }
+// A line of the moves. mark: the sign of a move that stands out (Verdicts), or 0
+export struct Said { number: string, white: string, black: string, white-ply: int, black-ply: int, white-mark: int, black-mark: int }
+// What the look back says about the move that's shown: its sign (Verdicts; 0 none),
+// the square it went to, and the words, if there's something to say.
+export struct Remark { sign: int, file: int, rank: int, ply: int, title: string, words: string, note: string }
+// Where it stands, in squares. side: 0 above its square, 1 below, 2 left, 3 right
+export struct Perch { x: float, y: float, side: int, tip: float }
+export struct Seat {
+    name: string,
+    note: string,
+    white: bool,
+    taken: [int],
+    lead: string,
+    turn: bool,
+    here: int,          // 0 it isn't known, 1 there, 2 not there
+    clock: string,
+    low: bool,
+}
+export struct GameCard {
+    id: string,
+    name: string,
+    how: string,        // computer | code | chat | lichess
+    line: string,
+    when: string,
+    men: [Man],
+    flipped: bool,
+    yours: bool,        // it waits for you
+    asked: bool,        // they ask you to a game
+    ended: int,         // 0 it goes on, 1 won, 2 lost, 3 drawn, 4 nobody's
+}
+// One of the minigames.
+export struct Pastime { id: string, name: string, words: string, route: string, picture: image, line: string }
+export struct Friend { id: string, name: string, note: string }
+
+export global Garden {
+    in property <image> picture;
+    in property <bool> ready;
+    in property <bool> shown: true;
+    in-out property <float> width;
+    in-out property <float> height;
+    // the board, for the sand to go round it
+    in-out property <float> board-x;
+    in-out property <float> board-y;
+    in-out property <float> board-w;
+    in-out property <float> board-h;
+}
+
+// The pieces' pictures, by role from the pawn up (pieces/draw.py draws them).
+export global Men {
+    out property <[image]> white: Theme.dark
+        ? [@image-url("pieces/night-white-pawn.svg"), @image-url("pieces/night-white-knight.svg"), @image-url("pieces/night-white-bishop.svg"), @image-url("pieces/night-white-rook.svg"), @image-url("pieces/night-white-queen.svg"), @image-url("pieces/night-white-king.svg")]
+        : [@image-url("pieces/day-white-pawn.svg"), @image-url("pieces/day-white-knight.svg"), @image-url("pieces/day-white-bishop.svg"), @image-url("pieces/day-white-rook.svg"), @image-url("pieces/day-white-queen.svg"), @image-url("pieces/day-white-king.svg")];
+    out property <[image]> black: Theme.dark
+        ? [@image-url("pieces/night-black-pawn.svg"), @image-url("pieces/night-black-knight.svg"), @image-url("pieces/night-black-bishop.svg"), @image-url("pieces/night-black-rook.svg"), @image-url("pieces/night-black-queen.svg"), @image-url("pieces/night-black-king.svg")]
+        : [@image-url("pieces/day-black-pawn.svg"), @image-url("pieces/day-black-knight.svg"), @image-url("pieces/day-black-bishop.svg"), @image-url("pieces/day-black-rook.svg"), @image-url("pieces/day-black-queen.svg"), @image-url("pieces/day-black-king.svg")];
+}
+
+export global Table {
+    in property <string> view;           // "" | play | look | puzzle
+    in property <string> back;           // where the way back goes, in words
+    in property <[Man]> men;
+    in property <[Mark]> marks;
+    in property <[Arrow]> arrows;
+    callback scribble(int, int, int);    // the right button: 0 down, 1 held, 2 up, 3 let go off the board; file, rank
+    in property <bool> flipped;
+    in property <bool> coords: true;
+    in property <bool> live;             // the pieces can be picked up
+    in property <int> holds: -1;         // the one under the pointer, by its place in `men`
+    in property <int> picking: 0;        // a pawn arrived: 1 white's, 2 black's to choose for
+    in property <int> picking-file;
+    in property <string> spoken;         // the position, for a screen reader
+    callback press(int, int);            // file, rank
+    callback let-go(int, int);           // where it was let go; off the board: -1
+    callback promote(int);               // 0: rather not
+
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> line;
+    in property <bool> thinking;
+    in property <string> typed;
+    in property <Seat> top;
+    in property <Seat> bottom;
+
+    // an invitation that waits
+    in property <string> code;
+    in property <bool> copied;
+    callback copy-code();
+    // what they ask
+    in property <string> asks;
+    in property <string> asks-yes;
+    callback answer(bool);
+
+    in property <[Said]> said;
+    in property <int> ply;
+    in property <int> plies;
+    callback to(int);
+    callback turn-round();
+
+    in property <string> back-text;      // "Take back", "Ask to take back"; "" when it can't be
+    in property <bool> back-off;         // it can't be just now
+    in property <bool> can-draw;
+    in property <bool> draw-off;
+    in property <bool> can-resign;
+    in property <string> resign-text;
+    in-out property <bool> resigning;
+    callback take-back();
+    callback draw();
+    callback resign();
+
+    in property <bool> over;
+    in property <string> again-text;
+    callback again();
+    callback copy-game();
+    callback forget();
+    in-out property <bool> forgetting;
+
+    // looking back
+    in property <bool> looked;
+    in property <float> looking;         // 0..1 while the computer goes through it; below 0: it hasn't been asked
+    in property <[float]> worths;        // White's share after each move, 0..1
+    in property <[int]> signs;           // of each position's move, those that stand out
+    in property <Remark> remark;
+    callback hush();                     // puts it away
+    pure callback perch(float, float, float, float, int, bool) -> Perch;
+    callback look();
+
+    // a puzzle
+    in property <string> puzzle-hint;
+    in property <int> puzzle-state;      // 0 yours to find, 1 not that one, 2 found
+    in property <string> puzzle-solved;
+    in property <string> puzzle-level;
+    callback hint();
+    callback next();
+    callback show-me();
+    callback pick-level(string);
+}
+
+export global Lobby {
+    out property <image> chess-art: @image-url("art/chess.png");
+    in property <string> headline;
+    in property <[Pastime]> pastimes;
+    in property <int> waiting;           // how many games wait for you: the sidebar's number
+    in property <[GameCard]> going;
+    in property <[GameCard]> finished;
+    in property <int> finished-more;     // how many more there are than are listed
+    callback more-finished();
+    in property <string> side-now: "";   // the game on screen, for the sidebar
+    callback open(string);
+    callback accept(string);
+    callback decline(string);
+
+    // a new game with the computer
+    in-out property <int> level: 3;
+    in property <string> level-name;
+    in-out property <string> side: "either";
+    callback pick-computer-level(int);
+    callback pick-side(string);
+    callback begin();
+    in property <string> puzzles-line;
+    callback puzzles();
+    callback with-friend(string);        // code | chat | lichess
+}
+
+export global Invite {
+    in property <string> view;           // "" | code | chat | lichess
+    callback close();
+    in property <string> trouble;        // what stands in the way
+    in property <string> trouble-act;    // and what to press about it
+    callback fix();
+    in-out property <string> name;       // what you're called there
+    in-out property <string> side: "either";
+    in-out property <string> typed;      // a friend's code, or a Lichess name
+    in-out property <string> pace: "none";
+    in property <string> note;           // what came of it, under the field
+    in property <bool> bad;
+    in property <bool> busy;
+    callback make-code();
+    callback use-code();
+    callback edited();
+    in property <[Friend]> friends;
+    in-out property <string> chosen;
+    callback send();
+    in property <string> account;        // your Lichess name, "" without one
+    callback link();
+    in property <bool> linking;
+}
+
+export global GameSet {
+    in property <bool> coords: true;
+    in property <bool> dots: true;
+    in property <bool> sounds: true;
+    in property <bool> garden: true;
+    in property <bool> notices: true;
+    in property <string> name;
+    in-out property <string> new-name;
+    in property <string> lichess;
+    in property <bool> linking;
+    in property <string> summary;
+    in property <int> finished;
+    in-out property <bool> clearing;
+    in-out property <bool> unlinking;
+    callback put(string, bool);
+    callback save-name();
+    callback link();
+    callback unlink();
+    callback clear-finished();
+    callback forget-puzzles();
+    in property <int> solved;
+}

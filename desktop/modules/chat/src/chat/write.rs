@@ -138,6 +138,15 @@ fn put(text: &str) {
     able();
 }
 
+/// Leaves words in a conversation's field, to finish and send there.
+pub fn put_by(key: &str, text: &str) {
+    KEPT.with(|k| k.borrow_mut().insert(key.to_string(), text.to_string()));
+    if open_key().as_deref() == Some(key) {
+        put(text);
+        focus();
+    }
+}
+
 /// Keeps what's in the field for when you come back.
 pub fn keep(key: &str, account: String, room: String) {
     let text = W.with(|w| match &w.borrow().about {

@@ -306,6 +306,11 @@ fn set_view(v: &str) {
     load(true);
 }
 
+/// One of the tab's views, for somebody who asked for it.
+pub(super) fn go(v: &str) {
+    set_view(v);
+}
+
 fn fill_kinds() {
     let everyone = with(|s| s.view == "everyone");
     so().set_kinds(ModelRc::new(VecModel::from(vec![

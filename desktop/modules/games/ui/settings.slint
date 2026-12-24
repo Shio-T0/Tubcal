@@ -1,0 +1,55 @@
+// Settings: Minigames.
+
+import { Button, ButtonKind, Column, Field, Group, Head, Row, Shell, Switch, Theme } from "@TcCore";
+import { GameSet } from "data.slint";
+
+export component GamesSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Minigames";
+        blurb: "The garden, the chessboard, and the people you play with. Your games are kept on this computer only.";
+    }
+    Group {
+        title: "THE BOARD";
+        Row { first: true; label: "Letters and numbers"; hint: "The names of the squares, along the board's edge."; Switch { on: GameSet.coords; toggled(v) => { GameSet.put("coords", v); } } }
+        Row { label: "Show where a piece can go"; hint: "Small marks, once you've picked it up."; Switch { on: GameSet.dots; toggled(v) => { GameSet.put("dots", v); } } }
+        Row { label: "The sound of a piece"; hint: "A soft tap of wood as it's put down."; Switch { on: GameSet.sounds; toggled(v) => { GameSet.put("sounds", v); } } }
+        Row { label: "The garden"; hint: "Raked sand behind the games. Off: plain paper."; Switch { on: GameSet.garden; toggled(v) => { GameSet.put("garden", v); } } }
+    }
+    Group {
+        title: "FRIENDS";
+        Row {
+            first: true;
+            label: "Your name in a game with a code";
+            hint: "Friends see it beside the board. In a game through Chat they see your name there.";
+            HorizontalLayout {
+                spacing: 8px;
+                Field { width: 190px; placeholder: "Your name"; text <=> GameSet.new-name; accepted(t) => { GameSet.save-name(); } }
+                VerticalLayout { alignment: center; Button { text: "Save"; small: true; kind: ButtonKind.soft; active: GameSet.new-name != GameSet.name; clicked => { GameSet.save-name(); } } }
+            }
+        }
+        Row { label: "Tell me when it's my turn"; hint: "A notice from your desktop when a friend has moved and you're somewhere else."; Switch { on: GameSet.notices; toggled(v) => { GameSet.put("notices", v); } } }
+        Row {
+            label: "Lichess";
+            hint: GameSet.lichess.is-empty ? "Link an account to play friends who use lichess.org. Tubcal asks to play and to send challenges, nothing more. While it's linked, Tubcal stays connected to lichess.org, so a challenge reaches you." : "Linked as " + GameSet.lichess + ", and connected to lichess.org while Tubcal is open. Unlinking deletes the sign-in from this computer and from Lichess.";
+            if GameSet.lichess.is-empty: Button { text: GameSet.linking ? "Waiting for your browser…" : "Link an account"; small: true; kind: ButtonKind.soft; active: !GameSet.linking; clicked => { GameSet.link(); } }
+            if !GameSet.lichess.is-empty: Button { text: GameSet.unlinking ? "Press again to unlink" : "Unlink"; small: true; kind: ButtonKind.danger; clicked => { if (GameSet.unlinking) { GameSet.unlink(); } else { GameSet.unlinking = true; } } }
+        }
+    }
+    Group {
+        title: "WHAT'S KEPT";
+        Row {
+            first: true;
+            label: "Finished games";
+            hint: GameSet.finished == 0 ? "None yet. The last 400 are kept." : GameSet.finished + (GameSet.finished == 1 ? " game" : " games") + ". The last 400 are kept.";
+            dim: GameSet.finished == 0;
+            Button { text: GameSet.clearing ? "Press again to delete them" : "Delete them all"; small: true; kind: ButtonKind.danger; active: GameSet.finished > 0; clicked => { if (GameSet.clearing) { GameSet.clear-finished(); } else { GameSet.clearing = true; } } }
+        }
+        Row {
+            label: "Solved puzzles";
+            hint: GameSet.solved == 0 ? "None yet. A solved puzzle doesn't come again." : GameSet.solved + " solved. They don't come again until you start over.";
+            dim: GameSet.solved == 0;
+            Button { text: "Start over"; small: true; kind: ButtonKind.outline; active: GameSet.solved > 0; clicked => { GameSet.forget-puzzles(); } }
+        }
+    }
+}

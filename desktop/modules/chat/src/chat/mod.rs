@@ -3,9 +3,11 @@
 //!
 //! Routes: `chat` (nothing open) and `chat:<account>|<room>`.
 
+pub mod knows;
 mod about;
 mod crest;
 mod emoji;
+mod letters;
 mod list;
 mod look;
 mod notice;
@@ -88,6 +90,7 @@ pub fn init() {
     sign::init();
     proof::init();
     look::init();
+    letters::init();
     let g = ui().global::<Chat>();
     g.on_unlock(|p| unlock(p.to_string()));
     g.on_try_again(|| {
@@ -102,6 +105,7 @@ pub fn init() {
 
 /// The accounts are opened, unless a passphrase keeps them.
 pub fn start() {
+    letters::start();
     pool::bg(vault::open, |f| {
         let g = ui().global::<Chat>();
         g.set_trying(false);
@@ -235,6 +239,8 @@ pub fn on_event(e: Event) {
             }
         }
         Event::Notice(n) => notice::came(n),
+        Event::Letters(l) => letters::came(l),
+        Event::Unsent { account, room, why } => letters::unsent(&account, &room, &why),
         Event::Say(s) => toast::say(&s),
     }
 }

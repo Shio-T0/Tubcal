@@ -125,8 +125,8 @@ fn run(line: &str) {
             w.dispatch_event(WindowEvent::PointerPressed { position, button });
             w.dispatch_event(WindowEvent::PointerReleased { position, button });
         }
-        "drag" if nums.len() >= 4 && nums.len() % 2 == 0 => {
-            let button = PointerEventButton::Left;
+        "drag" | "rdrag" if nums.len() >= 4 && nums.len() % 2 == 0 => {
+            let button = if cmd == "drag" { PointerEventButton::Left } else { PointerEventButton::Right };
             let at: Vec<_> = nums.chunks(2).map(|p| slint::LogicalPosition::new(p[0], p[1])).collect();
             w.dispatch_event(WindowEvent::PointerMoved { position: at[0] });
             w.dispatch_event(WindowEvent::PointerPressed { position: at[0], button });

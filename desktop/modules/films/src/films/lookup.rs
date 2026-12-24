@@ -517,9 +517,57 @@ pub fn filmography(id: i64) -> Result<Vec<Credit>, String> {
 }
 
 /// People by name: articles about people in film.
+///
+/// Wikipedia doesn't count everybody in film among its film people (Hayao Miyazaki,
+/// Hans Zimmer), so an article of that very name comes first.
 pub fn people_named(q: &str, offset: i64) -> Result<(Vec<Film>, Option<i64>), String> {
-    let (found, next) = search(&format!("{q} articletopic:biography articletopic:films"), "relevance", offset, 30, "", DAY)?;
-    Ok((found.into_iter().filter(|p| !p.wiki.starts_with("List of") && !p.overview.is_empty()).collect(), next))
+    let of_name = || films_titled(&as_titles(q), false, DAY).map(|all| all.into_iter().find(|p| is_person(&p.overview)));
+    let (own, found) = std::thread::scope(|s| {
+        let own = s.spawn(|| if offset == 0 { of_name().ok().flatten() } else { None });
+        let found = search(&format!("{q} articletopic:biography articletopic:films"), "relevance", offset, 30, "", DAY);
+        (own.join().unwrap_or(None), found)
+    });
+    let (found, next) = match (found, &own) {
+        (Err(_), Some(_)) => (Vec::new(), None),
+        (found, _) => found?,
+    };
+    let mut all: Vec<Film> = found.into_iter().filter(|p| !p.wiki.starts_with("List of") && !p.overview.is_empty()).collect();
+    if let Some(own) = own {
+        all.retain(|p| p.id != own.id);
+        all.insert(0, own);
+    }
+    Ok((all, next))
+}
+
+/// A name as an article could be called: as it was written, and with capitals.
+pub fn as_titles(q: &str) -> Vec<String> {
+    let q = q.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', " ");
+    let small = ["of", "the", "and", "a", "an", "in", "on", "to", "for", "from", "at", "by", "with", "de", "la", "von", "van"];
+    let capital = |w: &str| w.chars().next().map(|c| c.to_uppercase().chain(w.chars().skip(1)).collect::<String>()).unwrap_or_default();
+    let big = q.split(' ').enumerate().map(|(i, w)| if i > 0 && small.contains(&w) { w.to_string() } else { capital(w) }).collect::<Vec<_>>().join(" ");
+    let mut out = vec![q, big];
+    out.dedup();
+    out
+}
+
+/// Wikipedia's few words on somebody have the years they lived in: "Japanese animator
+/// (born 1941)", "Japanese filmmaker (1910–1998)".
+fn is_person(about: &str) -> bool {
+    let Some((_, years)) = about.rsplit_once('(') else { return false };
+    let years = years.trim_end_matches(')');
+    let year = |s: &str| s.trim().len() == 4 && s.trim().bytes().all(|b| b.is_ascii_digit());
+    years.starts_with("born ") || years.starts_with("died ") || years.split_once(['–', '-']).is_some_and(|(a, b)| year(a) && year(b))
+}
+
+#[cfg(test)]
+mod names {
+    #[test]
+    fn somebody_is_told_from_a_film() {
+        assert!(super::is_person("Japanese animator (born 1941)") && super::is_person("Japanese filmmaker (1910–1998)"));
+        assert!(!super::is_person("1954 film by Akira Kurosawa") && !super::is_person("Song (live)"));
+        assert_eq!(super::as_titles("hayao miyazaki"), ["hayao miyazaki", "Hayao Miyazaki"]);
+        assert_eq!(super::as_titles("Lord of the Rings"), ["Lord of the Rings"]);
+    }
 }
 
 // ── the week's most read ────────────────────────────────────────────────────

@@ -105,6 +105,20 @@ pub fn clock_at(t: i64) -> String {
     }
 }
 
+/// A day that's still to come, whole: "today", "tomorrow, Monday 28 December",
+/// "Sunday 3 January 2027, in 11 days". `day_label` is for days gone by.
+pub fn day_ahead(t: i64) -> String {
+    let Some(dt) = Local.timestamp_opt(t, 0).single() else { return String::new() };
+    let today = Local::now().date_naive();
+    let day = dt.format(if dt.year() == today.year() { "%A %-d %B" } else { "%A %-d %B %Y" }).to_string();
+    match (dt.date_naive() - today).num_days() {
+        0 => "today".into(),
+        1 => format!("tomorrow, {day}"),
+        n if n > 1 => format!("{day}, in {n} days,"),
+        _ => day,
+    }
+}
+
 /// "Today", "Yesterday", "Tuesday", "3 March", "3 March 2024".
 pub fn day_label(t: i64) -> String {
     if t <= 0 {

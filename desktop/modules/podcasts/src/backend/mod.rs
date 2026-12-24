@@ -761,6 +761,50 @@ impl Shelf {
         self.many(&sql, [], episode)
     }
 
+    /// The episodes that speak of something, the best fit first, each with the
+    /// words it was found by: its notes, your marks, a transcript kept here.
+    pub fn episodes_about(&self, ask: &[String], since: i64, most: usize) -> Result<Vec<(Episode, String)>, String> {
+        use tubcal_core::ask::fit;
+        let rows = self.many(
+            "SELECT e.id, p.title, e.title, e.notes, coalesce(t.lines,''),
+                (SELECT coalesce(group_concat(m.note || ' ' || m.said, ' '),'') FROM podcast_marks m WHERE m.episode_id=e.id)
+             FROM podcast_episodes e JOIN podcasts p ON p.id=e.podcast_id
+             LEFT JOIN podcast_transcripts t ON t.episode_id=e.id
+             WHERE (p.followed_at IS NOT NULL OR e.played_at>0) AND e.published_at>=?
+             ORDER BY e.published_at DESC LIMIT 5000",
+            [since],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)),
+        )?;
+        let mut hits: Vec<(f32, i64, String)> = Vec::new();
+        for (id, show, title, notes, lines, marks) in rows {
+            let score = fit(ask, &title, &show, &format!("{marks} {notes} {lines}"));
+            if score > 0.0 {
+                let said = words::transcript_load(&lines).iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+                hits.push((score, id, format!("{marks} {} {said}", plain(&notes))));
+            }
+        }
+        // the newest came first, and stays before an older one that fits as well
+        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+        hits.truncate(most);
+        hits.into_iter().map(|(_, id, text)| Ok((self.episode(id)?, text))).collect()
+    }
+
+    /// A transcript kept here already, as text.
+    pub fn transcript_kept(&self, id: i64) -> Result<Option<String>, String> {
+        let stored = self.many("SELECT lines FROM podcast_transcripts WHERE episode_id=?", [id], |r| r.get::<_, String>(0))?;
+        Ok(stored.first().map(|t| {
+            let mut out = String::new();
+            for l in words::transcript_load(t) {
+                if !l.who.is_empty() {
+                    out.push_str(&format!("\n{}: ", l.who));
+                }
+                out.push_str(l.text.trim());
+                out.push(' ');
+            }
+            out.trim().to_string()
+        }))
+    }
+
     /// The ones you're part way through, last heard first.
     pub fn episodes_started(&self) -> Result<Vec<Episode>, String> {
         let sql =

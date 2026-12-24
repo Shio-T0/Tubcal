@@ -9,6 +9,7 @@
 //! look at the feeds brings something new, when you ask for new stories, and
 //! when you come back to the room from elsewhere.
 
+pub mod knows;
 pub mod article;
 pub mod feeds;
 pub(crate) use crate::web as net;

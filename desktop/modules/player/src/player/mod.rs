@@ -16,6 +16,7 @@ use crate::api::{Get, api, query, seg};
 use crate::images::{self, Size};
 use crate::{Chapter, Choice, Comment, Player, fmt, pool, rich, store, toast, ui};
 use tubcal_core::player::ladder::{self, Rung, Want};
+use tubcal_core::shell::{self, Control};
 use tubcal_core::player::{GetProc, Painter, Service, Watcher, watchers};
 use tubcal_mpv::render::{self, GlRender};
 use tubcal_mpv::{EndReason, Event, Mpv, Prop, PropFormat};
@@ -2119,6 +2120,104 @@ fn replay(position: f64) {
 
 pub fn is_active() -> bool {
     p().get_active()
+}
+
+pub fn playing() -> Option<shell::Playing> {
+    let pl = p();
+    pl.get_active().then(|| {
+        let item = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone())).unwrap_or_default();
+        shell::Playing {
+            title: pl.get_title().to_string(),
+            from: if item.s("source").is_empty() { item.s("author").to_string() } else { item.s("source").to_string() },
+            at: pl.get_position() as f64,
+            long: pl.get_duration() as f64,
+            paused: pl.get_paused() || pl.get_ended(),
+        }
+    })
+}
+
+/// Asked for in words rather than with a key.
+pub fn control(what: &Control) -> Option<Result<String, String>> {
+    let pl = p();
+    if !pl.get_active() {
+        return None;
+    }
+    let at = |t: f64| fmt::length(t.max(0.5));
+    let pause = |on: bool| {
+        if let Some(m) = mpv() {
+            let _ = m.set_flag("pause", on);
+        }
+    };
+    let long = pl.get_duration() as f64;
+    let seek = |t: f64| {
+        if long > 0.0 && t >= long {
+            return Err(format!("It's only {} long, so it didn't move.", at(long)));
+        }
+        seek_to(t);
+        Ok(format!("It's at {} now.", at(t)))
+    };
+    Some(Ok(match *what {
+        Control::Pause => {
+            pause(true);
+            "It's paused.".into()
+        }
+        Control::Go => {
+            if pl.get_ended() {
+                pl.set_ended(false);
+                replay(0.0);
+            } else {
+                shell::sounds("player");
+                pause(false);
+            }
+            "It plays on.".into()
+        }
+        Control::Close => {
+            close();
+            "The player is closed.".into()
+        }
+        Control::Next if next() => "The next one is starting.".into(),
+        Control::Next => return Some(Err("Nothing comes after this one.".into())),
+        Control::Again => {
+            shell::sounds("player");
+            seek_to(0.0);
+            pause(false);
+            "It plays from the beginning.".into()
+        }
+        Control::To(t) => return Some(seek(t)),
+        Control::By(d) => return Some(seek((pl.get_position() as f64 + d).max(0.0))),
+        Control::Volume(v) => {
+            set_volume(v);
+            format!("The volume is at {:.0}%.", v.clamp(0.0, 1.0) * 100.0)
+        }
+        Control::Louder(d) => {
+            nudge_volume(d);
+            format!("The volume is at {:.0}%.", S.with(|s| s.borrow().want_volume) * 100.0)
+        }
+        Control::Mute(on) => {
+            if let Some(m) = mpv() {
+                let _ = m.set_flag("mute", on);
+            }
+            if on { "It's muted." } else { "Its sound is on." }.into()
+        }
+        Control::Speed(s) => {
+            set_speed(s);
+            format!("It plays at {}× speed.", s.clamp(0.25, 4.0))
+        }
+        Control::Small => {
+            minimize();
+            "The player is small now, at the bottom.".into()
+        }
+        Control::Large => {
+            pl.set_expanded(true);
+            "The player fills the window.".into()
+        }
+        Control::Full(on) => {
+            if pl.get_fullscreen() != on {
+                toggle_fullscreen();
+            }
+            if on { "It's on the full screen." } else { "It's off the full screen." }.into()
+        }
+    }))
 }
 
 // ── the sleep timer ─────────────────────────────────────────────────────────

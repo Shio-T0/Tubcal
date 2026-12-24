@@ -176,6 +176,28 @@ pub const ROOMS: &[Choice] = &[
         keeps: "Your sign-ins, the keys to your encrypted messages, and the copies of your conversations on this computer. Without a recovery key, old encrypted messages can't be read again.",
         kept: Kept { state: &["chat"], data: &[], cache: &["chat", "chat-open"], choices: &["chat", "chat_emoji"], sql: &[] },
     },
+    Choice {
+        id: "games",
+        name: "Minigames",
+        words: "Small games in a raked garden. Chess, for now: with friends, against the computer, and puzzles.",
+        icon: |i| i.get_origami(),
+        home: "games",
+        needs: &[],
+        parts: &[],
+        keeps: "Your games, the puzzles you've solved, and your Lichess sign-in. Games on Lichess stay there.",
+        kept: Kept { state: &["games"], data: &[], cache: &[], choices: &["games"], sql: &[] },
+    },
+    Choice {
+        id: "assistant",
+        name: "Assistant",
+        words: "A local AI you can write or talk to. It looks things up in your other rooms, and asks before it sends anything.",
+        icon: |i| i.get_enso(),
+        home: "assistant",
+        needs: &[],
+        parts: &["speech"],
+        keeps: "Your conversations with it, and the models Tubcal downloaded for it. Models in an Ollama of your own stay there.",
+        kept: Kept { state: &["assistant"], data: &[], cache: &["assistant"], choices: &["assistant"], sql: &[] },
+    },
 ];
 
 /// The parts rooms share, before the rooms: a room can use them as it starts.
@@ -192,7 +214,7 @@ pub fn choice(id: &str) -> Option<&'static Choice> {
 /// over the window covers the rest.
 pub fn place(id: &str) -> usize {
     // what's laid over what: a sheet of the mail under Videos', and so on
-    const ORDER: [&str; 11] = ["anilist", "mail", "chat", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player"];
+    const ORDER: [&str; 13] = ["anilist", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant"];
     ORDER.iter().position(|x| *x == id).unwrap_or(ORDER.len())
 }
 
@@ -250,6 +272,8 @@ pub const SECTIONS: &[SectionOf] = &[
     section("podcasts", "Podcasts", |i| i.get_waves()),
     section("mail", "Mail", |i| i.get_mail()),
     section("chat", "Chat", |i| i.get_message_square()),
+    section("games", "Minigames", |i| i.get_origami()),
+    section("assistant", "Assistant", |i| i.get_enso()),
     SectionOf { key: "modules", name: "Modules", icon: |i| i.get_layers(), own: true, apart: true },
     SectionOf { key: "keys", name: "Keys", icon: |i| i.get_keyboard(), own: true, apart: false },
     SectionOf { key: "about", name: "About", icon: |i| i.get_info(), own: true, apart: false },
@@ -277,7 +301,7 @@ mod tests {
     #[test]
     fn every_choice_is_known_to_the_rest() {
         for c in ROOMS {
-            assert!(place(c.id) < 11, "{} has a place", c.id);
+            assert!(place(c.id) < 13, "{} has a place", c.id);
             assert!(c.needs.iter().all(|n| choice(n).is_some()));
             assert_eq!(c.home.is_empty(), !SECTIONS.iter().any(|s| s.key == c.id), "{}'s settings", c.id);
         }

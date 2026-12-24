@@ -29,6 +29,8 @@ ones you want and it downloads those.
 | News | Feeds laid out as a paper, with a reader | |
 | Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
 | Chat | Encrypted conversations over Matrix, on any server | libmpv |
+| Minigames | Chess with friends, against the computer, and puzzles | |
+| Assistant | A local AI to write or talk to, which looks things up in your other modules | its speech library; the model you pick |
 
 - **Settings → Modules** adds a module while Tubcal runs, or takes one off.
   Taking one off starts Tubcal again and deletes its files, and the shared parts
@@ -48,8 +50,8 @@ downloads them, removes any others and ends without opening a window:
 ./Tubcal-Linux.AppImage --modules videos,news     # or all, or none
 ```
 
-The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news` and
-`mail`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
+The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news`,
+`mail`, `chat`, `games` and `assistant`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
 on a Mac `/Applications/Tubcal.app/Contents/MacOS/Tubcal`.
 
 Modules are kept outside the program, in the folder below. Each comes from the
@@ -99,7 +101,7 @@ and its menu entry. Your data stays in place.
   `src/modules.rs` downloads, checks, opens and removes modules.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
-  `read`, `podcasts`, `news`, `mail` and `chat`; `p2p` adds to Films; `player` and
+  `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `p2p` adds to Films; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
   (`core/src/player.rs`, `shell::all()`).
@@ -107,6 +109,8 @@ and its menu entry. Your data stays in place.
 - `vendor/i-slint-compiler` is Slint's compiler with a small change that lets a
   module's pages share the core's window and settings. `vendor/README.md` says
   what changed and how to redo it for a new Slint version.
+- `vendor/iroh` is iroh with one constant made a function, so that Minigames can be
+  built for Windows.
 
 To add a module, create its folder in `modules/`, add it to
 `core/src/catalogue.rs`, and return a `Module` from its `tubcal_module` function.
@@ -194,6 +198,98 @@ address can still be read in its files. The key is in the desktop's keyring or
 Windows' Credential Manager. Without either, it is in a file that only your account
 can read. In **Settings → Chat → The lock** you can use a passphrase
 instead, which Tubcal then asks for each time it starts.
+
+## Minigames
+
+Chess is the first game here. You can play a friend in three ways:
+
+- **With a code.** Tubcal makes a code of 16 letters and digits, you send it to
+  your friend, and they type it in their Tubcal. Nobody needs an account. Moves
+  travel while you both have Tubcal open; otherwise the game waits, and goes on
+  when you're both back.
+- **Through Chat**, in an encrypted conversation of two. The invitation is a message in it, and the
+  moves are encrypted messages that don't show. You needn't be online at the
+  same time. Both of you need the Chat module.
+- **On Lichess.** Link your account in the browser and challenge a friend by
+  name. They can play in any browser or in Lichess's app. The games are casual
+  and don't count for a rating.
+
+The computer plays at eight levels, from very gentle to its best, and works
+offline. There are 2,134 puzzles of one to three moves.
+
+Finished games stay in the list. **See where it turned** has the computer go
+through the moves, and each gets a sign like the ones on chess.com: brilliant,
+great, best, excellent, good, book, inaccuracy, mistake, missed chance or blunder.
+Choose a move to see its sign on the board and the best move as a green arrow. If
+there's something to say about it, a note beside the piece says it. A game can also be
+copied as PGN.
+
+Drag a piece, click it and then its square, or type the move (`e2e4`). The arrow
+keys step through the moves. A right click marks a square in red, and dragging with
+the right button draws an arrow. A left click on the board clears them. **Settings → Minigames** has the board's letters, the
+marks for where a piece can go, the sound and the garden behind the board.
+
+## Assistant
+
+The Assistant answers questions with an AI model that runs on your computer. It
+can look through your other modules for the answer: "When is my flight?" finds the
+booking in Mail, and "What's new?" asks every module. Under an answer are the
+things it came from; click one to open it.
+
+**Setting it up.** The first time you open it, it asks three things:
+
+- The language you speak with it (31 to choose from).
+- The model. If you have [Ollama](https://ollama.com), the models already in it are
+  listed. Otherwise pick one to download, from 2.7 to 17.5 GB; the one that suits
+  your computer is marked. Without Ollama, Tubcal downloads a copy for itself (1.8 GB on
+  Linux), which needs no administrator, runs only while Tubcal is open, and goes when
+  you take the module off.
+- Whether you want to talk with it. The speech models are 180 to 620 MB.
+
+A graphics card with 6 GB or more, or a Mac with Apple Silicon, answers in a second
+or two. Without one, choose the small model.
+
+**Talking.** Press Space and speak. It notices when you've finished, answers aloud
+and listens again. Speak over it to stop it. The conversation ends when you press
+Space or say nothing for 15 seconds, and the microphone is closed the rest of the time.
+In **Settings → Assistant** you can switch on "Hey Tubcal", which starts a conversation from any
+page. The microphone then stays open while Tubcal runs.
+
+**Hearing English better.** **Settings → Assistant → Hearing** has a second model for
+English, "More accurate". It gets more words and names right, most of all in a noisy room.
+It is a 482 MB download and takes about 1 GB of memory while you talk. The standard one is
+used until it has arrived. The one you don't use stays on the computer until you press
+"Delete what isn't used" on the same page.
+
+**What to ask.** Say "open", "show me" or "play" with a name or a page: "open Frieren",
+"show me the anime of winter 2026", "open the mail settings", "play episode 3 of Cowboy
+Bebop", "open the newest Veritasium video". It also looks things up that aren't on your
+computer: AniList for anime ("romance from 2023", "who voices Spike Spiegel in English",
+"like Mushishi"), Wikipedia for films ("Swedish drama films", "films by Akira Kurosawa from
+the 1950s", "free films with Buster Keaton"), YouTube, Apple's podcast directory, and the
+sites Read has. It can't change your anime list or scores.
+
+It controls what's playing ("pause", "jump to 0:38", "go back ten seconds", "minimize the
+video", "close it") and reads your own lists aloud or in writing: the channels you follow,
+your anime by shelf, your film watchlist, your podcasts, what you watched. "The next episode
+of One Piece" is the next one you haven't seen. "Open that story" or "open the second one"
+means something it just told you about. A name that was heard wrong is compared with the
+names in your own rooms, so "nine lana" finds 9Lana. If it still gets a name wrong, say
+only the name again.
+
+A video or episode that plays is paused while you talk and goes on afterwards.
+
+**What it may do.** It reads your modules, and opens, plays or saves something when
+you ask. It sends an email or a chat message only after showing it to you and getting a
+yes. After it has read your mail or chats, it also asks before it searches a site
+on the web. **Settings → Assistant** has a switch for each module. One that is switched off
+or not installed isn't mentioned to the model at all.
+
+A local model makes mistakes, small ones more often. Check what matters in the
+source under the answer.
+
+Speech recognition in Japanese, Korean, Arabic and Vietnamese is powered by Moonshine AI,
+whose licence covers personal use; a business has to register with them.
 
 ## Films catalogue
 
@@ -407,6 +503,22 @@ lookup for videos identified as private, unlisted, or restricted.
   camera from the pictures and videos it can clean, makes no link previews, and
   leaves the message out of notices. A file you open goes to a private temporary
   folder until Tubcal closes.
+- A chess game with a code is an encrypted connection between the two computers.
+  Your friend can see your network address. To find each other, both use the
+  public servers of [iroh](https://iroh.computer), which see your address and
+  Tubcal's key for these games, and pass the connection on if the two computers
+  can't reach each other directly. They can't read the moves. Tubcal contacts them
+  only while you have such a game or an invitation. In a game through
+  Chat, the servers see that messages are sent, as in any encrypted conversation.
+  While a Lichess account is linked, Tubcal stays connected to lichess.org, which
+  sees those games. Its key can play and handle challenges, and unlinking
+  cancels it. Games against the computer and puzzles use no network.
+- The Assistant's model, hearing and voice run on your computer, and what you say to
+  it is not sent anywhere. Setting it up downloads the speech models and Tubcal's own Ollama
+  from GitHub, and the model from ollama.com. A search it makes on a site for
+  you sends that site the words. The sound from the microphone is not kept. Conversations are
+  kept in your profile until you delete them; the last 400 stay. A private session
+  keeps none. If you point `OLLAMA_HOST` at another computer, Tubcal ignores it.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.
   Settings, film records and mail credentials are written to a separate
   temporary file before replacing the previous one. Protect the profile

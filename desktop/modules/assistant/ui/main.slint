@@ -1,0 +1,138 @@
+// The Assistant module: the room, its settings, its corner of the sidebar, and the
+// small ring that goes with you to other rooms while you talk.
+
+import { FocusRing, Grain, Icon, IconButton, Icons, Nav, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { Assist, AssistSet, Pasts, Ring, Setup } from "data.slint";
+import { TalkPage } from "room.slint";
+import { PastPage } from "past.slint";
+import { SetupPage } from "setup.slint";
+import { AssistSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: "";
+    out property <bool> side: Pasts.side.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: AssistSet.summary;
+    out property <string> state-2: "";
+    // shapes a page may not be there to use yet
+    property <string> kept: Assist.view + Setup.lang + Pasts.now + (Ring.ready ? "1" : "") + (Setup.busy ? "1" : "");
+    callback told();
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "assistant": Rectangle {
+        x: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        Grain { width: parent.width; height: parent.height; }
+        if Assist.view == "talk": TalkPage { width: parent.width; height: parent.height; }
+        if Assist.view == "past": PastPage { width: parent.width; height: parent.height; }
+        if Assist.view == "setup": SetupPage { width: parent.width; height: parent.height; }
+    }
+}
+
+// The latest conversations.
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        padding-bottom: 8px;
+        SideHead {
+            text: "CONVERSATIONS";
+            VerticalLayout { alignment: center; IconButton { icon: Icons.plus; label: "New conversation"; size: 26px; icon-size: 14px; tint: Theme.ink-3; clicked => { Assist.fresh(); } } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                for p in Pasts.side: at := Tap {
+                    property <bool> on: Pasts.now == p.id && Nav.page == "assistant";
+                    height: 32px;
+                    accessible-role: button;
+                    accessible-label: p.title;
+                    clicked => { Pasts.open(p.id); }
+                    Rectangle { border-radius: Theme.radius; background: at.on ? Theme.panel : at.hovered ? Theme.hover : transparent; FocusRing { shown: at.has-focus; radius: Theme.radius; } }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text { text: p.title; color: at.on || at.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; overflow: elide; vertical-alignment: center; }
+                    }
+                }
+                if Pasts.count > Pasts.side.length: all := Tap {
+                    height: 30px;
+                    accessible-role: button;
+                    accessible-label: "All conversations";
+                    clicked => { Nav.go("assistant-past"); }
+                    HorizontalLayout { padding-left: 12px; Text { text: "All \{Pasts.count}"; color: all.hovered ? Theme.ink : Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; } }
+                }
+            }
+        }
+    }
+}
+
+// A conversation aloud that goes on while you're in another room.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    Rectangle {
+        if Assist.elsewhere: Rectangle {
+            x: parent.width - self.width - 26px;
+            y: parent.height - self.height - 96px;
+            width: 330px;
+            height: 76px;
+            border-radius: 14px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            drop-shadow-blur: 26px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
+            // clicks on it don't go through to the room
+            TouchArea { clicked => { Nav.go("assistant"); } }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Tap {
+                        width: 64px;
+                        height: 64px;
+                        accessible-role: button;
+                        accessible-label: "Open the Assistant";
+                        clicked => { Nav.go("assistant"); }
+                        if Ring.ready: Image { width: 64px; height: 64px; source: Ring.picture; image-fit: fill; accessible-role: none; }
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: !Assist.heard.is-empty ? Assist.heard : !Assist.saying.is-empty ? Assist.saying : Assist.state;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-small;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.close; label: "End the conversation"; size: 32px; icon-size: 16px; clicked => { Assist.stop(); } } }
+            }
+        }
+    }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    AssistSettings { x: 0px; }
+}

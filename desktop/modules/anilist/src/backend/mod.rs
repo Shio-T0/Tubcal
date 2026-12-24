@@ -122,6 +122,11 @@ impl AniList {
                 ensure!(visible(&d["Media"]), "Title unavailable.");
                 Ok(detail(&d["Media"]))
             }
+            ["crew", n] => {
+                let d = c.get(CREW, json!({"id":id(n)?}))?;
+                let all = ["a", "b", "c", "d"].iter().flat_map(|k| d["Media"][k].list("edges"));
+                Ok(json!({"staff":all.map(|e| json!({"id":e["node"]["id"],"name":e["node"]["name"]["userPreferred"],"role":e["role"]})).collect::<Vec<_>>()}))
+            }
             ["media_cards"] => {
                 let ids: Vec<i64> = q
                     .arg("ids")
@@ -165,7 +170,7 @@ impl AniList {
                 Ok(json!({"relations":links}))
             }
             ["sequels"] => c.sequels(),
-            ["people"] | ["birthdays"] | ["staff", _] | ["character", _] | ["studio", _] => {
+            ["people"] | ["find"] | ["birthdays"] | ["staff", _] | ["character", _] | ["studio", _] => {
                 c.people(p, q)
             }
             _ => c.social(p, q),

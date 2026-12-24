@@ -34,3 +34,16 @@ wouldn't link.
    `generate_shared_globals` and `generate_item_tree`.
 4. Build the workspace, open a page of every module, and write the patch again with
    `diff -u` from the published file.
+
+# iroh, with a change of Tubcal's
+
+`iroh` is iroh 1.7.0 from crates.io (MIT or Apache-2.0; see its README), without its
+tests, examples and docs, and without their entries in `Cargo.toml`. Minigames uses it for games with a code.
+
+The change is `iroh.patch`: the list of TLS versions is made by a function
+instead of being a constant. The constant held the address of something in rustls, which is
+in the core, and on Windows a constant can't hold an address from another DLL.
+
+For a new version, replace `iroh/` in the same way and `cd iroh && patch -p1 <
+../iroh.patch`. If iroh no longer has such a constant, the folder and its line in
+`[patch.crates-io]` can go. Only a Windows build shows it: `cargo xwin build`.

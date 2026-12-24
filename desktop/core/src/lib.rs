@@ -9,6 +9,7 @@ pub mod actions;
 pub mod api;
 #[cfg(target_os = "linux")]
 mod appimage;
+pub mod ask;
 pub mod blocks;
 pub mod catalogue;
 pub mod desk;
@@ -26,6 +27,7 @@ pub mod modules;
 pub mod nav;
 pub mod player;
 pub mod pool;
+pub mod post;
 pub mod regions;
 pub mod rich;
 mod saved;

@@ -144,6 +144,14 @@ pub(super) fn detail(m: &Value) -> Value {
             })
             .collect(),
     );
+    row["staff"] = Value::Array(
+        m["staff"]
+            .list("edges")
+            .iter()
+            .map(|e| json!({"id":e["node"]["id"],"name":e["node"]["name"]["userPreferred"],"image":e["node"]["image"]["large"],"role":e["role"]}))
+            .collect(),
+    );
+    row["rankings"] = m["rankings"].clone();
     row["tags"] = Value::Array(
         m.list("tags")
             .iter()

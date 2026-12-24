@@ -1,0 +1,33 @@
+[package]
+name = "tubcal_games"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Minigames room: chess"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+cpal.workspace = true
+getrandom.workspace = true
+glow.workspace = true
+image.workspace = true
+iroh.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shakmaty.workspace = true
+slint.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "sync"] }
+url.workspace = true
+webpki-roots.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

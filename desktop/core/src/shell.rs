@@ -135,6 +135,15 @@ pub trait Module {
     fn account_changed(&self) {}
     /// Another module (`who`) starts to sound: one thing at a time.
     fn sound_started(&self, _who: &str) {}
+    /// What it plays now, or has paused.
+    fn playing(&self) -> Option<Playing> {
+        None
+    }
+    /// Does something to what it plays, and says what became of it. None: it plays
+    /// nothing.
+    fn control(&self, _what: &Control) -> Option<Result<String, String>> {
+        None
+    }
     /// You follow a channel, or stopped. True: it brings the list up to date
     /// itself, and then says so.
     fn follows_changed(&self, done: Box<dyn FnOnce()>) -> Option<Box<dyn FnOnce()>> {
@@ -144,10 +153,55 @@ pub trait Module {
     fn pictures(&self) -> Option<crate::images::Source> {
         None
     }
+    /// What it can tell the Assistant, if it holds anything (ask.rs).
+    fn knows(&self) -> Option<&'static dyn crate::ask::Source> {
+        None
+    }
     /// A line of a development script (devtools.rs).
     fn drive(&self, _cmd: &str, _arg: &str) -> bool {
         false
     }
+}
+
+/// What a module plays.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Playing {
+    pub title: String,
+    /// Whose it is: a channel, a show.
+    pub from: String,
+    /// In seconds; the length is 0 when it has none (a live stream).
+    pub at: f64,
+    pub long: f64,
+    pub paused: bool,
+}
+
+/// What can be done to it, whoever plays it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Control {
+    Pause,
+    Go,
+    /// Ends it, and closes the player.
+    Close,
+    Next,
+    Again,
+    /// To a time, or on (back, below 0) by some seconds.
+    To(f64),
+    By(f64),
+    /// 0 to 1, or more and less of it.
+    Volume(f64),
+    Louder(f64),
+    Mute(bool),
+    Speed(f64),
+    Small,
+    Large,
+    Full(bool),
+}
+
+/// What plays in Tubcal: what's heard, else what's paused.
+pub fn playing() -> Option<(&'static dyn Module, Playing)> {
+    let all: Vec<_> = all().into_iter().filter_map(|m| m.playing().map(|p| (m, p))).collect();
+    let i = all.iter().position(|(_, p)| !p.paused).unwrap_or(0);
+    all.into_iter().nth(i)
 }
 
 /// What a module's library hands over (`tubcal_module`).
@@ -245,6 +299,8 @@ pub fn arrange() {
     st.set_has_news(has("news"));
     st.set_has_mail(has("mail"));
     st.set_has_chat(has("chat"));
+    st.set_has_games(has("games"));
+    st.set_has_assistant(has("assistant"));
     st.set_has_player(has("player"));
     crate::settings::arrange();
     strips();

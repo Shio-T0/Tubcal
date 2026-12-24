@@ -2,6 +2,7 @@
 //! Rebuild pages as data arrives from the embedded AniList client.
 //! List edits are optimistic and rolled back if AniList refuses them.
 
+pub mod knows;
 mod bio;
 mod browse;
 pub(crate) mod edit;
@@ -14,6 +15,7 @@ mod social;
 pub mod shape;
 mod studio;
 mod title;
+mod wanted;
 pub mod watching;
 
 use crate::api::{Get, api, query};

@@ -352,7 +352,7 @@ pub fn names_needed(e: &Value) -> Vec<i64> {
             }
         }
     }
-    for s in statements(e, "P166").into_iter().take(12) {
+    for s in statements(e, "P166").into_iter().take(60) {
         let id = snak_item(s.at("mainsnak"));
         if id > 0 && !out.contains(&id) {
             out.push(id);
@@ -538,7 +538,7 @@ pub fn details(id: i64, e: &Value, names: &HashMap<i64, Label>) -> Details {
             None => scores.push((site, value, when)),
         }
     }
-    let awards: Vec<String> = items(e, "P166").into_iter().map(name).filter(|n| !n.is_empty()).take(10).collect();
+    let awards: Vec<String> = items(e, "P166").into_iter().map(name).filter(|n| !n.is_empty()).take(60).collect();
     let based_on: Vec<(i64, String, String)> = items(e, "P144")
         .into_iter()
         .filter_map(|i| names.get(&i).filter(|l| !l.name.is_empty()).map(|l| (i, l.name.clone(), l.description.clone())))

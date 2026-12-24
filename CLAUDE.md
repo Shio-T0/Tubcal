@@ -32,6 +32,9 @@ data that weren't asked for**, so keep these:
   `x: 0px` or the page's layout loops.
 - `desktop/vendor/i-slint-compiler` is Slint's compiler with a small patch
   (`vendor/README.md`); redo it when Slint is upgraded.
+  `desktop/vendor/iroh` is iroh with one line changed: a constant can't hold the address
+  of something in another DLL, so such a module links on Linux and not on Windows.
+  `cargo xwin build` (below) shows it.
 - Checks: `bundle.py stage` then `bundle.py check` starts the staged program with
   different modules and compares what's on disk; `linux/smoke.sh APPIMAGE PARTS`
   and `linux/distros.sh` do it with the AppImage. `TUBCAL_MODULES_FROM=<folder>`
@@ -69,6 +72,119 @@ brings news to `chat::on_event`.
 - `core/src/desk.rs` has notices, opening files and what counts as
   a file that can run code; Mail uses it too. `shell::sounds(who)` keeps one sound at
   a time between rooms. macOS needs `desktop/macos/Info.plist` for the microphone.
+
+### Minigames (`desktop/modules/games/`)
+
+Chess for now. `src/chess/` is the game, `src/friends/` the three ways to play
+somebody, `src/room.rs` the pages (`games`, `chess`, `chess:<id>`, `chess-puzzles`)
+and `src/garden.rs` + `garden.frag` the raked sand, a shader painted into a texture.
+Another game gets a folder beside `chess/`.
+- `chess/keep.rs` holds every game (`state/games/chess.json`, 0600) in a `RefCell`: a
+  closure given to `keep::edit` or `keep::change` must never call `keep::…` again
+  (it compiles, and panics). Work out names and such before it.
+- `chess/letter.rs` is what two Tubcals say to each other, the same by code and by
+  Chat: a letter holds the whole game, so a lost one costs nothing, and every one
+  is checked against the rules (`letter::invited`, `receive`). Old and strange ones
+  are ignored.
+- By code (`friends/code.rs`): iroh, a lasting key in `state/games/key`, the endpoint
+  only open while a game needs it. Through Chat (`friends/chat.rs`): the games never
+  know the Chat module. `core/src/post.rs` is between them: Chat is the `Carrier`, a
+  `Reader` gets the letters. Chat's `matrix/letters.rs` sends them as hidden events
+  (`io.github.shio_t0.tubcal.letter`) and takes only encrypted ones, in
+  conversations of two. A letter the server refuses is taken out of the
+  SDK's queue, which it would block, and written again later (`tie.lost`).
+- Lichess (`friends/lichess.rs`): the Board API, friends' casual games only. The server's
+  moves count; one it refuses is taken back here.
+- The computer (`chess/engine.rs`) searches on a thread of its own; look-back
+  (`chess/look.rs`) uses it too. `ui/pieces/draw.py` draws the pieces.
+- What a look back says: `chess/verdict.rs` gives every move its sign (`Kind`; the
+  same numbers in `ui/signs.slint`'s `Verdicts`; `ui/signs/draw.py` draws them) by the
+  share of the point it gives away, with chess.com's steps, and words only where there's
+  something to say. The game keeps `worth`, `better` and `next`, and the signs are worked
+  out from those each time, so a change in the judging reaches games looked at before.
+  `table::remark` shows the sign, the green arrow and the note once the piece has landed;
+  `scribble::perch` finds the note a place. A debug build searches less deep, so its signs
+  differ from a release's: judge the judging in release.
+- `Sit.pen` is what the right button drew; `draw()` drops it when another position is shown.
+- aws-lc functions called from this module (iroh's and reqwest's TLS) have to be in
+  `AWS_LC` in `core/build.rs`, or it doesn't open on Windows. `nm -D --undefined-only`
+  on the Linux library lists them.
+- Try it: `TUBCAL_DRIVE` takes `games begin|play|puzzle|invite|choose|press|say|keep …`
+  (`room::drive`); `rclick x y` and `rdrag x y x y` are the right button. Two debug copies can play by code; Chat needs the local Synapse;
+  for Lichess, `TUBCAL_LICHESS_AT=http://127.0.0.1:<port>` points a debug build at a
+  stand-in. Never the real lichess.org.
+
+### Assistant (`desktop/modules/assistant/`)
+
+A local AI over Ollama that looks things up in the other rooms, by writing or aloud.
+- **The rooms** meet it through `core/src/ask.rs`: `Module::knows()` gives a `Source`
+  (`find`, `latest`, `read`, `open`, `play`, `look_up` on the web, `writer`), one `knows.rs` a
+  room. The module never names a room: `ask::sources()` is what's installed, so a room
+  that isn't there or is switched off (`Prefs.off`) isn't in the prompt, the tools' enums or
+  an answer. A new room with something to find gets a `knows.rs`. `ask::terms/fit/around`
+  are the words, the score and the excerpt. A source answers from what's on the computer;
+  only `look_up` and `by_name` ask a site.
+- **What it says has to be so**, and a small model is careless, so the code does the work:
+  - Names, pages and wishes are understood in Rust. `ask::called(title, name)` says how surely
+    something is called that (4 the same, under 1.4 it isn't), `ask/wish.rs` takes a wish apart
+    ("romance of 2023", "films by X from the fifties"; `only_names` is "Tokyo Story cast" →
+    "Tokyo Story"), and each room's `plan()` in `knows.rs` (the Anime's in `wanted.rs`) says what
+    is asked of its site. What couldn't be asked for is told in the answer's text.
+  - `Source::pages()` are the pages it can open; `Page::of_time()` is one that takes a year and
+    nothing else. `Source::facts()` are the words of questions its site answers.
+  - A tool's result says what happened, in words that can't be taken for something else: "On the
+    screen now: …", "NOT found, and nothing was opened". Dates are whole and with the year
+    (`fmt::day_ahead`), counts are counted, and who made something is always in a list: what's
+    left out, a model fills in from memory.
+  - `Desk::glance` has the call ready for "open …" and for facts, when the model answers without
+    a look; `with_page` opens the page itself for "show me …"; `elsewhere` goes on to the other
+    rooms when the one the model chose has nothing.
+- **Plain sentences don't wait for the model.** `src/meant.rs` reads "open up …", "play my next
+  episode of …", "pause", "jump to one minute twenty", "that story about …", "the second one"
+  (pure, with the user's own phrasings as tests); `Desk::sure` makes a call of it and
+  `Question.first` runs it before the model says a word. `Question.hint` (from `glance`) is
+  used only when the model starts answering without a tool. What isn't plain stays the model's.
+- `src/honest.rs` holds an answer against the tools that ran ("I've opened it" with nothing
+  opened, "I can't pause"): the answer is dropped and asked for once more, and said again it
+  becomes `SORRY`. `Question.own` is the look taken for the model when it won't look itself at
+  something of the user's.
+- What was heard wrong: `core/src/ask/sound.rs` compares by sound with `Source::names()`, the
+  names in every room (`with_names`, kept two minutes). A long name of one word may end
+  another way ("Veritasian"), and one with another number in it is never meant. It never puts a person's name right by
+  itself. `Source::lists()/list()` are the user's own lists (tool `list`), `Source::also()` what
+  a room is called besides, `Module::playing()/control()` the player's side of the tool `player`.
+- Talking pauses what plays (`HUSHED` in `room.rs`), and `unhush` lets it go on after, unless it
+  was told to pause. Something that starts to sound ends the conversation aloud.
+- An anime's NEXT EPISODE is the first one the user hasn't seen, not the next to air.
+- `src/tools.rs` is what the model can do. Text from a mail or a page is data: nothing is sent
+  (`write`) without a yes on the screen or aloud, and once a private room was read
+  (`Talk.private`) a web search waits for one too. Keep it so when you add a tool.
+- `src/mind/`: `host.rs` is Ollama's HTTP API, only on this computer; `own.rs` a private Ollama in
+  the cache folder, a child that ends with Tubcal however it ends; `models.rs` the ones on
+  offer; `talk.rs` the rounds of asking and looking. `Question.hint` is what a room has on
+  a question before the model asks: an answer that starts without a look is dropped for it.
+- `src/voice.rs` has the turn-taking on a thread of its own, `sound.rs` the microphone, the
+  loudspeaker and the echo canceller, `speech/` sherpa-onnx through its C API (`sys.rs` holds the
+  structs of version 2.0.4: check them again when `SHERPA_VERSION` in `bundle.py` goes up).
+  Only models pinned by SHA-256 are opened: one it can't read ends the process.
+- What hears a language is `Lang::ear(fine)`: English has a larger model too (`Prefs.fine`,
+  Settings → Hearing, `prefs::hear_with`), and `speech::needs/ready/unused/tidy` go by the same
+  choice. It's chosen once it's here; the other stays until "Delete what isn't used". Try it with
+  `assistant hearing fine|plain|stop`.
+- `src/ring.rs` + `ring.frag` is the ring, a shader into a texture (`player::Painter`). Slint
+  takes such a texture as straight alpha.
+- The library comes with the `speech` part. For a build from the repository:
+  `bundle.py speech desktop/target/speech`.
+- Try it: `TUBCAL_DRIVE` takes `assistant ask|say|press|end|yes|no|fresh|setup|mind|begin|put wake on|pose speak …`
+  (`room::drive`), and prints what the model asks for; `assistant ink` reads `ring.frag` again.
+  Mail from a GreenMail container, a feed from a local server. Aloud only on a PipeWire of its own
+  (`XDG_RUNTIME_DIR` of its own, null sinks, a loopback as the microphone, WirePlumber with the hardware
+  switched off), or it records the real microphone. `OLLAMA_HOST=127.0.0.1:9` is a computer
+  without Ollama. `assistant where` prints the page that's shown; `TUBCAL_ANILIST_AT=http://127.0.0.1:<port>`
+  points a debug build at a stand-in for AniList. After a change to a prompt, a tool or a `knows.rs`, ask it
+  some thirty questions, each more than once: one right answer proves little. `assistant say <words>`
+  goes the way of something heard (names put right, `Desk.aloud`), `assistant playing` prints
+  what the player does. Never pull or delete models in the user's own Ollama.
 
 The notes below predate the Rust backend and the modules. References to the Python
 server, web client, Android app, terminal client, and modular installer are

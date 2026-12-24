@@ -171,7 +171,7 @@ jobs:
           export HOME="$RUNNER_TEMP/window" TUBCAL_UPDATES=0
           export TUBCAL_MODULES_DIR="$HOME/modules" TUBCAL_MODULES_FROM="$PWD/build/stage/parts"
           mkdir -p -m 700 "$HOME"
-          build/stage/core/Tubcal --modules podcasts,news,films,chat
+          build/stage/core/Tubcal --modules podcasts,news,films,chat,games,assistant
           build/stage/core/Tubcal >"$HOME/log" 2>&1 &
           app=$!
           sleep 20
@@ -367,7 +367,7 @@ jobs:
           cat > ../notes.md <<EOF
           Tubcal's desktop app $VERSION, for Windows, Macs with Apple Silicon, and Linux. Installed copies update themselves.
 
-          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail, Chat) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
+          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 

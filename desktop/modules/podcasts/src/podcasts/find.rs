@@ -49,6 +49,13 @@ fn address(text: &str) -> Option<String> {
     (host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !path.is_empty()).then(|| format!("https://{t}"))
 }
 
+/// The page, with these words looked for.
+pub fn look_for(words: &str) {
+    with(|d| d.words = words.trim().to_string());
+    g().set_find_text(ss(words.trim()));
+    if nav::current() == "podcasts-find" { list() } else { nav::go("podcasts-find") }
+}
+
 fn country_name(code: &str) -> String {
     crate::regions::region_name(code)
 }

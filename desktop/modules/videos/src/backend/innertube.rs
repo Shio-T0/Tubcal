@@ -168,6 +168,60 @@ pub fn search(query: &str, page: i64, next: &str) -> Result<Value> {
     out["page"] = json!(page);
     Ok(out)
 }
+/// All that goes by some words: videos, channels and playlists. `kind` is
+/// "channel" or "playlist" for only those.
+pub fn find(query: &str, kind: &str) -> Result<Value> {
+    let mut body = json!({"query":query});
+    match kind {
+        "channel" => body["params"] = json!("EgIQAg=="),
+        "playlist" => body["params"] = json!("EgIQAw=="),
+        _ => {}
+    }
+    Ok(found(&call("search", body)?))
+}
+fn found(d: &Value) -> Value {
+    let mut out = results(d, "", "");
+    // a shelf of "people also watched" repeats channels
+    let mut seen = HashSet::new();
+    let channels: Vec<Value> = all(d, "channelRenderer")
+        .into_iter()
+        .filter(|c| channel_id(c.s("channelId")) && seen.insert(c.s("channelId").to_string()))
+        .map(|c| {
+            // YouTube puts the handle where the count was, and the count where the
+            // number of videos was
+            let count = [&c["videoCountText"], &c["subscriberCountText"]]
+                .into_iter()
+                .map(text)
+                .find(|t| t.contains("subscriber"))
+                .unwrap_or("");
+            let about = c["descriptionSnippet"]
+                .list("runs")
+                .iter()
+                .map(|r| r.s("text"))
+                .collect::<String>();
+            json!({"channel_id":c["channelId"],"title":text(&c["title"]),"subscribers":count,"about":about})
+        })
+        .collect();
+    let playlists: Vec<Value> = all(d, "lockupViewModel")
+        .into_iter()
+        .filter(|l| l.s("contentType") == "LOCKUP_CONTENT_TYPE_PLAYLIST" && safe_id(l.s("contentId")))
+        .map(|l| {
+            let md = &l["metadata"]["lockupMetadataViewModel"];
+            let by = text(
+                &md["metadata"]["contentMetadataViewModel"]["metadataRows"][0]["metadataParts"][0]["text"],
+            );
+            let count = all(l, "thumbnailBadgeViewModel")
+                .into_iter()
+                .map(|b| b.s("text"))
+                .find(|t| t.contains("video"))
+                .unwrap_or("");
+            json!({"playlist_id":l["contentId"],"title":text(&md["title"]),"author":by,"count":count})
+        })
+        .collect();
+    out["channels"] = json!(channels);
+    out["playlists"] = json!(playlists);
+    out
+}
 pub fn find_channel(name: &str) -> Result<String> {
     let d = call("search", json!({"query":name,"params":"EgIQAg=="}))?;
     all(&d, "channelRenderer")
@@ -200,6 +254,14 @@ pub fn trending() -> Result<Value> {
     }
     Ok(out)
 }
+/// What asks for a channel's videos in another order: the chips over them, as YouTube
+/// writes them now (`chipViewModel`) and as it did.
+fn order_token(d: &Value, sort: &str) -> Option<String> {
+    let mut chips = all(d, "chipViewModel");
+    chips.extend(all(d, "chipCloudChipRenderer"));
+    let chip = chips.into_iter().find(|c| c["text"].as_str().unwrap_or_else(|| text(&c["text"])).eq_ignore_ascii_case(sort))?;
+    all(chip, "continuationCommand").first().map(|r| r.s("token").to_string()).filter(|t| !t.is_empty())
+}
 pub fn channel(cid: &str, sort: &str, next: &str) -> Result<Value> {
     let params = if sort == "streams" {
         "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
@@ -214,19 +276,53 @@ pub fn channel(cid: &str, sort: &str, next: &str) -> Result<Value> {
             json!({"continuation":next})
         },
     )?;
+    let mut sorted = true;
     if next.is_empty() && matches!(sort, "popular" | "oldest") {
-        let token = all(&d, "chipCloudChipRenderer")
-            .into_iter()
-            .find(|c| text(&c["text"]).eq_ignore_ascii_case(sort))
-            .and_then(|c| all(c, "continuationCommand").first().map(|r| r.s("token")));
-        if let Some(token) = token {
-            d = call("browse", json!({"continuation":token}))?;
+        match order_token(&d, sort) {
+            Some(token) => d = call("browse", json!({"continuation":token}))?,
+            None => sorted = false,
         }
     }
-    let out = results(&d, cid, "");
+    let mut out = results(&d, cid, "");
+    // false: these are the newest, whatever order was asked for
+    out["sorted"] = json!(sorted);
     ensure!(
         !out.list("items").is_empty() || !next.is_empty(),
         "No uploads found."
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_channel_can_be_put_in_order() {
+        let now = json!({"chips":[{"chipViewModel":{"text":"Latest","tapCommand":{"innertubeCommand":{"continuationCommand":{"token":"a"}}}}},{"chipViewModel":{"text":"Popular","tapCommand":{"innertubeCommand":{"continuationCommand":{"token":"b"}}}}}]});
+        assert_eq!(order_token(&now, "popular").as_deref(), Some("b"));
+        let before = json!({"chipCloudChipRenderer":{"text":{"simpleText":"Oldest"},"navigationEndpoint":{"continuationCommand":{"token":"c"}}}});
+        assert_eq!(order_token(&before, "oldest").as_deref(), Some("c"));
+        assert_eq!(order_token(&json!({}), "popular"), None);
+    }
+
+    #[test]
+    fn a_search_tells_channels_and_playlists_apart() {
+        let cid = "UC0123456789012345678901";
+        let row = |t: &str| json!({"metadataParts":[{"text":{"content":t}}]});
+        let d = json!({"contents":[
+            {"channelRenderer":{"channelId":cid,"title":{"simpleText":"Clay"},"subscriberCountText":{"simpleText":"@clay"},
+                "videoCountText":{"simpleText":"21.5K subscribers"},"descriptionSnippet":{"runs":[{"text":"Pots "},{"text":"and pans"}]}}},
+            {"channelRenderer":{"channelId":cid,"title":{"simpleText":"Clay"}}},
+            {"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST","contentId":"PL0123456789ab","metadata":{"lockupMetadataViewModel":
+                {"title":{"content":"Glazes"},"metadata":{"contentMetadataViewModel":{"metadataRows":[row("Clay")]}}}},
+                "contentImage":{"thumbnailBadgeViewModel":{"text":"24 videos"}}}},
+            {"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"A bowl"}]},"ownerText":{"runs":[{"text":"Clay"}]},"lengthText":{"simpleText":"10:32"}}}
+        ]});
+        let v = found(&d);
+        assert_eq!(v["channels"], json!([{"channel_id":cid,"title":"Clay","subscribers":"21.5K subscribers","about":"Pots and pans"}]));
+        assert_eq!(v["playlists"], json!([{"playlist_id":"PL0123456789ab","title":"Glazes","author":"Clay","count":"24 videos"}]));
+        assert_eq!(v["items"][0]["extra"]["length_seconds"], 632);
+        assert_eq!(v.list("items").len(), 1);
+    }
 }

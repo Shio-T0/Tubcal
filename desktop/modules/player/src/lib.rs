@@ -9,7 +9,7 @@ mod prefs;
 
 use slint::ComponentFactory;
 
-use shell::{Info, Module, Glance};
+use shell::{Control, Glance, Info, Module, Playing};
 
 tubcal_core::host!("player");
 
@@ -63,6 +63,12 @@ impl Module for It {
         if who != "player" {
             player::hush();
         }
+    }
+    fn playing(&self) -> Option<Playing> {
+        player::playing()
+    }
+    fn control(&self, what: &Control) -> Option<Result<String, String>> {
+        player::control(what)
     }
     fn grab(&self, text: &str, ctrl: bool, _shift: bool) -> Option<bool> {
         keys::theatre(text, ctrl)

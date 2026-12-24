@@ -1,0 +1,176 @@
+// Small pieces the room is made of.
+
+import { Icon, IconButton, Icons, Kicker, Tap, Theme } from "@TcCore";
+import { Token } from "board.slint";
+
+export global Signs {
+    out property <image> flag: @image-url("icons/flag.svg");
+    out property <image> handshake: @image-url("icons/handshake.svg");
+    out property <image> lightbulb: @image-url("icons/lightbulb.svg");
+}
+
+// A sheet of paper on the sand: a little of it shows through.
+export component Leaf inherits Rectangle {
+    in property <bool> lifted;
+    border-radius: Theme.radius-xl;
+    background: root.lifted ? Theme.panel-2.with-alpha(0.95) : Theme.panel.with-alpha(0.89);
+    border-width: 1px;
+    border-color: root.lifted ? Theme.rule-strong : Theme.rule;
+    animate background, border-color { duration: Theme.calm; }
+}
+
+// Which pieces are yours: white, either, black.
+export component Sides inherits HorizontalLayout {
+    in property <string> current;
+    callback picked(string);
+    spacing: 6px;
+    alignment: start;
+    for s in ["white", "either", "black"]: one := Tap {
+        property <bool> on: root.current == s;
+        width: s == "either" ? 58px : 42px;
+        height: 42px;
+        accessible-role: radio-button;
+        accessible-checked: self.on;
+        accessible-label: s == "white" ? "You have White" : s == "black" ? "You have Black" : "Either";
+        clicked => { root.picked(s); }
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: one.on ? Theme.accent-soft : one.hovered ? Theme.hover : transparent;
+            border-width: 1px;
+            border-color: one.on ? Theme.ink-3 : Theme.rule;
+            animate background, border-color { duration: Theme.quick; }
+        }
+        if s != "black": Token { x: s == "either" ? 7px : (parent.width - self.width) / 2; role: 6; white: true; size: 28px; }
+        if s != "white": Token { x: s == "either" ? 23px : (parent.width - self.width) / 2; role: 6; white: false; size: 28px; }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <bool> first;
+    in property <bool> wide-letters;     // a code: spaced out
+    callback accepted();
+    callback edited();
+    callback escaped();
+    height: root.label.is-empty ? 42px : 63px;
+    init => { if (root.first) { input.focus(); } }
+    if !root.label.is-empty: Text { x: 1px; y: 0; text: root.label; color: Theme.ink-2; font-size: 12px; }
+    Rectangle {
+        y: parent.height - 42px;
+        height: 42px;
+        border-radius: 9px;
+        background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 28px;
+            single-line: true;
+            font-size: 14px;
+            letter-spacing: root.wide-letters ? 0.8px : 0px;
+            color: Theme.ink;
+            vertical-alignment: center;
+            accepted => { root.accepted(); }
+            edited => { root.edited(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.escaped(); return accept; }
+                reject
+            }
+        }
+        if input.text.is-empty: Text { x: 14px; width: parent.width - 28px; text: root.placeholder; color: Theme.ink-4; font-size: 14px; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+// Something asked over the whole window.
+export component Sheet inherits Rectangle {
+    in property <length> w: 480px;
+    // as tall as what's in it, unless it's told otherwise
+    out property <length> natural: lay.preferred-height;
+    in property <length> h: root.natural;
+    in property <string> title;
+    in property <string> kicker;
+    callback close();
+    background: Theme.dark ? #0b0c0dab : #38322a5c;
+    TouchArea {
+        clicked => { root.close(); }
+        scroll-event(e) => { accept }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(24px, (parent.height - self.height) * 0.42);
+        width: min(root.w, parent.width - 48px);
+        height: min(root.h, parent.height - 48px);
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 28px;
+            padding-top: 24px;
+            spacing: 20px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    if !root.kicker.is-empty: Kicker { text: root.kicker; }
+                    Text { text: root.title; font-family: Theme.display; font-size: Theme.t-h2; color: Theme.ink; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 15px; clicked => { root.close(); } }
+                }
+            }
+            @children
+        }
+    }
+}
+
+export component Say inherits Text {
+    color: Theme.ink-2;
+    font-size: Theme.t-body;
+    wrap: word-wrap;
+}
+
+// What came of something, in a line.
+export component Note inherits Text {
+    in property <bool> bad;
+    color: root.bad ? Theme.shu : Theme.ink-3;
+    font-size: Theme.t-small;
+    wrap: word-wrap;
+}
+
+// How strong the computer plays: eight pebbles, the smallest first.
+export component Pebbles inherits HorizontalLayout {
+    in property <int> value;
+    callback picked(int);
+    alignment: start;
+    spacing: 2px;
+    for n in 8: p := Tap {
+        property <length> size: 12px + n * 2.5px;
+        property <bool> on: n + 1 <= root.value;
+        width: self.size + 9px;
+        height: 40px;
+        accessible-role: button;
+        accessible-label: "Level " + (n + 1);
+        clicked => { root.picked(n + 1); }
+        Rectangle {
+            width: p.size;
+            height: p.size * 0.86;
+            y: 34px - self.height;
+            border-radius: self.height / 2;
+            background: p.on ? Theme.ink-2 : p.hovered ? Theme.ink-4 : transparent;
+            border-width: p.on ? 0px : 1px;
+            border-color: p.hovered ? Theme.ink-3 : Theme.ink-4;
+            animate background { duration: Theme.calm; }
+            // the light on a wet stone
+            if p.on: Rectangle { x: parent.width * 0.22; y: parent.height * 0.20; width: parent.width * 0.30; height: parent.height * 0.18; border-radius: self.height / 2; background: Theme.bg.with-alpha(0.35); }
+        }
+    }
+}

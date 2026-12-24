@@ -9,7 +9,7 @@ mod podcasts;
 
 use slint::ComponentFactory;
 
-use shell::{Info, Module, Glance, Opener};
+use shell::{Control, Glance, Info, Module, Opener, Playing};
 
 tubcal_core::host!("podcasts");
 
@@ -71,6 +71,9 @@ impl Module for It {
     fn settings(&self, _section: &str) -> ComponentFactory {
         view!(SettingsView)
     }
+    fn knows(&self) -> Option<&'static dyn ask::Source> {
+        Some(&podcasts::knows::Knows)
+    }
     fn glance(&self) -> Glance {
         glance()
     }
@@ -105,6 +108,12 @@ impl Module for It {
         if who != "podcasts" {
             podcasts::sound::video_started();
         }
+    }
+    fn playing(&self) -> Option<Playing> {
+        podcasts::sound::playing()
+    }
+    fn control(&self, what: &Control) -> Option<Result<String, String>> {
+        podcasts::sound::control(what)
     }
     #[cfg(debug_assertions)]
     fn drive(&self, cmd: &str, arg: &str) -> bool {

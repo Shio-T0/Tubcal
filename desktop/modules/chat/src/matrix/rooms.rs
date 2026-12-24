@@ -322,6 +322,10 @@ async fn watch_notices(l: Arc<Live>) {
                         out.invite = true;
                     }
                     E::Sync(raw) => {
+                        // whoever opens the letter tells of it
+                        if super::letters::for_another(raw.json().get()) {
+                            return;
+                        }
                         let Ok(ev) = raw.deserialize() else { return };
                         if client.user_id().is_some_and(|u| u == ev.sender()) {
                             return;

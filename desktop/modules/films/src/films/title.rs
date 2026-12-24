@@ -563,7 +563,7 @@ fn lay(d: &Details, art: Option<&Article>, token: u64) {
     if !d.box_office.is_empty() {
         facts.push(fact("Box office", d.box_office.clone(), String::new()));
     }
-    for a in &d.awards {
+    for a in d.awards.iter().take(10) {
         let shown = if facts.iter().any(|x| x.label == "Won") { "" } else { "Won" };
         facts.push(fact(shown, a.clone(), String::new()));
     }
@@ -707,37 +707,9 @@ fn find_sources(id: i64, token: u64) {
     let year: i32 = d.film.year.parse().unwrap_or(0);
     let minutes = d.film.minutes as f64;
     let named = d.archive.clone();
-    let this = this_year();
     pool::bg(
         move || -> Option<(ia::Item, String)> {
-            // (not "ia:find:<id>": 1.8.0 kept TMDB's numbers under that)
-            let found = wiki::cached(&format!("ia:found:Q{id}"), MONTH, || {
-                // the Archive's copy Wikidata names, when it says so of itself too
-                for iid in &named {
-                    if let Ok(item) = watch::archive_item(iid) {
-                        if !item.rungs.is_empty() && ia::free(&item.licence, year, this) {
-                            return Ok(json!({ "id": item.id, "licence": item.licence, "year": year }));
-                        }
-                    }
-                }
-                let mut doc = ia::find(&title, year, minutes, this)?;
-                if doc.is_none() && !original.is_empty() {
-                    doc = ia::find(&original, year, minutes, this)?;
-                }
-                Ok(match doc {
-                    Some(d) => json!({ "id": d.id, "licence": d.licence, "year": d.year }),
-                    None => Value::Null,
-                })
-            })
-            .ok()?;
-            let iid = found.s("id").to_string();
-            if iid.is_empty() {
-                return None;
-            }
-            let item = watch::archive_item(&iid).ok()?;
-            if item.rungs.is_empty() {
-                return None;
-            }
+            let item = free_copy(id, &named, &title, &original, year, minutes)?;
             // in Wikidata's words, not the upload's
             Some((item, free))
         },
@@ -972,6 +944,41 @@ fn play(key: &str) {
         Src::Stream(stream) => watch::play_stream(&f, minutes, stream.source),
         Src::Trailer(k, _) => crate::player::open_video(&k, None),
     }
+}
+
+/// The Internet Archive's copy of a film that may be shown freely, if it has one.
+/// Whether it may is asked first (`shape::free_words`).
+pub(super) fn free_copy(id: i64, named: &[String], title: &str, original: &str, year: i32, minutes: f64) -> Option<ia::Item> {
+    let this = this_year();
+    // (not "ia:find:<id>": 1.8.0 kept TMDB's numbers under that)
+    let found = wiki::cached(&format!("ia:found:Q{id}"), MONTH, || {
+        // the Archive's copy Wikidata names, when it says so of itself too
+        for iid in named {
+            if let Ok(item) = watch::archive_item(iid) {
+                if !item.rungs.is_empty() && ia::free(&item.licence, year, this) {
+                    return Ok(json!({ "id": item.id, "licence": item.licence, "year": year }));
+                }
+            }
+        }
+        let mut doc = ia::find(title, year, minutes, this)?;
+        if doc.is_none() && !original.is_empty() {
+            doc = ia::find(original, year, minutes, this)?;
+        }
+        Ok(match doc {
+            Some(d) => json!({ "id": d.id, "licence": d.licence, "year": d.year }),
+            None => Value::Null,
+        })
+    })
+    .ok()?;
+    let iid = found.s("id").to_string();
+    if iid.is_empty() {
+        return None;
+    }
+    let item = watch::archive_item(&iid).ok()?;
+    if item.rungs.is_empty() {
+        return None;
+    }
+    Some(item)
 }
 
 /// Play a film from wherever it plays best, from a list (not its page).

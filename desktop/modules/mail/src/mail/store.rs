@@ -687,6 +687,12 @@ pub fn find_people(c: &Connection, typed: &str, limit: usize) -> Vec<Contact> {
     st.query_map(params![like, limit as i64], |r| Ok(Contact { addr: r.get(0)?, name: r.get(1)?, sent: r.get(2)? })).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
 }
 
+/// The names of the people you write to and hear from, those you write to first.
+pub fn people_known(c: &Connection, limit: usize) -> Vec<String> {
+    let Ok(mut st) = c.prepare("SELECT name FROM contacts WHERE name <> '' AND addr NOT LIKE '%noreply%' AND addr NOT LIKE '%no-reply%' ORDER BY (sent > 0) DESC, sent * 4 + got DESC, last DESC LIMIT ?1") else { return Vec::new() };
+    st.query_map([limit as i64], |r| r.get(0)).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+}
+
 pub fn written_to(c: &Connection, addr: &str) -> bool {
     c.query_row("SELECT sent FROM contacts WHERE addr = ?1", [addr.to_ascii_lowercase()], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false)
 }

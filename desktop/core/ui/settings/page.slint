@@ -596,6 +596,46 @@ component KeysPage inherits Column {
             b: ["a"]; b-text: "Who's in it, and how it's set";
         }
     }
+    if AppState.has-games: Group {
+        title: "AT THE CHESSBOARD";
+        pad: 8px;
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "One move back, one on";
+            b: ["Home", "End"]; b-join: "/"; b-text: "The start, and where it stands";
+        }
+        Keys {
+            a: ["e2e4"]; a-text: "Type a move: from here, to there";
+            b: ["Esc"]; b-text: "Put the piece back, then leave the table";
+        }
+        Keys {
+            a: ["z"]; a-text: "Take a move back, or ask to";
+            b: ["x"]; b-text: "Turn the board round";
+        }
+        Keys {
+            a: ["?"]; a-text: "A hint, in a puzzle";
+            b: ["n"]; b-text: "The next puzzle";
+        }
+        Keys {
+            a: ["Right click"]; a-text: "Mark a square; drag for an arrow";
+            b: ["Click"]; b-text: "Clear the marks and arrows";
+        }
+    }
+    if AppState.has-assistant: Group {
+        title: "WITH THE ASSISTANT";
+        pad: 8px;
+        Keys {
+            a: ["Space"]; a-text: "Talk; stop it; be done";
+            b: ["Esc"]; b-text: "Stop it, from any room";
+        }
+        Keys {
+            a: ["i"]; a-text: "Write to it";
+            b: ["Enter"]; b-text: "Agree to what it asks";
+        }
+        Keys {
+            a: ["n"]; a-text: "A new conversation";
+            b: ["/"]; b-text: "Find one from before";
+        }
+    }
     if AppState.has-anime: Group {
         title: "IN THE ANIME";
         pad: 8px;

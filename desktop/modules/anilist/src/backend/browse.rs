@@ -66,9 +66,16 @@ impl Client<'_> {
             }
             if !tags.is_empty() {
                 fields.push_str(" tags { name rank }");
+                // how much of it a title has to have, in percent
+                if let Some(n) = q.number("tag_rank") {
+                    a.add("minimumTagRank", "Int", json!(n.clamp(1, 100)));
+                }
             }
             if !q.arg("season").is_empty() {
                 a.add("season", "MediaSeason", json!(q.arg("season")));
+            }
+            if let Some(y) = q.number("season_year") {
+                a.add("seasonYear", "Int", json!(y));
             }
             if !q.arg("country").is_empty() {
                 a.add("countryOfOrigin", "CountryCode", json!(q.arg("country")));
@@ -265,6 +272,16 @@ impl Client<'_> {
                 Ok(page(&pg,pg.list(kind).iter().map(|v|match kind{
                     "users"=>user(v),"studios"=>json!({"id":v["id"],"name":v["name"],"animation":v["isAnimationStudio"],"favourites":v["favourites"],"works":v["media"].list("nodes").iter().filter(|m|visible(m)).map(card).collect::<Vec<_>>()}),_=>person(v)
                 }).collect()))
+            }
+            ["find"] => {
+                let d = self.get(BY_NAME, json!({"q":q.arg("q")}))?;
+                let titles = d["titles"].list("media").iter().filter(|m| visible(m)).map(|m| {
+                    let mut c = card(m);
+                    c["synonyms"] = m["synonyms"].clone();
+                    c
+                });
+                Ok(json!({"titles":titles.collect::<Vec<_>>(),"characters":d["chars"].list("characters").iter().map(person).collect::<Vec<_>>(),
+                    "staff":d["folks"].list("staff").iter().map(person).collect::<Vec<_>>(),"studios":d["houses"].list("studios")}))
             }
             ["birthdays"] => {
                 let d = self.get(BIRTHDAYS, json!({}))?;

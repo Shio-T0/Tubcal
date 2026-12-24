@@ -179,6 +179,7 @@ export struct ChatLine {
     can-remove: bool,
     loud: bool,
     lit: bool,              // you jumped to it, or found it
+    letter: string,         // what comes with it opens elsewhere: the button's words
 }
 
 export global Talk {
@@ -229,6 +230,7 @@ export global Talk {
     callback drop(string);
     callback quote(string);                 // to the message it answers
     callback vote(string, string);
+    callback open-letter(string);
     callback play(string);
     callback seek(string, float);
     callback look(string);                  // a picture, large

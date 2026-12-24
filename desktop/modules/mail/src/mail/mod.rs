@@ -17,6 +17,7 @@
 //!
 //! Route: `mail`.
 
+pub mod knows;
 pub mod account;
 pub mod compose;
 pub mod imap;

@@ -237,6 +237,12 @@ component Held inherits VerticalLayout {
         ink: root.l.faint || root.l.emote ? Theme.ink-2 : Theme.ink;
         link(a) => { Talk.link(root.l.id, a); }
     }
+    if !root.l.letter.is-empty: HorizontalLayout {
+        alignment: start;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        Button { text: root.l.letter; small: true; kind: ButtonKind.outline; clicked => { Talk.open-letter(root.l.id); } }
+    }
     if root.l.body == "picture" || root.l.body == "video": HorizontalLayout {
         alignment: start;
         PictureBody { l: root.l; most: root.most; }

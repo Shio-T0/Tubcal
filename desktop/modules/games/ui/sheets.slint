@@ -1,0 +1,141 @@
+// Asking a friend to a game.
+
+import { Button, ButtonKind, Icon, Icons, Rule, Scroller, Segmented, Tap, Theme } from "@TcCore";
+import { Friend, Invite } from "data.slint";
+import { Field, Note, Say, Sheet, Sides } from "parts.slint";
+
+component Wait inherits VerticalLayout {
+    spacing: 16px;
+    Say { text: Invite.trouble; }
+    HorizontalLayout {
+        alignment: start;
+        if !Invite.trouble-act.is-empty: Button { text: Invite.linking ? "Waiting for your browser…" : Invite.trouble-act; kind: ButtonKind.primary; active: !Invite.linking; clicked => { Invite.fix(); } }
+    }
+    if !Invite.note.is-empty: Note { text: Invite.note; bad: Invite.bad; }
+}
+
+component YourSide inherits HorizontalLayout {
+    spacing: 14px;
+    Text { text: "Your pieces"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+    Sides { current: Invite.side; picked(s) => { Invite.side = s; } }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+component FriendRow inherits Tap {
+    in property <Friend> f;
+    property <bool> on: Invite.chosen == root.f.id;
+    height: 50px;
+    accessible-role: radio-button;
+    accessible-checked: root.on;
+    accessible-label: root.f.name;
+    clicked => { Invite.chosen = root.f.id; }
+    Rectangle { border-radius: Theme.radius-l; background: root.on ? Theme.accent-soft : root.hovered ? Theme.hover : transparent; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.f.name; color: Theme.ink; font-size: Theme.t-body; font-weight: 500; overflow: elide; }
+            if !root.f.note.is-empty: Text { text: root.f.note; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+        if root.on: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 15px; tint: Theme.ink; } }
+    }
+}
+
+component WithCode inherits Sheet {
+    title: "A game with a code";
+    w: 500px;
+    close => { Invite.close(); }
+    Say { text: "The two Tubcals talk to each other directly and encrypted. Moves travel while you both have Tubcal open; the game waits when one of you is away."; }
+    Field { label: "What your friend sees you as"; placeholder: "Your name"; text <=> Invite.name; escaped => { Invite.close(); } }
+    YourSide { }
+    HorizontalLayout { Button { horizontal-stretch: 1; big: true; text: "Make a code"; kind: ButtonKind.primary; active: !Invite.busy; clicked => { Invite.make-code(); } } }
+    Rule { }
+    VerticalLayout {
+        spacing: 8px;
+        Text { text: "Your friend made one?"; color: Theme.ink-2; font-size: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Field { horizontal-stretch: 1; wide-letters: true; placeholder: "XXXX-XXXX-XXXX-XXXX"; text <=> Invite.typed; edited => { Invite.edited(); } accepted => { Invite.use-code(); } escaped => { Invite.close(); } }
+            VerticalLayout { alignment: center; Button { text: Invite.busy ? "Looking…" : "Sit down"; busy: Invite.busy; kind: ButtonKind.outline; active: !Invite.busy && !Invite.typed.is-empty; clicked => { Invite.use-code(); } } }
+        }
+        if !Invite.note.is-empty: Note { text: Invite.note; bad: Invite.bad; }
+    }
+    Note { text: "Your friend’s computer learns your internet address, and yours learns theirs. A public relay (iroh’s) helps them find each other and can’t read the moves."; }
+}
+
+component WithChat inherits Sheet {
+    title: "A game through Chat";
+    w: 480px;
+    h: Invite.trouble.is-empty ? 580px : root.natural;
+    close => { Invite.close(); }
+    if !Invite.trouble.is-empty: Wait { }
+    if Invite.trouble.is-empty: Say { text: "Pick a conversation. The invitation is a message in it, and the moves are encrypted messages that don’t show there. You needn’t be online together."; }
+    if Invite.trouble.is-empty: Rectangle {
+        vertical-stretch: 1;
+        min-height: 110px;
+        Scroller {
+            width: parent.width;
+            height: parent.height;
+            clip: true;
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                for f in Invite.friends: FriendRow { f: f; }
+                if Invite.friends.length == 0: Note { height: 70px; horizontal-alignment: center; vertical-alignment: center; text: "There’s no encrypted conversation of two yet. Start one in Chat."; }
+            }
+        }
+    }
+    if Invite.trouble.is-empty: YourSide { }
+    if Invite.trouble.is-empty && !Invite.note.is-empty: Note { text: Invite.note; bad: Invite.bad; }
+    if Invite.trouble.is-empty: HorizontalLayout { Button { horizontal-stretch: 1; big: true; text: Invite.busy ? "One moment…" : "Send the invitation"; kind: ButtonKind.primary; active: !Invite.busy && !Invite.chosen.is-empty; clicked => { Invite.send(); } } }
+}
+
+component WithLichess inherits Sheet {
+    title: "A game on Lichess";
+    w: 500px;
+    close => { Invite.close(); }
+    if !Invite.trouble.is-empty: Wait { }
+    if Invite.trouble.is-empty: Say { text: "You play here, as " + Invite.account + ". Your friend plays on lichess.org or in its app. The game is casual: it doesn’t count for a rating."; }
+    if Invite.trouble.is-empty: Field { first: true; label: "Their name on Lichess"; placeholder: "Name"; text <=> Invite.typed; edited => { Invite.edited(); } accepted => { Invite.send(); } escaped => { Invite.close(); } }
+    if Invite.trouble.is-empty && Invite.friends.length > 0: Rectangle {
+        height: 34px;
+        clip: true;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for f in Invite.friends: ft := Tap {
+                width: fn.preferred-width + 26px;
+                height: 30px;
+                accessible-role: button;
+                accessible-label: f.name;
+                clicked => { Invite.typed = f.name; Invite.edited(); }
+                Rectangle { height: 30px; border-radius: 15px; background: Theme.panel; border-width: 1px; border-color: Invite.typed == f.name ? Theme.ink-3 : ft.hovered ? Theme.rule-strong : Theme.rule; }
+                fn := Text { text: f.name; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-alignment: center; }
+            }
+        }
+    }
+    if Invite.trouble.is-empty: VerticalLayout {
+        spacing: 9px;
+        Text { text: "Time to think"; color: Theme.ink-2; font-size: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                options: [{ key: "none", label: "All you want" }, { key: "days", label: "3 days a move" }, { key: "30", label: "30 minutes" }, { key: "10", label: "10 minutes" }];
+                current: Invite.pace;
+                picked(k) => { Invite.pace = k; }
+            }
+        }
+    }
+    if Invite.trouble.is-empty: YourSide { }
+    if Invite.trouble.is-empty && !Invite.note.is-empty: Note { text: Invite.note; bad: Invite.bad; }
+    if Invite.trouble.is-empty: HorizontalLayout { Button { horizontal-stretch: 1; big: true; text: Invite.busy ? "One moment…" : "Send the challenge"; kind: ButtonKind.primary; active: !Invite.busy && !Invite.typed.is-empty; clicked => { Invite.send(); } } }
+}
+
+export component Sheets inherits Rectangle {
+    if Invite.view == "code": WithCode { width: parent.width; height: parent.height; }
+    if Invite.view == "chat": WithChat { width: parent.width; height: parent.height; }
+    if Invite.view == "lichess": WithLichess { width: parent.width; height: parent.height; }
+}
