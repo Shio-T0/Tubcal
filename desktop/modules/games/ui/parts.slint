@@ -1,6 +1,6 @@
 // Small pieces the room is made of.
 
-import { Icon, IconButton, Icons, Kicker, Tap, Theme } from "@TcCore";
+import { Icon, IconButton, Icons, Kicker, LineInput, Tap, Theme } from "@TcCore";
 import { Token } from "board.slint";
 
 export global Signs {
@@ -64,14 +64,13 @@ export component Field inherits Rectangle {
         background: input.has-focus ? Theme.panel-2 : Theme.sunken;
         border-width: 1px;
         border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
-        input := TextInput {
+        input := LineInput {
+            height: parent.height;
             x: 14px;
             width: parent.width - 28px;
-            single-line: true;
             font-size: 14px;
             letter-spacing: root.wide-letters ? 0.8px : 0px;
             color: Theme.ink;
-            vertical-alignment: center;
             accepted => { root.accepted(); }
             edited => { root.edited(); }
             key-pressed(e) => {

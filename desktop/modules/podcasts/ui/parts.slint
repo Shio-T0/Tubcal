@@ -1,7 +1,7 @@
 // The Podcasts room's own pieces: the sea it's set against, words for the way
 // around it, a wave that shows how far you've listened, and an episode's line.
 
-import { FocusRing, Grain, Icon, IconButton, Icons, Player, Tap, Theme } from "@TcCore";
+import { FocusRing, Grain, Icon, IconButton, Icons, LineInput, Player, Tap, Theme } from "@TcCore";
 import { PodEpisode, Podcasts, Sea, Sound } from "data.slint";
 
 // Tones of the room's own: greys, a step stronger than the page's own inks where
@@ -559,13 +559,13 @@ export component Field inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            input := TextInput {
+            input := LineInput {
+                width: parent.width;
+                height: parent.height;
                 text <=> root.text;
                 color: Shore.ink;
                 font-family: root.big ? Theme.serif : Theme.sans;
                 font-size: root.big ? 22px : Theme.t-body;
-                vertical-alignment: center;
-                single-line: true;
                 selection-background-color: Shore.wash-2;
                 selection-foreground-color: Shore.ink;
                 edited => { root.edited(self.text); }

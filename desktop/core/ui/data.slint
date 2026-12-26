@@ -115,13 +115,62 @@ export global Act {
 
 // ── the modules' places in the window ────────────────────────────────────────
 
-// A room, as the sidebar lists it.
+// A room, as the sidebar lists it (Saved too). Its place is the host's to work
+// out (sidebar.rs), so a row glides when it moves.
 export struct Room {
     id: string,             // its section: "videos"
     name: string,
     icon: image,
     route: string,          // where a press goes
     note: string,           // what's new there, short, or empty
+    y: length,              // its top in the list
+    shown: bool,            // not folded away
+    group: int,             // the group it's in
+    leads: bool,            // the first shown in its group
+}
+
+// A group of rooms in the sidebar: a quiet name over them, or only a line.
+export struct SideGroup {
+    name: string,           // "" draws a line
+    label: string,          // how a menu calls it: its name, or "With Minigames"
+    y: length,
+    height: length,         // 0 for a first group without a name
+    shown: bool,            // it has a room here, or none at all yet
+    folded: bool,
+    away: int,              // its rooms folded away
+}
+
+// A line of the sidebar's list in Settings: a group, or a room under it.
+export struct SideLine {
+    group: int,
+    id: string,             // the room's, "" for the group
+    name: string,
+    icon: image,
+    first: bool,            // nothing above to move to
+    last: bool,
+    folded: bool,
+    alone: bool,            // the only group: it can't be taken away
+}
+
+// The sidebar's groups, and what you do to them.
+export global Arrangement {
+    in property <[SideGroup]> groups;
+    in property <length> height;            // the whole list's
+    in property <int> shown-groups;         // the groups the sidebar draws
+    in property <[SideLine]> lines;         // for Settings → Appearance
+    in-out property <int> renaming: -1;     // the group whose name is being written in the sidebar
+    callback rename-soon(int);              // once the menu that asked has closed and given back the keys
+    callback hold(string, length);          // a room dragged, its top there
+    callback drop(string);                  // and let go
+    callback fold(int);
+    callback split(string, bool);           // a new group from this room on; true: only a line
+    callback move-to(string, int);
+    callback step(string, int);             // a room a place up (-1) or down (1)
+    callback rename(int, string);
+    callback step-group(int, int);
+    callback add-group();
+    callback remove-group(int);
+    callback reset();
 }
 
 // A section of Settings, as the list down the right shows it.

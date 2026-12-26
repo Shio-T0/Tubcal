@@ -4,7 +4,7 @@
 // drawn the way anilist.co draws it. The other parts are Settings' rows: each
 // change goes to AniList as you make it.
 
-import { Act, Breathing, Button, ButtonKind, Choice, Empty, Field, FocusRing, Group, Icon, IconButton, Icons, Kicker, Loading, Player, Prefs, Row, Rule, Scroller, Segmented, Select, Switch, Tap, Theme, Trouble, Wide } from "@TcCore";
+import { Act, Breathing, Button, ButtonKind, Choice, Empty, Field, FocusRing, Group, Icon, IconButton, Icons, Kicker, LineInput, Loading, Player, Prefs, Row, Rule, Scroller, Segmented, Select, Switch, Tap, Theme, Trouble, Wide } from "@TcCore";
 import { BioView } from "bio.slint";
 import { BioCheck, BioInk, Fav, ProfileEdit, Show } from "data.slint";
 import { Cover } from "parts.slint";
@@ -687,12 +687,12 @@ component TrayField inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            input := TextInput {
+            input := LineInput {
+                width: parent.width;
+                height: parent.height;
                 text <=> root.text;
                 color: Theme.ink;
                 font-size: Theme.t-small;
-                vertical-alignment: center;
-                single-line: true;
                 selection-background-color: Theme.accent-soft;
                 selection-foreground-color: Theme.ink;
                 accepted => { root.accepted(self.text); }
