@@ -1,6 +1,6 @@
 // Beside the conversation: who's in it, and how it's set.
 
-import { Button, ButtonKind, Icon, IconButton, Icons, Kicker, Scroller, Segmented, Switch, Tap, Theme } from "@TcCore";
+import { Button, ButtonKind, Icon, IconButton, Icons, Kicker, LineInput, Scroller, Segmented, Switch, Tap, Theme } from "@TcCore";
 import { About, ChatFace, Talk } from "data.slint";
 import { Face, Signs } from "parts.slint";
 
@@ -13,13 +13,12 @@ component Field inherits Rectangle {
     background: input.has-focus ? Theme.panel-2 : Theme.sunken;
     border-width: 1px;
     border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
-    input := TextInput {
+    input := LineInput {
+        height: parent.height;
         x: 12px;
         width: parent.width - 24px;
-        single-line: true;
         font-size: 13px;
         color: Theme.ink;
-        vertical-alignment: center;
         accepted => { root.accepted(); }
     }
     if input.text.is-empty: Text { x: 12px; width: parent.width - 24px; text: root.placeholder; color: Theme.ink-4; font-size: 13px; vertical-alignment: center; overflow: elide; }

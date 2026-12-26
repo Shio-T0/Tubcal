@@ -8,7 +8,7 @@
 // - the files, and the mail it answers or forwards, each a part of its own;
 // and a foot with the switches and Send (or later).
 
-import { Button, ButtonKind, Choice, ChoiceList, FocusRing, Icon, IconButton, Icons, Kicker, Pill, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
+import { Button, ButtonKind, Choice, ChoiceList, FocusRing, Icon, IconButton, Icons, Kicker, LineInput, Pill, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
 import { Compose, Recipient } from "data.slint";
 import { FileTile, MailPiece } from "parts.slint";
 
@@ -148,13 +148,12 @@ component AddressField inherits Rectangle {
                     font-size: Theme.t-small;
                     vertical-alignment: center;
                 }
-                input := TextInput {
+                input := LineInput {
+                    height: parent.height;
                     x: 2px;
                     width: parent.width - 2px;
                     color: Theme.ink;
                     font-size: Theme.t-body;
-                    vertical-alignment: center;
-                    single-line: true;
                     selection-background-color: Theme.accent-soft;
                     selection-foreground-color: Theme.ink;
                     edited => {
@@ -548,7 +547,7 @@ export component ComposeSheet inherits Rectangle {
                                     color: Theme.ink-4;
                                     vertical-alignment: center;
                                 }
-                                subject := TextInput {
+                                subject := LineInput {
                                     x: 16px;
                                     width: parent.width - 32px;
                                     height: parent.height;
@@ -556,8 +555,6 @@ export component ComposeSheet inherits Rectangle {
                                     font-family: Theme.serif;
                                     font-size: 19px;
                                     color: Theme.ink;
-                                    vertical-alignment: center;
-                                    single-line: true;
                                     selection-background-color: Theme.accent-soft;
                                     selection-foreground-color: Theme.ink;
                                     edited => { Compose.subject-edited(self.text); }
@@ -633,13 +630,12 @@ export component ComposeSheet inherits Rectangle {
                                         background: url.has-focus ? Theme.panel-2 : Theme.sunken;
                                         border-width: 1px;
                                         border-color: url.has-focus ? Theme.ink-3 : Sheet.line;
-                                        url := TextInput {
+                                        url := LineInput {
+                                            height: parent.height;
                                             x: 12px;
                                             width: parent.width - 24px;
                                             font-size: Theme.t-small;
                                             color: Theme.ink;
-                                            vertical-alignment: center;
-                                            single-line: true;
                                             init => { self.focus(); }
                                             accepted => { Compose.link(self.text, wds.text); }
                                         }
@@ -659,14 +655,13 @@ export component ComposeSheet inherits Rectangle {
                                         background: wds.has-focus ? Theme.panel-2 : Theme.sunken;
                                         border-width: 1px;
                                         border-color: wds.has-focus ? Theme.ink-3 : Sheet.line;
-                                        wds := TextInput {
+                                        wds := LineInput {
+                                            height: parent.height;
                                             x: 12px;
                                             width: parent.width - 24px;
                                             text: Compose.link-words;
                                             font-size: Theme.t-small;
                                             color: Theme.ink;
-                                            vertical-alignment: center;
-                                            single-line: true;
                                             accepted => { Compose.link(url.text, self.text); }
                                         }
                                         if wds.text.is-empty: Text {

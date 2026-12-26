@@ -1,7 +1,7 @@
 // What opens over the room: signing in, finding people and rooms, making sure
 // of somebody, and a picture seen large.
 
-import { Act, Button, ButtonKind, Icon, IconButton, Icons, Kicker, Prefs, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
+import { Act, Button, ButtonKind, Icon, IconButton, Icons, Kicker, LineInput, Prefs, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
 import { Chat, ChatFace, ChatPlace, Look, Proof, Seek, SignIn, Pen } from "data.slint";
 import { Amiss, Face, Say, Sheet, Signs } from "parts.slint";
 
@@ -26,14 +26,13 @@ export component Field inherits Rectangle {
         background: input.has-focus ? Theme.panel-2 : Theme.sunken;
         border-width: 1px;
         border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
-        input := TextInput {
+        input := LineInput {
+            height: parent.height;
             x: 14px;
             width: parent.width - 28px;
-            single-line: true;
             input-type: root.secret ? InputType.password : InputType.text;
             font-size: 14px;
             color: Theme.ink;
-            vertical-alignment: center;
             accepted => { root.accepted(); }
             edited => { root.edited(); }
             key-pressed(e) => {
