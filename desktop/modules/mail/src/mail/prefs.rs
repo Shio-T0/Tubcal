@@ -129,9 +129,9 @@ fn clear_form() {
 
 fn note_of(kind: Kind, address: &str) -> String {
     match kind {
-        Kind::Gmail => "Gmail wants an app password: in your Google account, Security, then 2-Step Verification, then App passwords. Your usual password won't work here.".into(),
-        Kind::Outlook => "Outlook and Hotmail sign in through Microsoft in your browser. Microsoft asks for an app registration of your own first (free, once): see the steps below.".into(),
-        Kind::Proton => "Proton Mail reaches other apps through Proton Mail Bridge, which runs on this computer. Use the password Bridge shows for this address, not your Proton password.".into(),
+        Kind::Gmail => "Gmail needs an app password, not your usual one. In your Google account: Security → 2-Step Verification → App passwords.".into(),
+        Kind::Outlook => "Outlook and Hotmail sign in through your browser. You need a free app registration first: see the steps below.".into(),
+        Kind::Proton => "Needs Proton Mail Bridge running on this computer. Use the password Bridge shows for this address, not your Proton password.".into(),
         Kind::Imap => account::preset(address).note.to_string(),
     }
 }

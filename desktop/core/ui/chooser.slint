@@ -140,17 +140,17 @@ export component Chooser inherits Rectangle {
                     }
                 }
                 Text {
-                    text: Modules.fetching ? "Getting this version's modules" : Modules.updated ? "Tubcal comes in parts now" : "What would you like in Tubcal?";
+                    text: Modules.fetching ? "Getting this version's modules" : Modules.updated ? "Choose what to keep" : "Choose your modules";
                     font-family: Theme.display;
                     font-size: Theme.t-h1;
                     color: Theme.ink;
                 }
                 Text {
                     text: Modules.fetching
-                        ? "Tubcal was updated, and the modules you have come with it."
+                        ? "Tubcal was updated, so your modules are updated too."
                         : Modules.updated
-                        ? "The rooms you've used are ticked. Tubcal downloads those, and your lists and settings stay as they are. You can add or take off a room later in Settings."
-                        : "Tubcal downloads only what you tick. You can add the others later, or take one off, in Settings.";
+                        ? "Tubcal now comes in modules. The ones you've used are ticked, and your lists and settings stay. You can change this in Settings."
+                        : "Only the ones you tick are downloaded. You can change this in Settings.";
                     color: Theme.ink-3;
                     wrap: word-wrap;
                 }

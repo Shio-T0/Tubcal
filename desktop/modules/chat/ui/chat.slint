@@ -46,14 +46,14 @@ component Nobody inherits Rectangle {
         alignment: center;
         spacing: 12px;
         Text {
-            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "No conversations yet" : "Pick up a conversation";
+            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "No conversations yet" : "Choose a conversation";
             font-family: Theme.display;
             font-size: 25px;
             color: Theme.ink;
             horizontal-alignment: center;
         }
         Text {
-            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "Start one with somebody’s name or Matrix address." : root.unread > 0 ? (root.unread == 1 ? "One message is waiting." : root.unread + " messages are waiting.") : Chat.asks.length == 1 ? "One invitation is waiting." : Chat.asks.length > 1 ? Chat.asks.length + " invitations are waiting." : "Everything is read.";
+            text: Chat.rows.length == 0 && Chat.asks.length == 0 ? "" : root.unread > 0 ? (root.unread == 1 ? "1 unread message" : root.unread + " unread messages") : Chat.asks.length == 1 ? "1 invitation" : Chat.asks.length > 1 ? Chat.asks.length + " invitations" : "No unread messages";
             font-size: 13px;
             color: Theme.ink-2;
             horizontal-alignment: center;

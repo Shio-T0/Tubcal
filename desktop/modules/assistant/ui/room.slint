@@ -99,7 +99,7 @@ component Card inherits Rectangle {
         if !root.w.subject.is-empty: Text { text: root.w.subject; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
         Text { text: root.w.words; color: Theme.ink; font-family: Theme.serif; font-size: 15.5px; wrap: word-wrap; }
         if root.w.kind == "search": Text {
-            text: "This conversation has private things in it, so nothing is searched on the web without your yes.";
+            text: "This conversation includes private information, so web searches need your approval.";
             color: Theme.ink-3;
             font-size: Theme.t-small;
             wrap: word-wrap;

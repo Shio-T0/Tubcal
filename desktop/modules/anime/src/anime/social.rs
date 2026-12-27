@@ -103,13 +103,13 @@ fn choice(key: &str, label: &str) -> Choice {
 
 // The forum's shelves: AniList's own categories, the ones worth a place.
 const CATEGORIES: [(&str, i64, &str, &str); 8] = [
-    ("all", 0, "All of it", "Every thread on AniList, the ones with new replies first."),
-    ("anime", 1, "Anime", "Talk about a show, any show."),
-    ("releases", 5, "Episodes", "A thread for each new episode, as the season airs. Spoilers live here."),
-    ("recs", 15, "What to watch", "Asking for, and giving, something to watch next."),
-    ("meetups", 16, "Games and meetups", "Community games, watch-alongs and meetups."),
-    ("general", 7, "Anything else", "Off-topic, and everything that isn't anime."),
-    ("anilist", 13, "From AniList", "AniList's own news."),
+    ("all", 0, "All of it", ""),
+    ("anime", 1, "Anime", ""),
+    ("releases", 5, "Episodes", "Episode threads. Expect spoilers."),
+    ("recs", 15, "What to watch", ""),
+    ("meetups", 16, "Games and meetups", ""),
+    ("general", 7, "Anything else", "Off-topic"),
+    ("anilist", 13, "From AniList", ""),
     ("followed", 0, "Threads you follow", "Their new replies also come to your inbox."),
 ];
 
@@ -646,9 +646,9 @@ fn build_list() {
                 .collect();
             s.set_inbox_note(
                 match fresh {
-                    0 => "Nothing new since you last looked.".to_string(),
-                    1 => "One came since you last looked.".to_string(),
-                    n => format!("{n} came since you last looked."),
+                    0 => "Nothing new".to_string(),
+                    1 => "1 new".to_string(),
+                    n => format!("{n} new"),
                 }
                 .into(),
             );

@@ -178,8 +178,8 @@ fn show() {
         match (&found.system, found.computer.memory) {
             (_, 0) => String::new(),
             (Some(_), _) => format!("This computer has {}, and Ollama is here already.", found.computer.words()),
-            (None, _) if found.own_here => format!("This computer has {}. The models run in Tubcal's own copy of Ollama.", found.computer.words()),
-            (None, _) => format!("This computer has {}. There's no Ollama on it, so Tubcal gets a copy for itself, which runs only while Tubcal is open.", found.computer.words()),
+            (None, _) if found.own_here => format!("This computer has {}. Models run in Tubcal's own copy of Ollama.", found.computer.words()),
+            (None, _) => format!("This computer has {}. Tubcal will download its own copy of Ollama, which only runs while Tubcal is open.", found.computer.words()),
         }
         .into(),
     );

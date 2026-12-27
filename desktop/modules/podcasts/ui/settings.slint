@@ -7,11 +7,11 @@ export component PodcastSettings inherits Column {
     Head {
         number: Shell.section-number;
         title: "Podcasts";
-        blurb: "The shows you follow, where you stopped in each episode and the moments you marked are in Tubcal's database on this computer. Finding a show asks Apple's directory; the episodes come from the shows themselves.";
+        about: "Searches go to Apple's podcast directory. Episodes come from each show's own host.";
     }
     Group {
         title: "LISTENING";
-        note: "How a show plays until you set it on the show's own page.";
+        about: "Each show's page can override these.";
         Row {
             first: true;
             label: "Speed";
@@ -24,12 +24,12 @@ export component PodcastSettings inherits Column {
         }
         Row {
             label: "Skip silences";
-            hint: "Pauses longer than a breath go by at three times the speed.";
+            about: "Plays long pauses at three times the speed.";
             Switch { on: PodPrefs.trim; toggled(v) => { PodPrefs.set-trim(v); } }
         }
         Row {
             label: "Even out voices";
-            hint: "A quiet guest comes up to a loud host. Music is brought up the same way, so leave it off for shows made of music.";
+            about: "Raises quiet voices. It raises music too, so leave it off for music shows.";
             Switch { on: PodPrefs.even; toggled(v) => { PodPrefs.set-even(v); } }
         }
         Row {
@@ -59,11 +59,10 @@ export component PodcastSettings inherits Column {
         }
     }
     Group {
-        title: "THE SEA";
+        title: "BACKGROUND";
         Row {
             first: true;
-            label: "Moving water";
-            hint: "Off, the sea behind the room is a still picture. It's always still with animations turned off in Appearance.";
+            label: "Animated sea";
             Switch { on: PodPrefs.moving; toggled(v) => { PodPrefs.set-moving(v); } }
         }
     }
@@ -72,7 +71,6 @@ export component PodcastSettings inherits Column {
         Row {
             first: true;
             label: "Look for new episodes";
-            hint: "Of the shows you follow, while Tubcal is open.";
             Select {
                 options: [{ key: "30", label: "Every half hour" }, { key: "60", label: "Every hour" }, { key: "180", label: "Every three hours" }, { key: "1440", label: "Once a day" }, { key: "never", label: "Only when I ask" }];
                 current: PodPrefs.every;
@@ -81,8 +79,8 @@ export component PodcastSettings inherits Column {
             }
         }
         Row {
-            label: "The directory's country";
-            hint: "Whose list of popular shows you see, and whose shows a search finds.";
+            label: "Directory country";
+            about: "Sets which popular shows and search results you see.";
             Select {
                 options: PodPrefs.countries;
                 current: PodPrefs.country;
@@ -95,28 +93,28 @@ export component PodcastSettings inherits Column {
         title: "ON THIS COMPUTER";
         Row {
             first: true;
-            label: "Kept episodes";
+            label: "Downloaded episodes";
             hint: PodPrefs.kept-line;
             Button { text: "Open the folder"; icon: Icons.folder; small: true; kind: ButtonKind.outline; clicked => { Podcasts.open-folder(); } }
         }
         Row {
-            label: "Remove them once you've heard them";
-            hint: "Your place, your marked moments and the episode itself stay.";
+            label: "Delete after listening";
+            about: "Your place and marked moments stay.";
             Switch { on: PodPrefs.drop-heard; toggled(v) => { PodPrefs.set-drop-heard(v); } }
         }
         Row {
-            label: "Shows in one file";
-            hint: Podcasts.opml-note.is-empty ? "An OPML file, which other podcast apps read and write." : Podcasts.opml-note;
+            label: "Import or export shows";
+            hint: Podcasts.opml-note.is-empty ? "As an OPML file" : Podcasts.opml-note;
             HorizontalLayout {
                 spacing: 8px;
-                Button { text: "Bring one"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.import-opml(); } }
-                Button { text: "Save yours"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.export-opml(); } }
+                Button { text: "Import"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.import-opml(); } }
+                Button { text: "Export"; small: true; kind: ButtonKind.outline; clicked => { Podcasts.export-opml(); } }
             }
         }
         Row {
-            label: "Forget what I've heard";
-            hint: "Every place you stopped at and every heard mark. Your shows and marked moments stay.";
-            Button { text: "Forget"; small: true; kind: ButtonKind.danger; clicked => { PodPrefs.forget(); } }
+            label: "Clear listening history";
+            hint: "Clears your place in every episode. Shows and marked moments stay.";
+            Button { text: "Clear"; small: true; kind: ButtonKind.danger; clicked => { PodPrefs.forget(); } }
         }
     }
 }

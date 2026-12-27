@@ -86,7 +86,7 @@ export component SetupPage inherits Rectangle {
                         }
                         Text { text: "Set up the Assistant"; color: Theme.ink; font-family: Theme.display; font-size: Theme.t-h1; wrap: word-wrap; }
                         Text {
-                            text: "It answers questions, looks through your rooms in Tubcal, and can talk with you. All of it runs on this computer. Nothing you say leaves it, unless you ask for a search on a site or for something to be sent.";
+                            text: "Answers questions and searches your rooms. It runs on this computer, and only goes online when you ask it to search a site or send something.";
                             color: Theme.ink-2;
                             font-size: Theme.t-lead;
                             wrap: word-wrap;
@@ -99,7 +99,7 @@ export component SetupPage inherits Rectangle {
                         HorizontalLayout {
                             padding-top: 14px;
                             spacing: 14px;
-                            Text { horizontal-stretch: 1; text: "You can use the rest of Tubcal meanwhile."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
+                            Text { horizontal-stretch: 1; text: ""; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
                             Button { text: "Stop"; kind: ButtonKind.outline; clicked => { Setup.stop(); } }
                         }
                     }
@@ -112,7 +112,7 @@ export component SetupPage inherits Rectangle {
                                 alignment: center;
                                 spacing: 2px;
                                 Text { text: "Language"; color: Theme.ink; font-weight: 600; }
-                                Text { text: "What you speak with it. It can read others." + (Setup.lang-note.is-empty ? "" : " " + Setup.lang-note); color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                                Text { text: "The language you speak with it." + (Setup.lang-note.is-empty ? "" : " " + Setup.lang-note); color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
                             }
                             VerticalLayout { alignment: center; Select { options: Setup.langs; current: Setup.lang; text: Setup.lang-name; heading: "Language"; picked(k) => { Setup.pick-lang(k); } } }
                         }
@@ -137,8 +137,8 @@ export component SetupPage inherits Rectangle {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 spacing: 2px;
-                                Text { text: "Talk out loud"; color: Theme.ink; font-weight: 600; }
-                                Text { text: "It hears you through the microphone and answers with a voice. Without it, you write."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                                Text { text: "Voice"; color: Theme.ink; font-weight: 600; }
+                                Text { text: "Talk through the microphone and hear its answers."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
                             }
                             Text { text: Setup.aloud-size; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
                             VerticalLayout { alignment: center; Switch { on: Setup.aloud; toggled(v) => { Setup.set-aloud(v); } } }

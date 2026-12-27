@@ -17,10 +17,10 @@ pub struct Offer {
 const GB: u64 = 1_000_000_000;
 
 pub const OFFERS: &[Offer] = &[
-    Offer { model: "qwen3.5:2b", name: "Qwen 3.5, small", words: "Quick on any computer. Fine for finding things and short answers.", size: 2_680_000_000, room: 4 * GB },
-    Offer { model: "qwen3.5:4b", name: "Qwen 3.5, medium", words: "Understands more, and still answers quickly on most graphics cards.", size: 3_320_000_000, room: 5 * GB },
-    Offer { model: "qwen3.5:9b", name: "Qwen 3.5, large", words: "The best at long questions and at putting things together.", size: 6_550_000_000, room: 8 * GB },
-    Offer { model: "qwen3.5:27b", name: "Qwen 3.5, very large", words: "For a graphics card with 24 GB, or a Mac with 48.", size: 17_480_000_000, room: 21 * GB },
+    Offer { model: "qwen3.5:2b", name: "Qwen 3.5, small", words: "Fast on any computer. Good for searches and short answers.", size: 2_680_000_000, room: 4 * GB },
+    Offer { model: "qwen3.5:4b", name: "Qwen 3.5, medium", words: "More capable, and fast on most graphics cards.", size: 3_320_000_000, room: 5 * GB },
+    Offer { model: "qwen3.5:9b", name: "Qwen 3.5, large", words: "Best for long or complex questions.", size: 6_550_000_000, room: 8 * GB },
+    Offer { model: "qwen3.5:27b", name: "Qwen 3.5, very large", words: "Needs a 24 GB graphics card or a Mac with 48 GB.", size: 17_480_000_000, room: 21 * GB },
 ];
 
 /// What this computer has to think with.

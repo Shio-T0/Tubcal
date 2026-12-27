@@ -257,7 +257,7 @@ component Today inherits VerticalLayout {
     if !Videos.has-subs && !Videos.loading: Empty {
         icon: Icons.clapperboard;
         title: "No channels yet";
-        body: "Add a channel by its handle or link, and its uploads arrive here. Until then, there's a random reel at the bottom.";
+        body: "Add a channel by its handle or link to see its uploads here.";
         action: "Add a channel";
         act => { Videos.add-channel(); }
     }
@@ -287,7 +287,6 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-just;
             title: "Just in";
             note: Videos.fresh-count > 0 ? Videos.fresh-count + " new" : "";
-            blurb: "The newest uploads from the channels you follow.";
             link: "Every upload";
             link-clicked => { Nav.go("latest"); }
         }
@@ -299,7 +298,7 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-air;
             title: "On air now";
             note: Videos.on-air-now.length;
-            blurb: Videos.soon-note.is-empty ? "Streaming on your channels right now." : Videos.soon-note;
+            blurb: Videos.soon-note;
             link: "Live";
             link-clicked => { Nav.go("live"); }
         }
@@ -311,7 +310,6 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-resume;
             title: "Continue watching";
             note: Videos.resume.length;
-            blurb: "Videos you started and didn't finish, the latest first.";
             link: "History";
             link-clicked => { Nav.go("history"); }
         }
@@ -323,7 +321,7 @@ component Today inherits VerticalLayout {
         SectionHead {
             number: "0" + root.n-picked;
             title: "Picked for you";
-            blurb: "Chosen from what you've watched lately.";
+            about: "Based on what you've watched lately.";
         }
         VideoGrid { items: Videos.picked; }
         if Videos.picked-more: HorizontalLayout {
@@ -343,7 +341,7 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-shelves;
             title: "Your channels";
             note: Videos.shelves.length;
-            blurb: "Every channel with an upload in the last six weeks, the most recent first.";
+            about: "Channels with an upload in the last six weeks, the most recent first.";
         }
         for shelf in Videos.shelves: Card {
             height: shelf-lay.preferred-height;
@@ -395,7 +393,7 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-quiet;
             title: "Quiet lately";
             note: Videos.quiet.length;
-            blurb: "Channels you follow with nothing new in six weeks.";
+            about: "Nothing new in six weeks.";
         }
         FlexboxLayout {
             spacing-horizontal: Theme.s3;
@@ -409,8 +407,7 @@ component Today inherits VerticalLayout {
         HorizontalLayout {
             SectionHead {
                 number: root.n-reel < 10 ? "0" + root.n-reel : "" + root.n-reel;
-                title: "Something different";
-                blurb: "A random reel from what's trending on YouTube.";
+                title: "Random trending videos";
                 horizontal-stretch: 1;
             }
             VerticalLayout {
@@ -465,7 +462,7 @@ component Latest inherits VerticalLayout {
     if !Videos.has-subs: Empty {
         icon: Icons.rows-3;
         title: "Nothing to line up yet";
-        body: "Every upload from your channels lands here, newest first.";
+        body: "";
         action: "Add a channel";
         act => { Videos.add-channel(); }
     }
@@ -537,7 +534,7 @@ component Live inherits VerticalLayout {
     if Videos.live-items.length == 0: Empty {
         icon: Icons.radio;
         title: "Nothing on air";
-        body: "Nothing is live or scheduled on your channels right now.";
+        body: "No streams or premieres on your channels.";
     }
     VideoGrid { items: Videos.live-items; }
 }
@@ -582,7 +579,7 @@ component History inherits VerticalLayout {
     if HistoryView.empty && !HistoryView.loading: Empty {
         icon: Icons.history;
         title: "Nothing watched yet";
-        body: "Play a video anywhere and it shows up here. Your history is kept only on this computer.";
+        body: "Your history is only kept on this computer.";
     }
     for d in HistoryView.days: VerticalLayout {
         spacing: Theme.s1;
@@ -634,10 +631,10 @@ export component VideosRoom inherits Rectangle {
         : Nav.page == "history" ? "History"
         : "Search";
     property <string> line: Nav.page == "today" ? Videos.summary
-        : Nav.page == "latest" ? "Every upload from the channels you follow, newest first."
-        : Nav.page == "live" ? "Streams and premieres on your channels, on air and coming up."
-        : Nav.page == "history" ? "What you've watched here, by day. It's kept only on this computer."
-        : Videos.searched.is-empty ? "Type and press Enter to search all of YouTube."
+        : Nav.page == "latest" ? ""
+        : Nav.page == "live" ? ""
+        : Nav.page == "history" ? "Only kept on this computer"
+        : Videos.searched.is-empty ? "Press Enter to search YouTube"
         : Videos.results.length > 0 ? "Results for “" + Videos.searched + "”, " + Videos.results.length + (Videos.results-more ? " and more." : ".")
         : "Results for “" + Videos.searched + "”.";
     property <int> focus-tick: Videos.focus-search;
@@ -1010,12 +1007,6 @@ export component AddChannelSheet inherits Rectangle {
                 font-family: Theme.display;
                 font-size: Theme.t-h1;
                 color: Theme.ink;
-            }
-            Text {
-                text: "Its handle (@name) or any link to it. New uploads show up in Today and Latest.";
-                color: Theme.ink-2;
-                font-size: Theme.t-small;
-                wrap: word-wrap;
             }
             box := SearchBox {
                 big: true;

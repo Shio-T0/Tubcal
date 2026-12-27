@@ -97,6 +97,15 @@ sound.addEventListener('click', async () => {
   sound.lastElementChild.textContent = play ? 'Sound on' : 'Sound off';
 });
 
+// Escape puts an info bubble away, also while the pointer is on it.
+document.querySelectorAll('.info').forEach(info => {
+  info.addEventListener('pointerenter', () => info.classList.remove('dismissed'));
+  info.addEventListener('focusin', () => info.classList.remove('dismissed'));
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') document.querySelectorAll('.info').forEach(info => info.classList.add('dismissed'));
+});
+
 const downloadDialog = document.querySelector('#download');
 // A release tag can appear before its installers finish uploading.
 async function updateInstallers() {

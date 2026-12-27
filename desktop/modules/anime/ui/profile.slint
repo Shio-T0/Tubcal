@@ -428,14 +428,6 @@ component Card inherits Rectangle {
                     Nav-Item { c: c; words: root.words; }
                 }
             }
-            if root.words: Text {
-                x: 22px;
-                width: parent.width - 42px;
-                text: "h and l move between the parts.";
-                color: Theme.ink-4;
-                font-size: Theme.t-tiny;
-                wrap: word-wrap;
-            }
         }
     }
 }
@@ -570,12 +562,11 @@ component Overview inherits VerticalLayout {
     // lately
     if ProfileView.lately.length > 0: Part {
         title: "Lately";
-        note: ProfileView.me ? "The last few things you did" : "The last few things they did";
         VerticalLayout {
             spacing: 2px;
             for p in ProfileView.lately: LateLine { p: p; }
         }
-        More { text: ProfileView.me ? "Everything you've done lately" : "Everything they've done lately"; clicked => { ProfileView.set-section("activity"); } }
+        More { text: "All activity"; clicked => { ProfileView.set-section("activity"); } }
     }
     if ProfileView.watching.length > 0: Part {
         title: "Watching now";
@@ -1008,8 +999,7 @@ component Entry inherits Rectangle {
 component ActivityPart inherits VerticalLayout {
     spacing: Theme.s3;
     Head {
-        title: "Lately";
-        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " written and watched, newest first, with what others left on the profile.";
+        title: "Activity";
     }
     HorizontalLayout {
         padding-bottom: Theme.s2;
@@ -1024,8 +1014,8 @@ component ActivityPart inherits VerticalLayout {
     if ProfileView.posts-loading && ProfileView.posts.length == 0: Loading { label: "Asking AniList"; }
     if !ProfileView.posts-loading && ProfileView.posts-error == "" && ProfileView.posts.length == 0: Empty {
         icon: Icons.leaf;
-        title: "A quiet profile";
-        body: "Nothing to show here yet.";
+        title: "No activity";
+        body: "";
     }
     for p in ProfileView.posts: VerticalLayout {
         spacing: 6px;
@@ -1115,7 +1105,6 @@ component FollowsPart inherits VerticalLayout {
     spacing: Theme.s4;
     Head {
         title: "Follows";
-        line: ProfileView.me ? "The people you follow, and the people who follow you." : "The people " + ProfileView.name + " follows, and the people who follow them.";
     }
     HorizontalLayout {
         Segmented {
@@ -1159,7 +1148,6 @@ component FavouritesPart inherits VerticalLayout {
     spacing: Theme.s7;
     Head {
         title: "Favourites";
-        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " hearted on AniList, in their own order.";
     }
     if ProfileView.favourites.length + ProfileView.characters.length + ProfileView.people.length + ProfileView.studios.length == 0: Empty {
         icon: Icons.heart;
@@ -1205,15 +1193,14 @@ component NumbersPart inherits VerticalLayout {
     property <bool> two: root.span >= 720px;
     spacing: Theme.s6;
     Head {
-        title: "In numbers";
-        line: "AniList's own count of " + (ProfileView.me ? "your" : ProfileView.name + "'s") + " list: how the scores fall, what it's made of, and who made it.";
+        title: "Statistics";
     }
     if ProfileView.numbers-error != "": Trouble { message: ProfileView.numbers-error; }
     if ProfileView.numbers-loading: Loading { label: "Counting"; }
     if !ProfileView.numbers-loading && ProfileView.numbers-empty: Empty {
         icon: Icons.chart-bar;
-        title: "AniList hasn't counted this list yet";
-        body: "It counts some accounts only now and then. At a glance has the numbers it does have.";
+        title: "No statistics yet";
+        body: "AniList hasn't calculated them for this list. The overview has a few.";
     }
     if !ProfileView.numbers-loading && !ProfileView.numbers-empty && ProfileView.numbers-error == "": VerticalLayout {
         spacing: Theme.s5;
@@ -1264,11 +1251,11 @@ component NumbersPart inherits VerticalLayout {
             }
         }
         if ProfileView.voices.length > 0: Part {
-            title: ProfileView.me ? "The voices you hear most" : "The voices they hear most";
+            title: ProfileView.me ? "Your most heard voices" : "Their most heard voices";
             FaceGrid { items: ProfileView.voices; min-tile: 104px; gap: 18px; round: true; }
         }
         if ProfileView.staff.length > 0: Part {
-            title: "The staff behind the most of it";
+            title: "Most watched staff";
             FaceGrid { items: ProfileView.staff; min-tile: 104px; gap: 18px; round: true; }
         }
     }
@@ -1423,14 +1410,13 @@ component WritingPart inherits VerticalLayout {
     spacing: Theme.s6;
     Head {
         title: "Reviews & forum";
-        line: "What " + (ProfileView.me ? "you've" : ProfileView.name + " has") + " written for others to read, besides posts.";
     }
     if ProfileView.writing-error != "": Trouble { message: ProfileView.writing-error; }
     if ProfileView.writing-loading: Loading { label: "Asking AniList"; }
     if !ProfileView.writing-loading && ProfileView.writing-error == "" && ProfileView.reviews-total + ProfileView.threads-total + ProfileView.remarks-total == 0: Empty {
         icon: Icons.scroll-text;
-        title: "Nothing written in public yet";
-        body: "No reviews, threads or forum comments.";
+        title: "No reviews or forum posts";
+        body: "";
     }
     if ProfileView.reviews.length > 0: Part {
         title: "Reviews";
@@ -1522,10 +1508,10 @@ component YouPart inherits VerticalLayout {
     spacing: Theme.s7;
     Head {
         title: "You and " + ProfileView.name;
-        line: "How your list and theirs line up, from the titles you've both seen. Scores are out of 100 for you both.";
+        line: "Based on titles you've both seen. Scores are out of 100.";
     }
     if ProfileView.compare-error != "": Trouble { message: ProfileView.compare-error; }
-    if ProfileView.compare-loading: Loading { label: "Laying the two lists side by side"; }
+    if ProfileView.compare-loading: Loading { label: "Comparing your lists"; }
     if !ProfileView.compare-loading && ProfileView.affinity != "": VerticalLayout {
         spacing: Theme.s7;
         // the one number, and where it sits between opposite and alike
@@ -1597,7 +1583,7 @@ component YouPart inherits VerticalLayout {
             PosterGrid { items: ProfileView.both-loved; min-tile: 124px; gap: 16px; badge: false; }
         }
         if ProfileView.apart.length > 0: Part {
-            title: "Where you part ways";
+            title: "Biggest score differences";
             VerticalLayout {
                 spacing: 0;
                 for a[i] in ProfileView.apart: VerticalLayout {

@@ -17,7 +17,7 @@ component DeskView inherits Page {
     }
     if Read.fresh.length > 0: VerticalLayout {
         spacing: Theme.s4;
-        SectionHead { title: "New chapters"; note: Read.fresh.length; blurb: "Out since you last opened them."; }
+        SectionHead { title: "New chapters"; note: Read.fresh.length; }
         BookGrid { items: Read.fresh; rows: 1; }
     }
     for s in Read.shelves: VerticalLayout {
@@ -33,11 +33,11 @@ component DeskView inherits Page {
     if Read.going.length == 0 && Read.fresh.length == 0 && Read.shelves.length == 0 && !Read.busy: Empty {
         icon: Icons.book-open;
         title: "Nothing on your desk yet";
-        body: "Find something to read on MANGA Plus, WEBTOON, Royal Road, Archive of Our Own, Syosetu or Kakuyomu. A book you start stays here with your place in it." + (Read.linked ? "" : " Link AniList in Settings → \{AppState.has-anime ? "Anime" : "Read"} and your manga list appears here too.");
+        body: "Books you start appear here with your place in them." + (Read.linked ? "" : " Link AniList in Settings → \{AppState.has-anime ? "Anime" : "Read"} and your manga list appears here too.");
         action: "Find something to read";
         act => { Read.pick-view("find"); }
     }
-    if Read.busy && Read.going.length == 0 && Read.shelves.length == 0: GhostTiles { count: 6; label: "Setting out your desk…"; }
+    if Read.busy && Read.going.length == 0 && Read.shelves.length == 0: GhostTiles { count: 6; label: "Loading your desk…"; }
 }
 
 // ── find ────────────────────────────────────────────────────────────────────
@@ -117,7 +117,7 @@ component FindView inherits Page {
         if !Read.found-busy && Read.results.length == 0: Empty {
             icon: Icons.search;
             title: "Nothing by that name";
-            body: "None of the sites found it. Japanese web novels are found best by their Japanese title.";
+            body: "Try the Japanese title for Japanese web novels.";
         }
         if !Read.hidden-note.is-empty: Text { text: Read.hidden-note; color: Theme.ink-4; font-size: Theme.t-tiny; }
     }
@@ -183,7 +183,7 @@ export component ReadRoom inherits Rectangle {
         width: parent.width;
         kicker: "Read";
         title: Read.view == "find" ? "Find something to read" : Read.view == "list" ? "Your list" : "Your desk";
-        line: Read.view == "desk" ? Read.desk-line : Read.view == "list" ? "Your manga and novels on AniList" : "Free to read, from the people who publish it";
+        line: Read.view == "desk" ? Read.desk-line : Read.view == "list" ? "From AniList" : "";
         views: [
             { key: "desk", label: "Your desk", icon: Icons.library },
             { key: "find", label: "Find", icon: Icons.compass },
@@ -424,7 +424,7 @@ export component BookPage inherits Page {
                 if Read.elsewhere-busy: Breathing { label: "Looking on the sites…"; }
                 for b in Read.elsewhere: BookLine { b: b; }
                 if !Read.elsewhere-busy && Read.elsewhere.length == 0: Text {
-                    text: "None of the sites Tubcal reads has it under this title. Light novels are mostly sold as books; many began as web novels on Syosetu or Kakuyomu under another name.";
+                    text: "Not found under this title. Light novels are often on Syosetu or Kakuyomu under another name.";
                     color: Theme.ink-3;
                     font-size: Theme.t-small;
                     wrap: word-wrap;

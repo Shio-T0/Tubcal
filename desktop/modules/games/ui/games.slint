@@ -56,7 +56,7 @@ component GameLeaf inherits Tap {
                 padding-top: 5px;
                 spacing: 6px;
                 alignment: start;
-                Button { text: "Sit down"; small: true; kind: ButtonKind.primary; clicked => { Lobby.accept(root.g.id); } }
+                Button { text: "Play"; small: true; kind: ButtonKind.primary; clicked => { Lobby.accept(root.g.id); } }
                 Button { text: "Not now"; small: true; clicked => { Lobby.decline(root.g.id); } }
             }
         }
@@ -122,7 +122,7 @@ component PastimeLeaf inherits Tap {
                 padding-top: 14px;
                 spacing: 10px;
                 alignment: start;
-                Button { text: "Sit down"; kind: ButtonKind.primary; big: true; clicked => { Nav.go(root.p.route); } }
+                Button { text: "Play"; kind: ButtonKind.primary; big: true; clicked => { Nav.go(root.p.route); } }
             }
         }
         Rectangle { }
@@ -139,7 +139,7 @@ component Front inherits Sand {
     for p in Lobby.pastimes: PastimeLeaf { p: p; }
     if Lobby.going.length > 0: VerticalLayout {
         spacing: 12px;
-        Kicker { text: "WHERE YOU LEFT OFF"; strong: true; }
+        Kicker { text: "CURRENT GAMES"; strong: true; }
         Leaves { games: Lobby.going; most: 6; }
     }
 }
@@ -157,14 +157,14 @@ component Opening inherits Leaf {
         padding-bottom: 20px;
         spacing: 6px;
         Text { text: root.title; font-family: Theme.display; font-size: 23px; color: Theme.ink; }
-        Text { text: root.words; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        if !root.words.is-empty: Text { text: root.words; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
         @children
     }
 }
 
 component WithComputer inherits Opening {
     title: "The computer";
-    words: "It plays on this computer, offline, and you can take moves back.";
+    words: "Works offline, and you can take moves back.";
     Rectangle { vertical-stretch: 1; }
     Pebbles { value: Lobby.level; picked(n) => { Lobby.pick-computer-level(n); } }
     Text { text: Lobby.level-name; color: Theme.ink-2; font-size: Theme.t-small; }
@@ -173,7 +173,7 @@ component WithComputer inherits Opening {
         spacing: 10px;
         Sides { current: Lobby.side; picked(s) => { Lobby.pick-side(s); } }
         Rectangle { horizontal-stretch: 1; }
-        VerticalLayout { alignment: center; Button { text: "Begin"; kind: ButtonKind.primary; clicked => { Lobby.begin(); } } }
+        VerticalLayout { alignment: center; Button { text: "Start"; kind: ButtonKind.primary; clicked => { Lobby.begin(); } } }
     }
 }
 
@@ -201,16 +201,16 @@ component Way inherits Tap {
 
 component WithFriend inherits Opening {
     title: "A friend";
-    words: "Three ways to sit at the same board.";
+    words: "";
     Rectangle { vertical-stretch: 1; }
-    Way { icon: Icons.key-round; title: "With a code"; words: "Straight to their Tubcal, no account"; clicked => { Lobby.with-friend("code"); } }
-    Way { icon: Icons.message-square; title: "Through Chat"; words: "Moves travel as encrypted messages"; clicked => { Lobby.with-friend("chat"); } }
-    Way { icon: Icons.external-link; title: "On Lichess"; words: "They can play from any browser"; clicked => { Lobby.with-friend("lichess"); } }
+    Way { icon: Icons.key-round; title: "With a code"; words: "No account needed"; clicked => { Lobby.with-friend("code"); } }
+    Way { icon: Icons.message-square; title: "Through Chat"; words: "Encrypted, over Matrix"; clicked => { Lobby.with-friend("chat"); } }
+    Way { icon: Icons.external-link; title: "On Lichess"; words: "They can play in a browser"; clicked => { Lobby.with-friend("lichess"); } }
 }
 
 component Puzzles inherits Opening {
     title: "Puzzles";
-    words: "A position from somebody's game, and a move or three to find in it.";
+    words: "Positions from real games.";
     Rectangle {
         vertical-stretch: 1;
         HorizontalLayout {
@@ -225,7 +225,7 @@ component Puzzles inherits Opening {
         padding-top: 10px;
         spacing: 10px;
         Text { horizontal-stretch: 1; text: Lobby.puzzles-line; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; wrap: word-wrap; }
-        VerticalLayout { alignment: center; Button { text: "Begin"; kind: ButtonKind.primary; clicked => { Lobby.puzzles(); } } }
+        VerticalLayout { alignment: center; Button { text: "Start"; kind: ButtonKind.primary; clicked => { Lobby.puzzles(); } } }
     }
 }
 
@@ -272,12 +272,12 @@ component Chess inherits Sand {
     }
     if Lobby.going.length > 0: VerticalLayout {
         spacing: 12px;
-        Kicker { text: "GOING ON"; strong: true; }
+        Kicker { text: "CURRENT GAMES"; strong: true; }
         Leaves { games: Lobby.going; }
     }
     VerticalLayout {
         spacing: 12px;
-        Kicker { text: "A NEW GAME"; strong: true; }
+        Kicker { text: "NEW GAME"; strong: true; }
         if !root.narrow: HorizontalLayout {
             spacing: 18px;
             WithFriend { width: (root.inner - 36px) / 3; }

@@ -213,7 +213,7 @@ pub fn relist() {
     let waiting: Vec<&GameCard> = going.iter().filter(|c| c.yours).collect();
     l.set_waiting(waiting.len() as i32);
     l.set_headline(ss(match waiting.as_slice() {
-        [] => "No game is waiting for you.".to_string(),
+        [] => "No games waiting".to_string(),
         [c] if c.asked => format!("{} asks you to a game.", c.name),
         [c] => format!("It’s your move in the game with {}.", c.name),
         v => format!("{} games wait for you.", v.len()),
@@ -233,7 +233,7 @@ pub fn relist() {
     let pastimes = vec![Pastime {
         id: "chess".into(),
         name: "Chess".into(),
-        words: "With a friend, against the computer, or a puzzle by yourself.".into(),
+        words: "Play a friend or the computer, or solve puzzles.".into(),
         route: "chess".into(),
         picture: art,
         line: ss(line),
@@ -243,7 +243,7 @@ pub fn relist() {
     }
     l.set_finished_more(more as i32);
     l.set_puzzles_line(ss(match solved {
-        0 => format!("{} of them, from easy to hard", fmt::grouped(puzzles::count() as i64)),
+        0 => format!("{} puzzles", fmt::grouped(puzzles::count() as i64)),
         n => format!("{} solved of {}", fmt::grouped(n as i64), fmt::grouped(puzzles::count() as i64)),
     }));
     l.set_side_now(ss(shown.unwrap_or_default()));

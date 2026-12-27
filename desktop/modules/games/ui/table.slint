@@ -217,7 +217,7 @@ component Slip inherits Rectangle {
         if Table.view == "look" && Table.looked: Course { }
         if Table.view == "look" && !Table.looked && Table.plies > 1: VerticalLayout {
             spacing: 10px;
-            if Table.looking >= 0: Text { text: "The computer is going through the moves."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            if Table.looking >= 0: Text { text: "Analysing the moves…"; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
             if Table.looking >= 0: Rectangle {
                 height: 2px;
                 background: Theme.rule;

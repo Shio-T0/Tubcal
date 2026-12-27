@@ -18,14 +18,14 @@ pub const SOURCES: [Source; 6] = [
         id: "mplus",
         name: "MANGA Plus",
         seal: "M+",
-        about: "Shueisha's manga in English. The first chapters and the latest of each are free.",
+        about: "Shueisha's manga in English. The first and latest chapters are free.",
         lists: &mangaplus::LISTS,
     },
-    Source { id: "webtoon", name: "WEBTOON", seal: "W", about: "Webtoons in English: the free episodes of its Originals, and CANVAS.", lists: &webtoon::LISTS },
-    Source { id: "rr", name: "Royal Road", seal: "RR", about: "English web novels, posted by their authors.", lists: &royalroad::LISTS },
-    Source { id: "ao3", name: "Archive of Our Own", seal: "AO", about: "Fan works, posted by their authors. Slow on purpose: AO3 asks programs to wait between requests.", lists: &ao3::LISTS },
-    Source { id: "narou", name: "Syosetu", seal: "SY", about: "Japanese web novels (in Japanese). Many light novels began here.", lists: &narou::LISTS },
-    Source { id: "kakuyomu", name: "Kakuyomu", seal: "KY", about: "Japanese web novels (in Japanese), from Kadokawa's site.", lists: &kakuyomu::LISTS },
+    Source { id: "webtoon", name: "WEBTOON", seal: "W", about: "Webtoons in English: free Originals episodes and CANVAS.", lists: &webtoon::LISTS },
+    Source { id: "rr", name: "Royal Road", seal: "RR", about: "Web novels in English.", lists: &royalroad::LISTS },
+    Source { id: "ao3", name: "Archive of Our Own", seal: "AO", about: "Fan works. Loads slowly because AO3 asks programs to wait between requests.", lists: &ao3::LISTS },
+    Source { id: "narou", name: "Syosetu", seal: "SY", about: "Web novels in Japanese.", lists: &narou::LISTS },
+    Source { id: "kakuyomu", name: "Kakuyomu", seal: "KY", about: "Web novels in Japanese, from Kadokawa.", lists: &kakuyomu::LISTS },
 ];
 
 pub fn get(id: &str) -> Option<&'static Source> {

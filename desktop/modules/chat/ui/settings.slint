@@ -37,7 +37,7 @@ component AccountRow inherits Rectangle {
             }
         }
         if ChatSet.leaving == root.a.id: Text {
-            text: "Its conversations are deleted from this computer. Without a recovery key or another device, encrypted messages can't be read again.";
+            text: "This deletes its conversations from this computer. Without a recovery key or another device, you can't read your encrypted messages again.";
             color: Theme.shu;
             font-size: Theme.t-small;
             wrap: word-wrap;
@@ -68,7 +68,7 @@ component AccountRow inherits Rectangle {
                 }
             }
             if !ChatSet.devices-busy: Text {
-                text: "To sign another device out, use that device, or your account's page on its server.";
+                text: "Sign other devices out on the device itself, or on your server's website.";
                 color: Theme.ink-3;
                 font-size: Theme.t-tiny;
                 wrap: word-wrap;
@@ -81,7 +81,7 @@ export component ChatSettings inherits Column {
     Head {
         number: Shell.section-number;
         title: "Chat";
-        blurb: "Conversations over Matrix. Tubcal talks to your account's own server, and encrypts your messages and keys on this computer.";
+        about: "Chat uses Matrix. Tubcal connects to your account's server directly, and encrypts messages and keys on this computer.";
     }
     Group {
         title: "ACCOUNTS";
@@ -89,7 +89,6 @@ export component ChatSettings inherits Column {
         Row {
             first: Chat.accounts.length == 0;
             label: Chat.accounts.length == 0 ? "No account yet" : "Another account";
-            hint: "Every account's conversations are shown together.";
             Button { text: Chat.accounts.length == 0 ? "Sign in" : "Add an account"; icon: Icons.plus; kind: ButtonKind.outline; active: !Chat.locked && Chat.trouble.is-empty; clicked => { ChatSet.add-account(); } }
         }
     }
@@ -97,35 +96,34 @@ export component ChatSettings inherits Column {
         title: "PRIVACY";
         Row {
             first: true;
-            label: "Tell people when you've read their messages";
-            hint: "Off, only your own devices know how far you've read.";
+            label: "Send read receipts";
             Switch { on: ChatSet.receipts; toggled(v) => { ChatSet.set("receipts", v); } }
         }
         Row {
-            label: "Show when you're writing";
+            label: "Send typing notifications";
             Switch { on: ChatSet.typing; toggled(v) => { ChatSet.set("typing", v); } }
         }
         Row {
-            label: "Take hidden details out of pictures and videos";
-            hint: "Where and when a picture was taken, and with what, are removed before it's sent, and its file name isn't sent either. Formats Tubcal can't clean are marked before you send them.";
+            label: "Remove metadata from pictures and videos";
+            about: "Removes the place, time, camera and file name before sending. You're warned about formats Tubcal can't clean.";
             Switch { on: ChatSet.strip; toggled(v) => { ChatSet.set("strip", v); } }
         }
         Row {
             label: "Only send to confirmed devices";
-            hint: "A device its owner hasn't confirmed can't read what you write. Off, every device of the people in a room can.";
+            about: "A person's unconfirmed devices can't read what you write.";
             Switch { on: ChatSet.strict; toggled(v) => { ChatSet.set("strict", v); } }
         }
         Row {
             label: "Show pictures on invitations";
-            hint: "Off, an invitation's picture isn't loaded until you accept.";
+            about: "Off, the picture loads only after you accept.";
             Switch { on: ChatSet.invite-pictures; toggled(v) => { ChatSet.set("invite_pictures", v); } }
         }
     }
     Group {
-        title: "THE LOCK";
+        title: "LOCK";
         Wide {
             first: true;
-            label: ChatSet.has-passphrase ? "A passphrase opens your chats" : "Your chats open by themselves";
+            label: ChatSet.has-passphrase ? "Locked with a passphrase" : "No passphrase";
             hint: ChatSet.lock-how;
             VerticalLayout {
                 spacing: 10px;
@@ -137,17 +135,17 @@ export component ChatSettings inherits Column {
                 if !ChatSet.pass-trouble.is-empty: Amiss { text: ChatSet.pass-trouble; }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button { text: ChatSet.has-passphrase ? "Change it" : "Lock with it"; small: true; kind: ButtonKind.primary; active: ChatSet.pass != "" && Chat.accounts.length > 0; clicked => { ChatSet.set-pass(); } }
+                    Button { text: ChatSet.has-passphrase ? "Change" : "Set passphrase"; small: true; kind: ButtonKind.primary; active: ChatSet.pass != "" && Chat.accounts.length > 0; clicked => { ChatSet.set-pass(); } }
                     if ChatSet.has-passphrase: Button { text: "Lock now"; small: true; icon: Icons.lock; kind: ButtonKind.outline; clicked => { ChatSet.lock-now(); } }
-                    if ChatSet.has-passphrase: Button { text: "Open without a passphrase"; small: true; clicked => { ChatSet.drop-pass(); } }
+                    if ChatSet.has-passphrase: Button { text: "Remove passphrase"; small: true; clicked => { ChatSet.drop-pass(); } }
                     Rectangle { horizontal-stretch: 1; }
                 }
-                Text { text: "A forgotten passphrase can't be reset. You'd sign in again, and need your recovery key for earlier encrypted messages."; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
+                Text { text: "A forgotten passphrase can't be reset. You'd have to sign in again and use your recovery key to read earlier encrypted messages."; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
             }
         }
     }
     Group {
-        title: "NOTICES";
+        title: "NOTIFICATIONS";
         Row {
             first: true;
             label: "Notify me";
@@ -159,17 +157,16 @@ export component ChatSettings inherits Column {
             }
         }
         Row {
-            label: "Show the message in the notice";
-            hint: "Off, a notice says who wrote and where, not what.";
+            label: "Show message text";
             Switch { on: ChatSet.notify-words; toggled(v) => { ChatSet.set("notify_words", v); } }
         }
     }
     Group {
-        title: "HOW IT LOOKS";
+        title: "APPEARANCE";
         Row {
             first: true;
             label: "Messages";
-            hint: "Slips of paper on two sides, or one column with the names in its margin. By kind: slips for two people, a column for groups.";
+            about: "“By kind” uses bubbles for two people and a column for groups.";
             Segmented {
                 options: ChatSet.looks;
                 current: ChatSet.look;
@@ -178,7 +175,6 @@ export component ChatSettings inherits Column {
         }
         Row {
             label: "List of conversations";
-            hint: "The side of the room it's on. The messages are on the other.";
             Segmented {
                 options: ChatSet.sides;
                 current: ChatSet.side;
@@ -186,7 +182,7 @@ export component ChatSettings inherits Column {
             }
         }
         Row {
-            label: "Size of the words";
+            label: "Text size";
             HorizontalLayout {
                 spacing: 6px;
                 VerticalLayout { alignment: center; IconButton { icon: Icons.minus; label: "Smaller"; clicked => { ChatSet.set-size(ChatSet.size - 1); } } }
@@ -195,8 +191,7 @@ export component ChatSettings inherits Column {
             }
         }
         Row {
-            label: "The pond";
-            hint: "Water behind the room, with a ring when a message comes or goes. It doesn't move while Appearance keeps everything still.";
+            label: "Pond background";
             Switch { on: ChatSet.pond; toggled(v) => { ChatSet.set("pond", v); } }
         }
     }

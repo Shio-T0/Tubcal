@@ -227,14 +227,14 @@ export component PlaybackPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Playback";
-        blurb: "How videos and episodes start. The player's own buttons change these as you watch, and they're kept.";
+        about: "The player's own buttons change these too.";
     }
     Group {
         title: "SPEED AND SOUND";
         Wide {
             first: true;
             label: "Speed";
-            hint: "Every video and episode starts at this speed. While one plays, < and > change it.";
+            about: "While something plays, < and > change it.";
             Segmented {
                 options: [
                     { key: "0.5", label: "0.5×" }, { key: "0.75", label: "0.75×" }, { key: "1", label: "Normal" },
@@ -246,7 +246,6 @@ export component PlaybackPage inherits Column {
         }
         Row {
             label: "Volume";
-            hint: "Where the sound starts.";
             Measured {
                 value: Player.volume;
                 text: "\{round(Player.volume * 100)}%";
@@ -259,7 +258,7 @@ export component PlaybackPage inherits Column {
         Wide {
             first: true;
             label: "Picture quality";
-            hint: "A YouTube video starts at the best quality up to this height. The player's quality button changes it for one video.";
+            about: "The highest quality a YouTube video starts at. The player's quality button changes it for one video.";
             Segmented {
                 options: [
                     { key: "360", label: "360p" }, { key: "480", label: "480p" }, { key: "720", label: "720p" },
@@ -270,8 +269,8 @@ export component PlaybackPage inherits Column {
             }
         }
         Row {
-            label: "Light around the picture";
-            hint: "A soft light in the picture's own colours falls on the dark around it, and changes with the scene every few seconds.";
+            label: "Ambient light";
+            about: "Lights the area around the video in its own colours.";
             Switch {
                 on: Player.ambient;
                 toggled(v) => { Player.set-ambient(v); }
@@ -288,7 +287,6 @@ export component SubtitlesPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Subtitles";
-        blurb: "How subtitles look on anime episodes.";
     }
     SubPreview { }
     Group {
@@ -296,7 +294,7 @@ export component SubtitlesPage inherits Column {
         Row {
             first: true;
             label: "Show subtitles";
-            hint: "Off, they wait until you turn them on with c or the player's subtitle button.";
+            about: "Press c in the player to switch them on or off.";
             Switch {
                 on: Prefs.sub-show;
                 toggled(v) => { Prefs.set-sub("show", v ? "true" : "false"); }
@@ -304,7 +302,6 @@ export component SubtitlesPage inherits Column {
         }
         Row {
             label: "Language";
-            hint: "The track to choose when an episode has more than one.";
             Select {
                 options: Prefs.sub-langs;
                 current: Prefs.sub-lang;
@@ -315,7 +312,7 @@ export component SubtitlesPage inherits Column {
         }
     }
     Group {
-        title: "THE WORDS";
+        title: "TEXT";
         Row {
             first: true;
             label: "Size";
@@ -339,7 +336,7 @@ export component SubtitlesPage inherits Column {
         }
         Row {
             label: "Weight";
-            hint: "This app's player draws Semibold and Bold alike.";
+            about: "Semibold and Bold look the same in this player.";
             Segmented {
                 options: [{ key: "400", label: "Regular" }, { key: "600", label: "Semibold" }, { key: "800", label: "Bold" }];
                 current: "\{Prefs.sub-weight}";
@@ -352,7 +349,6 @@ export component SubtitlesPage inherits Column {
         }
         Row {
             label: "Edge";
-            hint: "What keeps the words readable on a pale picture.";
             Segmented {
                 options: [{ key: "none", label: "None" }, { key: "shadow", label: "Shadow" }, { key: "outline", label: "Outline" }];
                 current: Prefs.sub-edge;
@@ -361,11 +357,10 @@ export component SubtitlesPage inherits Column {
         }
     }
     Group {
-        title: "BACKDROP AND PLACE";
+        title: "BACKDROP AND POSITION";
         Row {
             first: true;
             label: "Backdrop";
-            hint: "A dark box behind the lines, for busy pictures.";
             Measured {
                 value: Prefs.sub-bg;
                 text: Prefs.sub-bg <= 0.001 ? "None" : "\{round(Prefs.sub-bg * 100)}%";
@@ -375,7 +370,7 @@ export component SubtitlesPage inherits Column {
         }
         Row {
             label: "Height";
-            hint: "The space under the last line, as a share of the picture.";
+            about: "The space under the last line, as a share of the picture.";
             Measured {
                 value: Prefs.sub-position;
                 minimum: 2;
@@ -390,7 +385,7 @@ export component SubtitlesPage inherits Column {
     HorizontalLayout {
         alignment: end;
         Button {
-            text: "Back to the defaults";
+            text: "Reset to defaults";
             icon: Icons.rotate-ccw;
             kind: ButtonKind.outline;
             small: true;

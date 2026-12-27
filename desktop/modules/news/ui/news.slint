@@ -572,7 +572,7 @@ component Front inherits VerticalLayout {
         VerticalLayout {
             alignment: center;
             spacing: 3px;
-            Text { text: "You've read everything new."; font-family: Theme.display; font-size: Theme.t-h3; color: Theme.ink; }
+            Text { text: "No unread stories"; font-family: Theme.display; font-size: Theme.t-h3; color: Theme.ink; }
             Text { text: News.next-look; color: Theme.ink-3; font-size: Theme.t-small; }
         }
     }
@@ -709,7 +709,7 @@ export component NewsRoom inherits Scroller {
             if News.no-feeds: Empty {
                 icon: Icons.newspaper;
                 title: "No feeds yet";
-                body: "Add the address of any site or feed in Settings. Its stories arrive here, laid out as a paper.";
+                body: "Add the address of a site or feed in Settings.";
                 action: "Add a feed";
                 act => { Nav.go("settings:news"); }
             }

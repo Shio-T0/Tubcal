@@ -204,7 +204,7 @@ pub fn calendar(again: bool) {
     f.set_cal_here(format!("In {place}").into());
     let here = kind != "anywhere" && country.is_some();
     f.set_cal_label(
-        if here { format!("{} · the days films come out in {place}, as Wikidata has them", span_words(from, to)) } else { format!("{} · the days films first come out, anywhere", span_words(from, to)) }.into(),
+        if here { format!("{} · releases in {place}", span_words(from, to)) } else { format!("{} · first releases anywhere", span_words(from, to)) }.into(),
     );
     f.set_cal_loading(true);
     f.set_cal_error("".into());
@@ -351,9 +351,9 @@ pub fn decades(again: bool) {
     let when = if year > 0 { year.to_string() } else { format!("the {decade}s") };
     f.set_year_line(
         match sort.as_str() {
-            "az" => format!("The films of {when} on English Wikipedia, from A to Z."),
-            "random" => format!("Films of {when} picked at random, more as you go down."),
-            _ => format!("The films of {when} best known on English Wikipedia: those its other articles link to most."),
+            "az" => format!("Films of {when}, A to Z"),
+            "random" => format!("Films of {when}, at random"),
+            _ => format!("Films of {when}, best known first"),
         }
         .into(),
     );
@@ -631,7 +631,7 @@ fn lay_diary() {
         .collect();
     f.set_diary(ModelRc::new(VecModel::from(rows)));
     let n = all.len();
-    f.set_shelf_line(if n > 0 { format!("{} watched on this computer, or marked as watched", super::films_word(n)) } else { String::new() }.into());
+    f.set_shelf_line(if n > 0 { format!("{} watched", super::films_word(n)) } else { String::new() }.into());
     // films that only have a title so far: their facts, once a run
     let missing: Vec<i64> = all.iter().map(|(id, _)| *id).filter(|id| *id > 0 && with(|d| !d.facts.contains_key(id))).take(120).collect();
     if !missing.is_empty() {
@@ -880,7 +880,7 @@ fn run_search() {
     let q = f.get_query().to_string();
     let kind = f.get_find_kind().to_string();
     if q.is_empty() && matches!(kind.as_str(), "sets" | "people") {
-        f.set_find_line(if kind == "sets" { "Type a name: a series of films, like Alien or Toy Story." } else { "Type a name: an actor, a director, a composer." }.into());
+        f.set_find_line(if kind == "sets" { "Type a series, like Alien or Toy Story" } else { "Type an actor, director or composer" }.into());
         f.set_find_loading(false);
         return;
     }
@@ -1041,12 +1041,12 @@ fn fetch_found(offset: i64) {
                             let of = if kinds.is_empty() { "Films".to_string() } else { format!("{} films", kinds.join(" and ")) };
                             let when = if from.is_empty() { String::new() } else { format!(" of the {from}s") };
                             if f.get_find_sort() == "random" {
-                                format!("{of}{when}, picked at random from English Wikipedia's.")
+                                format!("{of}{when}, at random")
                             } else {
-                                format!("{of}{when}, the best known on English Wikipedia first.")
+                                format!("{of}{when}, best known first")
                             }
                         } else {
-                            format!("{} on English Wikipedia that match these words", capital(&what))
+                            format!("{} found", capital(&what))
                         }
                         .into(),
                     );

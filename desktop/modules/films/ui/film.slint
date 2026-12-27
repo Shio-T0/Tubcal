@@ -339,14 +339,14 @@ component Ticket inherits Card {
         if FilmView.show-watch && (FilmView.best.is-empty || FilmView.best.starts-with("stream:")): WatchButton {
             align-right: true;
         }
-        if FilmView.show-watch && (FilmView.best.is-empty || FilmView.best.starts-with("stream:")): Text {
+        if FilmView.show-watch && (FilmView.best.is-empty || FilmView.best.starts-with("stream:")) && !FilmView.watch-hint.is-empty: Text {
             text: FilmView.watch-hint;
             color: Theme.ink-3;
             font-size: Theme.t-small;
             wrap: word-wrap;
         }
         if !FilmView.show-watch && FilmView.best.is-empty: Text {
-            text: FilmView.sources-loading ? "Checking film sources…" : "See Watch for streaming options near you.";
+            text: FilmView.sources-loading ? "Checking film sources…" : "See Watch for streaming services.";
             color: Theme.ink-3;
             font-size: Theme.t-small;
             wrap: word-wrap;
@@ -459,7 +459,7 @@ component Ticket inherits Card {
 component WatchPart inherits VerticalLayout {
     spacing: Theme.s6;
     VerticalLayout {
-        Programme { title: "Here"; blurb: "Ways to watch it in Tubcal."; }
+        Programme { title: "In Tubcal"; }
         if FilmView.show-watch: HorizontalLayout {
             alignment: start;
             spacing: Theme.s4;
@@ -484,7 +484,7 @@ component WatchPart inherits VerticalLayout {
         }
     }
     if !FilmView.elsewhere.is-empty: VerticalLayout {
-        Programme { title: "Elsewhere"; blurb: "JustWatch lists the services that stream, rent or sell it where you are."; }
+        Programme { title: "Elsewhere"; about: "JustWatch lists the services that stream, rent or sell a film in your country."; }
         HorizontalLayout {
             alignment: start;
             Button { text: "Look it up on JustWatch"; icon: Icons.external-link; kind: ButtonKind.soft; clicked => { FilmView.open-link(FilmView.elsewhere); } }
@@ -509,9 +509,9 @@ component Prose inherits Text {
 
 component StoryPart inherits VerticalLayout {
     spacing: Theme.s5;
-    if !FilmView.story.is-empty: Caption { text: "THE WHOLE STORY, ENDING INCLUDED"; }
+    if !FilmView.story.is-empty: Caption { text: "CONTAINS SPOILERS"; }
     if !FilmView.story.is-empty: Prose { text: FilmView.story; }
-    if FilmView.story.is-empty: Text { text: "Its Wikipedia article doesn't tell the story."; color: Theme.ink-3; }
+    if FilmView.story.is-empty: Text { text: "No plot summary on Wikipedia."; color: Theme.ink-3; }
     if !FilmView.story.is-empty: SourceNote { }
 }
 
@@ -519,7 +519,7 @@ component ReceptionPart inherits VerticalLayout {
     spacing: Theme.s6;
     if FilmView.scores.length > 0: VerticalLayout {
         spacing: 8px;
-        Kicker { text: "WHAT THE CRITICS' SITES SAY"; strong: true; }
+        Kicker { text: "REVIEW SCORES"; strong: true; }
         for f in FilmView.scores: HorizontalLayout {
             spacing: 18px;
             Text { width: 260px; text: f.label; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
@@ -527,7 +527,7 @@ component ReceptionPart inherits VerticalLayout {
         }
     }
     if !FilmView.reception.is-empty: Prose { text: FilmView.reception; }
-    if FilmView.reception.is-empty && FilmView.scores.length == 0: Text { text: "Its Wikipedia article says nothing of how it was received."; color: Theme.ink-3; }
+    if FilmView.reception.is-empty && FilmView.scores.length == 0: Text { text: "No reception section on Wikipedia."; color: Theme.ink-3; }
     if !FilmView.reception.is-empty: SourceNote { }
 }
 
@@ -552,11 +552,11 @@ component LikePart inherits VerticalLayout {
         SleeveGrid { items: FilmView.set-films; rows: 1; }
     }
     if FilmView.like.length > 0: VerticalLayout {
-        Programme { title: "Films like it"; blurb: "Films that share its director, writers, cast, series or source, those sharing the most first, as Wikidata has them."; }
+        Programme { title: "Similar films"; about: "Films that share its director, writers, cast, series or source, according to Wikidata."; }
         SleeveGrid { items: FilmView.like; }
     }
     if FilmView.like-loading && FilmView.like.length == 0: Loading { label: "Asking Wikidata"; }
-    if !FilmView.like-loading && FilmView.like.length == 0 && FilmView.set-films.length == 0: Text { text: "Wikidata knows of nothing much like it."; color: Theme.ink-3; }
+    if !FilmView.like-loading && FilmView.like.length == 0 && FilmView.set-films.length == 0: Text { text: "No similar films found."; color: Theme.ink-3; }
 }
 
 component DetailsPart inherits HorizontalLayout {
@@ -648,7 +648,7 @@ component PicturesPart inherits VerticalLayout {
     }
     if FilmView.stills.length == 0 && FilmView.posters.length == 0: Text { text: "No pictures available."; color: Theme.ink-3; }
     if FilmView.stills.length > 0 || FilmView.posters.length > 0: Text {
-        text: FilmView.id < 0 ? FilmView.source-note : "From its Wikipedia article. Each picture's licence is on its own page there.";
+        text: FilmView.id < 0 ? FilmView.source-note : "From Wikipedia. Each picture's licence is on its page there.";
         color: Theme.ink-4;
         font-size: Theme.t-tiny;
     }

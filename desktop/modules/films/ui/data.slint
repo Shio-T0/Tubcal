@@ -269,13 +269,9 @@ export global FilmView {
     in property <[Choice]> stream-choices;
     in property <string> stremio-key;
     in property <string> stream-notice;
-    out property <string> watch-hint: !FilmPrefs.p2p-here
-        ? "Watch checks Stremio for direct video. Use the arrow to choose a quality."
-        : FilmPrefs.disable-p2p
-        ? "P2P is off. Watch checks Stremio for direct video. Use the arrow to choose a quality."
-        : !stream-notice.is-empty
-        ? "Watch retries Stremio. Use the arrow to choose a quality. P2P shares your IP with peers."
-        : "Watch starts Stremio if available. P2P shares your IP with peers. If needed, YTS receives the film’s IMDb ID.";
+    out property <string> watch-hint: !FilmPrefs.p2p-here || FilmPrefs.disable-p2p ? ""
+        : !stream-notice.is-empty ? "P2P shares your IP with peers."
+        : "P2P shares your IP with peers, and YTS may receive the film’s IMDb ID.";
     out property <bool> show-watch: stream-choices.length > 0 || (can-find-streams && best.is-empty);
     in property <string> play-label;      // "Play" | "Resume" | "Play again"
     in property <string> play-note;       // "Free from the Internet Archive · 480p"

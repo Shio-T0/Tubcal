@@ -194,16 +194,6 @@ component Tray inherits Rectangle {
                 current: Photo.tool;
                 picked(k) => { Photo.pick-tool(k); }
             }
-            Text {
-                horizontal-stretch: 1;
-                min-width: 0;
-                text: "The mail keeps its own picture as it is.";
-                color: Theme.stage-ink-3;
-                font-size: Theme.t-small;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
-            }
             VerticalLayout {
                 alignment: center;
                 Button { on-stage: true; small: true; icon: Icons.undo-2; text: "Undo"; active: Photo.can-undo; opacity: self.active ? 1 : 0.4; clicked => { Photo.undo(); } }
@@ -272,7 +262,7 @@ component Tray inherits Rectangle {
             Text {
                 horizontal-stretch: 1;
                 min-width: 0;
-                text: Photo.covering ? "Drag over what should be hidden. The copy has nothing under it." : "Drag on the picture to draw.";
+                text: Photo.covering ? "Drag to cover part of the picture. The saved copy keeps nothing underneath." : "Drag on the picture to draw.";
                 color: Theme.stage-ink-3;
                 font-size: Theme.t-small;
                 vertical-alignment: center;

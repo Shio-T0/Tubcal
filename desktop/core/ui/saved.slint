@@ -856,7 +856,7 @@ component Note inherits Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                text: "Why you kept it, or what to look for. Press n to write.";
+                text: "Add a note (n)";
                 color: Theme.ink-4;
                 font-size: Theme.t-body;
                 wrap: word-wrap;
@@ -903,7 +903,7 @@ component Actions inherits HorizontalLayout {
         icon: Icons.check;
         kind: ButtonKind.soft;
         on: root.e.done;
-        accessible-label: root.e.done ? "Not done after all" : "Mark done";
+        accessible-label: root.e.done ? "Mark as not done" : "Mark done";
         clicked => { Saved.toggle-done(); }
     }
     if root.e.can-queue: Button {
@@ -1217,10 +1217,10 @@ component Table inherits Rectangle {
         enso: true;
         title: "All done";
         body: Saved.family == "everything"
-            ? "Everything you kept is done. Done holds the " + Saved.done + " you got to."
-            : "Nothing under " + (Saved.family == "videos" ? "Videos" : Saved.family == "anime" ? "Anime" : "Elsewhere")
-                + " is left to do." + (Saved.todo > 0 ? " " + Saved.todo + " more wait under Everything." : "");
-        action: "See what's done";
+            ? ""
+            : "Nothing left to do in " + (Saved.family == "videos" ? "Videos" : Saved.family == "anime" ? "Anime" : "Elsewhere")
+                + "." + (Saved.todo > 0 ? " " + Saved.todo + " more in Everything." : "");
+        action: "Show done";
         act => { Saved.set-state("done"); }
     }
     if !Saved.has-chosen && Saved.empty == "filtered": Quiet {
@@ -1228,7 +1228,7 @@ component Table inherits Rectangle {
         width: min(420px, parent.width - 48px);
         icon: Icons.search;
         title: "Nothing here";
-        body: "Nothing you kept fits these choices.";
+        body: "No saved items match these filters.";
         action: "Show everything";
         act => { Saved.show-all(); }
     }
@@ -1243,8 +1243,8 @@ export component SavedRoom inherits Rectangle {
     if root.nothing: Empty {
         y: (parent.height - self.height) / 2 - 30px;
         icon: Icons.bookmark;
-        title: "Nothing kept yet";
-        body: "Press the bookmark on a video, a title, a character or a channel, and it waits here until you're done with it.";
+        title: "Nothing saved yet";
+        body: "Press the bookmark on anything to save it here.";
     }
     if !root.nothing: Index {
         x: 0;

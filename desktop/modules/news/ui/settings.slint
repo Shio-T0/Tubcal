@@ -95,14 +95,13 @@ export component NewsPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "News";
-        blurb: "Any site's feed, laid out as a paper. Tubcal reads the feeds itself, straight from each site.";
     }
     Group {
         title: "ADD A FEED";
         Wide {
             first: true;
-            label: "The address of a feed, or of a site";
-            hint: "Tubcal finds a site's feed by itself. An OPML file from another feed reader brings all of its feeds: give the file's path, or its address.";
+            label: "Address of a feed or site";
+            about: "You can also give the path or address of an OPML file to import all its feeds.";
             HorizontalLayout {
                 spacing: 10px;
                 address := Field {
@@ -146,7 +145,7 @@ export component NewsPage inherits Column {
     }
     if News.feeds.length > 0: Group {
         title: "YOUR FEEDS";
-        note: News.feeds.length == 1 ? "One feed" : "\{News.feeds.length} feeds, in the paper's order";
+        note: News.feeds.length == 1 ? "One feed" : "\{News.feeds.length} feeds";
         for f[i] in News.feeds: FeedRow {
             f: f;
             first: i == 0;
@@ -159,7 +158,6 @@ export component NewsPage inherits Column {
         Row {
             first: true;
             label: "Look for new stories";
-            hint: "While Tubcal is open. r looks at once, in the paper.";
             Select {
                 options: News.every-options;
                 current: News.every;
@@ -169,8 +167,8 @@ export component NewsPage inherits Column {
             }
         }
         Wide {
-            label: "The whole article";
-            hint: "Many feeds carry only a headline or a few lines. Tubcal can fetch the article's page and keep only its text and pictures.";
+            label: "Full articles";
+            about: "Many feeds only carry a headline or a few lines. Tubcal can fetch the article's page for its text and pictures.";
             Segmented {
                 options: News.whole-options;
                 current: News.whole;
@@ -179,7 +177,7 @@ export component NewsPage inherits Column {
         }
         Row {
             label: "Read ahead";
-            hint: "For feeds that carry only headlines, Tubcal fetches the newest stories' pages before you open them: the paper gets their pictures and first lines, and they open at once. Those sites see the visit when Tubcal makes it.";
+            about: "Fetches the newest articles of headline-only feeds before you open them. Those sites see the visit when Tubcal makes it.";
             Switch {
                 on: News.ahead;
                 toggled(v) => { News.set-ahead(v); }
@@ -187,7 +185,7 @@ export component NewsPage inherits Column {
         }
         Row {
             label: "Keep stories";
-            hint: "A story that has left its feed stays this long. Saved ones stay on Saved.";
+            about: "How long to keep a story after it leaves its feed. Saved stories stay.";
             Select {
                 options: News.keep-options;
                 current: News.keep;
@@ -197,8 +195,7 @@ export component NewsPage inherits Column {
             }
         }
         Wide {
-            label: "Text in the reader";
-            hint: "The reader's Aa button changes it too.";
+            label: "Text size";
             Segmented {
                 options: [{ key: "0", label: "Smaller" }, { key: "1", label: "Usual" }, { key: "2", label: "Larger" }];
                 current: News.text-size;
@@ -207,7 +204,7 @@ export component NewsPage inherits Column {
         }
     }
     if News.ideas.length > 0: Group {
-        title: "IDEAS TO START WITH";
+        title: "SUGGESTIONS";
         for f[i] in News.ideas: Row {
             first: i == 0;
             label: f.name;
@@ -222,11 +219,11 @@ export component NewsPage inherits Column {
         }
     }
     if News.feeds.length > 0: Group {
-        title: "ANOTHER READER";
+        title: "EXPORT";
         Row {
             first: true;
             label: "Your feeds as an OPML file";
-            hint: News.opml-note.is-empty ? "Most feed readers take one. It goes in your Downloads folder." : News.opml-note;
+            hint: News.opml-note.is-empty ? "Saved to your Downloads folder" : News.opml-note;
             Button {
                 text: "Save the file";
                 icon: Icons.folder;

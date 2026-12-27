@@ -189,7 +189,7 @@ component NewDiscussion inherits Card {
         body := Writing {
             roomy: true;
             text <=> Community.message;
-            placeholder: "What would you like to discuss?";
+            placeholder: "Your post";
             action: "Post discussion";
             busy: Community.posting;
             preview: Community.message-preview;
@@ -238,7 +238,7 @@ export component CommunityPart inherits VerticalLayout {
     if !Community.discussions-loading && Community.discussions-error.is-empty && Community.discussions.length == 0: Empty {
         icon: Icons.message-square;
         title: "No discussions yet";
-        body: "Be the first to start a conversation about this title.";
+        body: "";
     }
     VerticalLayout {
         for t in Community.discussions: ThreadRow { t: t; on-title: true; }

@@ -371,12 +371,12 @@ fn sections() {
     let wrote = writing.map(|w| ["reviews", "threads", "comments"].iter().map(|k| w.at(k).i("total").unwrap_or(0)).sum::<i64>());
     let count = |n: i64| if n > 0 { fmt::grouped(n) } else { String::new() };
     let mut out = vec![
-        choice("overview", "At a glance", String::new()),
+        choice("overview", "Overview", String::new()),
         choice("list", if me { "Your list" } else { "Their list" }, count(rows as i64)),
-        choice("activity", "Lately", String::new()),
+        choice("activity", "Activity", String::new()),
         choice("follows", "Follows", count(fers + fing)),
         choice("favourites", "Favourites", count(favs as i64)),
-        choice("numbers", "In numbers", String::new()),
+        choice("numbers", "Statistics", String::new()),
         choice("writing", "Reviews & forum", wrote.map(count).unwrap_or_default()),
     ];
     if !me && super::connected() {

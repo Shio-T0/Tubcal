@@ -42,7 +42,7 @@ export component PastPage inherits Page {
             }
             if Pasts.count > 0 || !Pasts.find.is-empty: SearchBox { text <=> Pasts.find; placeholder: "Find a word in them"; edited(t) => { Pasts.search(t); } }
             if Pasts.found.length == 0: Text {
-                text: Pasts.find.is-empty ? "Nothing yet. What you talk about is kept here, on this computer only." : "None of them has that.";
+                text: Pasts.find.is-empty ? "No conversations yet. They're only kept on this computer." : "None of them has that.";
                 color: Theme.ink-3;
                 wrap: word-wrap;
             }

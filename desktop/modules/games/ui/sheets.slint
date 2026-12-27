@@ -48,22 +48,22 @@ component WithCode inherits Sheet {
     title: "A game with a code";
     w: 500px;
     close => { Invite.close(); }
-    Say { text: "The two Tubcals talk to each other directly and encrypted. Moves travel while you both have Tubcal open; the game waits when one of you is away."; }
-    Field { label: "What your friend sees you as"; placeholder: "Your name"; text <=> Invite.name; escaped => { Invite.close(); } }
+    Say { text: "Moves are encrypted and sent directly while you both have Tubcal open."; }
+    Field { label: "Your name"; placeholder: "Your name"; text <=> Invite.name; escaped => { Invite.close(); } }
     YourSide { }
     HorizontalLayout { Button { horizontal-stretch: 1; big: true; text: "Make a code"; kind: ButtonKind.primary; active: !Invite.busy; clicked => { Invite.make-code(); } } }
     Rule { }
     VerticalLayout {
         spacing: 8px;
-        Text { text: "Your friend made one?"; color: Theme.ink-2; font-size: 12px; }
+        Text { text: "Have a code?"; color: Theme.ink-2; font-size: 12px; }
         HorizontalLayout {
             spacing: 8px;
             Field { horizontal-stretch: 1; wide-letters: true; placeholder: "XXXX-XXXX-XXXX-XXXX"; text <=> Invite.typed; edited => { Invite.edited(); } accepted => { Invite.use-code(); } escaped => { Invite.close(); } }
-            VerticalLayout { alignment: center; Button { text: Invite.busy ? "Looking…" : "Sit down"; busy: Invite.busy; kind: ButtonKind.outline; active: !Invite.busy && !Invite.typed.is-empty; clicked => { Invite.use-code(); } } }
+            VerticalLayout { alignment: center; Button { text: Invite.busy ? "Looking…" : "Join"; busy: Invite.busy; kind: ButtonKind.outline; active: !Invite.busy && !Invite.typed.is-empty; clicked => { Invite.use-code(); } } }
         }
         if !Invite.note.is-empty: Note { text: Invite.note; bad: Invite.bad; }
     }
-    Note { text: "Your friend’s computer learns your internet address, and yours learns theirs. A public relay (iroh’s) helps them find each other and can’t read the moves."; }
+    Note { text: "You and your friend can see each other’s IP address. A public iroh relay connects you and can’t read the moves."; }
 }
 
 component WithChat inherits Sheet {
@@ -72,7 +72,7 @@ component WithChat inherits Sheet {
     h: Invite.trouble.is-empty ? 580px : root.natural;
     close => { Invite.close(); }
     if !Invite.trouble.is-empty: Wait { }
-    if Invite.trouble.is-empty: Say { text: "Pick a conversation. The invitation is a message in it, and the moves are encrypted messages that don’t show there. You needn’t be online together."; }
+    if Invite.trouble.is-empty: Say { text: "The invitation is sent as a message. Moves are encrypted and don’t show in the chat. You don’t have to be online at the same time."; }
     if Invite.trouble.is-empty: Rectangle {
         vertical-stretch: 1;
         min-height: 110px;
@@ -84,7 +84,7 @@ component WithChat inherits Sheet {
                 alignment: start;
                 spacing: 2px;
                 for f in Invite.friends: FriendRow { f: f; }
-                if Invite.friends.length == 0: Note { height: 70px; horizontal-alignment: center; vertical-alignment: center; text: "There’s no encrypted conversation of two yet. Start one in Chat."; }
+                if Invite.friends.length == 0: Note { height: 70px; horizontal-alignment: center; vertical-alignment: center; text: "No encrypted one-to-one conversations yet. Start one in Chat."; }
             }
         }
     }
@@ -98,7 +98,7 @@ component WithLichess inherits Sheet {
     w: 500px;
     close => { Invite.close(); }
     if !Invite.trouble.is-empty: Wait { }
-    if Invite.trouble.is-empty: Say { text: "You play here, as " + Invite.account + ". Your friend plays on lichess.org or in its app. The game is casual: it doesn’t count for a rating."; }
+    if Invite.trouble.is-empty: Say { text: "You play as " + Invite.account + ". The game is unrated."; }
     if Invite.trouble.is-empty: Field { first: true; label: "Their name on Lichess"; placeholder: "Name"; text <=> Invite.typed; edited => { Invite.edited(); } accepted => { Invite.send(); } escaped => { Invite.close(); } }
     if Invite.trouble.is-empty && Invite.friends.length > 0: Rectangle {
         height: 34px;

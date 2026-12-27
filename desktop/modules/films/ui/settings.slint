@@ -7,7 +7,6 @@ export component FilmsPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Films";
-        blurb: "Browse the movie catalogue, Wikipedia and Wikidata. Tubcal keeps your lists and what you watch on this computer.";
     }
     Group {
         title: "MOVIE CATALOGUE";
@@ -16,7 +15,8 @@ export component FilmsPage inherits Column {
             label: "Movie API address or export file";
             hint: FilmPrefs.catalogue-override
                 ? "The catalogue is set by TUBCAL_MOVIE_API_URL or TUBCAL_MOVIES_FILE."
-                : "Enter an HTTPS address, a local server address or the full path to movies.json. Leave blank for automatic discovery.";
+                : "";
+            about: "An HTTPS address, a local server or the full path to movies.json. Leave it blank to find one automatically.";
             if !FilmPrefs.catalogue-override: HorizontalLayout {
                 spacing: 10px;
                 Field {
@@ -39,7 +39,8 @@ export component FilmsPage inherits Column {
         if !FilmPrefs.p2p-here: Row {
             first: true;
             label: "P2P film streams";
-            hint: "Not on this computer. It's a module of its own: films shared between computers with BitTorrent, which shows your IP address to the others sharing them.";
+            hint: "A separate module. Other peers can see your IP address.";
+            about: "Adds films streamed over BitTorrent.";
             Button {
                 text: "Modules";
                 kind: ButtonKind.outline;
@@ -50,7 +51,7 @@ export component FilmsPage inherits Column {
         if FilmPrefs.p2p-here: Row {
             first: true;
             label: "Disable P2P";
-            hint: "Stop active peer transfers, hide torrent sources and skip YTS. Direct streams, local files and Internet Archive films still work.";
+            about: "Stops active transfers and hides torrent sources. Direct streams, local files and Internet Archive films still play.";
             Switch {
                 on: FilmPrefs.disable-p2p;
                 toggled(v) => { FilmPrefs.set-disable-p2p(v); }
@@ -60,7 +61,8 @@ export component FilmsPage inherits Column {
             label: "Stremio movie add-on";
             hint: FilmPrefs.stremio-override
                 ? "The add-on is set by TUBCAL_STREMIO_ADDON_URL."
-                : "Watch checks this add-on first. Enter a trusted manifest URL or leave blank for Public Domain Movies. Custom URLs are saved locally in plain text.";
+                : "";
+            about: "Watch checks this add-on first. Leave it blank for Public Domain Movies. A custom URL is saved on this computer in plain text.";
             if !FilmPrefs.stremio-override: HorizontalLayout {
                 spacing: 10px;
                 Field {
@@ -83,8 +85,7 @@ export component FilmsPage inherits Column {
         title: "YOUR LISTS";
         Row {
             first: true;
-            label: "Off the watchlist once watched";
-            hint: "A film you finish here, or mark as watched, comes off your watchlist.";
+            label: "Remove watched films from the watchlist";
             Switch {
                 on: FilmPrefs.off-watchlist;
                 toggled(v) => { FilmPrefs.set-off-watchlist(v); }
@@ -92,11 +93,11 @@ export component FilmsPage inherits Column {
         }
     }
     Group {
-        title: "WHAT PLAYS HERE";
+        title: "SOURCES";
         Row {
             first: true;
-            label: "Films from the Internet Archive";
-            hint: "The Internet Archive keeps thousands of films that are in the public domain or under an open licence. Tubcal looks there for each film you open, and plays a free copy straight from archive.org.";
+            label: "Internet Archive";
+            about: "Plays public-domain and openly licensed films from archive.org.";
             Switch {
                 on: FilmPrefs.archive;
                 toggled(v) => { FilmPrefs.set-archive(v); }
@@ -104,7 +105,7 @@ export component FilmsPage inherits Column {
         }
         Wide {
             label: "Your folders";
-            hint: "Films you have as files. Each is matched to its film on Wikipedia by the title and year in its name, like \"Detour (1945).mkv\" or a folder \"Detour (1945)\".";
+            about: "Files are matched by the title and year in their name, like \"Detour (1945).mkv\".";
             HorizontalLayout {
                 spacing: 10px;
                 Field {
@@ -126,17 +127,17 @@ export component FilmsPage inherits Column {
             hint: i == FilmPrefs.folders.length - 1 ? FilmPrefs.folder-note : "";
             IconButton {
                 icon: Icons.x;
-                label: "Not this folder";
+                label: "Remove this folder";
                 size: 32px;
                 icon-size: 14px;
                 clicked => { FilmPrefs.remove-folder(i); }
             }
         }
         if FilmPrefs.folders.length > 0: Row {
-            label: "Look through them again";
-            hint: "Tubcal looks when it starts. New files show up after this, or the next start.";
+            label: "Scan folders again";
+            about: "Tubcal also scans when it starts.";
             Button {
-                text: FilmPrefs.scanning ? "Looking…" : "Look now";
+                text: FilmPrefs.scanning ? "Scanning…" : "Scan";
                 icon: Icons.refresh-cw;
                 small: true;
                 busy: FilmPrefs.scanning;
@@ -146,11 +147,11 @@ export component FilmsPage inherits Column {
         }
     }
     Group {
-        title: "WHERE YOU ARE";
+        title: "REGION";
         Row {
             first: true;
             label: "Country";
-            hint: "For the release calendar, certificates, and where to look for a film streaming.";
+            about: "Used for release dates, certificates and JustWatch.";
             Select {
                 options: FilmPrefs.regions;
                 current: FilmPrefs.region;
@@ -161,7 +162,7 @@ export component FilmsPage inherits Column {
         }
     }
     Text {
-        text: "Catalogue entries and their pictures come from your movie API or export. Other films, people and dates come from Wikidata (CC0) and English Wikipedia (CC BY-SA 4.0). Pictures from Wikipedia and Wikimedia Commons each have their own licence.";
+        text: "Data from Wikidata (CC0), English Wikipedia (CC BY-SA 4.0) and your movie catalogue. Pictures from Wikimedia have their own licences.";
         color: Theme.ink-4;
         font-size: Theme.t-tiny;
         wrap: word-wrap;

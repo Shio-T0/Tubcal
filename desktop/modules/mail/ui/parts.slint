@@ -617,7 +617,7 @@ export component LetterCard inherits Rectangle {
                         Icon { source: Icons.image-off; size: 14px; tint: Theme.mist; }
                     }
                     Text {
-                        text: root.l.remote == 1 ? "A picture from the web is held back." : "\{root.l.remote} pictures from the web are held back.";
+                        text: root.l.remote == 1 ? "1 remote picture blocked" : "\{root.l.remote} remote pictures blocked";
                         color: Theme.ink-2;
                         font-size: Theme.t-small;
                         vertical-alignment: center;
