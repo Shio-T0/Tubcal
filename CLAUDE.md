@@ -48,6 +48,10 @@ data that weren't asked for**, so keep these:
   row like the rooms. Settings → Appearance arranges it by the keys. Its global
   is `Arrangement`: Videos has a `Side` of its own, and a core global can't share
   a name with a module's.
+- Words in the interface are few and plain. A `hint` is only for what's so now, a warning
+  or something you have to do; an explanation goes in `about`, which `Row`, `Wide`, `Step`,
+  `Group`, `Head` and `SectionHead` show behind an `Info` icon (`core/ui/widgets.slint`).
+  What could leak or be lost stays in sight, never only behind the icon.
 - A field of one line is a `LineInput` (`core/ui/widgets.slint`, from `@TcCore`),
   never a bare `TextInput`: that one neither clips nor follows the cursor, so long
   words ran over what's beside it or out of sight. It has no size of its own: give

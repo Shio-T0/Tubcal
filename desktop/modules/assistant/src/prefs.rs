@@ -137,16 +137,10 @@ fn switches() -> Vec<RoomSwitch> {
             id: k.id.into(),
             name: k.name.into(),
             icon: catalogue::choice(k.id).map_or_else(|| icons.get_bookmark(), |c| (c.icon)(&icons)),
-            words: capital(&yours(k.source.holds())).into(),
             on: !off.iter().any(|o| o == k.id),
             private: k.source.private(),
         })
         .collect()
-}
-
-/// A room says to the model what it holds of "theirs"; to you it's yours.
-fn yours(t: &str) -> String {
-    t.split(' ').map(|w| match w { "their" => "your", "they" => "you", w => w }).collect::<Vec<_>>().join(" ")
 }
 
 pub fn capital(s: &str) -> String {
@@ -264,7 +258,7 @@ pub fn shown() {
         |(n, size, spare)| {
             g().set_spare(spare.join(", ").into());
             g().set_kept(n as i32);
-            g().set_disk(if size == 0 { "Nothing yet.".into() } else { format!("{} on this computer. It goes when you take the Assistant off in Modules.", fetch::size_words(size)).into() });
+            g().set_disk(if size == 0 { "Nothing yet.".into() } else { format!("{} on this computer. Removed with the module.", fetch::size_words(size)).into() });
         },
     );
 }

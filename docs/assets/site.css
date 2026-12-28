@@ -244,6 +244,32 @@ button:active, .button:active { transform: scale(.97) }
 #step { color: var(--faint); letter-spacing: .07em; font-weight: 450; margin-left: .3em }
 .steps { display: flex; gap: 10px }
 /* Questions, closing landscape and downloads */
+.info { position: relative; display: inline-flex }
+.info button { display: inline-flex; padding: 6px; margin: -6px; border: 0; border-radius: 50%; background: none; color: var(--muted) }
+.info button:hover, .info button:focus-visible { color: var(--ink) }
+.info [role=tooltip] {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 2;
+  width: max-content;
+  max-width: min(260px, 60vw);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 18px var(--shadow);
+  font: 400 13px/1.5 var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity .15s;
+}
+.info:hover [role=tooltip], .info:focus-within [role=tooltip] { visibility: visible; opacity: 1 }
+.info.dismissed [role=tooltip] { visibility: hidden; opacity: 0 }
 .faq { width: var(--measure); margin: clamp(88px, 10vw, 156px) auto 60px; display: flex; justify-content: space-between; align-items: flex-start; gap: 54px }
 .faq h2 { flex: 1 }
 .faq em { display: block }

@@ -49,7 +49,7 @@ pub fn open(way: &str) {
     match way {
         "chat" => match post::carrier() {
             None => {
-                s.set_trouble("This way goes through the Chat module, which isn’t on this computer. You both need it, and a Matrix account each.".into());
+                s.set_trouble("This needs the Chat module, which isn’t installed. You and your friend both need it, and a Matrix account each.".into());
                 s.set_trouble_act("See the modules".into());
             }
             Some(c) => match c.trouble() {
@@ -76,7 +76,7 @@ pub fn lichess_ready() {
     s.set_account(ss(&me));
     s.set_linking(lichess::linking());
     if me.is_empty() {
-        s.set_trouble("You need an account on lichess.org, which is free. Your browser opens there and asks whether Tubcal may play and send challenges for you. Your friend can be on any computer or phone. While the account is linked, Tubcal stays connected to lichess.org, so a challenge reaches you.".into());
+        s.set_trouble("You need a free lichess.org account. Your browser will ask you to let Tubcal play and send challenges for you. While it's linked, Tubcal stays connected to lichess.org.".into());
         s.set_trouble_act("Link an account".into());
     } else {
         s.set_trouble("".into());

@@ -27,12 +27,6 @@ export component AniListCard inherits Rectangle {
                     font-size: Theme.t-lead;
                     font-weight: 500;
                 }
-                Text {
-                    text: "Your list, scores and places come from AniList, and the episodes you finish are marked there.";
-                    color: Theme.ink-3;
-                    font-size: Theme.t-small;
-                    wrap: word-wrap;
-                }
             }
             VerticalLayout {
                 alignment: center;
@@ -75,7 +69,7 @@ export component AniListCard inherits Rectangle {
                 horizontal-stretch: 1;
                 Text { text: "AniList isn't linked"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
                 Text {
-                    text: "AniList opens in your browser. Approve Tubcal there, and this page notices.";
+                    text: "Opens AniList in your browser to approve Tubcal.";
                     color: Theme.ink-3;
                     font-size: Theme.t-small;
                     wrap: word-wrap;
@@ -113,7 +107,7 @@ export component AniListCard inherits Rectangle {
                     Breathing { label: "Waiting for AniList in your browser"; tint: Theme.ink-2; }
                 }
                 Text {
-                    text: "Approve Tubcal on the page that opened. This waits five minutes.";
+                    text: "Approve Tubcal in your browser within five minutes.";
                     color: Theme.ink-3;
                     font-size: Theme.t-small;
                     wrap: word-wrap;
@@ -138,7 +132,7 @@ export component AniListCard inherits Rectangle {
                 spacing: 3px;
                 Text { text: "Link your AniList account"; color: Theme.ink; font-size: Theme.t-lead; font-weight: 500; }
                 Text {
-                    text: "AniList wants a client of your own for Tubcal. It takes a minute, once.";
+                    text: "AniList requires you to create an API client once.";
                     color: Theme.ink-3;
                     font-size: Theme.t-small;
                     wrap: word-wrap;
@@ -146,8 +140,8 @@ export component AniListCard inherits Rectangle {
             }
             Step {
                 number: "1";
-                title: "Make a client on AniList";
-                hint: "On AniList's developer page, press Create New Client. Any name will do.";
+                title: "Create a client on AniList";
+                hint: "On the developer page, press Create New Client. Any name works.";
                 HorizontalLayout {
                     alignment: start;
                     Button {

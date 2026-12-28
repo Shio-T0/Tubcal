@@ -46,7 +46,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "videos",
         name: "Videos",
-        words: "The YouTube channels you follow, search, live streams, and a player.",
+        words: "YouTube channels you follow, search and live streams.",
         icon: |i| i.get_monitor_play(),
         home: "today",
         needs: &[],
@@ -67,7 +67,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "anime",
         name: "Anime",
-        words: "What's airing, your AniList, and episodes that play here.",
+        words: "The airing schedule, your AniList and episodes to watch.",
         icon: |i| i.get_tv(),
         home: "anime",
         needs: &[],
@@ -84,7 +84,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "films",
         name: "Films",
-        words: "A film catalogue, your watchlist and diary, films that are free to watch, and your own files.",
+        words: "A film catalogue, a watchlist and diary, free films and your own files.",
         icon: |i| i.get_film(),
         home: "films",
         needs: &[],
@@ -123,7 +123,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "podcasts",
         name: "Podcasts",
-        words: "The shows you follow, with moments you can mark and episodes kept for offline.",
+        words: "Shows you follow, bookmarks inside episodes and offline downloads.",
         icon: |i| i.get_waves(),
         home: "podcasts",
         needs: &[],
@@ -146,7 +146,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "news",
         name: "News",
-        words: "Any site's feed, laid out as a morning paper, with a reader.",
+        words: "RSS, Atom and JSON feeds with a reader.",
         icon: |i| i.get_newspaper(),
         home: "news",
         needs: &[],
@@ -168,7 +168,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "chat",
         name: "Chat",
-        words: "Encrypted conversations over Matrix, with people on any server, by a still pond.",
+        words: "Encrypted conversations over Matrix, on any server.",
         icon: |i| i.get_message_square(),
         home: "chat",
         needs: &[],
@@ -179,7 +179,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "games",
         name: "Minigames",
-        words: "Small games in a raked garden. Chess, for now: with friends, against the computer, and puzzles.",
+        words: "Chess with friends or against the computer, and puzzles.",
         icon: |i| i.get_origami(),
         home: "games",
         needs: &[],
@@ -190,7 +190,7 @@ pub const ROOMS: &[Choice] = &[
     Choice {
         id: "assistant",
         name: "Assistant",
-        words: "A local AI you can write or talk to. It looks things up in your other rooms, and asks before it sends anything.",
+        words: "A local AI you can write or talk to. It searches your other rooms and asks before it sends anything.",
         icon: |i| i.get_enso(),
         home: "assistant",
         needs: &[],

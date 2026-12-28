@@ -472,7 +472,7 @@ export component EpisodeLine inherits Rectangle {
                     animate opacity { duration: Theme.quick; }
                     if root.in-queue: Act2 { icon: Icons.chevron-up; label: "Earlier"; clicked => { root.up(); } }
                     if root.in-queue: Act2 { icon: Icons.chevron-down; label: "Later"; clicked => { root.down(); } }
-                    if root.in-new: Act2 { icon: Icons.moon; label: "Set aside: not for me"; clicked => { Podcasts.aside(root.e.id); } }
+                    if root.in-new: Act2 { icon: Icons.moon; label: "Remove from New"; clicked => { Podcasts.aside(root.e.id); } }
                     if !root.in-queue && !root.kept: Act2 {
                         icon: root.e.heard ? Icons.rotate-ccw : Icons.check;
                         label: root.e.heard ? "Not heard yet" : "Heard";
@@ -480,7 +480,7 @@ export component EpisodeLine inherits Rectangle {
                     }
                     Act2 {
                         icon: root.e.keeping >= 0 ? Icons.x : root.e.kept ? Icons.trash-2 : Icons.download;
-                        label: root.e.keeping >= 0 ? "Stop fetching" : root.e.kept ? "Take off this computer" : "Keep on this computer";
+                        label: root.e.keeping >= 0 ? "Stop fetching" : root.e.kept ? "Delete download" : "Download";
                         clicked => { Podcasts.keep(root.e.id); }
                     }
                     Act2 {

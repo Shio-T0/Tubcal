@@ -41,7 +41,6 @@ export component VideosPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Videos";
-        blurb: "YouTube, from the channels you follow.";
     }
     Group {
         title: "YOUTUBE ACCOUNT";
@@ -52,10 +51,10 @@ export component VideosPage inherits Column {
                 ? (Prefs.youtube-connected ? "Signing out…" : "Finish signing in on YouTube")
                 : Prefs.youtube-connected ? "YouTube session saved" : "Sign in for playback";
             hint: Prefs.youtube-busy
-                ? (Prefs.youtube-connected ? "Removing the local session." : "Use the separate Firefox window for YouTube only. When YouTube shows your account, close that window so Tubcal can check the session.")
-                : Prefs.private ? "Private mode keeps playback anonymous. Turn it off under Playback to use a YouTube account."
-                : Prefs.youtube-connected ? "Only video playback uses this session. Signing out closes the current YouTube video and removes Tubcal’s Firefox profile."
-                : "Sign in on YouTube in a separate Firefox window, then close it. Tubcal uses that session for playback. Your usual browser profile stays separate.";
+                ? (Prefs.youtube-connected ? "Removing the local session." : "Sign in to YouTube in the Firefox window that opened, then close it.")
+                : Prefs.private ? "Turn off the private session under Playback to use an account."
+                : Prefs.youtube-connected ? "Used for playback only."
+                : "Opens a separate Firefox window. Your usual browser profile isn't used.";
             Button {
                 text: Prefs.youtube-connected ? "Sign out" : "Sign in";
                 icon: Prefs.youtube-connected ? Icons.log-out : Icons.external-link;
@@ -77,7 +76,8 @@ export component VideosPage inherits Column {
         }
         if !Prefs.youtube-connected && !Prefs.private: Row {
             label: "Before you connect";
-            hint: "yt-dlp checks sign-in using your subscriptions feed. Tubcal doesn’t import it. YouTube can associate playback with your account and may restrict accounts that use yt-dlp.";
+            hint: "YouTube can link playback to your account and may restrict accounts that use yt-dlp.";
+            about: "yt-dlp checks the sign-in with your subscriptions feed. Tubcal doesn’t import it.";
         }
     }
     Group {
@@ -86,7 +86,8 @@ export component VideosPage inherits Column {
         Row {
             first: true;
             label: "Try another source if YouTube fails";
-            hint: (Prefs.invidious-instance.is-empty ? "Tubcal tries Invidious, then Piped." : "Tubcal tries only your Invidious server.") + " Each service you contact can see your IP address and the video ID. Your Google session stays in Tubcal.";
+            hint: "The service used can see your IP address and the video ID.";
+            about: Prefs.invidious-instance.is-empty ? "Tries Invidious, then Piped. Your Google session isn't sent." : "Tries only your Invidious server. Your Google session isn't sent.";
             Switch {
                 on: Prefs.video-fallback && !Prefs.private;
                 active: !Prefs.private;
@@ -95,7 +96,7 @@ export component VideosPage inherits Column {
         }
         if Prefs.video-fallback && !Prefs.private: Wide {
             label: "Invidious server (optional)";
-            hint: "Use a server you trust. Clear this field and save to restore the public services.";
+            about: "Leave it blank to use the public servers.";
             HorizontalLayout {
                 spacing: 10px;
                 instance := Field {
@@ -118,8 +119,7 @@ export component VideosPage inherits Column {
         title: "LATEST";
         Row {
             first: true;
-            label: "Hide what you've watched";
-            hint: "Latest leaves out videos you've finished. The same switch is at the top of Latest.";
+            label: "Hide watched videos";
             Switch {
                 on: Videos.hide-watched;
                 toggled(v) => { Videos.toggle-hide-watched(); }
@@ -130,8 +130,8 @@ export component VideosPage inherits Column {
         title: "GOING LIVE";
         Row {
             first: true;
-            label: "Tell me before a stream";
-            hint: "A notification about ten minutes before a channel you follow goes live. Alerts run while Tubcal is open.";
+            label: "Notify me before a stream";
+            about: "About ten minutes before a channel you follow goes live, while Tubcal is open.";
             Switch {
                 on: Prefs.alerts;
                 toggled(v) => { Prefs.set-alerts(v); }

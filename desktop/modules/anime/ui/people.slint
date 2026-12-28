@@ -325,7 +325,7 @@ component About inherits VerticalLayout {
         link-clicked(l) => { CharacterView.link(l); }
     }
     if CharacterView.bio-empty && !CharacterView.loading: Text {
-        text: "Nobody has written about them on AniList yet.";
+        text: "No description on AniList.";
         color: Theme.ink-3;
         font-size: Theme.t-small;
     }
@@ -797,7 +797,7 @@ component PersonParts inherits VerticalLayout {
         }
     }
     if PersonView.has-roles && PersonView.years.length == 0: Text {
-        text: PersonView.filter == "seen" ? "None of their parts are in anything you've seen yet." : "No parts like that.";
+        text: PersonView.filter == "seen" ? "None in titles you've seen." : "No parts like that.";
         color: Theme.ink-3;
         font-size: Theme.t-small;
     }

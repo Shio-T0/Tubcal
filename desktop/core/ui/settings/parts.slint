@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Choice, Nav, Prefs } from "../data.slint";
-import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing, LineInput } from "../widgets.slint";
+import { Tap, Icon, Info, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing, LineInput } from "../widgets.slint";
 
 // The column the settings sit on, scrolling, in the middle of the space.
 export component Column inherits Scroller {
@@ -25,11 +25,11 @@ export component Column inherits Scroller {
     }
 }
 
-// What the section is: its number on a short rule, its name, a sentence.
+// What the section is: its number on a short rule, and its name.
 export component Head inherits VerticalLayout {
     in property <string> number;
     in property <string> title;
-    in property <string> blurb;
+    in property <string> about;          // behind an info icon
     spacing: 6px;
     HorizontalLayout {
         spacing: 10px;
@@ -47,17 +47,20 @@ export component Head inherits VerticalLayout {
         Kicker { text: "SETTINGS"; }
         Rectangle { horizontal-stretch: 1; }
     }
-    Text {
-        text: root.title;
-        font-family: Theme.display;
-        font-size: Theme.t-h1;
-        color: Theme.ink;
-    }
-    Text {
-        text: root.blurb;
-        color: Theme.ink-3;
-        font-size: Theme.t-body;
-        wrap: word-wrap;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            font-family: Theme.display;
+            font-size: Theme.t-h1;
+            color: Theme.ink;
+        }
+        if !root.about.is-empty: VerticalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Info { text: root.about; }
+        }
     }
 }
 
@@ -65,12 +68,18 @@ export component Head inherits VerticalLayout {
 export component Group inherits VerticalLayout {
     in property <string> title;
     in property <string> note;
+    in property <string> about;          // behind an info icon
     in property <length> pad;            // above and below the rows, inside the card
     spacing: 10px;
     if !root.title.is-empty: HorizontalLayout {
         padding-left: 4px;
         padding-right: 4px;
+        spacing: 6px;
         Kicker { text: root.title; strong: true; }
+        if !root.about.is-empty: VerticalLayout {
+            alignment: center;
+            Info { text: root.about; }
+        }
         Rectangle { horizontal-stretch: 1; }
         if !root.note.is-empty: Text {
             text: root.note;
@@ -93,10 +102,32 @@ export component Group inherits VerticalLayout {
     }
 }
 
-// One setting: what it is and what it does on the left, its control on the right.
+// What a setting is called, and more about it behind an info icon.
+component Label inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> about;
+    in property <bool> dim;
+    alignment: start;
+    spacing: 5px;
+    Text {
+        text: root.text;
+        color: root.dim ? Theme.ink-3 : Theme.ink;
+        font-size: Theme.t-body;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    if !root.about.is-empty: VerticalLayout {
+        alignment: center;
+        Info { text: root.about; }
+    }
+}
+
+// One setting: what it is on the left, its control on the right. `hint` is for
+// what has to be read (how it stands now, a warning), `about` for the rest.
 export component Row inherits Rectangle {
     in property <string> label;
     in property <string> hint;
+    in property <string> about;
     in property <bool> first;            // the card's first row: no rule over it
     in property <bool> dim;              // it can't be changed just now
     height: lay.preferred-height;
@@ -111,12 +142,7 @@ export component Row inherits Rectangle {
             alignment: center;
             spacing: 3px;
             horizontal-stretch: 1;
-            Text {
-                text: root.label;
-                color: root.dim ? Theme.ink-3 : Theme.ink;
-                font-size: Theme.t-body;
-                font-weight: 500;
-            }
+            Label { text: root.label; about: root.about; dim: root.dim; }
             if !root.hint.is-empty: Text {
                 text: root.hint;
                 color: Theme.ink-3;
@@ -136,6 +162,7 @@ export component Row inherits Rectangle {
 export component Wide inherits Rectangle {
     in property <string> label;
     in property <string> hint;
+    in property <string> about;
     in property <bool> first;
     height: lay.preferred-height;
     if !root.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
@@ -147,12 +174,7 @@ export component Wide inherits Rectangle {
         spacing: 14px;
         VerticalLayout {
             spacing: 3px;
-            Text {
-                text: root.label;
-                color: Theme.ink;
-                font-size: Theme.t-body;
-                font-weight: 500;
-            }
+            Label { text: root.label; about: root.about; }
             if !root.hint.is-empty: Text {
                 text: root.hint;
                 color: Theme.ink-3;
@@ -251,6 +273,7 @@ export component Step inherits HorizontalLayout {
     in property <string> number;
     in property <string> title;
     in property <string> hint;
+    in property <string> about;
     spacing: 16px;
     VerticalLayout {
         alignment: start;
@@ -276,7 +299,7 @@ export component Step inherits HorizontalLayout {
         VerticalLayout {
             spacing: 3px;
             padding-top: 3px;
-            Text { text: root.title; color: Theme.ink; font-weight: 500; }
+            Label { text: root.title; about: root.about; }
             if !root.hint.is-empty: Text {
                 text: root.hint;
                 color: Theme.ink-3;
@@ -325,9 +348,8 @@ export component Lines inherits Rectangle {
 export component PrivateRow inherits Row {
     dim: Prefs.private-forced;
     label: "Private session";
-    hint: Prefs.private-forced
-        ? "On for this run: Tubcal was started with TUBCAL_PRIVATE=1."
-        : "What you play isn't added to your history, and your place in it isn't kept. It stays on until you switch it off.";
+    hint: Prefs.private-forced ? "Set by TUBCAL_PRIVATE=1." : "";
+    about: "What you play isn't added to your history, and your place in it isn't saved.";
     Switch {
         on: Prefs.private;
         active: !Prefs.private-forced;

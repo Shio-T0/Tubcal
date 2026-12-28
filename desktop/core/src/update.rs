@@ -65,7 +65,7 @@ pub fn start() {
         return;
     }
     if manager().is_none() {
-        note("This copy wasn't installed from Tubcal's releases, so it can't update itself.", false);
+        note("Not installed from a release, so it can't update itself.", false);
         return;
     }
     note(&format!("You have version {}.", env!("CARGO_PKG_VERSION")), false);

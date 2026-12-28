@@ -197,7 +197,7 @@ component SideLineRow inherits Rectangle {
         padding-bottom: 8px;
         spacing: 4px;
         // the name as it's kept: written here, or changed elsewhere (in the
-        // sidebar, by Undo, by "As it came") while this one isn't being written
+        // sidebar, by Undo, by "Reset") while this one isn't being written
         property <string> kept: root.l.name;
         changed kept => {
             if (!name.focused) {
@@ -221,7 +221,7 @@ component SideLineRow inherits Rectangle {
         Rectangle { width: 8px; }
         IconButton {
             icon: root.l.folded ? Icons.eye-off : Icons.eye;
-            label: root.l.folded ? "Folded away: unfold it" : "Fold it away";
+            label: root.l.folded ? "Unfold" : "Fold";
             active: !root.l.name.is-empty;
             tint: self.active ? Theme.ink-2 : Theme.ink-4;
             on: root.l.folded;
@@ -243,7 +243,7 @@ component SideLineRow inherits Rectangle {
         }
         IconButton {
             icon: Icons.trash-2;
-            label: "Take the group away (its rooms join the one above)";
+            label: "Remove group (its rooms join the one above)";
             active: !root.l.alone;
             tint: self.active ? Theme.ink-2 : Theme.ink-4;
             clicked => { Arrangement.remove-group(root.l.group); }
@@ -294,7 +294,6 @@ component AppearancePage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Appearance";
-        blurb: "How Tubcal looks on this computer.";
     }
     Group {
         title: "COLOURS";
@@ -306,20 +305,18 @@ component AppearancePage inherits Column {
             spacing: 18px;
             Look {
                 choice: ThemeChoice.auto;
-                label: "By the time of day";
-                note: "Daylight from 06:30, evening from 19:00.";
+                label: "Automatic";
+                note: "Light from 06:30, dark from 19:00.";
                 horizontal-stretch: 1;
             }
             Look {
                 choice: ThemeChoice.light;
-                label: "Daylight";
-                note: "Washi paper and charcoal ink.";
+                label: "Light";
                 horizontal-stretch: 1;
             }
             Look {
                 choice: ThemeChoice.dark;
-                label: "Evening";
-                note: "Charcoal, with bone-coloured ink.";
+                label: "Dark";
                 horizontal-stretch: 1;
             }
         }
@@ -328,8 +325,7 @@ component AppearancePage inherits Column {
         title: "MOTION";
         Row {
             first: true;
-            label: "Keep everything still";
-            hint: "No fades, slides or breathing dots. The web pages follow this too.";
+            label: "Turn off animations";
             Switch {
                 on: Prefs.still;
                 toggled(v) => { Prefs.set-still(v); }
@@ -338,7 +334,7 @@ component AppearancePage inherits Column {
     }
     Group {
         title: "SIDEBAR";
-        note: "Or drag a room there, and right-click for more";
+        about: "You can also drag rooms in the sidebar itself, or right-click them.";
         pad: 6px;
         for l in Arrangement.lines: SideLineRow { l: l; }
         HorizontalLayout {
@@ -361,7 +357,7 @@ component AppearancePage inherits Column {
             }
             Rectangle { horizontal-stretch: 1; }
             Button {
-                text: "As it came";
+                text: "Reset";
                 icon: Icons.rotate-ccw;
                 small: true;
                 clicked => { Arrangement.reset(); }
@@ -424,7 +420,6 @@ component KeysPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Keys";
-        blurb: "Tubcal answers the keyboard as well as the mouse. While you type in a field, these keys type.";
     }
     Group {
         title: "MOVING AROUND";
@@ -449,7 +444,7 @@ component KeysPage inherits Column {
         }
         Keys {
             a: ["Esc", "Alt ←"]; a-join: "/"; a-text: "Back";
-            b: ["r"]; b-text: "Look for new things";
+            b: ["r"]; b-text: "Refresh";
         }
         Keys {
             a: ["t"]; a-text: "Change the colours";
@@ -567,7 +562,7 @@ component KeysPage inherits Column {
             b: ["Enter", "o"]; b-join: "/"; b-text: "Play it, or open it";
         }
         Keys {
-            a: ["x"]; a-text: "Done, or not done after all";
+            a: ["x"]; a-text: "Done, or not done";
             b: ["n"]; b-text: "Write a note";
         }
         Keys {
@@ -599,7 +594,7 @@ component KeysPage inherits Column {
             b: ["J", "K"]; b-join: "/"; b-text: "The next feed, the one before";
         }
         Keys {
-            a: ["m"]; a-text: "Read, or unread after all";
+            a: ["m"]; a-text: "Read or unread";
             b: ["A"]; b-text: "Mark them all read";
         }
         Keys {
@@ -848,7 +843,7 @@ component ModuleRow inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 if root.m.here && !root.asked && !Modules.from-source: Button {
-                    text: "Take off";
+                    text: "Remove";
                     small: true;
                     kind: ButtonKind.quiet;
                     active: !Modules.busy;
@@ -874,7 +869,7 @@ component ModuleRow inherits Rectangle {
                 padding: 18px;
                 spacing: 14px;
                 Text {
-                    text: "Take \{Modules.asking-name} off this computer? Tubcal restarts to do it." + Modules.asking-also;
+                    text: "Remove \{Modules.asking-name}? Tubcal will restart." + Modules.asking-also;
                     color: Theme.ink;
                     font-size: Theme.t-small;
                     wrap: word-wrap;
@@ -893,14 +888,14 @@ component ModuleRow inherits Rectangle {
                         spacing: 2px;
                         horizontal-stretch: 1;
                         Text {
-                            text: "Delete what it kept, too";
+                            text: "Delete its data too";
                             color: Theme.ink;
                             font-size: Theme.t-small;
                         }
                         Text {
                             text: Modules.with-data
                                 ? Modules.asking-data + " This can't be undone."
-                                : Modules.asking-data + " It stays, for if you add it again.";
+                                : Modules.asking-data + " This is kept in case you add it again.";
                             color: Theme.ink-3;
                             font-size: Theme.t-tiny;
                             wrap: word-wrap;
@@ -911,13 +906,13 @@ component ModuleRow inherits Rectangle {
                     alignment: start;
                     spacing: 8px;
                     Button {
-                        text: Modules.with-data ? "Take it off and delete" : "Take it off";
+                        text: Modules.with-data ? "Remove and delete data" : "Remove";
                         small: true;
                         kind: ButtonKind.danger;
                         clicked => { Modules.remove(); }
                     }
                     Button {
-                        text: "Keep it";
+                        text: "Cancel";
                         small: true;
                         clicked => { Modules.asking = ""; }
                     }
@@ -931,7 +926,7 @@ component ModulesPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Modules";
-        blurb: Modules.from-source ? "This copy was built from the repository, and has the modules that were built with it." : "What's in this copy of Tubcal. A room that isn't here isn't on this computer at all; Add downloads it from Tubcal's releases on GitHub.";
+        about: Modules.from-source ? "Built from the repository, with the modules that were built alongside it." : "Add downloads a module from Tubcal's GitHub releases. Remove deletes its files from this computer.";
     }
     if !Modules.trouble.is-empty: Text {
         text: Modules.trouble;
@@ -959,7 +954,6 @@ component AboutPage inherits Column {
     Head {
         number: Shell.section-number;
         title: "About";
-        blurb: "This copy of Tubcal, where it keeps your things, and its licence.";
     }
     // the plate
     Rectangle {
@@ -993,7 +987,7 @@ component AboutPage inherits Column {
                     color: Theme.paper-ink;
                 }
                 Text {
-                    text: "The desktop app, version " + Prefs.version;
+                    text: "Version " + Prefs.version;
                     color: Theme.paper-ink-2;
                     font-size: Theme.t-small;
                 }
@@ -1001,7 +995,7 @@ component AboutPage inherits Column {
             VerticalLayout {
                 alignment: center;
                 Text {
-                    text: "Free software\nGPL-3.0-or-later";
+                    text: "GPL-3.0-or-later";
                     color: Theme.paper-ink-2;
                     font-size: Theme.t-tiny;
                     horizontal-alignment: right;
@@ -1020,11 +1014,11 @@ component AboutPage inherits Column {
         Row {
             first: true;
             label: Prefs.server;
-            hint: "Settings, history and saved items stay on this computer. Online services receive requests directly.";
+            about: "Settings, history and saved items stay on this computer. Online services receive requests directly.";
         }
     }
     Group {
-        title: "WHERE YOUR THINGS ARE";
+        title: "FILES";
         Place {
             first: true;
             key: "data";
@@ -1033,12 +1027,13 @@ component AboutPage inherits Column {
         }
         Place {
             key: "state";
-            label: "This app's own";
-            hint: Prefs.state-dir + "\nThe colours, which uploads you've seen, the pages' views.";
+            label: "App settings";
+            hint: Prefs.state-dir;
+            about: "Colours, seen uploads and how each page was left.";
         }
         Place {
             key: "cache";
-            label: "Pictures";
+            label: "Picture cache";
             hint: Prefs.cache-dir + (Prefs.cache-note.is-empty ? "" : "\n" + Prefs.cache-note);
         }
     }
@@ -1046,18 +1041,18 @@ component AboutPage inherits Column {
         title: "UPDATES";
         Row {
             first: true;
-            label: "Update by itself";
-            hint: "Every six hours Tubcal looks on GitHub for a new version and puts it in when you close it.";
+            label: "Update automatically";
+            about: "Checks GitHub every six hours and installs a new version when you close Tubcal.";
             Switch {
                 on: Prefs.updates;
                 toggled(v) => { Prefs.set-updates(v); }
             }
         }
         Row {
-            label: "Look now";
+            label: "Check for updates";
             hint: Prefs.update-note;
             Button {
-                text: "Look";
+                text: "Check";
                 icon: Icons.refresh-cw;
                 kind: ButtonKind.outline;
                 small: true;
@@ -1071,7 +1066,8 @@ component AboutPage inherits Column {
         Row {
             first: true;
             label: "GNU General Public License";
-            hint: "Version 3 or later. You may share and change Tubcal under its terms. It comes with no warranty.";
+            hint: "Version 3 or later";
+            about: "You may share and change Tubcal under its terms. It comes with no warranty.";
             Button {
                 text: "Read";
                 icon: Icons.book-open;
@@ -1081,8 +1077,7 @@ component AboutPage inherits Column {
             }
         }
         Row {
-            label: "The work of others";
-            hint: "Slint, libmpv, the Lucide icons, Gilda Display and other libraries, with their licences.";
+            label: "Third-party licences";
             Button {
                 text: "Read";
                 icon: Icons.book-open;
@@ -1240,7 +1235,7 @@ component Sections inherits Rectangle {
                     Icon { source: Icons.check; size: 13px; tint: Theme.moss; }
                 }
                 Text {
-                    text: "Kept as you change them";
+                    text: "Saved automatically";
                     color: Theme.ink-3;
                     font-size: Theme.t-tiny;
                     vertical-alignment: center;
@@ -1276,9 +1271,9 @@ component Sections inherits Rectangle {
                         text: c.name;
                         number: c.number;
                         icon: c.icon;
-                        state: c.key == "appearance" ? (Theme.choice == ThemeChoice.auto ? "By the time of day" : Theme.choice == ThemeChoice.light ? "Daylight" : "Evening") + (Prefs.still ? " · still" : "")
+                        state: c.key == "appearance" ? (Theme.choice == ThemeChoice.auto ? "Automatic" : Theme.choice == ThemeChoice.light ? "Light" : "Dark") + (Prefs.still ? " · no animations" : "")
                             : c.key == "modules" ? Modules.here-words
-                            : c.key == "keys" ? "What each key does"
+                            : c.key == "keys" ? "Shortcuts"
                             : c.key == "about" ? "Version " + Prefs.version
                             : c.state;
                         rail: root.rail;

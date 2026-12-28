@@ -784,7 +784,7 @@ fn invites(cont: &[Value], on_air: &[&Value], soon: &[&Value], fresh: &[&Value])
         kicker: "Since you last looked".into(),
         title: if fresh.is_empty() { "All caught up".into() } else { fmt::plural_of(fresh.len(), "new upload", "new uploads").into() },
         body: if fresh.is_empty() {
-            "Nothing new from your channels. Every upload is in Latest.".into()
+            "No new uploads from your channels.".into()
         } else {
             format!("From {fresh_names}.").into()
         },
@@ -816,7 +816,7 @@ fn invites(cont: &[Value], on_air: &[&Value], soon: &[&Value], fresh: &[&Value])
             key: "live".into(),
             kicker: "Live".into(),
             title: "Nothing live".into(),
-            body: "Streams and premieres from your channels show up here.".into(),
+            body: "No streams or premieres on your channels.".into(),
             paper: false,
         },
     };

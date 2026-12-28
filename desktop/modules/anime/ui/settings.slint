@@ -7,7 +7,6 @@ export component AnimePage inherits Column {
     Head {
         number: Shell.section-number;
         title: "Anime";
-        blurb: "Your AniList account, and how episodes play.";
     }
     Group {
         title: "ACCOUNT";
@@ -18,7 +17,7 @@ export component AnimePage inherits Column {
         Row {
             first: true;
             label: "Sub or dub";
-            hint: "Which to start with when a source has both. The player's Sub/Dub switch changes it for one show.";
+            about: "The player's Sub/Dub switch changes it for one show.";
             Segmented {
                 options: [{ key: "sub", label: "Subtitled" }, { key: "dub", label: "Dubbed" }];
                 current: Prefs.audio;
@@ -27,7 +26,7 @@ export component AnimePage inherits Column {
         }
         Row {
             label: "Skip openings";
-            hint: "Jump past the opening song by itself, where the source marks it. Off, a Skip button shows instead.";
+            about: "Works where the source marks the opening. Off, a Skip button shows instead.";
             Switch {
                 on: Prefs.auto-skip;
                 toggled(v) => { Prefs.set-auto-skip(v); }
@@ -35,7 +34,7 @@ export component AnimePage inherits Column {
         }
         Wide {
             label: "Picture quality";
-            hint: "Auto plays the largest picture the source has, and moves down a size only when the connection can't keep up. A size you pick stays; where the source doesn't have it, the next size down plays. The player's quality button changes this too.";
+            about: "Auto lowers the quality when the connection can't keep up. If a source doesn't have the size you pick, the next one down plays.";
             Segmented {
                 options: [
                     { key: "auto", label: "Auto" }, { key: "1080", label: "1080p" }, { key: "720", label: "720p" },
@@ -47,7 +46,7 @@ export component AnimePage inherits Column {
         }
     }
     Text {
-        text: "An episode counts as watched once you're 80% through it; then AniList is told.";
+        text: "Episodes are marked watched on AniList at 80%.";
         color: Theme.ink-3;
         font-size: Theme.t-small;
         wrap: word-wrap;

@@ -259,7 +259,7 @@ component Drawers inherits VerticalLayout {
             }
         }
         Text {
-            text: "Titles fewer than 1,000 people have on their lists.";
+            text: "Titles on fewer than 1,000 lists";
             color: Theme.ink-4;
             font-size: Theme.t-tiny;
             wrap: word-wrap;
@@ -498,13 +498,6 @@ component Results inherits VerticalLayout {
             font-size: 30px;
             color: Theme.ink;
         }
-        Text {
-            text: root.side ? "Narrow it down with the filters on the right, or start from one of these."
-                : "Narrow it down with the filters above, or start from one of these.";
-            color: Theme.ink-3;
-            font-size: Theme.t-small;
-            wrap: word-wrap;
-        }
     }
     if Browse.anything: VerticalLayout {
         spacing: 4px;
@@ -520,7 +513,7 @@ component Results inherits VerticalLayout {
         HorizontalLayout {
             spacing: 6px;
             Text {
-                text: "Press a word to take it off, or";
+                text: "Press a filter to remove it, or";
                 color: Theme.ink-4;
                 font-size: Theme.t-tiny;
                 vertical-alignment: center;
@@ -543,7 +536,7 @@ component Results inherits VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             Text {
-                text: !Browse.anything && Browse.sort == "popular" ? "The most popular, to begin with" : Browse.count-note;
+                text: !Browse.anything && Browse.sort == "popular" ? "Most popular" : Browse.count-note;
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 overflow: elide;
@@ -569,8 +562,8 @@ component Results inherits VerticalLayout {
     if Browse.loading && Browse.results.length == 0: Loading { label: "Asking AniList"; }
     if !Browse.loading && Browse.results.length == 0 && Browse.error == "" && Browse.anything: Empty {
         icon: Icons.compass;
-        title: "Nothing fits all of that";
-        body: Browse.hide-obscure ? "Take a word off the line above, or let the little-known in with the switch at the foot of the filters." : "Take a word off the line above.";
+        title: "No titles match";
+        body: Browse.hide-obscure ? "Remove a filter, or include little-known titles." : "Remove a filter.";
     }
     if Browse.view == "covers": PosterGrid {
         items: Browse.results;
@@ -737,7 +730,7 @@ component People inherits VerticalLayout {
                 vertical-alignment: center;
             }
             Text {
-                text: Browse.kind == "characters" ? "As AniList has their birthdays" : "The ages are the ones they turn today";
+                text: Browse.kind == "characters" ? "" : "With the age they turn today";
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 vertical-alignment: bottom;
@@ -750,14 +743,13 @@ component People inherits VerticalLayout {
     }
     Heading {
         title: Browse.faces-title;
-        note: "Type a name into the search at the top to find someone";
     }
     if Browse.error != "": Trouble { message: Browse.error; }
     if Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0: Loading { label: "Asking AniList"; }
     if !Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0 && Browse.error == "": Empty {
         icon: Icons.search;
         title: "Nobody by that name";
-        body: "AniList knows no one called that. Try the name in its other order, or fewer letters of it.";
+        body: "Try the name in the other order, or only part of it.";
     }
     if Browse.kind != "studios": FaceGrid {
         items: Browse.faces;

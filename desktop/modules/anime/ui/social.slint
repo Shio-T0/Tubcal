@@ -520,9 +520,7 @@ component Stream inherits VerticalLayout {
     alignment: start;
     Head {
         title: Social.view == "circle" ? "Your circle" : "Everyone";
-        line: Social.view != "circle" ? "What people all over AniList are talking about."
-            : Social.circle-count == 0 ? "You don't follow anyone yet, so only your own steps are here. Everyone has the rest, and People finds someone to follow."
-            : "What the people you follow have been writing and watching.";
+        line: Social.view == "circle" && Social.circle-count == 0 ? "You don't follow anyone yet. Find people under People." : "";
     }
     if Social.view == "circle" && Social.connected: Writing {
         text <=> Social.status-draft;
@@ -557,8 +555,8 @@ component Stream inherits VerticalLayout {
     if Social.loading && Social.posts.length == 0: Loading { label: "Asking AniList"; }
     if !Social.loading && Social.error == "" && Social.posts.length == 0: Empty {
         icon: Icons.leaf;
-        title: "A quiet moment";
-        body: Social.view == "circle" ? "Nobody you follow has posted lately. Everyone has more." : "Nothing here right now.";
+        title: "No posts";
+        body: Social.view == "circle" ? "Nobody you follow has posted lately." : "";
     }
     VerticalLayout {
         spacing: 12px;
@@ -762,7 +760,7 @@ component Forum inherits VerticalLayout {
     if !Social.loading && Social.error == "" && Social.topics.length == 0: Empty {
         icon: Icons.message-square;
         title: "No threads here";
-        body: Social.category == "followed" ? "Follow a thread from the reader, and it waits here." : "Nothing fits that. Try other words.";
+        body: Social.category == "followed" ? "Threads you follow appear here." : "Try other words.";
     }
     VerticalLayout {
         spacing: 0;
@@ -890,7 +888,7 @@ component Inbox inherits VerticalLayout {
     if !Social.loading && Social.error == "" && Social.notes.length == 0: Empty {
         icon: Icons.bell;
         title: "Nothing here";
-        body: "Episodes of what you watch, replies and follows come here.";
+        body: "New episodes, replies and follows appear here.";
     }
     VerticalLayout {
         spacing: 4px;
@@ -1000,7 +998,7 @@ component PeopleView inherits VerticalLayout {
     if !Social.loading && Social.error == "" && Social.people.length == 0: Empty {
         icon: Icons.users;
         title: Social.side == "followers" ? "Nobody follows you yet" : "You don't follow anyone yet";
-        body: "Open someone's page from a post or a thread, and follow them there or here.";
+        body: "Open someone's page to follow them.";
     }
     VerticalLayout {
         spacing: 2px;
@@ -1132,7 +1130,7 @@ component Rail inherits Rectangle {
             spacing: 10px;
             padding-bottom: 8px;
             Text {
-                text: "Link your AniList account for your circle, your inbox and the people you follow.";
+                text: "Link AniList to see your circle and inbox.";
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
@@ -1180,7 +1178,7 @@ component Rail inherits Rectangle {
         }
         Rectangle { vertical-stretch: 1; }
         if root.words && Social.connected: Text {
-            text: "Likes, replies, posts and follows go to AniList straight away, under your name.";
+            text: "Likes, replies and posts are public on AniList.";
             color: Theme.ink-4;
             font-size: Theme.t-tiny;
             wrap: word-wrap;
@@ -1522,7 +1520,7 @@ export component Reader inherits Rectangle {
             horizontal-alignment: center;
         }
         Text {
-            text: "Press a post or a thread, and it opens here with everything said under it.";
+            text: "Choose a post or thread to read it here.";
             color: Theme.ink-3;
             font-size: Theme.t-small;
             wrap: word-wrap;

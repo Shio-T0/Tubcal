@@ -156,7 +156,7 @@ export component LookPart inherits VerticalLayout {
     spacing: Theme.s7;
     EditHead {
         title: "Look and names";
-        line: "How your page looks, and how AniList writes titles and names for you. Each change goes to AniList as you make it.";
+        line: "Changes are sent to AniList right away.";
     }
     if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
     if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
@@ -166,7 +166,7 @@ export component LookPart inherits VerticalLayout {
             Wide {
                 first: true;
                 label: "Profile colour";
-                hint: "Your name, your links and the words you tint in your bio take it.";
+                about: "Used for your name, links and tinted words in your bio.";
                 HorizontalLayout {
                     spacing: 6px;
                     Swatch { key: "blue"; fill: #3db4f2; }
@@ -179,8 +179,8 @@ export component LookPart inherits VerticalLayout {
                 }
             }
             if ProfileEdit.supporter: Row {
-                label: "A colour of your own";
-                hint: "As #rrggbb. AniList keeps this for supporters.";
+                label: "Custom colour";
+                hint: "As #rrggbb";
                 Field {
                     width: 150px;
                     placeholder: "#3db4f2";
@@ -190,7 +190,7 @@ export component LookPart inherits VerticalLayout {
             }
             if ProfileEdit.supporter: Row {
                 label: "Your badge";
-                hint: "The words on your supporter badge. Enter sends them.";
+                hint: "Press Enter to save.";
                 Field {
                     width: 200px;
                     text: ProfileEdit.badge;
@@ -203,7 +203,7 @@ export component LookPart inherits VerticalLayout {
             Row {
                 first: true;
                 label: "Titles";
-                hint: "“As styled” keeps the capitals and signs a title is written with.";
+                about: "“As styled” keeps a title's own capitals and symbols.";
                 Select {
                     options: ProfileEdit.title-languages;
                     current: ProfileEdit.title-language;
@@ -214,7 +214,6 @@ export component LookPart inherits VerticalLayout {
             }
             Row {
                 label: "Characters and staff";
-                hint: "The order of names, or their own script.";
                 Select {
                     options: ProfileEdit.name-languages;
                     current: ProfileEdit.name-language;
@@ -248,7 +247,7 @@ export component LookPart inherits VerticalLayout {
             Row {
                 first: true;
                 label: "Picture, banner and name";
-                hint: "AniList lets only its own site change these.";
+                hint: "Only on AniList's site";
                 Button {
                     text: "AniList's settings";
                     icon: Icons.external-link;
@@ -320,7 +319,7 @@ export component ListsPart inherits VerticalLayout {
     spacing: Theme.s7;
     EditHead {
         title: "Lists and scores";
-        line: "How your list is scored, sorted and divided. Each change goes to AniList as you make it.";
+        line: "Changes are sent to AniList right away.";
     }
     if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
     if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
@@ -330,7 +329,7 @@ export component ListsPart inherits VerticalLayout {
             Row {
                 first: true;
                 label: "Score format";
-                hint: "The scores you've given are converted to it.";
+                hint: "Your existing scores are converted.";
                 Select {
                     options: ProfileEdit.score-formats;
                     current: ProfileEdit.score-format;
@@ -341,7 +340,7 @@ export component ListsPart inherits VerticalLayout {
             }
             Row {
                 label: "Score by category";
-                hint: "Rate a title's story, characters and so on, each on its own.";
+                about: "Separate scores for story, characters and so on.";
                 SetSwitch { key: "advanced"; on: ProfileEdit.advanced; }
             }
             if ProfileEdit.advanced: VerticalLayout {
@@ -360,8 +359,7 @@ export component ListsPart inherits VerticalLayout {
             title: "ORDER";
             Row {
                 first: true;
-                label: "Titles in each part";
-                hint: "How each part of your list is sorted when it opens.";
+                label: "Sort order";
                 Select {
                     options: ProfileEdit.row-orders;
                     current: ProfileEdit.row-order;
@@ -371,20 +369,18 @@ export component ListsPart inherits VerticalLayout {
                 }
             }
             Row {
-                label: "Completed, by format";
-                hint: "Finished TV, films, OVAs and so on, each in a part of its own.";
+                label: "Split Completed by format";
                 SetSwitch { key: "split-completed"; on: ProfileEdit.split-completed; }
             }
         }
         if ProfileEdit.sections.length > 0: Group {
-            title: "THE PARTS OF YOUR LIST";
-            note: "Sent a moment after you stop moving them";
+            title: "SECTION ORDER";
             pad: 6px;
             for c[i] in ProfileEdit.sections: SectionRow { c: c; at: i; count: ProfileEdit.sections.length; }
         }
         Group {
             title: "CUSTOM LISTS";
-            note: "Titles stay on their shelves when a list is removed";
+            about: "Removing a list doesn't remove its titles from your list.";
             for c[i] in ProfileEdit.custom-lists: NameRow {
                 c: c;
                 first: i == 0;
@@ -405,7 +401,7 @@ export component NoticesPart inherits VerticalLayout {
     spacing: Theme.s7;
     EditHead {
         title: "Notices and feed";
-        line: "What AniList tells you about, and what your list posts to your feed. Each change goes to AniList as you make it.";
+        line: "Changes are sent to AniList right away.";
     }
     if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
     if !ProfileEdit.loading && ProfileEdit.error == "": VerticalLayout {
@@ -415,7 +411,6 @@ export component NoticesPart inherits VerticalLayout {
             Row {
                 first: true;
                 label: "New episodes";
-                hint: "A notice when an episode of something you're watching comes out.";
                 SetSwitch { key: "airing"; on: ProfileEdit.airing; }
             }
         }
@@ -449,8 +444,8 @@ export component NoticesPart inherits VerticalLayout {
             title: "YOUR FEED";
             Row {
                 first: true;
-                label: "Changes made close together";
-                hint: "Changes to one title within this time become one post.";
+                label: "Merge changes";
+                about: "Changes to one title within this time become one post.";
                 Select {
                     options: ProfileEdit.merge-times;
                     current: ProfileEdit.merge-time;
@@ -485,7 +480,6 @@ export component NoticesPart inherits VerticalLayout {
             Row {
                 first: true;
                 label: "Only from people you follow";
-                hint: "Others can't send you messages.";
                 SetSwitch { key: "restrict-messages"; on: ProfileEdit.restrict-messages; }
             }
         }
@@ -589,7 +583,7 @@ export component FavouritesEditPart inherits VerticalLayout {
     spacing: Theme.s6;
     EditHead {
         title: "Favourites' order";
-        line: "The order your favourites stand in on your page. A move is sent a moment after you stop.";
+        line: "Changes are sent to AniList right away.";
     }
     HorizontalLayout {
         alignment: start;
@@ -607,7 +601,7 @@ export component FavouritesEditPart inherits VerticalLayout {
     if ProfileEdit.favs.length == 0: Empty {
         icon: Icons.heart;
         title: "None of these yet";
-        body: "The heart on a title, a character, a person or a studio makes it a favourite.";
+        body: "Press the heart on a title, character, person or studio.";
     }
     if ProfileEdit.favs.length > 0: Group {
         note: ProfileEdit.favs-note;
@@ -783,7 +777,7 @@ component PictureTray inherits Tray {
     property <string> size: "";
     property <string> place: "inline";
     title: "PICTURE";
-    line: root.place == "left" || root.place == "right" ? "The words after it stand beside it, as long as they reach." : "From an address on the web: AniList doesn't keep pictures itself.";
+    line: root.place == "left" || root.place == "right" ? "Text wraps beside it." : "Use a web address. AniList doesn't host pictures.";
     HorizontalLayout {
         spacing: 8px;
         url := TrayField {
@@ -837,7 +831,7 @@ component PictureTray inherits Tray {
 component VideoTray inherits Tray {
     property <bool> centre: true;
     title: "VIDEO";
-    line: "A YouTube video, played on the page.";
+    line: "From YouTube";
     HorizontalLayout {
         spacing: 8px;
         url := TrayField {
@@ -892,7 +886,7 @@ component FoundRow inherits Tap {
 
 component CardTray inherits Tray {
     title: "TITLE CARD";
-    line: "A title's cover and name, from its AniList address on a line of its own.";
+    line: "Shows a title's cover and name.";
     HorizontalLayout {
         spacing: 8px;
         q := TrayField {
@@ -934,7 +928,7 @@ component Sample inherits HorizontalLayout {
 
 component HelpTray inherits Tray {
     title: "MARKUP";
-    line: "What AniList reads in a bio. The buttons write it for you.";
+    line: "The toolbar buttons write these for you.";
     VerticalLayout {
         spacing: 5px;
         Sample { write: "**bold**   _slanted_"; makes: "Bold, slanted"; }
@@ -957,7 +951,7 @@ component HelpTray inherits Tray {
 
 component VersionsTray inherits Tray {
     title: "EARLIER VERSIONS";
-    line: "What each save replaced, kept on this computer. Putting one back doesn't save it.";
+    line: "Kept on this computer. Restoring one doesn't save it.";
     for v in ProfileEdit.bio-versions: Tap {
         height: 44px;
         accessible-role: button;
@@ -1039,7 +1033,7 @@ component Writer inherits Rectangle {
                 x: 24px;
                 y: 20px;
                 width: fl.width - 48px;
-                text: "Write about yourself here. The preview shows it as AniList will.";
+                text: "Write about yourself";
                 color: Theme.ink-4;
                 font-family: Prefs.mono-font;
                 font-size: 13px;

@@ -292,7 +292,7 @@ component Words inherits Rectangle {
             x: 26px;
             y: 18px;
             width: fl.width - 52px;
-            text: "Write here. **bold**, _italics_, > a quote, - a list: or use the buttons above.";
+            text: "**bold**, _italics_, > quote, - list";
             color: Theme.ink-4;
             font-size: 15px;
             wrap: word-wrap;
@@ -475,7 +475,7 @@ export component ComposeSheet inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            IconButton { icon: Icons.close; label: "Close, and keep it in Drafts (Esc)"; clicked => { Compose.close(); } }
+                            IconButton { icon: Icons.close; label: "Save to Drafts and close (Esc)"; clicked => { Compose.close(); } }
                         }
                     }
                 }

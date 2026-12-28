@@ -307,14 +307,13 @@ component Tonight inherits Page {
     if !Films.error.is-empty: Trouble { message: Films.error; action: "Try again"; act => { Films.refresh(); } }
     if Films.features.length > 0: Feature { }
     if Films.going.length > 0: VerticalLayout {
-        Programme { title: "Where you left off"; blurb: "Films you started and didn't finish, newest first."; }
+        Programme { title: "Where you left off"; }
         for f[i] in Films.going: FilmLine { f: f; first: i == 0; play: true; }
     }
     if !Films.catalogue-error.is-empty: Trouble { message: Films.catalogue-error; action: "Try again"; act => { Films.refresh(); } }
     if Films.trending.length > 0: VerticalLayout {
         Programme {
             title: "Trending now";
-            blurb: "From the movie catalogue.";
             link: "Browse catalogue";
             link-clicked => { Films.browse-catalogue(); }
         }
@@ -323,7 +322,7 @@ component Tonight inherits Page {
     if Films.free.length > 0 || Films.free-loading: VerticalLayout {
         Programme {
             title: "Free to watch here";
-            blurb: "From the Internet Archive: films in the public domain or under an open licence, played straight from archive.org.";
+            about: "Public-domain and openly licensed films, played from archive.org.";
         }
         if Films.free.length == 0: Loading { label: "Looking through the Archive"; }
         StillGrid { items: Films.free; rows: 2; min-tile: 250px; }
@@ -333,7 +332,7 @@ component Tonight inherits Page {
         SleeveGrid { items: Films.listed; rows: 1; }
     }
     if Films.folder.length > 0: VerticalLayout {
-        Programme { title: "In your folders"; blurb: "Films on this computer."; link: "All of them"; link-clicked => { Films.go-to("films-list:folder"); } }
+        Programme { title: "In your folders"; link: "All of them"; link-clicked => { Films.go-to("films-list:folder"); } }
         SleeveGrid { items: Films.folder; rows: 1; }
     }
     if Films.lately.length > 0: VerticalLayout {
@@ -341,7 +340,7 @@ component Tonight inherits Page {
         SleeveGrid { items: Films.lately; rows: 1; }
     }
     if Films.chart.length > 0: VerticalLayout {
-        Programme { title: "The week's ten"; blurb: "The films whose Wikipedia articles were read most these seven days."; }
+        Programme { title: "Top ten this week"; about: "The most-read film articles on Wikipedia in the last seven days."; }
         // two columns when there's room for them, else one
         if root.width >= 1000px: HorizontalLayout {
             spacing: Theme.s6;
@@ -434,8 +433,8 @@ component Calendar inherits Page {
     if Films.cal-loading && Films.days.length == 0: Loading { label: "Reading the release dates"; }
     if !Films.cal-loading && Films.days.length == 0 && Films.cal-error.is-empty: Empty {
         icon: Icons.calendar;
-        title: "Nothing comes out these weeks";
-        body: "Nothing Wikidata knows of, at least. Try the weeks after.";
+        title: "No releases in these weeks";
+        body: "Wikidata lists none. Try later weeks.";
     }
     VerticalLayout {
         spacing: 0;
@@ -499,7 +498,7 @@ component Decades inherits Page {
     VerticalLayout {
         spacing: 4px;
         Text { text: "Decades"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
-        Text { text: "A hundred and twenty years of films, a decade or a year at a time. The green under each is how many of them you've seen."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        Text { text: "Green shows how many you've seen."; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
     }
     VerticalLayout {
         spacing: 6px;
@@ -685,7 +684,7 @@ component YourFilms inherits Page {
             alignment: center;
             Text { text: "Your films"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
             Text {
-                text: "Your watchlist, ratings, favourites and diary are kept on this computer, and nowhere else.";
+                text: "Only kept on this computer";
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
@@ -743,7 +742,7 @@ component YourFilms inherits Page {
     if !Films.shelf-loading && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites") && Films.shelf-films.length == 0 && Films.shelf-error.is-empty: Empty {
         icon: Films.shelf == "favourites" ? Icons.heart : Films.shelf == "rated" ? Icons.star : Icons.bookmark;
         title: Films.shelf == "watchlist" ? "Nothing on your watchlist" : Films.shelf == "rated" ? "No ratings yet" : "No favourites yet";
-        body: "Films you mark on their pages come here.";
+        body: "";
     }
     if !Films.shelf-loading && Films.shelf-view == "sleeves" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): SleeveGrid { items: Films.shelf-films; }
     if !Films.shelf-loading && Films.shelf-view == "ledger" && (Films.shelf == "watchlist" || Films.shelf == "rated" || Films.shelf == "favourites"): VerticalLayout {
@@ -753,7 +752,7 @@ component YourFilms inherits Page {
     if Films.shelf == "diary" && Films.diary.length == 0: Empty {
         icon: Icons.book-open;
         title: "The diary is empty";
-        body: "A film you watch here past 80% is written in, with the day. You can also mark one as watched on its page.";
+        body: "Films are added once you've watched 80%, or when you mark them as watched.";
     }
     if Films.shelf == "diary": VerticalLayout {
         spacing: Theme.s6;
@@ -771,7 +770,7 @@ component YourFilms inherits Page {
     if Films.shelf == "folder" && Films.files.length == 0: Empty {
         icon: Icons.folder;
         title: "No films from your folders";
-        body: "Name the folders your films are in, in Settings → Films. Each file is matched to its film by the title and year in its name.";
+        body: "Files are matched by the title and year in their name.";
         action: "Choose folders";
         act => { Films.setup(); }
     }
@@ -889,12 +888,12 @@ component Search inherits Page {
     if !Films.find-loading && Films.find-error.is-empty && Films.find-kind == "catalogue" && Films.found.length == 0: Empty {
         icon: Icons.search;
         title: "No matches in the catalogue";
-        body: "Try a different title or genre, or search Wikipedia.";
+        body: "Try another title or genre, or search Wikipedia.";
     }
     if !Films.find-loading && Films.find-error.is-empty && Films.find-kind != "catalogue" && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
         icon: Icons.search;
         title: "Nothing by that name";
-        body: Films.find-kind == "people" ? "Wikipedia found no one in films by that name. Their full name may find them." : Films.find-kind == "sets" ? "Wikidata knows of no series by that name. Try the name of one of its films." : "Wikipedia found no film by that name. A shorter part of the title, or its original title, may find it.";
+        body: Films.find-kind == "people" ? "Try their full name." : Films.find-kind == "sets" ? "Try the name of one of its films." : "Try part of the title, or its original title.";
     }
     if Films.find-kind == "films" || Films.find-kind == "catalogue": SleeveGrid { items: Films.found; }
     if Films.find-kind == "people": FaceGrid { items: Films.found-people; min-tile: 130px; }

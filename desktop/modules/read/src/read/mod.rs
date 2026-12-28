@@ -458,7 +458,7 @@ pub fn init() {
         });
         with(|d| d.page_media = None);
         r().set_anilist_state(ss("none"));
-        r().set_anilist_line(ss("Not matched to a title on AniList: chapters you read here don't move your progress there."));
+        r().set_anilist_line(ss("Not matched on AniList, so your progress isn't updated there."));
     });
     g.on_anilist_plan(|| {
         let Some(m) = with(|d| d.page_media.clone()) else { return };
@@ -736,7 +736,7 @@ fn anilist_for_page(key: &str) {
     let Some(book) = with(|d| d.book.clone()) else { return };
     if known < 0 {
         g.set_anilist_state(ss("none"));
-        g.set_anilist_line(ss("Not matched to a title on AniList: chapters you read here don't move your progress there."));
+        g.set_anilist_line(ss("Not matched on AniList, so your progress isn't updated there."));
         return;
     }
     g.set_anilist_state(ss("looking"));

@@ -1143,20 +1143,20 @@ pub(crate) fn relist(top: bool) {
 
 fn empty_words(box_key: &str, pile: i64, piled: bool, query: &str) -> (String, String) {
     if !query.is_empty() {
-        return (format!("Nothing here for \"{query}\""), "Search looks at what's kept on this computer: subjects, people and the words of the mail.".into());
+        return (format!("Nothing here for \"{query}\""), "Search only covers mail saved on this computer.".into());
     }
     if with(|s| s.accounts.is_empty()) {
-        return ("No mail accounts yet".into(), "Add Proton (through Bridge), Gmail, Outlook or any other in Settings → Mail.".into());
+        return ("No mail accounts yet".into(), "Add one in Settings → Mail.".into());
     }
     if with(|s| s.status.values().all(|x| x.fine_at == 0) && !s.status.is_empty()) {
-        return ("Bringing in your mail".into(), "The first look takes a little while.".into());
+        return ("Bringing in your mail".into(), "The first sync can take a while.".into());
     }
     match box_key {
-        "inbox" if piled && pile == parse::NEWS => ("No newsletters".into(), "Mail sent to many at once (with an unsubscribe link) waits here.".into()),
-        "inbox" if piled && pile == parse::NOTICES => ("No notifications".into(), "Receipts, alerts and other mail written by machines wait here.".into()),
-        "inbox" => ("Nothing in your inbox".into(), "All read and put away.".into()),
+        "inbox" if piled && pile == parse::NEWS => ("No newsletters".into(), "Mail with an unsubscribe link goes here.".into()),
+        "inbox" if piled && pile == parse::NOTICES => ("No notifications".into(), "Receipts, alerts and other automatic mail go here.".into()),
+        "inbox" => ("Nothing in your inbox".into(), "".into()),
         "starred" => ("Nothing starred".into(), "Star a conversation (s) to keep it here.".into()),
-        "snoozed" => ("Nothing snoozed".into(), "A snoozed conversation leaves the inbox and comes back when you said.".into()),
+        "snoozed" => ("Nothing snoozed".into(), "Snoozed conversations return to the inbox at the time you pick.".into()),
         "drafts" => ("No drafts".into(), String::new()),
         "outbox" => ("The outbox is empty".into(), String::new()),
         "junk" => ("No spam".into(), String::new()),

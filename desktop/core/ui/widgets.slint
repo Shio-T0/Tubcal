@@ -60,6 +60,49 @@ export component Grain inherits Image {
     accessible-role: none;
 }
 
+// More about the thing beside it, when you point at it. For what's worth
+// knowing and not worth reading every time.
+export component Info inherits Rectangle {
+    in property <string> text;
+    in property <brush> tint: Theme.ink-3;
+    in property <brush> tint-over: Theme.ink;
+    width: 20px;
+    height: 20px;
+    accessible-role: image;
+    accessible-label: root.text;
+    ta := TouchArea { mouse-cursor: help; }
+    Icon {
+        source: Icons.info;
+        size: 14px;
+        tint: ta.has-hover ? root.tint-over : root.tint;
+    }
+    // It opens under the pointer. Slint draws a small bubble of its own at 0,0,
+    // so this one starts a little before it and covers it. Without x and y it
+    // would be centred on the icon, over the words beside it.
+    Tooltip {
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: min(320px, words.preferred-width + 28px);
+            height: words.preferred-height + 20px;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            background: Theme.raised;
+            words := Text {
+                x: 14px;
+                y: 10px;
+                width: parent.width - 28px;
+                text: root.text;
+                color: Theme.ink;
+                font-family: Theme.sans;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
 // A small line in capitals, spaced out: what a thing is, above its name.
 export component Kicker inherits Text {
     in property <bool> strong;
@@ -487,7 +530,8 @@ export component MoreLink inherits Tap {
 export component SectionHead inherits Rectangle {
     in property <string> title;
     in property <string> note;           // a count, in a pill
-    in property <string> blurb;          // a sentence under the title
+    in property <string> blurb;          // a line under the title
+    in property <string> about;          // more, behind an info icon
     in property <string> number;         // "01"
     in property <string> link;
     in property <string> link-icon: "";
@@ -523,6 +567,11 @@ export component SectionHead inherits Rectangle {
                     alignment: center;
                     padding-top: 4px;
                     Pill { text: root.note; }
+                }
+                if !root.about.is-empty: VerticalLayout {
+                    alignment: center;
+                    padding-top: 4px;
+                    Info { text: root.about; }
                 }
                 Rectangle { horizontal-stretch: 1; }
             }

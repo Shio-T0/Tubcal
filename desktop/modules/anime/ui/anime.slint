@@ -367,7 +367,7 @@ component Home inherits WidePage {
                     horizontal-stretch: 1;
                     Text { text: "Your AniList isn't linked"; color: Theme.ink; font-size: Theme.t-body; font-weight: 600; }
                     Text {
-                        text: "Link it in Tubcal's settings, and this page fills with what you're watching and what's next.";
+                        text: "Link it to see what you're watching.";
                         color: Theme.ink-3;
                         font-size: Theme.t-small;
                         wrap: word-wrap;
@@ -388,7 +388,6 @@ component Home inherits WidePage {
     }
     if Anime.airing-soon.length > 0: PosterRail {
         title: "Airing this week";
-        note: "Yours, as they come out";
         link: "The week";
         items: Anime.airing-soon;
         gutter: root.edge;
@@ -397,13 +396,12 @@ component Home inherits WidePage {
     }
     if Anime.top-season.length > 0: TopTenRail {
         title: "Top 10 this season";
-        note: Anime.season-label + ", by how many have it on their list";
+        note: Anime.season-label;
         items: Anime.top-season;
         gutter: root.edge;
     }
     if Anime.planned.length > 0: PosterRail {
         title: "Your plan";
-        note: "Out now, the newest added first";
         link: "All of it";
         items: Anime.planned;
         gutter: root.edge;
@@ -414,8 +412,7 @@ component Home inherits WidePage {
         }
     }
     if Anime.sequels.length > 0: PosterRail {
-        title: "What comes next";
-        note: "Sequels and side stories to titles you finished";
+        title: "Sequels to titles you finished";
         items: Anime.sequels;
         gutter: root.edge;
     }
@@ -429,13 +426,11 @@ component Home inherits WidePage {
     }
     if Anime.trending.length > 0: PosterRail {
         title: "Trending on AniList";
-        note: "What people are watching this week";
         items: Anime.trending;
         gutter: root.edge;
     }
     if Anime.stalled.length > 0: WideRail {
-        title: "Left a while ago";
-        note: "On Watching, untouched for a month or more";
+        title: "Not watched for a month";
         items: Anime.stalled;
         gutter: root.edge;
         tile: 260px;
@@ -752,7 +747,6 @@ component Week inherits VerticalLayout {
     spacing: Theme.s5;
     PageHead {
         title: "This week";
-        line: "The next seven days, in your time, by the part of the day.";
         VerticalLayout {
             alignment: center;
             Segmented {
@@ -779,7 +773,7 @@ component Week inherits VerticalLayout {
             clicked => { Anime.week-day = i; }
         }
     }
-    if Anime.week-loading && Anime.week.length == 0: Loading { label: "Reading the week's programme"; }
+    if Anime.week-loading && Anime.week.length == 0: Loading { label: "Loading the week"; }
     if Anime.week.length > 0: VerticalLayout {
         spacing: Theme.s4;
         HorizontalLayout {
@@ -959,21 +953,20 @@ component Season inherits VerticalLayout {
     if Anime.season.length > 0: VerticalLayout {
         Heading {
             title: Anime.season-now ? "New this season" : "New that season";
-            note: Anime.season.length + " titles · yours are marked on the cover";
+            note: Anime.season.length + " titles";
         }
         PosterGrid { items: Anime.season; }
     }
     if Anime.leftovers.length > 0: VerticalLayout {
         Heading {
             title: "Still airing";
-            note: "Began earlier and carry on through " + Anime.season-label;
         }
         PosterGrid { items: Anime.leftovers; }
     }
     if !Anime.season-loading && Anime.season.length == 0 && Anime.leftovers.length == 0 && Anime.season-error == "": Empty {
         icon: Icons.calendar-days;
         title: "Nothing here";
-        body: "AniList has nothing of this kind for " + Anime.season-label + ".";
+        body: "No titles for " + Anime.season-label + ".";
     }
 }
 
@@ -1022,12 +1015,11 @@ component Library inherits VerticalLayout {
     spacing: Theme.s5;
     PageHead {
         title: "My list";
-        line: Anime.viewer.is-empty ? "Your list on AniList." : Anime.viewer + "'s list on AniList, as it stands now.";
     }
     if !Anime.connected: Empty {
         icon: Icons.library;
         title: "Link your AniList";
-        body: "Your list lives on AniList. Link the account in Tubcal's settings to see it here.";
+        body: "Link your account to see your list here.";
         action: "Open the settings";
         act => { Anime.connect(); }
     }
@@ -1567,7 +1559,7 @@ component EpisodesPart inherits VerticalLayout {
     if TitleView.episodes-loading: VerticalLayout {
         spacing: 8px;
         for i in 5: Ghost { height: 52px; radius: Theme.radius; }
-        Breathing { label: "Looking for the episodes (the first time takes a while)"; }
+        Breathing { label: "Finding episodes. The first time takes longer."; }
     }
     for e in TitleView.episodes: EpisodeRow {
         e: e;
@@ -1578,17 +1570,17 @@ component EpisodesPart inherits VerticalLayout {
 component MorePart inherits VerticalLayout {
     spacing: Theme.s7;
     if TitleView.related.length > 0: VerticalLayout {
-        Heading { title: "In the same story"; note: "Prequels, sequels and side stories"; }
+        Heading { title: "Related titles"; }
         PosterGrid { items: TitleView.related; min-tile: 150px; }
     }
     if TitleView.recommended.length > 0: VerticalLayout {
-        Heading { title: "If you liked it"; note: "What people on AniList recommend after this one"; }
+        Heading { title: "Recommendations"; }
         PosterGrid { items: TitleView.recommended; min-tile: 150px; }
     }
     if TitleView.related.length == 0 && TitleView.recommended.length == 0: Empty {
         icon: Icons.layers;
         title: "Nothing to suggest yet";
-        body: "AniList has no related titles or recommendations for this one.";
+        body: "";
     }
 }
 
@@ -1628,7 +1620,7 @@ component AboutPart inherits HorizontalLayout {
         }
         if !root.wide: FactsCard { }
         if TitleView.cast.length > 0: VerticalLayout {
-            Heading { title: "Cast"; note: "The main characters, with their voices"; }
+            Heading { title: "Cast"; }
             CastGrid { }
         }
     }

@@ -265,7 +265,7 @@ component Transcript inherits Rectangle {
             padding-top: 8px;
             padding-bottom: 90px;
             if Podcasts.lines-state == "loading": Breathing { label: "Reading the transcript"; tint: Shore.ink-3; }
-            if Podcasts.lines-state == "none": Text { text: "This episode has no transcript. The shows that publish one have it here, and it follows the voice."; color: Shore.ink-3; wrap: word-wrap; }
+            if Podcasts.lines-state == "none": Text { text: "This episode has no transcript."; color: Shore.ink-3; wrap: word-wrap; }
             if Podcasts.lines-state == "error": Text { text: Podcasts.lines-error; color: Theme.shu; wrap: word-wrap; }
             if Podcasts.lines-state == "error": HorizontalLayout { alignment: start; Quiet { text: "Try again"; icon: Icons.refresh-cw; clicked => { Podcasts.open-panel("transcript"); } } }
             for l[i] in Podcasts.lines: SpokenLine {
@@ -323,7 +323,7 @@ component Row inherits HorizontalLayout {
 component SoundPanel inherits VerticalLayout {
     in property <bool> live;
     alignment: start;
-    if !root.live: Text { text: "Play it first: its speed and voices can be set while you hear them. How the whole show plays is also on the show's page."; color: Shore.ink-3; wrap: word-wrap; }
+    if !root.live: Text { text: "Play the episode to change its sound. Settings for the whole show are on its page."; color: Shore.ink-3; wrap: word-wrap; }
     if root.live: VerticalLayout {
         Row {
             title: "Speed";
@@ -333,12 +333,12 @@ component SoundPanel inherits VerticalLayout {
         Slider { value: Sound.speed; minimum: 0.5; maximum: 3; step: 0.05; settled(v) => { Sound.set-speed(v); } }
         Row {
             title: "Skip silences";
-            text: Sound.trimmed.is-empty ? "Long pauses go by quickly" : Sound.trimmed;
+            text: Sound.trimmed;
             VerticalLayout { alignment: center; Switch { on: Sound.trim; toggled(v) => { Sound.set-trim(v); } } }
         }
         Row {
             title: "Even out voices";
-            text: "Quiet ones come up to loud ones";
+            text: "Raises quiet voices";
             VerticalLayout { alignment: center; Switch { on: Sound.even; toggled(v) => { Sound.set-even(v); } } }
         }
         Row {
@@ -349,7 +349,7 @@ component SoundPanel inherits VerticalLayout {
         Slider { value: Sound.volume; step: 0.05; changed(v) => { Sound.set-volume(v); } }
         Rectangle { height: 18px; }
         Text { text: "Sleep"; font-family: Theme.display; font-size: 18px; color: Shore.ink; }
-        Text { text: Sound.sleep.is-empty ? "It fades out and stops by itself" : Sound.sleep; color: Shore.ink-3; font-size: Theme.t-small; }
+        Text { text: Sound.sleep.is-empty ? "Off" : Sound.sleep; color: Shore.ink-3; font-size: Theme.t-small; }
         Rectangle { height: 8px; }
         for o in [
             { k: "15", t: "In 15 minutes" }, { k: "30", t: "In half an hour" }, { k: "60", t: "In an hour" },
@@ -388,7 +388,7 @@ component Beside inherits Rectangle {
                     spacing: 18px;
                     Text { text: Podcasts.date-line; color: Shore.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
                     if Podcasts.notes.length > 0: Notes { blocks: Podcasts.notes; }
-                    if Podcasts.notes.length == 0 && !Podcasts.open-busy: Text { text: "The show wrote nothing about this episode."; color: Shore.ink-3; }
+                    if Podcasts.notes.length == 0 && !Podcasts.open-busy: Text { text: "No show notes."; color: Shore.ink-3; }
                     HorizontalLayout {
                         padding-top: 8px;
                         alignment: start;
@@ -399,7 +399,7 @@ component Beside inherits Rectangle {
                     }
                 }
                 if Podcasts.panel == "chapters": VerticalLayout {
-                    if Podcasts.chapters.length == 0: Text { text: "This episode isn't divided into chapters."; color: Shore.ink-3; wrap: word-wrap; }
+                    if Podcasts.chapters.length == 0: Text { text: "No chapters."; color: Shore.ink-3; wrap: word-wrap; }
                     for c[i] in Podcasts.chapters: ChapterLine {
                         c: c;
                         now: root.live && i == Sound.chapter-index;
@@ -414,7 +414,7 @@ component Beside inherits Rectangle {
                         Quiet { text: "Mark this moment"; icon: Icons.bookmark; clicked => { Sound.mark(); } }
                     }
                     for m[i] in Podcasts.open-marks: Moment { m: m; slim: true; last: i + 1 == Podcasts.open-marks.length; }
-                    if Podcasts.open-marks.length == 0: Text { text: "Press m while you listen to mark the moment. It starts a few seconds back, and it floats on the water where it was said."; color: Shore.ink-3; wrap: word-wrap; }
+                    if Podcasts.open-marks.length == 0: Text { text: "Press m while listening to mark a moment. It starts a few seconds back."; color: Shore.ink-3; wrap: word-wrap; }
                 }
                 if Podcasts.panel == "sound": SoundPanel { live: root.live; }
             }
