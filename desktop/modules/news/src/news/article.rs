@@ -75,6 +75,9 @@ pub fn cached(story_id: &str) -> Option<Article> {
 }
 
 fn keep(story_id: &str, a: &Article) {
+    if crate::local::private() {
+        return;
+    }
     if let Ok(bytes) = serde_json::to_vec(a) {
         let _ = crate::local::write_private(&path(story_id), &bytes, false);
     }

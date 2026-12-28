@@ -1,7 +1,8 @@
 //! Settings → Mail: your accounts (added, checked, changed, taken away) and
 //! the room's choices.
 
-use super::account::{self, Account, Identity, Kind, Security, Server};
+use super::account::{self, Account, Kind, Security, Server};
+use super::gather::{self, aliases_line, fixed_servers, note_of, steps};
 use super::net::{self, Trouble};
 use super::{secret, ss, store, vm};
 use crate::{MailAccountRow, MailPrefs, fmt, pool, toast, ui};
@@ -127,15 +128,6 @@ fn clear_form() {
     });
 }
 
-fn note_of(kind: Kind, address: &str) -> String {
-    match kind {
-        Kind::Gmail => "Gmail wants an app password: in your Google account, Security, then 2-Step Verification, then App passwords. Your usual password won't work here.".into(),
-        Kind::Outlook => "Outlook and Hotmail sign in through Microsoft in your browser. Microsoft asks for an app registration of your own first (free, once): see the steps below.".into(),
-        Kind::Proton => "Proton Mail reaches other apps through Proton Mail Bridge, which runs on this computer. Use the password Bridge shows for this address, not your Proton password.".into(),
-        Kind::Imap => account::preset(address).note.to_string(),
-    }
-}
-
 fn put_servers(imap: &Server, smtp: &Server) {
     let k = p();
     k.set_imap_host(ss(&imap.host));
@@ -144,15 +136,6 @@ fn put_servers(imap: &Server, smtp: &Server) {
     k.set_smtp_host(ss(&smtp.host));
     k.set_smtp_port(ss(smtp.port.to_string()));
     k.set_smtp_sec(ss(smtp.security.key()));
-}
-
-fn fixed_servers(kind: Kind) -> Option<(Server, Server, bool)> {
-    match kind {
-        Kind::Gmail => Some((Server::new("imap.gmail.com", 993, Security::Tls), Server::new("smtp.gmail.com", 465, Security::Tls), false)),
-        Kind::Outlook => Some((Server::new("outlook.office365.com", 993, Security::Tls), Server::new("smtp-mail.outlook.com", 587, Security::Starttls), false)),
-        Kind::Proton => Some((Server::new("127.0.0.1", 1143, Security::Starttls), Server::new("127.0.0.1", 1025, Security::Starttls), false)),
-        Kind::Imap => None,
-    }
 }
 
 fn open_new(kind: &str) {
@@ -186,7 +169,7 @@ fn open_existing(id: &str) {
     put_servers(&a.imap, &a.smtp);
     k.set_save_sent(a.save_sent);
     k.set_signature(ss(&a.signature));
-    k.set_aliases(ss(a.aliases.iter().map(|i| if i.name.is_empty() { i.address.clone() } else { format!("{} <{}>", i.name, i.address) }).collect::<Vec<_>>().join(", ")));
+    k.set_aliases(ss(aliases_line(&a)));
     k.set_client_id(ss(&a.client_id));
     k.set_kind_note(ss(note_of(a.kind, &a.address)));
     k.set_signed_in(a.oauth() && secret::get(&a.id, "refresh").is_some());
@@ -219,74 +202,26 @@ fn address_edited(addr: &str) {
     }
 }
 
-/// The account the form describes (not saved).
 fn from_form(existing: Option<&Account>) -> Result<Account, String> {
     let k = p();
-    let kind = Kind::from_key(&k.get_kind());
-    let address = k.get_address().trim().to_string();
-    if !account::plausible(&address) {
-        return Err("That doesn't look like a mail address.".into());
-    }
-    let port = |s: &str, d: u16| s.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(d);
-    let (imap, smtp) = match fixed_servers(kind) {
-        Some((i, s, _)) if kind != Kind::Proton => (i, s),
-        _ => {
-            let imap = Server::new(k.get_imap_host().trim(), port(&k.get_imap_port(), 993), Security::from_key(&k.get_imap_sec()));
-            let smtp = Server::new(k.get_smtp_host().trim(), port(&k.get_smtp_port(), 465), Security::from_key(&k.get_smtp_sec()));
-            (imap, smtp)
-        }
+    let form = gather::Form {
+        kind: k.get_kind().into(),
+        address: k.get_address().into(),
+        name: k.get_name().into(),
+        label: k.get_label().into(),
+        login: k.get_login().into(),
+        imap_host: k.get_imap_host().into(),
+        imap_port: k.get_imap_port().into(),
+        imap_sec: k.get_imap_sec().into(),
+        smtp_host: k.get_smtp_host().into(),
+        smtp_port: k.get_smtp_port().into(),
+        smtp_sec: k.get_smtp_sec().into(),
+        save_sent: k.get_save_sent(),
+        signature: k.get_signature().into(),
+        aliases: k.get_aliases().into(),
+        client_id: k.get_client_id().into(),
     };
-    if imap.host.is_empty() || smtp.host.is_empty() {
-        return Err("Which servers? Open \"Servers\" and fill in both.".into());
-    }
-    for s in [&imap, &smtp] {
-        if s.security == Security::None && !s.local() {
-            return Err(format!("{} is elsewhere on the network: Tubcal sends a password there only over TLS.", s.host));
-        }
-    }
-    let aliases: Vec<Identity> = super::compose::people_in(&k.get_aliases())
-        .into_iter()
-        .filter(|p| !p.addr.eq_ignore_ascii_case(&address))
-        .map(|p| Identity { address: p.addr, name: p.name })
-        .collect();
-    let all = account::load();
-    let mut a = existing.cloned().unwrap_or_default();
-    if a.id.is_empty() {
-        a.id = account::new_id(&address, &all);
-        a.tint = all.len() % 5;
-        a.on = true;
-    }
-    // a new server: a certificate trusted for the old one isn't kept
-    if a.imap.host != imap.host || a.imap.port != imap.port {
-        a.pin_imap.clear();
-    }
-    if a.smtp.host != smtp.host || a.smtp.port != smtp.port {
-        a.pin_smtp.clear();
-    }
-    // …and one trusted here goes with the server it was met on
-    for (host, port, fp) in with(|f| f.pinned.clone()) {
-        if host == imap.host && port == imap.port {
-            a.pin_imap = fp.clone();
-        }
-        if host == smtp.host && port == smtp.port {
-            a.pin_smtp = fp;
-        }
-    }
-    a.kind = kind;
-    a.address = address;
-    a.name = k.get_name().trim().to_string();
-    a.label = k.get_label().trim().to_string();
-    a.login = k.get_login().trim().to_string();
-    a.imap = imap;
-    a.smtp = smtp;
-    a.save_sent = k.get_save_sent();
-    a.signature = k.get_signature().trim_end().to_string();
-    a.aliases = aliases;
-    a.client_id = k.get_client_id().trim().to_string();
-    if kind == Kind::Outlook && a.client_id.is_empty() {
-        return Err("Outlook needs the application (client) ID of your app registration: see the steps.".into());
-    }
-    Ok(a)
+    gather::from_form(&form, existing, &with(|f| f.pinned.clone()))
 }
 
 fn save() {
@@ -401,15 +336,6 @@ fn check(after_save: bool) {
             }
         },
     );
-}
-
-fn steps(a: &Account) -> Result<String, (String, net::MailError)> {
-    let mut s = super::imap::connect(a).map_err(|e| ("imap".to_string(), e))?;
-    let folders = s.folders().map_err(|e| ("imap".to_string(), e))?;
-    s.logout();
-    super::smtp::check(a).map_err(|e| ("smtp".to_string(), e))?;
-    let n = folders.iter().filter(|f| f.selectable).count();
-    Ok(format!("Signed in. {n} folders, and sending works."))
 }
 
 fn trust() {

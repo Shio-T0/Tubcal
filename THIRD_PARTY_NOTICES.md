@@ -186,6 +186,9 @@ sherpa-onnx with the Assistant.
   [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), as its project builds them. The
   libraries built into the first are listed in its repository.
 
+- For the link between a computer and a phone (`desktop/link`, in the Phone module): iroh, as above,
+  and [qrcode](https://github.com/kennytm/qrcode-rust) (MIT or Apache-2.0) to draw the code.
+
 ### What the Assistant downloads when you set it up
 
 None of this is in Tubcal's releases. It comes from its own publishers, checked against
@@ -212,6 +215,27 @@ SHA-256 sums in Tubcal (the language models by Ollama), and only what you chose.
   graphics card libraries include NVIDIA's CUDA runtime, under NVIDIA's licence.
 - The language models it offers are [Qwen 3.5](https://huggingface.co/Qwen) by Alibaba
   (Apache-2.0). Others in your Ollama have their own licences.
+
+## The Android app (`android/`)
+
+The Rust under its rooms is the desktop app's, with the crates named above for each room;
+the notes for libmpv, yt-dlp, Node.js, sherpa-onnx, Slint and Velopack don't apply to it. It also has:
+- [jni](https://github.com/jni-rs/jni-rs) (MIT or Apache-2.0), between Rust and Kotlin.
+- [AndroidX](https://github.com/androidx/androidx) (Apache-2.0): Jetpack Compose with Material 3, Activity, Core,
+  Lifecycle, WorkManager, [Media3](https://github.com/androidx/media) (the player) and CameraX (the camera in Chat
+  and for the code that links a computer).
+- [Kotlin](https://github.com/JetBrains/kotlin), kotlinx.coroutines and kotlinx.serialization (Apache-2.0).
+- [OkHttp](https://github.com/square/okhttp) and Okio (Apache-2.0), and [Coil](https://github.com/coil-kt/coil)
+  (Apache-2.0, with Accompanist, Apache-2.0) for pictures.
+- In Videos, [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0-or-later, © the NewPipe
+  contributors), which reads YouTube's pages, with nanojson (MIT or Apache-2.0), jsoup (MIT), Protocol Buffers
+  (BSD-3-Clause), Rhino (MPL-2.0) and jsr305 (BSD-3-Clause, annotations).
+- In Computer, [ZXing](https://github.com/zxing/zxing) (Apache-2.0), which finds the code in the camera's picture.
+- [Guava](https://github.com/google/guava) (Apache-2.0), which Media3 and CameraX use, and Android's desugared
+  Java library (GPL-2.0 with the Classpath exception).
+- Fonts, unmodified, under the SIL Open Font License 1.1, whose text is in `android/app/fonts-OFL.txt`: Gilda
+  Display as above, and [Source Sans 3](https://github.com/adobe-fonts/source-sans) and
+  [Source Serif 4](https://github.com/adobe-fonts/source-serif) by Adobe.
 
 ## Other services
 

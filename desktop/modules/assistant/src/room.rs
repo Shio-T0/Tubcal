@@ -3,6 +3,7 @@
 
 use crate::keep::{self, Line, Talk, Who};
 use crate::langs::Answer;
+use crate::meant;
 use crate::mind::host::Stop;
 use crate::mind::talk::{self, Call, Question, Step, weight};
 use crate::mind::words::{self, Sentences};
@@ -57,7 +58,7 @@ fn talk() -> Rc<RefCell<Talk>> {
     TALK.with(|t| t.clone())
 }
 
-fn can_speak() -> bool {
+pub fn can_speak() -> bool {
     let p = prefs();
     p.ready && p.voice && speech::ready(p.lang(), p.fine)
 }
@@ -119,7 +120,7 @@ pub fn ready() {
 }
 
 /// The model comes into memory before the first question needs it.
-fn warm() {
+pub fn warm() {
     let p = prefs();
     if !p.ready || WARMED.with(|w| w.get().is_some_and(|t| t.elapsed() < Duration::from_secs(300))) {
         return;
@@ -138,8 +139,15 @@ pub fn greet() {
     let g = g();
     g.set_voice(p.ready && p.voice);
     g.set_greeting(format!("Good {}.", fmt::part_of_day().to_lowercase()).into());
+    let tries: Vec<SharedString> = tries(&p).into_iter().map(Into::into).collect();
+    g.set_tries(ModelRc::from(Rc::new(VecModel::from(tries))));
+    state();
+}
+
+/// What it could be asked first.
+pub fn tries(p: &prefs::Prefs) -> Vec<&'static str> {
     // in English only: the page is, and it answers in the language it's asked in
-    let tries: Vec<SharedString> = if p.lang != "en" {
+    if p.lang != "en" {
         Vec::new()
     } else {
         tools::rooms(&p.off)
@@ -157,11 +165,8 @@ pub fn greet() {
                 })
             })
             .take(3)
-            .map(Into::into)
             .collect()
-    };
-    g.set_tries(ModelRc::from(Rc::new(VecModel::from(tries))));
-    state();
+    }
 }
 
 // ── the conversation ────────────────────────────────────────────────────────
@@ -222,6 +227,10 @@ fn slips(refs: &[usize]) -> ModelRc<Slip> {
 /// it writes can come from a mail, so a link stays words: nothing to press leads
 /// out of here.
 fn page(text: &str) -> slint::StyledText {
+    rich::styled(&marked(text))
+}
+
+pub fn marked(text: &str) -> String {
     let mut out = String::new();
     for (i, l) in text.trim().lines().enumerate() {
         if i > 0 {
@@ -238,7 +247,7 @@ fn page(text: &str) -> slint::StyledText {
             out.push_str(&marks(bare));
         }
     }
-    rich::styled(&out)
+    out
 }
 
 /// **bold**, *italics* and `code`, each only when it's closed.
@@ -303,7 +312,7 @@ fn add(l: Line) {
     talk().borrow_mut().lines.push(l);
 }
 
-fn line(who: Who, text: &str, aside: &str) -> Line {
+pub fn line(who: Who, text: &str, aside: &str) -> Line {
     Line { who, text: text.trim().into(), at: fmt::now(), aside: aside.into(), ..Default::default() }
 }
 
@@ -311,18 +320,38 @@ fn write_down() {
     let t = {
         let t = talk();
         let mut t = t.borrow_mut();
-        t.at = fmt::now();
-        if t.title.is_empty() {
-            t.title = t.lines.iter().find(|l| l.who == Who::You && !l.text.is_empty()).map(|l| ask::short(&l.text, 60)).unwrap_or_default();
-        }
+        named(&mut t);
         t.clone()
     };
+    crate::far::spread(&t, None);
     pool::bg(move || keep::write(&t), |()| sides());
+}
+
+/// Now, and by what was asked first.
+pub fn named(t: &mut Talk) {
+    t.at = fmt::now();
+    if t.title.is_empty() {
+        t.title = t.lines.iter().find(|l| l.who == Who::You && !l.text.is_empty()).map(|l| ask::short(&l.text, 60)).unwrap_or_default();
+    }
+}
+
+/// A phone went on with a conversation: the one that's open here has it too.
+pub fn went_on(t: &Talk) {
+    if talk().borrow().id == t.id && TURN.with(|x| x.borrow().is_none()) {
+        *talk().borrow_mut() = t.clone();
+        draw();
+    }
+}
+
+/// The conversations changed.
+pub fn changed() {
+    sides();
+    search(&ui().global::<Pasts>().get_find());
 }
 
 /// What the model is told of itself, first. It stays the same through the day, so
 /// Ollama has read it already when the next question comes.
-fn system(p: &prefs::Prefs) -> String {
+pub fn system(p: &prefs::Prefs) -> String {
     let now = chrono::Local::now();
     let lang = p.lang().name;
     let mut s = format!(
@@ -361,7 +390,7 @@ fn system(p: &prefs::Prefs) -> String {
 
 /// The conversation as the model gets it: all of what's latest, and of what's
 /// further back the words without what was looked up, as far as there's room.
-fn messages(t: &Talk, system: String, reach: u64) -> Vec<Value> {
+pub fn messages(t: &Talk, system: String, reach: u64) -> Vec<Value> {
     let mut groups: Vec<(Vec<Value>, Vec<Value>)> = Vec::new();
     let mut carry = String::new();
     for l in &t.lines {
@@ -420,10 +449,34 @@ fn put(text: &str, aloud: bool, aside: &str) {
         nav::go("assistant");
         g().set_view("talk".into());
     }
+    add(asked(text, aloud, aside, || now_there(&desk(), &p, HUSHED.with(Cell::get))));
+    let aloud = aloud || (p.aloud && can_speak());
+    let id = NUMBER.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    });
+    let stop = Arc::new(Stop::default());
+    let used = Rc::new(RefCell::new(Vec::new()));
+    TURN.with(|t| *t.borrow_mut() = Some(Turn { id, stop: stop.clone(), text: String::new(), sentences: Sentences::default(), aloud, used: used.clone(), drawn: Instant::now() }));
+    if aloud {
+        SAYING.with(|s| s.borrow_mut().clear());
+        voice::tell(Cmd::Turn(id));
+    }
+    doing("");
+    WARMED.with(|w| w.set(Some(Instant::now())));
+    let all = |reach| messages(&talk().borrow(), system(&p), reach);
+    think(&p, &desk(), all, text, aside, stop, move |s| step(id, s));
+    state();
+}
+
+/// A question as it's written down, with what the model is told beside it. `there` is
+/// what's on the screen and in the player.
+pub fn asked(text: &str, aloud: bool, aside: &str, there: impl FnOnce() -> String) -> Line {
+    let p = prefs();
     let mut l = line(Who::You, text, "");
     let mut how = format!("It's {}.", chrono::Local::now().format("%H:%M"));
     if p.tools && aside.is_empty() {
-        how.push_str(&now_there(&p.off));
+        how.push_str(&there());
         if aloud {
             let heard = tools::heard(text, &p.off);
             if !heard.is_empty() {
@@ -443,63 +496,55 @@ fn put(text: &str, aloud: bool, aside: &str) {
     if text.is_empty() {
         l.text.clear();
     }
-    add(l);
-    let aloud = aloud || (p.aloud && can_speak());
-    let id = NUMBER.with(|n| {
-        n.set(n.get() + 1);
-        n.get()
-    });
-    let stop = Arc::new(Stop::default());
-    let used = Rc::new(RefCell::new(Vec::new()));
-    TURN.with(|t| *t.borrow_mut() = Some(Turn { id, stop: stop.clone(), text: String::new(), sentences: Sentences::default(), aloud, used: used.clone(), drawn: Instant::now() }));
-    if aloud {
-        SAYING.with(|s| s.borrow_mut().clear());
-        voice::tell(Cmd::Turn(id));
-    }
-    doing("");
+    l
+}
+
+/// The model thinks about it on a thread of its own. `tell` is called on this one.
+pub fn think(p: &prefs::Prefs, desk: &Rc<Desk>, all: impl FnOnce(u64) -> Vec<Value>, text: &str, aside: &str, stop: Arc<Stop>, tell: impl Fn(Step) + Clone + Send + 'static) {
+    let p = p.clone();
     let model = p.model();
-    let all = messages(&talk().borrow(), system(&p), crate::mind::models::reach(&model));
+    let all = all(crate::mind::models::reach(&model));
     let list = if p.tools { tools::list(&p.off) } else { json!([]) };
-    WARMED.with(|w| w.set(Some(Instant::now())));
     let (tx, hint) = std::sync::mpsc::channel();
     let mut first = None;
     let mut own = None;
     let todo = crate::honest::wants_done(text);
     if p.tools && !text.is_empty() && aside.is_empty() {
-        first = desk().sure(text);
+        first = desk.sure(text);
         if first.is_none() {
-            own = desk().unseen(text);
-            desk().glance(text, tx);
+            own = desk.unseen(text);
+            desk.glance(text, tx);
         }
     }
     std::thread::spawn(move || {
         let tell = move |s: Step| {
-            let _ = slint::invoke_from_event_loop(move || step(id, s));
+            let tell = tell.clone();
+            let _ = slint::invoke_from_event_loop(move || tell(s));
         };
         match p.host() {
             Ok(host) => talk::ask(Question { host, model, messages: all, tools: list, hint, first, own, todo }, stop, tell),
             Err(e) => tell(Step::Done(Err(e))),
         }
     });
-    state();
 }
 
 /// What's on the screen and what plays, and what was spoken of: a question often is
 /// about that without a name.
-fn now_there(off: &[String]) -> String {
+pub fn now_there(desk: &Desk, p: &prefs::Prefs, hushed: bool) -> String {
+    let off = &p.off;
     let mut s = String::new();
     let on = |id: &str| !off.iter().any(|o| o == id);
-    if let Some(k) = tools::on_screen().filter(|id| on(id)).and_then(|id| tools::rooms(off).into_iter().find(|k| k.id == id)) {
+    if let Some(k) = desk.on_screen().filter(|id| on(id)).and_then(|id| tools::rooms(off).into_iter().find(|k| k.id == id)) {
         s.push_str(&format!(" On the screen: the room {}.", k.name));
     }
-    if let Some((_, p)) = shell::playing() {
+    if let Some(p) = desk.playing() {
         let from = if p.from.is_empty() { String::new() } else { format!(" ({})", ask::short(&p.from, 40)) };
         let long = if p.long > 0.0 { format!(" of {}", fmt::length(p.long)) } else { String::new() };
         // talking has quieted it, and it goes on after
-        let still = if p.paused && !HUSHED.with(Cell::get) { "paused" } else { "playing" };
+        let still = if p.paused && !hushed { "paused" } else { "playing" };
         s.push_str(&format!(" In the player, {still}: \"{}\"{from}, at {}{long}.", ask::short(&p.title, 80).replace(['[', ']'], ""), fmt::length(p.at.max(1.0))));
     }
-    let spoken = desk().spoken_of(6);
+    let spoken = desk.spoken_of(6);
     if !spoken.is_empty() {
         s.push_str(&format!(" Spoken of lately: {spoken}."));
     }
@@ -526,10 +571,10 @@ fn unhush() {
 fn desk() -> Rc<Desk> {
     let used = TURN.with(|t| t.borrow().as_ref().map(|t| t.used.clone())).unwrap_or_default();
     let aloud = TURN.with(|t| t.borrow().as_ref().is_some_and(|t| t.aloud)) || ALOUD.with(Cell::get);
-    Rc::new(Desk { aloud, talk: talk(), off: prefs().off, doing: Rc::new(|d| doing(&words_of(&d))), waits: Rc::new(wait), used })
+    Rc::new(Desk { hands: None, aloud, talk: talk(), off: prefs().off, doing: Rc::new(|d| doing(&words_of(&d))), waits: Rc::new(wait), used })
 }
 
-fn words_of(d: &Doing) -> String {
+pub fn words_of(d: &Doing) -> String {
     let and = |n: &[&str]| match n {
         [] => String::new(),
         [one] => (*one).to_string(),
@@ -654,9 +699,8 @@ fn done(id: u64, res: Result<Vec<Value>, String>) {
             if !t.text.trim().is_empty() {
                 finish(&t, Vec::new());
             }
-            let away = e.contains("doesn't answer") || e.contains("didn't start");
-            let e = if away && !prefs().own { "Ollama isn't running on this computer. Start it, or let the setup find another model.".to_string() } else { e };
-            trouble(&e, if away || e.contains("not found") { "Set it up again" } else { "" });
+            let (e, act) = excuse(e);
+            trouble(&e, act);
             if !t.aloud {
                 write_down();
             }
@@ -671,20 +715,31 @@ fn finish(t: &Turn, steps: Vec<Value>) {
         write_down();
         return;
     }
-    // what it named, else what shares its words
-    let mut refs = words::refs(&text);
-    if refs.is_empty() {
-        let mut shown = t.used.borrow().clone();
-        // it may have found nothing better than what it knew from before
-        if !shown.is_empty() {
-            shown.extend(talk().borrow().refs.iter().enumerate().map(|(i, r)| tools::Shown { n: i + 1, head: format!("{} {}", r.title, r.from), words: String::new(), whole: false }));
-        }
-        refs = tools::behind(&text, &shown);
-    }
-    let known = talk().borrow().refs.len();
-    refs.retain(|n| *n >= 1 && *n <= known);
+    let refs = rests_on(&text, &t.used.borrow(), &talk().borrow());
     add(Line { who: Who::It, text, at: fmt::now(), refs, steps, ..Default::default() });
     write_down();
+}
+
+/// What's behind an answer: what it named, else what shares its words.
+pub fn rests_on(text: &str, used: &[tools::Shown], talk: &Talk) -> Vec<usize> {
+    let mut refs = words::refs(text);
+    if refs.is_empty() {
+        let mut shown = used.to_vec();
+        // it may have found nothing better than what it knew from before
+        if !shown.is_empty() {
+            shown.extend(talk.refs.iter().enumerate().map(|(i, r)| tools::Shown { n: i + 1, head: format!("{} {}", r.title, r.from), words: String::new(), whole: false }));
+        }
+        refs = tools::behind(text, &shown);
+    }
+    refs.retain(|n| *n >= 1 && *n <= talk.refs.len());
+    refs
+}
+
+/// Why there's no answer, and what can be done about it.
+pub fn excuse(e: String) -> (String, &'static str) {
+    let away = e.contains("doesn't answer") || e.contains("didn't start");
+    let act = if away || e.contains("not found") { "Set it up again" } else { "" };
+    (if away && !prefs().own { "Ollama isn't running on this computer. Start it, or let the setup find another model.".to_string() } else { e }, act)
 }
 
 /// Lets go of the answer that's coming. What it said so far stays, if it's worth
@@ -807,6 +862,9 @@ fn heard(t: &str) {
             Some(Answer::No) => return no(Some(t)),
             None => {}
         }
+    }
+    if meant::bye(t) {
+        return end();
     }
     put(t, true, "");
 }
@@ -1029,7 +1087,7 @@ fn change() {
 
 // ── the ones before ─────────────────────────────────────────────────────────
 
-fn day(at: i64) -> String {
+pub fn day(at: i64) -> String {
     if at >= fmt::day_start(0) {
         "Today".into()
     } else if at >= fmt::day_start(1) {
@@ -1092,12 +1150,16 @@ fn delete(id: &str) {
         return;
     }
     g.set_deleting("".into());
+    drop_talk(id);
+}
+
+/// Deletes one, wherever it's open.
+pub fn drop_talk(id: &str) {
     keep::delete(id);
     if talk().borrow().id == id {
         begin(Talk::new());
     }
-    sides();
-    search(&g.get_find());
+    changed();
 }
 
 // ── keys and the rest ───────────────────────────────────────────────────────

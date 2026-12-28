@@ -8,6 +8,7 @@
 
 slint::include_modules!();
 
+mod far;
 mod fetch;
 mod honest;
 mod keep;
@@ -71,6 +72,9 @@ impl Module for It {
     }
     fn settings(&self, _section: &str) -> ComponentFactory {
         view!(SettingsView)
+    }
+    fn answers(&self) -> Option<&'static dyn tubcal_core::far::Answers> {
+        Some(&far::Far)
     }
     fn glance(&self) -> Glance {
         glance()

@@ -1,7 +1,7 @@
 //! Movie catalogue for Films. Read a Popcorn API movies.json export in process
 //! or ask the movie_api server for the same pages. Watch can also look up
 //! one film via a Stremio add-on, falling back to the bundled YtsProvider.
-pub(super) mod stremio;
+pub mod stremio;
 use super::shape::{Details, Film, Release};
 use crate::api::Get;
 use serde_json::Value;

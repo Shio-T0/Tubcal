@@ -7,6 +7,7 @@ pub mod knows;
 mod about;
 mod crest;
 mod emoji;
+mod gather;
 mod letters;
 mod list;
 mod look;
@@ -26,6 +27,7 @@ use crate::{About, Chat, ChatAccount, Look, Pen, Pond, Proof, Seek, SignIn, Talk
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+pub(crate) use gather::shape;
 pub(crate) use store::ss;
 use tubcal_core::{fmt, images, local, nav, pool, store, toast};
 

@@ -28,6 +28,14 @@ fn code(path: &str, state: &str) -> Result<String> {
     Ok(q.arg("code").into())
 }
 impl AniList {
+    /// The sign-in, for a phone linked to this computer. The app's secret stays here.
+    pub fn lend(&self) -> Option<Value> {
+        self.db()
+            .query_row("SELECT client_id,access_token,expires_at FROM oauth WHERE provider='anilist' AND expires_at>unixepoch()+60 AND length(access_token)>0", [], |r| {
+                Ok(json!({ "client": r.get::<_, Option<String>>(0)?.unwrap_or_default(), "token": r.get::<_, String>(1)?, "until": r.get::<_, i64>(2)? }))
+            })
+            .ok()
+    }
     pub(super) fn token(&self) -> Result<Option<String>> {
         Ok(self.db().query_row("SELECT access_token FROM oauth WHERE provider='anilist' AND expires_at>unixepoch()+60 AND length(access_token)>0",[],|r|r.get(0)).optional()?)
     }

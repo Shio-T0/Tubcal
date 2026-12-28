@@ -143,4 +143,11 @@ impl Source for Knows {
     fn keep(&self, id: &str) -> Option<Value> {
         item_of(id).filter(|i| i["url"].as_str().is_some_and(|u| !u.is_empty()))
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        // a feed's name of its own isn't the same on two computers
+        match id.strip_prefix("feed:") {
+            Some(f) => store::lock().feed(f).map(|f| json!({ "platform": "news", "title": f.shown(), "url": f.url, "extra": { "kind": "feed" } })),
+            None => self.keep(id),
+        }
+    }
 }

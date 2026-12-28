@@ -1,0 +1,117 @@
+// Settings: Phone.
+
+import { Button, ButtonKind, Column, Field, Group, Head, Icons, Prefs, Row, Shell, Switch, Theme } from "@TcCore";
+import { Phones } from "data.slint";
+
+export component PhoneSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Phone";
+        blurb: "Tubcal for Android, linked to this computer. What you follow, save and stop in the middle of is the same on both, and the phone can ask the Assistant here. It works while Tubcal is open on both.";
+    }
+
+    if !Phones.linking: Group {
+        title: Phones.phones.length > 0 ? "ANOTHER PHONE" : "LINK A PHONE";
+        Row {
+            first: true;
+            label: Phones.trouble.is-empty ? "Show a code" : Phones.trouble;
+            hint: "Tubcal on the phone reads it with the camera, or you type it. It's good for ten minutes and for one phone.";
+            Button { text: "Link a phone"; icon: Icons.smartphone; small: true; kind: ButtonKind.primary; clicked => { Phones.link(); } }
+        }
+        Row {
+            label: "Tubcal for Android";
+            hint: "Not on the phone yet? The app is on Tubcal's page on GitHub, beside the one for this computer.";
+            Button { text: "Open the page"; icon: Icons.external-link; small: true; kind: ButtonKind.soft; clicked => { Phones.get(); } }
+        }
+    }
+
+    // the code, large enough for a camera at arm's length
+    if Phones.linking: Group {
+        title: "LINK A PHONE";
+        HorizontalLayout {
+            padding: 28px;
+            spacing: 34px;
+            alignment: start;
+            Rectangle {
+                width: 232px;
+                height: 232px;
+                border-radius: Theme.radius-l;
+                background: #fbf8f1;
+                border-width: 1px;
+                border-color: Theme.rule;
+                accessible-role: image;
+                accessible-label: "The code as a picture, for the phone's camera";
+                Image {
+                    source: Phones.picture;
+                    width: parent.width - 20px;
+                    height: parent.height - 20px;
+                    image-rendering: pixelated;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 20px;
+                width: 330px;
+                VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "On the phone, open Tubcal, then Settings and Computer. Point the camera at this, or type the code:"; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+                }
+                Text { text: Phones.code; color: Theme.ink; font-family: Prefs.code-font; font-size: 19px; letter-spacing: 0.6px; accessible-label: "The code: " + Phones.code; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    alignment: start;
+                    Button { text: "Close"; small: true; kind: ButtonKind.outline; clicked => { Phones.done(); } }
+                    Text { text: "Good for another " + Phones.left; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+
+    for p in Phones.phones: Group {
+        title: p.name.to-uppercase();
+        Row {
+            first: true;
+            label: p.line;
+            hint: p.leaving ? "The phone keeps what it has. It can't reach this computer any more until you link it again." : "Unlink a phone that you give away or lose.";
+            Button { text: p.leaving ? "Press again to unlink" : "Unlink"; small: true; kind: ButtonKind.danger; clicked => { Phones.unlink(p.id); } }
+        }
+        Row {
+            label: "Keep your things in step";
+            hint: "Channels, feeds, shows, books, films, your places in them, and Saved, for the rooms that are on both. Mail and Chat sign-ins are never copied.";
+            Switch { on: p.step; toggled(v) => { Phones.put(p.id, "step", v); } }
+        }
+        Row {
+            label: "Ask the Assistant from the phone";
+            hint: Phones.has-assistant ? "Questions are answered by the model on this computer, which looks in your rooms here. The phone sees the answers." : "The Assistant isn't on this computer. Add it in Modules.";
+            dim: !Phones.has-assistant;
+            Switch { on: p.asks; toggled(v) => { Phones.put(p.id, "asks", v); } }
+        }
+        Row {
+            label: "Reach Proton Mail Bridge";
+            hint: "Mail on the phone can use the Bridge that runs here. The phone still needs Bridge's own password, which you type there.";
+            Switch { on: p.bridge; toggled(v) => { Phones.put(p.id, "bridge", v); } }
+        }
+    }
+
+    Group {
+        title: "THIS COMPUTER";
+        Row {
+            first: true;
+            label: "Its name on the phone";
+            hint: "What the phones you've linked call it.";
+            HorizontalLayout {
+                spacing: 8px;
+                name := Field { width: 200px; placeholder: "This computer"; text: Phones.name; accepted(t) => { Phones.rename(t); } }
+                VerticalLayout { alignment: center; Button { text: "Save"; small: true; kind: ButtonKind.soft; active: name.text != Phones.name; clicked => { Phones.rename(name.text); } } }
+            }
+        }
+    }
+    Group {
+        title: "HOW IT'S CONNECTED";
+        Row {
+            first: true;
+            label: "Encrypted from one to the other";
+            hint: "Each side proves itself with a key of its own. While a phone is linked, Tubcal stays connected to a public relay (iroh's), which helps the two find each other and passes the traffic on when there's no direct way. The relay can't read it, but it sees the internet addresses of both.";
+        }
+    }
+}

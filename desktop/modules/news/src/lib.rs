@@ -41,6 +41,9 @@ impl Module for It {
     fn settings(&self, _section: &str) -> ComponentFactory {
         view!(SettingsView)
     }
+    fn shares(&self) -> Option<&'static share::Shared> {
+        Some(&news::SHARED)
+    }
     fn knows(&self) -> Option<&'static dyn ask::Source> {
         Some(&news::knows::Knows)
     }
@@ -61,6 +64,9 @@ impl Module for It {
     }
     fn saved_changed(&self, id: &str) {
         news::saved_changed(id);
+    }
+    fn private_changed(&self, on: bool) {
+        news::private_changed(on);
     }
     fn open_saved(&self, item: &serde_json::Value) -> bool {
         news::open_saved(item)

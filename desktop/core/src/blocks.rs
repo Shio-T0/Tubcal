@@ -4,7 +4,10 @@
 //! escaped first, so nothing in an article is ever taken as markup: only the
 //! bold, italics, links and lists this file writes itself.
 
+// `phone`: the Android app has the same blocks and draws them itself (android/native/core)
+#[cfg(not(phone))]
 use crate::images::{self, Size};
+#[cfg(not(phone))]
 use crate::{NewsBlock, store::ss};
 use dom_query::{NodeRef, Selection};
 
@@ -761,6 +764,7 @@ pub fn cut(s: &str, max: usize) -> String {
 }
 
 /// A block as the window draws it.
+#[cfg(not(phone))]
 pub fn block_row(b: &Block) -> NewsBlock {
     let styled = |md: &str, plain: &str| slint::StyledText::from_markdown(md).unwrap_or_else(|_| slint::StyledText::from_plain_text(plain));
     match b {
@@ -777,7 +781,7 @@ pub fn block_row(b: &Block) -> NewsBlock {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(phone)))]
 mod tests {
     use super::*;
 

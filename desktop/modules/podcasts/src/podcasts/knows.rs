@@ -318,6 +318,16 @@ impl Source for Knows {
             },
         );
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        let (feed, guid) = match thing(id).ok()? {
+            Thing::Show(n) => (api().podcast(n).ok()?.feed_url, String::new()),
+            Thing::Episode(n) => api().episode_ref(n).ok()?,
+            Thing::Feed(url) => (url, String::new()),
+            Thing::Listed(url, guid) => (url, guid),
+        };
+        // one that's read from a folder here has no address
+        feed.starts_with("http").then(|| json!({ "platform": "podcast", "extra": { "kind": "podcast", "feed": feed, "guid": guid } }))
+    }
     fn pages(&self) -> Vec<Page> {
         vec![
             Page::at("Podcasts", "home, new episodes, start", "podcasts"),

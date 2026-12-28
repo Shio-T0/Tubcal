@@ -1,6 +1,7 @@
 //! Where you write: the words, who they name, what they answer, and the files
 //! that go with them.
 
+use super::gather::{fits, naming};
 use super::*;
 use crate::matrix::find::Person;
 use crate::matrix::media::{self, Parcel};
@@ -171,31 +172,6 @@ fn able() {
 }
 
 // ── names ────────────────────────────────────────────────────────────────────
-
-/// The name that's being written at the cursor: where its "@" is, and what
-/// comes after it.
-fn naming(text: &str, cursor: usize) -> Option<(usize, String)> {
-    let before = text.get(..cursor)?;
-    let at = before.rfind('@')?;
-    let name = &before[at + 1..];
-    let fresh = before[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '“' | '「'));
-    let may = name.chars().count() <= 30 && !name.contains('\n') && name.matches(' ').count() <= 1 && !name.starts_with(' ');
-    (fresh && may).then(|| (at, name.to_lowercase()))
-}
-
-fn fits(p: &Person, want: &str) -> Option<u8> {
-    let n = p.name.to_lowercase();
-    let id = p.id.trim_start_matches('@').to_lowercase();
-    if n.starts_with(want) {
-        Some(0)
-    } else if n.split_whitespace().any(|w| w.starts_with(want)) {
-        Some(1)
-    } else if id.starts_with(want) {
-        Some(2)
-    } else {
-        None
-    }
-}
 
 fn suggest(text: &str, cursor: usize) {
     let g = p();
@@ -670,27 +646,4 @@ pub fn init() {
         emoji_picked(&s);
     });
     emoji::init();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_name_is_being_written() {
-        assert_eq!(naming("hi @an", 6), Some((3, "an".into())));
-        assert_eq!(naming("@", 1), Some((0, "".into())));
-        assert_eq!(naming("@Anna B", 7), Some((0, "anna b".into())));
-        assert_eq!(naming("a@b.org", 7), None);
-        assert_eq!(naming("@anna is here now", 17), None);
-        assert_eq!(naming("@an\nna", 6), None);
-        // the cursor, not the end
-        assert_eq!(naming("hi @an and more", 5), Some((3, "a".into())));
-    }
-
-    #[test]
-    fn who_a_name_could_be() {
-        let p = Person { id: "@ab12:x.org".into(), name: "Anna Bell".into(), ..Default::default() };
-        assert_eq!([fits(&p, "ann"), fits(&p, "bell"), fits(&p, "ab1"), fits(&p, "zoe")], [Some(0), Some(1), Some(2), None]);
-    }
 }

@@ -1,6 +1,7 @@
 //! Beside the conversation: who's in it, how it's set, and what you can do
 //! about somebody.
 
+use super::gather;
 use super::*;
 use crate::matrix::find::{self, May, Person};
 use crate::matrix::rooms::{Card, Ring};
@@ -58,11 +59,7 @@ pub fn card_came(c: &Card) {
     g.set_address(ss(c.alias.as_deref().filter(|_| !c.direct).unwrap_or("")));
     g.set_ring(talk::ring_word(c.ring).into());
     g.set_pinned(c.favourite);
-    let (title, note) = match (c.encrypted, c.public) {
-        (true, _) => ("Encrypted", "Only the people in it can read what's written. The servers see who is in it, when they write and how much, but not what."),
-        (false, true) => ("Public, not encrypted", "Anyone can join and read, and the servers can too. Write here as you would on a noticeboard."),
-        (false, false) => ("Not encrypted", "The servers of the people in it can read what's written. Encryption can be turned on, and then never off."),
-    };
+    let (title, note) = gather::lock_words(c.encrypted, c.public);
     g.set_lock_title(title.into());
     g.set_lock_note(note.into());
     lockable(c.encrypted, c.public);
@@ -121,15 +118,7 @@ fn show(p: Person) {
     let g = g();
     let account = talk::place().map(|p| p.0).unwrap_or_default();
     let (me, may) = (p.me, A.with(|a| a.borrow().may));
-    g.set_card_note(
-        match p.sure {
-            _ if me => "This is you.",
-            "yes" => "You've checked that it's really them.",
-            "changed" => "You had checked them, and since then their identity or yours is new. If it isn't yours, ask them why, another way than here.",
-            _ => "Not checked yet. Encryption works all the same; checking makes sure nobody stands in between.",
-        }
-        .into(),
-    );
+    g.set_card_note(gather::sure_words(me, p.sure).into());
     let mut card = face_of(&account, &p);
     if card.face.size().width == 0 && !card.face_url.is_empty() {
         let id = card.id.clone();

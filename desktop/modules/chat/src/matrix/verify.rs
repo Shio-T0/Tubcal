@@ -473,7 +473,7 @@ pub async fn start_over(account: String, password: String) -> Result<(), String>
         A::OAuth(i) => {
             let url = i.approval_url.clone();
             if url.scheme() == "https" || url.host_str() == Some("localhost") || url.host_str() == Some("127.0.0.1") {
-                let _ = open::that_detached(url.as_str());
+                let _ = engine::browse(url.as_str());
             }
             i.as_auth_data()
         }

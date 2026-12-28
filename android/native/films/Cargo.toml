@@ -1,0 +1,20 @@
+[package]
+name = "phone-films"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "The Films room's Rust half on Android"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tubcal-core = { package = "phone-core", path = "../core" }
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+url.workspace = true

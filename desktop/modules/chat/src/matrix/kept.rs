@@ -30,6 +30,15 @@ pub struct Said {
     pub score: f32,
 }
 
+/// The newest thing of a room that's here, of one kind or any: who did it, and when.
+pub async fn newest(l: &Live, room: &Room, kind: Option<&str>) -> Option<(OwnedUserId, i64)> {
+    let store = match l.client.event_cache_store().lock().await.ok()? {
+        MappedCrossProcessLockState::Clean(s) | MappedCrossProcessLockState::Dirty(s) => s,
+    };
+    let all = store.get_room_events(room.room_id(), kind, None).await.ok()?;
+    all.iter().filter_map(|e| Some((e.sender()?, i64::from(e.timestamp()?.as_secs())))).max_by_key(|x| x.1)
+}
+
 /// The messages of a room that are here, the oldest first, as they stand after
 /// their edits. Nobody you ignore is in it.
 async fn messages(l: &Live, room: &Room) -> Vec<(OwnedUserId, String, i64, MessageType)> {

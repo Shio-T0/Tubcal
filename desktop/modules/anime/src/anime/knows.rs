@@ -1036,6 +1036,13 @@ impl Source for Knows {
     fn keep(&self, id: &str) -> Option<Value> {
         media_of(id.parse().ok()?).map(|m| shape::title_item(&m))
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        let (kind, n) = parts(id).ok()?;
+        if kind != "title" {
+            return Some(json!({ "route": format!("{kind}:{n}") }));
+        }
+        self.keep(&n.to_string()).or_else(|| Some(json!({ "id": format!("anime:{n}"), "platform": "anime", "extra": { "anilist_id": n } })))
+    }
     fn site(&self) -> Option<&'static str> {
         Some("AniList")
     }

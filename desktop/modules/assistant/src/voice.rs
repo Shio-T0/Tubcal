@@ -7,12 +7,12 @@
 //! is forgotten once it's words.
 
 use crate::langs::Ear;
-use crate::sound::{Clean, Eye, Look, Mic, Out, Played};
+use crate::sound::{Clean, Eye, Look, Mic, Out, Played, sane};
 use crate::speech::{Ears, Gate, Mouth, RATE, WINDOW, Waker};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +79,50 @@ enum In {
     Words { job: u64, text: String, last: bool },
     Sound { turn: u64, id: u64, pcm: Vec<f32>, rate: u32 },
     Trouble(String),
+    /// The phone it talked with is gone.
+    Quit,
+}
+
+/// What a phone is to play: a sentence by its number, or quiet.
+pub enum Aloud {
+    Say { id: u64, pcm: Vec<f32>, rate: u32 },
+    Hush,
+}
+
+/// A conversation aloud with a phone: its microphone and its loudspeaker are there,
+/// and the turn-taking, the hearing and the voice here. Dropped, it ends.
+pub struct Afar(Sender<In>);
+
+impl Afar {
+    pub fn new(set: Set, on: impl Fn(News) + Send + 'static, aloud: impl Fn(Aloud) + Send + 'static) -> Afar {
+        let (tx, rx) = channel();
+        let me = tx.clone();
+        let _ = std::thread::Builder::new().name("tubcal-voice-afar".into()).spawn(move || {
+            let mut l = Loop::new(me, on);
+            l.set = Set { wake: false, ..set };
+            l.afar = Some(Box::new(aloud));
+            l.run(rx);
+        });
+        Afar(tx)
+    }
+    pub fn tell(&self, cmd: Cmd) {
+        let _ = self.0.send(In::Cmd(cmd));
+    }
+    /// From its microphone, at `RATE`.
+    pub fn heard(&self, pcm: Vec<f32>) {
+        let _ = self.0.send(In::Mic(pcm));
+    }
+    /// The sentences that began to sound, how many are done when it's quiet, and how
+    /// loud it is.
+    pub fn played(&self, began: Vec<u64>, dry: Option<u64>, loud: f32) {
+        let _ = self.0.send(In::Played(Played { pcm: vec![loud], began, dry }));
+    }
+}
+
+impl Drop for Afar {
+    fn drop(&mut self) {
+        let _ = self.0.send(In::Quit);
+    }
 }
 
 struct Hear {
@@ -97,8 +141,6 @@ struct Speak {
     speed: f32,
 }
 
-/// Which answer is wanted now, for the thread that makes sentences.
-static TURN: AtomicU64 = AtomicU64::new(0);
 static LOOK: Mutex<Option<Look>> = Mutex::new(None);
 static LINE: OnceLock<Sender<In>> = OnceLock::new();
 
@@ -183,6 +225,11 @@ struct Loop<F: Fn(News)> {
     loud_out: f32,
     used: Instant,
     ticked: Instant,
+    /// Which answer is wanted now, for the thread that makes sentences.
+    wanted: Arc<AtomicU64>,
+    /// It's with a phone: where its voice goes.
+    afar: Option<Box<dyn Fn(Aloud) + Send>>,
+    open: bool,
 }
 
 fn rms(p: &[f32]) -> f32 {
@@ -248,17 +295,19 @@ impl<F: Fn(News)> Loop<F> {
                 (!j.pcm.is_empty()).then(|| In::Words { job: j.job, text: m.0.hear(&j.pcm), last: j.last })
             },
         );
+        let wanted = Arc::new(AtomicU64::new(0));
+        let now = wanted.clone();
         let mouth = worker(
             "tubcal-mouth",
             me.clone(),
             |_: &Speak| Mouth::new(),
             |_, _| true,
-            |m, j, _| {
+            move |m, j, _| {
                 if j.text.is_empty() {
                     return None;
                 }
                 // of an answer nobody waits for any more: said to be made, and empty
-                let (pcm, rate) = if TURN.load(Ordering::Relaxed) == j.turn { m.say(&j.text, j.lang, j.voice, j.speed) } else { (Vec::new(), 1) };
+                let (pcm, rate) = if now.load(Ordering::Relaxed) == j.turn { m.say(&j.text, j.lang, j.voice, j.speed) } else { (Vec::new(), 1) };
                 Some(In::Sound { turn: j.turn, id: j.id, pcm, rate })
             },
         );
@@ -295,13 +344,21 @@ impl<F: Fn(News)> Loop<F> {
             loud_out: 0.0,
             used: Instant::now(),
             ticked: Instant::now(),
+            wanted,
+            afar: None,
+            open: false,
         }
+    }
+
+    /// There's something to hear with.
+    fn hears(&self) -> bool {
+        if self.afar.is_some() { self.open } else { self.mic.is_some() }
     }
 
     fn run(mut self, rx: Receiver<In>) {
         loop {
             // with nothing open and nothing to see fade, it only waits to be told
-            let busy = self.mic.is_some() || self.out.is_some() || self.eye.look.loud > 0.0;
+            let busy = self.hears() || self.out.is_some() || self.eye.look.loud > 0.0;
             let next = if busy {
                 match rx.recv_timeout(Duration::from_millis(40)) {
                     Ok(n) => Some(n),
@@ -314,8 +371,10 @@ impl<F: Fn(News)> Loop<F> {
                     Err(_) => return,
                 }
             };
-            if let Some(n) = next {
-                self.take(n);
+            match next {
+                Some(In::Quit) => return,
+                Some(n) => self.take(n),
+                None => {}
             }
             if self.ticked.elapsed() >= Duration::from_millis(40) {
                 self.ticked = Instant::now();
@@ -328,12 +387,14 @@ impl<F: Fn(News)> Loop<F> {
     fn take(&mut self, n: In) {
         match n {
             In::Cmd(c) => self.told(c),
-            In::Mic(pcm) => {
-                if self.mic.is_none() {
+            In::Mic(mut pcm) => {
+                if !self.hears() {
                     return;
                 }
+                sane(&mut pcm);
                 let mut raw = std::mem::take(&mut self.raw);
-                self.clean.heard(&pcm, &mut raw);
+                // a phone takes its own voice out of what it hears itself
+                if self.afar.is_some() { raw.extend(pcm) } else { self.clean.heard(&pcm, &mut raw) }
                 let mut at = 0;
                 while at + WINDOW <= raw.len() {
                     self.step(&raw[at..at + WINDOW]);
@@ -350,7 +411,9 @@ impl<F: Fn(News)> Loop<F> {
             }
             In::Played(p) => {
                 self.loud_out = rms(&p.pcm).max(self.loud_out * 0.9);
-                self.clean.played(&p.pcm);
+                if self.afar.is_none() {
+                    self.clean.played(&p.pcm);
+                }
                 if self.phase == Phase::Speak || !self.talking {
                     self.see(&p.pcm);
                 }
@@ -382,6 +445,12 @@ impl<F: Fn(News)> Loop<F> {
                 if pcm.is_empty() {
                     return;
                 }
+                if let Some(out) = &self.afar {
+                    self.phase = Phase::Speak;
+                    self.lined += 1;
+                    out(Aloud::Say { id, pcm, rate });
+                    return;
+                }
                 if self.out.is_none() {
                     let me = self.me.clone();
                     match Out::open(move |p| {
@@ -407,6 +476,7 @@ impl<F: Fn(News)> Loop<F> {
                 (self.on)(News::Trouble(e));
                 self.end();
             }
+            In::Quit => {}
         }
     }
 
@@ -421,7 +491,7 @@ impl<F: Fn(News)> Loop<F> {
             Cmd::Turn(t) => {
                 self.drop_answer();
                 (self.turn, self.all_said) = (t, false);
-                TURN.store(t, Ordering::Relaxed);
+                self.wanted.store(t, Ordering::Relaxed);
                 self.phase = Phase::Wait;
             }
             Cmd::Say { turn, id, text } => {
@@ -450,7 +520,10 @@ impl<F: Fn(News)> Loop<F> {
         self.turn = 0;
         self.making = 0;
         self.all_said = true;
-        TURN.store(0, Ordering::Relaxed);
+        self.wanted.store(0, Ordering::Relaxed);
+        if let Some(out) = &self.afar {
+            out(Aloud::Hush);
+        }
         if let Some(o) = &self.out {
             o.hush();
         }
@@ -478,7 +551,11 @@ impl<F: Fn(News)> Loop<F> {
     }
 
     fn open_mic(&mut self) -> bool {
-        if self.mic.is_some() {
+        if self.afar.is_some() {
+            self.raw.clear();
+            self.open = true;
+        }
+        if self.hears() {
             return true;
         }
         let (a, b) = (self.me.clone(), self.me.clone());
@@ -543,6 +620,7 @@ impl<F: Fn(News)> Loop<F> {
         if !self.set.wake {
             self.waker = None;
             self.mic = None;
+            self.open = false;
             return;
         }
         if self.waker.is_none() {
@@ -671,6 +749,10 @@ impl<F: Fn(News)> Loop<F> {
     }
 
     fn see(&mut self, pcm: &[f32]) {
+        // the ring on a phone is drawn there
+        if self.afar.is_some() {
+            return;
+        }
         if self.eye.push(pcm) {
             self.used = Instant::now();
             if let Ok(mut l) = LOOK.lock() {
@@ -683,7 +765,9 @@ impl<F: Fn(News)> Loop<F> {
         let seen = self.used.elapsed() > Duration::from_millis(90);
         if (seen || self.phase == Phase::Wait) && self.eye.look != Look::default() {
             self.eye.quiet();
-            if let Ok(mut l) = LOOK.lock() {
+            if self.afar.is_none()
+                && let Ok(mut l) = LOOK.lock()
+            {
                 *l = Some(self.eye.look.clone());
             }
         }

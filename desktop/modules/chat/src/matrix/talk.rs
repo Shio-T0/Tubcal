@@ -321,6 +321,13 @@ async fn follow(w: std::sync::Weak<Talk>, mut items: Vector<Arc<TimelineItem>>, 
                 }
             }
             known = next;
+            // the kit lets go of everything when somebody's ignored, or no longer:
+            // what's there now is asked for as at the beginning
+            if !first && !lines.iter().any(|l| !matches!(*l.1, Line::Day(_) | Line::Unread | Line::Start)) {
+                first = true;
+                newest = None;
+                t.more.store(true, Ordering::Release);
+            }
             // a ring on the water for a message that wasn't there before
             let last = lines.iter().rev().find_map(|(k, l)| match &**l {
                 Line::Message(m) => Some((k.clone(), m.mine)),

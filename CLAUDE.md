@@ -187,12 +187,86 @@ A local AI over Ollama that looks things up in the other rooms, by writing or al
   what the player does. Never pull or delete models in the user's own Ollama.
 
 The notes below predate the Rust backend and the modules. References to the Python
-server, web client, Android app, terminal client, and modular installer are
+server, web client, the older Android app, terminal client, and modular installer are
 historical. Their sources and build steps have been retired. In the notes on the
 desktop rooms, `desktop/src/<room>/` is now `desktop/modules/<room>/src/<room>/`, its
 pages are in `desktop/modules/<room>/ui/`, `news/blocks.rs` and `news/net.rs` are
 `core/src/blocks.rs` and `core/src/web.rs`, and tests run with
 `cargo test --workspace` from `desktop/`.
+
+### Phone and the link (`desktop/link/`, `desktop/modules/phone/`)
+
+- `desktop/link` (crate `tubcal-link`) is the encrypted line between a phone and this
+  computer, over iroh. Linking: a code of 16 signs (typed, or as a QR), both prove they know
+  it, lasting keys are exchanged. **The phone calls, the computer only listens**, and only
+  while a phone is linked. `wire.rs`'s `Proof` closes a line that has gone silent.
+- `journal.rs` keeps two lists in step: the last change wins, and a list of five or more that's
+  suddenly empty is taken for a lost file (not for `.places` and `.read`). A room says what's
+  kept in step in `Module::shares()` (`core/src/share.rs`); never a Mail or Chat sign-in.
+- `modules/phone/src/line.rs` answers: `hello`, `sync`, `watch`, `leave`, `lend` (the AniList
+  sign-in), `bridge` (a tunnel to Proton Mail Bridge, those two ports only) and `assistant`,
+  which `modules/assistant/src/far.rs` takes. What the Assistant opens or plays then happens on the
+  phone (`tools.rs`' `Hands`, `voice.rs`' `Afar`); `ask::Source::afar` is a room's item for it.
+- Tests: `cargo test -p tubcal-link`. `TUBCAL_DRIVE`: `phone link|done|say|put …|unlink`.
+
+## The Android app (`android/`)
+
+Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. One version
+(`desktop/Cargo.toml`) and one release for all.
+
+- **Nothing of the desktop's is copied.** `native/<room>` is a crate of the desktop's
+  workspace (`phone-<room>`) that takes the room's files without a window by `#[path]`; `native/core`
+  stands in for `tubcal-core`. So a UI-free function goes in a UI-free file (`gather.rs`,
+  `share.rs`), and `cfg(phone)` (each crate's `build.rs`) is for what differs. After a change to such
+  a file build both. Videos has no Rust: NewPipeExtractor, with ExoPlayer for every room.
+- `native/slint` is a stand-in for Slint's types, so that Minigames' table is used as it is.
+- **The bridge:** `Lib.ask("what", …)` in Kotlin is `call()` in the crate's `lib.rs`;
+  `bridge::tell` sends an event back. Each library has its own statics and its own folder
+  (`files/rooms/<id>`). Never open one SQLite file from two libraries.
+- `native/core/src/threads.rs`: Rust takes a pthread key per `thread_local!` and Android has some 130 for
+  a whole process. The linker's `--wrap` in `native/build.sh` gives each library one.
+- **Modules:** `rooms/<id>` and the shared `parts/{player,anilist}` are split APKs, listed in
+  `core/Catalogue.kt`. The app finds `tubcal.<id>.<Id>` by name (`core/Module.kt`), and a room reaches
+  another only through `Modules`. Two modules can't pack the same library: it goes in `app`, in the newest
+  version any module asks for (`tools/try/deps.sh` lists what differs), or a release doesn't build. A room's
+  manifest can only name strings of `app`'s; permissions are declared in `app`.
+- `core/Nav.kt`: each room has a stack of pages, named by routes as on the desktop. A notice or a link
+  opens its page in its own room.
+- `core/Releases.kt` + `Installer`: `tubcal-android.json` in the release lists the APKs with their sums.
+  Android 12 and later puts a new version in while Tubcal is closed; `Replaced` starts what waits.
+- `core/Waiter.kt` is the one standing notice (mail and messages straight away, a friend with a
+  code). `Background` looks in the rooms every 15 minutes and for a version every 6 hours.
+- Chat: the unread count needs the SDK's automatic back pagination (`account.rs`); ignoring
+  somebody empties every timeline, so `talk.rs` fills an open one again.
+- Mail on Proton goes through the link to Bridge; when the way isn't open, `native/computer`
+  answers with the reason as a mail server would, and `Module.reached()` tries again.
+- What a press starts must not run in a `rememberCoroutineScope()` of something that press takes away (a closing
+  sheet, a warning that clears): it's cancelled halfway. Use the page's (`entry.keep`) or `Core.scope`.
+- `app/keep.pro` and `rooms/videos/keep.pro` are what R8 may not take out of a release.
+- **On a phone:** what writes something kept (a score, a vote) is behind a press on "Edit…" or
+  a second one, never a drag in a page that scrolls. A list doesn't move under a finger. A button with only an
+  icon has a label. Try pages at 360 × 640 dp with text at 130 %.
+
+Build and try (Android SDK, the NDK in `buildSrc/src/main/kotlin/Tubcal.kt`):
+
+```bash
+cd android
+./gradlew assembleDebug -Ptubcal.abis=arm64-v8a      # Rust too
+tools/put.sh                                         # installs it with every module (ANDROID_SERIAL)
+./gradlew :app:lintDebug -Ptubcal.abis=x86_64        # calls newer than Android 10
+tools/bundle.py release OUT && tools/bundle.py check OUT
+```
+
+- `tools/try/` has what it was tried with: `emu.sh` (an emulator without sound or microphone, new at each
+  start), `look.sh` (presses, types, takes pictures), `desk.sh` (a desktop copy with folders of its
+  own), `pair.sh`, `q.sh`, and stand-ins for AniList, Lichess, Bridge and a Matrix server. Never a real account.
+- To try an update: build with `-Ptubcal.version=99.0.0`, `tools/bundle.py debug OUT`,
+  `tools/bundle.py serve 8130 OUT`, and start a debug build with the extra `feed`.
+- To try the Assistant aloud without a voice: `says_to_a_file` (the Assistant's speech tests) writes `ear.pcm`,
+  which a debug build hears from `files/rooms/assistant/` in place of the microphone.
+- **Releasing:** the `android` job in `desktop.yml` signs with the secrets `TUBCAL_ANDROID_KEY` and
+  `TUBCAL_ANDROID_KEY_PASSWORD` (`tools/key.sh make|github`; the original stays on the maintainer's
+  computer). Android takes updates only with that key, so losing it ends updates.
 
 ## What this was
 

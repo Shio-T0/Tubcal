@@ -8,8 +8,10 @@ use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId};
 use matrix_sdk_ui::spaces::SpaceService;
 use matrix_sdk_ui::sync_service::SyncService;
 use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
+use std::time::SystemTime;
 use tokio::runtime::Runtime;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 /// How the room is set, as far as this side needs to know. Everything that
@@ -223,6 +225,7 @@ pub fn go(f: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
 
 /// Runs something over there and hands the answer back here, on the interface
 /// thread.
+#[cfg(not(phone))]
 pub fn ask<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static, done: impl FnOnce(T) + 'static) {
     let h = rt().spawn(f);
     let _ = slint::spawn_local(async move {
@@ -233,8 +236,62 @@ pub fn ask<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static, done:
 }
 
 /// Tells the interface.
+#[cfg(not(phone))]
 pub fn tell(e: Event) {
     let _ = slint::invoke_from_event_loop(move || crate::chat::on_event(e));
+}
+
+/// On a phone the interface is Kotlin's: `chat` passes it on from any thread.
+#[cfg(phone)]
+pub fn tell(e: Event) {
+    crate::chat::on_event(e);
+}
+
+/// Opens a page of the server's in your browser.
+pub fn browse(url: &str) -> Result<(), String> {
+    #[cfg(not(phone))]
+    return open::that_detached(url).map_err(|_| "Your browser didn’t open.".into());
+    #[cfg(phone)]
+    {
+        crate::chat::browse(url);
+        Ok(())
+    }
+}
+
+/// Whether the connections rest. A phone lets go of them while nobody's looking;
+/// what waits to be read stays with the server.
+static REST: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+
+pub fn resting() -> watch::Receiver<bool> {
+    REST.subscribe()
+}
+
+/// Lets go of the connections, or takes them up again. Said when they're already
+/// up, it looks at once instead of when it would have.
+#[cfg(phone)]
+pub async fn rest(on: bool) {
+    REST.send_replace(on);
+    for l in lives() {
+        if let Some(s) = l.sync.lock().await.as_ref() {
+            if on { s.stop().await } else { s.start().await }
+        }
+    }
+}
+
+/// What was said before this isn't told of: it's in the list. Nothing here means
+/// from when the account started.
+static NEWS: Mutex<Option<SystemTime>> = Mutex::new(None);
+
+pub fn news_from() -> Option<SystemTime> {
+    NEWS.lock().ok().and_then(|n| *n)
+}
+
+/// A phone is asleep more than it's awake: what came meanwhile is news too.
+#[cfg(phone)]
+pub fn set_news_from(t: SystemTime) {
+    if let Ok(mut n) = NEWS.lock() {
+        *n = Some(t);
+    }
 }
 
 /// Tubcal is closing: say goodbye to the servers, for a moment at most.

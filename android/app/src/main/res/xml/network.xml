@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Feeds and mail servers a person adds may be on their own network, without TLS.
+         What Tubcal itself asks for is https (core/Net.kt). -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

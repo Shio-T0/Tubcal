@@ -1,0 +1,25 @@
+// The Phone module: its part of Settings.
+
+import { Theme } from "@TcCore";
+import { Phones } from "data.slint";
+import { PhoneSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the module's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: "";
+    out property <bool> side: false;
+    out property <bool> strip: false;
+    out property <string> state: Phones.state;
+    out property <string> state-2: "";
+    callback told();
+    changed state => { root.told(); }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    PhoneSettings { x: 0px; }
+}

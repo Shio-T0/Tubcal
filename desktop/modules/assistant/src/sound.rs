@@ -264,6 +264,20 @@ pub struct Clean {
 
 pub const TENTH: usize = RATE / 100;
 
+/// A driver can hand over something that isn't a number at all. One of those is enough
+/// for the models to throw, which ends the program. True: there was one.
+pub fn sane(pcm: &mut [f32]) -> bool {
+    let mut odd = false;
+    for s in pcm {
+        if s.is_finite() {
+            *s = s.clamp(-1.0, 1.0);
+        } else {
+            (*s, odd) = (0.0, true);
+        }
+    }
+    odd
+}
+
 impl Clean {
     pub fn new() -> Clean {
         let cfg = sonora::StreamConfig::new(RATE as u32, 1);
@@ -292,6 +306,7 @@ impl Clean {
     }
 
     pub fn heard(&mut self, pcm: &[f32], out: &mut Vec<f32>) {
+        let from = out.len();
         self.heard.extend_from_slice(pcm);
         let mut clean = [0.0; TENTH];
         let mut at = 0;
@@ -304,6 +319,10 @@ impl Clean {
             at += TENTH;
         }
         self.heard.drain(..at);
+        // what it works out can go wrong too, and would stay so: it starts anew
+        if sane(&mut out[from..]) {
+            *self = Clean::new();
+        }
     }
 }
 

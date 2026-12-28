@@ -212,6 +212,12 @@ pub fn settle_soon() {
     slint::Timer::single_shot(Duration::from_millis(50), settle);
 }
 
+/// The phone goes to sleep. `settle` opens what's needed again.
+#[cfg(phone)]
+pub fn rest() {
+    close_all();
+}
+
 fn close_all() {
     let end = lines(|l| {
         for (_, (t, _)) in l.calls.drain() {

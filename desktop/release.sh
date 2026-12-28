@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Release Tubcal's desktop app for Windows, macOS and Linux: push the tag that
-# GitHub builds and publishes them from.
+# Release Tubcal for Windows, macOS, Linux and Android: push the tag that GitHub
+# builds and publishes them from.
 #
 #   desktop/release.sh            check, then tag desktop-v<version> and push the tag
 #   desktop/release.sh --check    only check
@@ -13,14 +13,15 @@
 #
 # The workflow .github/workflows/desktop.yml then builds on GitHub's Windows, Mac
 # and Linux machines, checks the backend on each, and publishes release
-# desktop-v<version> once all three have built: Tubcal-Setup.exe, Tubcal-Mac.pkg
-# and Tubcal-Linux.AppImage for new installs, and the packages installed copies
-# update from. It takes about half an hour (an hour when linux/libmpv.sh changed);
+# desktop-v<version> once all four have built: Tubcal-Setup.exe, Tubcal-Mac.pkg,
+# Tubcal-Linux.AppImage and Tubcal-Android.apk for new installs, and the packages
+# installed copies update from. The Android app is signed with the key in the
+# repository's secrets (android/tools/key.sh). It takes about half an hour (an hour when linux/libmpv.sh changed);
 # follow it with
 #   gh run watch
 #
 # To try a build without releasing, push the commit to a branch named
-# desktop-ci/<anything>: the same workflow builds and checks all three and keeps
+# desktop-ci/<anything>: the same workflow builds and checks them all and keeps
 # what it made as the run's artifacts.
 set -euo pipefail
 

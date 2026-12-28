@@ -78,14 +78,19 @@ pub fn server_of(typed: &str) -> String {
 }
 
 fn http(loopback: bool) -> Result<matrix_sdk::reqwest::Client, String> {
-    matrix_sdk::reqwest::Client::builder()
-        .user_agent(DEVICE)
+    let b = matrix_sdk::reqwest::Client::builder();
+    // Android's own list of authorities is only reached through Java
+    #[cfg(phone)]
+    let b = b.tls_backend_preconfigured(crate::tls()?);
+    #[cfg(not(phone))]
+    let b = b.tls_version_min(matrix_sdk::reqwest::tls::Version::TLS_1_2);
+    b.user_agent(DEVICE)
         .https_only(!loopback)
         .referer(false)
-        .tls_version_min(matrix_sdk::reqwest::tls::Version::TLS_1_2)
         .http2_keep_alive_interval(Duration::from_secs(30))
         .http2_keep_alive_timeout(Duration::from_secs(15))
-        .http2_keep_alive_while_idle(true)
+        // a phone's radio sleeps when nothing is asked
+        .http2_keep_alive_while_idle(cfg!(not(phone)))
         .connect_timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())
@@ -106,6 +111,9 @@ fn builder(id: &str, key: &[u8], loopback: bool) -> Result<matrix_sdk::ClientBui
         // lock on disk for each message it reads, and opening a chat takes seconds
         .cross_process_store_config(CrossProcessLockConfig::SingleProcess)
         .handle_refresh_tokens()
+        // a sync brings only the newest of many messages: what lies between them and
+        // the last one you read is fetched, or the count of new ones is too low
+        .with_enable_automatic_back_pagination(true)
         // the address you gave is the one that's used
         .respect_login_well_known(false)
         .with_encryption_settings(EncryptionSettings {
@@ -286,7 +294,7 @@ pub async fn browser() -> Result<String, String> {
 fn open(url: &str) -> Result<(), String> {
     let u = Url::parse(url).map_err(|_| "The server gave no address to sign in at.")?;
     safe(&u)?;
-    open::that_detached(u.as_str()).map_err(|_| "Your browser didn’t open.".into())
+    engine::browse(u.as_str())
 }
 
 async fn through_oauth(e: &Entry) -> Result<(), String> {
@@ -516,7 +524,9 @@ async fn quick(live: &Arc<Live>) -> Result<(), String> {
                     l.set_line(Line_::Offline);
                     tries += 1;
                     tokio::time::sleep(Duration::from_secs(u64::from(tries.min(6)) * 5)).await;
-                    svc.start().await;
+                    if !*engine::resting().borrow() {
+                        svc.start().await;
+                    }
                 }
             }
             match state.next().await {
@@ -525,8 +535,11 @@ async fn quick(live: &Arc<Live>) -> Result<(), String> {
             }
         }
     }));
-    s.start().await;
-    *live.sync.lock().await = Some(s);
+    let mut held = live.sync.lock().await;
+    if !*engine::resting().borrow() {
+        s.start().await;
+    }
+    *held = Some(s);
     Ok(())
 }
 
@@ -542,9 +555,16 @@ fn slow(live: &Arc<Live>) {
         filter.room = room;
         let settings = SyncSettings::default().timeout(Duration::from_secs(30)).set_presence(PresenceState::Offline).filter(filter.into());
         let mut tries = 0u32;
+        let mut rest = engine::resting();
         loop {
+            let _ = rest.wait_for(|on| !on).await;
             let mut stream = Box::pin(l.client.sync_stream(settings.clone()).await);
-            while let Some(r) = stream.next().await {
+            loop {
+                let r = tokio::select! {
+                    r = stream.next() => r,
+                    _ = rest.wait_for(|on| *on) => None,
+                };
+                let Some(r) = r else { break };
                 match r {
                     Ok(_) => {
                         tries = 0;

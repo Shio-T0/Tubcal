@@ -1,0 +1,28 @@
+[package]
+name = "phone-games"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "The Minigames room's Rust half on Android"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tubcal-core = { package = "phone-core", path = "../core" }
+slint = { package = "phone-slint", path = "../slint" }
+base64.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+iroh.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shakmaty.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "sync"] }
+url.workspace = true
+webpki-roots.workspace = true

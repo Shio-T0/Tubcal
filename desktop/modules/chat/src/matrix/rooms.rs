@@ -6,12 +6,13 @@ use futures_util::StreamExt;
 use matrix_sdk::Room;
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::OwnedRoomId;
+use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent};
 use matrix_sdk::{RoomDisplayName, RoomState};
 use matrix_sdk_ui::spaces::SpaceService;
 use matrix_sdk_ui::timeline::{LatestEventValue, LatestEventValueLocalState, RoomExt, TimelineDetails, TimelineItemContent};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How the newest message is doing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -46,6 +47,8 @@ pub struct Card {
     pub avatar: Option<String>,
     /// Between you and one other person.
     pub direct: bool,
+    /// A space. It has a card only while you're invited to it.
+    pub space: bool,
     pub other: Option<String>,
     pub encrypted: bool,
     pub public: bool,
@@ -118,7 +121,7 @@ pub fn person(name: Option<&str>, id: &str) -> String {
 
 async fn card(live: &Live, room: &Room) -> Option<Card> {
     let state = room.state();
-    if !matches!(state, RoomState::Joined | RoomState::Invited) || room.is_space() {
+    if !matches!(state, RoomState::Joined | RoomState::Invited) || (room.is_space() && state != RoomState::Invited) {
         return None;
     }
     let mut c = Card { account: live.id.clone(), id: room.room_id().to_string(), ..Default::default() };
@@ -127,7 +130,8 @@ async fn card(live: &Live, room: &Room) -> Option<Card> {
         None => name_of(room.display_name().await.ok()),
     };
     c.name = clean(&c.name);
-    c.direct = room.compute_is_dm().await.unwrap_or(false) && room.active_members_count() <= 2;
+    c.space = room.is_space();
+    c.direct = !c.space && room.compute_is_dm().await.unwrap_or(false) && room.active_members_count() <= 2;
     let heroes = room.heroes().await;
     if c.direct {
         c.other = heroes.first().map(|h| h.user_id.to_string()).or_else(|| room.direct_targets().into_iter().next().map(|t| t.to_string()));
@@ -188,7 +192,55 @@ async fn card(live: &Live, room: &Room) -> Option<Card> {
         }
         _ => c.at = room.latest_event_timestamp().map(|t| i64::from(t.as_secs())).unwrap_or(0),
     }
+    // the kit leaves out what it can't read: on a new device the last thing would be
+    // somebody joining, or nothing at all
+    if c.encrypted
+        && (c.words.is_empty() || c.noted)
+        && let Some((who, at)) = super::kept::newest(live, room, Some("m.room.encrypted")).await
+        && at >= c.at
+    {
+        c.at = at;
+        c.mine = who == me;
+        c.noted = false;
+        c.who = person(room.get_member_no_sync(&who).await.ok().flatten().and_then(|m| m.display_name().map(str::to_string)).as_deref(), who.as_str());
+        c.words = "A message this device can’t read".into();
+    }
+    // one just made belongs at the top, not under everything
+    if c.at == 0 {
+        match super::kept::newest(live, room, None).await {
+            Some((_, at)) => {
+                c.at = at;
+                if c.words.is_empty() {
+                    c.noted = true;
+                    c.words = "Nothing written yet".into();
+                }
+            }
+            None => ask_newest(room),
+        }
+    }
     Some(c)
+}
+
+/// Nothing of a room is here, as after somebody in it isn't ignored any more: the
+/// server is asked for its newest, once a minute at most. Its card follows by itself.
+fn ask_newest(room: &Room) {
+    static ASKED: Mutex<Vec<(OwnedRoomId, Instant)>> = Mutex::new(Vec::new());
+    let id = room.room_id().to_owned();
+    let Ok(mut l) = ASKED.lock() else { return };
+    l.retain(|x| x.1.elapsed() < Duration::from_secs(60));
+    if l.iter().any(|x| x.0 == id) {
+        return;
+    }
+    l.push((id, Instant::now()));
+    let room = room.clone();
+    engine::go(async move {
+        let client = room.client();
+        if let Some(all) = client.event_cache()
+            && let Ok((cache, _keep)) = all.room(room.room_id()).await
+        {
+            let _ = cache.pagination().run_backwards_once(20).await;
+        }
+    });
 }
 
 fn clean_topic(t: &str) -> String {
@@ -306,7 +358,8 @@ async fn watch_spaces(l: Arc<Live>) {
 /// from the decrypted message: the server never sees it.
 async fn watch_notices(l: Arc<Live>) {
     let id = l.id.clone();
-    let started = std::time::SystemTime::now();
+    // what waited while Tubcal was closed is in the list, not shouted
+    let started = SystemTime::now() - Duration::from_secs(60);
     l.client
         .register_notification_handler(move |n, room, client| {
             let id = id.clone();
@@ -330,14 +383,28 @@ async fn watch_notices(l: Arc<Live>) {
                         if client.user_id().is_some_and(|u| u == ev.sender()) {
                             return;
                         }
-                        // what waited while Tubcal was closed is in the list, not shouted
-                        if ev.origin_server_ts().to_system_time().is_none_or(|t| t + Duration::from_secs(60) < started) {
+                        let from = engine::news_from().unwrap_or(started);
+                        if ev.origin_server_ts().to_system_time().is_none_or(|t| t < from) {
                             return;
                         }
                         let who = room.get_member_no_sync(ev.sender()).await.ok().flatten();
                         out.who = person(who.as_ref().and_then(|m| m.display_name()), ev.sender().as_str());
+                        if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomEncrypted(e)) = &ev {
+                            // its key is often a moment behind it. Nothing waits for that
+                            let id = e.event_id().to_owned();
+                            engine::go(async move {
+                                match opened(&room, &id).await {
+                                    Some((m, true)) if !super::letters::for_another(&m.1) => out.words = said(&m.0),
+                                    // read now, and it isn't worth telling
+                                    Some(_) => return,
+                                    None => out.words = "Sent a message this device can’t read".into(),
+                                }
+                                tell(Event::Notice(out));
+                            });
+                            return;
+                        }
                         out.words = match &ev {
-                            matrix_sdk::ruma::events::AnySyncTimelineEvent::MessageLike(m) => said(m),
+                            AnySyncTimelineEvent::MessageLike(m) => said(m),
                             _ => return,
                         };
                     }
@@ -348,7 +415,23 @@ async fn watch_notices(l: Arc<Live>) {
         .await;
 }
 
-fn said(m: &matrix_sdk::ruma::events::AnySyncMessageLikeEvent) -> String {
+/// An event whose key came after it, with its text as it was sent, and whether
+/// your rules say it's worth telling.
+async fn opened(room: &Room, id: &matrix_sdk::ruma::EventId) -> Option<((AnySyncMessageLikeEvent, String), bool)> {
+    for pause in [500, 1500, 3000, 6000, 12_000] {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        if let Ok(e) = room.event(id, None).await
+            && e.encryption_info().is_some()
+            && let Ok(AnySyncTimelineEvent::MessageLike(m)) = e.raw().deserialize()
+        {
+            let loud = e.push_actions().is_none_or(|a| a.iter().any(|a| a.should_notify()));
+            return Some(((m, e.raw().json().get().to_string()), loud));
+        }
+    }
+    None
+}
+
+fn said(m: &AnySyncMessageLikeEvent) -> String {
     use matrix_sdk::ruma::events::AnyMessageLikeEventContent as C;
     match m.original_content() {
         Some(C::RoomMessage(c)) => super::talk::message_words(&c.msgtype),

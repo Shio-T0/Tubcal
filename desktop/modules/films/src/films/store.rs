@@ -141,6 +141,35 @@ impl Default for Data {
     }
 }
 
+impl Data {
+    /// What's newly known of a film, over what was.
+    pub fn know(&mut self, id: i64, b: Brief) {
+        let e = self.briefs.entry(id).or_default();
+        e.title = b.title;
+        if !b.year.is_empty() {
+            e.year = b.year;
+        }
+        if !b.poster.is_empty() {
+            e.poster = b.poster;
+        }
+        if !b.still.is_empty() {
+            e.still = b.still;
+        }
+        if b.runtime > 0 {
+            e.runtime = b.runtime;
+        }
+        if !b.director.is_empty() {
+            e.director = b.director;
+        }
+        if !b.genres.is_empty() {
+            e.genres = b.genres;
+        }
+        if !b.wiki.is_empty() {
+            e.wiki = b.wiki;
+        }
+    }
+}
+
 static S: Mutex<Option<Data>> = Mutex::new(None);
 
 fn data_path() -> PathBuf {
@@ -305,31 +334,7 @@ pub fn remember(id: i64, b: Brief) {
         })
     });
     if !same {
-        change(|d| {
-            let e = d.briefs.entry(id).or_default();
-            e.title = b.title;
-            if !b.year.is_empty() {
-                e.year = b.year;
-            }
-            if !b.poster.is_empty() {
-                e.poster = b.poster;
-            }
-            if !b.still.is_empty() {
-                e.still = b.still;
-            }
-            if b.runtime > 0 {
-                e.runtime = b.runtime;
-            }
-            if !b.director.is_empty() {
-                e.director = b.director;
-            }
-            if !b.genres.is_empty() {
-                e.genres = b.genres;
-            }
-            if !b.wiki.is_empty() {
-                e.wiki = b.wiki;
-            }
-        });
+        change(|d| d.know(id, b));
     }
 }
 

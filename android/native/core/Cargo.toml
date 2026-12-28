@@ -1,0 +1,26 @@
+[package]
+name = "phone-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "What every room's Rust half shares on Android: the desktop core's own files, and the way to Kotlin and back"
+
+[lib]
+name = "tubcal_core"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+dom_query.workspace = true
+encoding_rs.workspace = true
+jni = { version = "0.21.1", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+slint = { package = "phone-slint", path = "../slint" }
+tempfile.workspace = true
+tubcal-backend.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+url.workspace = true

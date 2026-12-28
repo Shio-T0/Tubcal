@@ -83,7 +83,7 @@ pub fn space(key: &str) {
 }
 
 /// One just joined isn't in the list yet, so its name comes along.
-fn space_called(key: &str, name: &str) {
+pub fn space_called(key: &str, name: &str) {
     let Some((a, r)) = list::split(key) else { return };
     begin("space", name);
     let g = g();

@@ -154,12 +154,13 @@ pub async fn file(talk: u64, p: Parcel, caption: Draft, reply: Option<String>) -
     let t = open(talk).await?;
     let size = Some(UInt::new_saturating(p.bytes.len() as u64));
     let side = |n: u32| (n > 0).then(|| UInt::from(n));
+    let long = (p.secs > 0.0).then(|| Duration::from_secs_f64(p.secs));
     let info = if p.is_picture() {
         AttachmentInfo::Image(BaseImageInfo { height: side(p.h), width: side(p.w), size, ..Default::default() })
     } else if p.is_video() {
-        AttachmentInfo::Video(BaseVideoInfo { size, ..Default::default() })
+        AttachmentInfo::Video(BaseVideoInfo { height: side(p.h), width: side(p.w), duration: long, size, ..Default::default() })
     } else if p.mime.starts_with("audio/") {
-        AttachmentInfo::Audio(BaseAudioInfo { size, ..Default::default() })
+        AttachmentInfo::Audio(BaseAudioInfo { duration: long, size, ..Default::default() })
     } else {
         AttachmentInfo::File(BaseFileInfo { size })
     };

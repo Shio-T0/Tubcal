@@ -1900,3 +1900,14 @@ pub fn key(text: &str) -> bool {
     }
     true
 }
+
+/// What a phone is kept in step with. Your list is AniList's: both read it there.
+pub static SHARED: crate::share::Shared = crate::share::Shared {
+    kinds: &["anime.places"],
+    all: |_| api().places("anime").map_err(|e| e.to_string()),
+    take: |_, changes| api().take_places("anime", changes).map_err(|e| e.to_string()),
+    taken: |_| {
+        crate::share::places_taken();
+        build_home();
+    },
+};

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tubcal</string>
+    <color name="page">#EEEAE2</color>
+    <color name="icon_back">#101113</color>
+    <style name="Tubcal" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Tubcal.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/page</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/icon_front</item>
+        <item name="postSplashScreenTheme">@style/Tubcal</item>
+    </style>
+    <style name="Tubcal.Again" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <!-- names in the share sheet: a module's manifest can only use the text in here -->
+    <string name="mail_in_tubcal">Mail in Tubcal</string>
+    <string name="chat_in_tubcal">Chat in Tubcal</string>
+    <string name="play_in_tubcal">Play in Tubcal</string>
+</resources>

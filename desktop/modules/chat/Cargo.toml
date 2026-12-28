@@ -48,3 +48,7 @@ windows-sys = { version = "0.61", features = [
 
 [build-dependencies]
 slint-build.workspace = true
+
+# the phone's Rust half (android/native/chat) is built from these files too
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }

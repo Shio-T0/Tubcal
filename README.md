@@ -1,9 +1,11 @@
 # Tubcal
 
-Tubcal is a Rust desktop app for YouTube, anime, films, podcasts, reading, news
-and mail. Each of these is a module: you pick the ones you want, and only those
-are on your computer.
-It uses Slint for the interface, libmpv for playback and SQLite for local data.
+Tubcal is an app for YouTube, anime, films, podcasts, reading, news and mail, on
+Windows, macOS, Linux and Android. Each of these is a module: you pick the ones you
+want, and only those are on your computer or phone.
+The desktop app is written in Rust, with Slint for the interface, libmpv for playback
+and SQLite for local data. The Android app is Kotlin and Jetpack Compose over the same
+Rust ([On Android](#on-android)).
 
 [Desktop tour](https://shio-t0.github.io/Tubcal/) · [Releases](https://github.com/Shio-T0/Tubcal/releases) · [License](LICENSE)
 
@@ -11,8 +13,8 @@ It uses Slint for the interface, libmpv for playback and SQLite for local data.
 
 Download the installer for your system from
 [Releases](https://github.com/Shio-T0/Tubcal/releases): `Tubcal-Setup.exe` for
-Windows, `Tubcal-Mac.pkg` for Macs with Apple Silicon, or
-`Tubcal-Linux.AppImage`. It contains the window, the settings and what every
+Windows, `Tubcal-Mac.pkg` for Macs with Apple Silicon,
+`Tubcal-Linux.AppImage`, or `Tubcal-Android.apk` for a phone. It contains the window, the settings and what every
 module shares, and no module.
 
 The first time Tubcal opens, it lists the modules with their sizes. Tick the
@@ -31,6 +33,7 @@ ones you want and it downloads those.
 | Chat | Encrypted conversations over Matrix, on any server | libmpv |
 | Minigames | Chess with friends, against the computer, and puzzles | |
 | Assistant | A local AI to write or talk to, which looks things up in your other modules | its speech library; the model you pick |
+| Phone | Links Tubcal on your phone: your things stay the same on both, and the phone can ask the Assistant | |
 
 - **Settings → Modules** adds a module while Tubcal runs, or takes one off.
   Taking one off starts Tubcal again and deletes its files, and the shared parts
@@ -51,7 +54,7 @@ downloads them, removes any others and ends without opening a window:
 ```
 
 The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news`,
-`mail`, `chat`, `games` and `assistant`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
+`mail`, `chat`, `games`, `assistant` and `phone`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
 on a Mac `/Applications/Tubcal.app/Contents/MacOS/Tubcal`.
 
 Modules are kept outside the program, in the folder below. Each comes from the
@@ -63,6 +66,44 @@ the list inside the program.
 | Linux | `$XDG_DATA_HOME/tubcal/modules`, normally `~/.local/share/tubcal/modules` |
 | macOS | `~/Library/Application Support/Tubcal/modules` |
 | Windows | `%LOCALAPPDATA%\Tubcal\modules` |
+
+## On Android
+
+Open `Tubcal-Android.apk` on a phone with Android 10 or later and a 64-bit ARM
+processor. Android asks whether your browser may install apps. Tubcal then lists its
+modules, the same ones as on the computer, and installs those you pick. Each is an APK
+of its own that Android adds to Tubcal, so a module you left out isn't on the phone.
+**Settings → Modules** adds one or takes one off.
+
+Tubcal looks for updates itself, in the same GitHub releases, and downloads them on
+Wi-Fi unless you allow mobile data. On Android 12 and later they go in by themselves while
+Tubcal is closed; older versions ask you first. Android accepts only updates signed with the
+same key as the copy you have.
+
+These differ from the computer:
+
+- Videos come through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor)
+  and play in Android's own player, so there's no yt-dlp and no libmpv.
+- The Assistant runs on your computer. The phone sends it what you write or say, and
+  what it opens or plays for you opens on the phone.
+- Films has no catalogue of your own server's and no lookup on YTS.
+- Mail can use Proton Mail only through Proton Mail Bridge on a linked computer.
+
+### Link the phone and the computer
+
+Add the **Phone** module on the computer, open **Settings → Phone** there and press
+**Link a phone**. On the phone, add the **Computer** module, open **Settings → Computer** and
+point the camera at the code, or type it.
+
+- What you follow, save and stop in the middle of is then the same on both: channels,
+  feeds, podcasts, books, your watchlist, and your place in videos, films and episodes.
+  They're brought in step whenever both are on. Sign-ins to Mail and Chat are never copied.
+- The two talk directly where they can, at home or over the internet, and otherwise
+  through one of [iroh](https://www.iroh.computer)'s public relays. Everything between them is encrypted
+  with keys only the two have. A relay sees both internet addresses and how much passes, but not what.
+- On the computer, each phone has switches for keeping things in step, asking the
+  Assistant and reaching Proton Mail Bridge (off at first). Unlinking on either side
+  ends it at once.
 
 ## Build from source
 
@@ -90,6 +131,21 @@ for the current user. It asks which modules you want, or takes them as
 another list to add or remove some. `./install.sh --uninstall` removes the program
 and its menu entry. Your data stays in place.
 
+### The Android app
+
+It needs a JDK (17 or later), the Android SDK with the NDK version named in
+`android/buildSrc/src/main/kotlin/Tubcal.kt`, and Rust's `aarch64-linux-android` target
+(`x86_64-linux-android` for an emulator).
+
+```sh
+cd android
+ANDROID_HOME=~/Android/Sdk ./gradlew assembleDebug -Ptubcal.abis=arm64-v8a
+tools/put.sh          # onto the phone adb sees, with every module
+```
+
+A debug build installs beside a released one. `tools/key.sh` makes the key releases are
+signed with.
+
 ## How it's put together
 
 `desktop/` is one Cargo workspace.
@@ -101,7 +157,8 @@ and its menu entry. Your data stays in place.
   `src/modules.rs` downloads, checks, opens and removes modules.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
-  `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `p2p` adds to Films; `player` and
+  `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `phone` links a phone;
+  `p2p` adds to Films; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
   (`core/src/player.rs`, `shell::all()`).
@@ -109,8 +166,16 @@ and its menu entry. Your data stays in place.
 - `vendor/i-slint-compiler` is Slint's compiler with a small change that lets a
   module's pages share the core's window and settings. `vendor/README.md` says
   what changed and how to redo it for a new Slint version.
-- `vendor/iroh` is iroh with one constant made a function, so that Minigames can be
+- `link` is the line between a computer and a phone: the code that links them, the
+  encrypted connection and what keeps both in step. Both apps use it.
+- `vendor/iroh` is iroh with one constant made a function, so that Minigames and Phone can be
   built for Windows.
+
+`android/` is the phone's app: `app` is its core (Today, Saved, Settings, updates and the
+list of modules), `rooms/<name>` a module each, and `parts/` what rooms share. `native/<name>` is the
+Rust under a room. Those crates belong to the desktop's workspace and compile the desktop
+module's own files, apart from its interface, so both apps read a feed or a mailbox with the
+same code.
 
 To add a module, create its folder in `modules/`, add it to
 `core/src/catalogue.rs`, and return a `Module` from its `tubcal_module` function.
@@ -138,7 +203,7 @@ dedicated directory. A debug build also checks the checkout's `data/tubcal.db`
 if there is no installed database or explicit override. A release build uses
 only the installed location or your override.
 
-The Android, terminal and web clients and their Python API have been retired.
+The terminal and web clients, the older Android app and their Python API have been retired.
 
 ## Podcasts
 
@@ -519,6 +584,13 @@ lookup for videos identified as private, unlisted, or restricted.
   you sends that site the words. The sound from the microphone is not kept. Conversations are
   kept in your profile until you delete them; the last 400 stay. A private session
   keeps none. If you point `OLLAMA_HOST` at another computer, Tubcal ignores it.
+- A phone and a computer are linked by a code that works once, for ten minutes, and get to know
+  each other's lasting keys through it. From then on the computer answers only the phones it
+  knows. It listens while a phone is linked or a code is shown, and stays connected to
+  one of iroh's relays then, which sees its internet address. A phone you unlink is turned away. Nothing
+  is kept in step while either side has a private session.
+- On the phone, a sign-in to Mail, Chat, AniList or Lichess is encrypted with a key that Android's keystore
+  holds. Android's backup leaves Tubcal's data out.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.
   Settings, film records and mail credentials are written to a separate
   temporary file before replacing the previous one. Protect the profile

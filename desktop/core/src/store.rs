@@ -99,6 +99,10 @@ pub fn set_saved_ids(ids: impl IntoIterator<Item = String>) {
     });
 }
 
+pub fn saved_ids() -> Vec<String> {
+    SAVED.with(|s| s.borrow().iter().cloned().collect())
+}
+
 pub fn is_saved(id: &str) -> bool {
     SAVED.with(|s| s.borrow().contains(id))
 }

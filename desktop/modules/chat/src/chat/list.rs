@@ -1,5 +1,7 @@
 //! The list of conversations, and the spaces beside it.
 
+use super::gather::{asker, is_new, loud, newest, order, wanted, when};
+pub use super::gather::{key, split};
 use super::*;
 use crate::matrix::rooms::{Card, Going, Ring, Space};
 use crate::matrix::{engine, find, media};
@@ -22,15 +24,6 @@ thread_local! {
     static ROWS: Rc<VecModel<ChatRow>> = Rc::new(VecModel::default());
     static ASKS: Rc<VecModel<ChatRow>> = Rc::new(VecModel::default());
     static SPACES: Rc<VecModel<ChatSpace>> = Rc::new(VecModel::default());
-}
-
-pub fn key(account: &str, room: &str) -> String {
-    format!("{account}|{room}")
-}
-
-pub fn split(key: &str) -> Option<(String, String)> {
-    let (a, r) = key.split_once('|')?;
-    Some((a.to_string(), r.to_string()))
 }
 
 pub fn card(key: &str) -> Option<Card> {
@@ -64,47 +57,6 @@ pub fn only(accounts: &[String]) {
     rebuild();
 }
 
-/// "14:32", "Yesterday", "Tue", "3 Mar".
-fn when(at: i64) -> String {
-    if at <= 0 {
-        return String::new();
-    }
-    match fmt::day_label(at).as_str() {
-        "Today" => fmt::clock_at(at),
-        "Yesterday" => "Yesterday".into(),
-        d if !d.contains(' ') => d.chars().take(3).collect(),
-        _ => fmt::date(at),
-    }
-}
-
-/// Pinned first, what you put aside last, and the latest before the rest.
-fn order(a: &Card, b: &Card) -> std::cmp::Ordering {
-    b.favourite.cmp(&a.favourite).then(a.low.cmp(&b.low)).then(b.at.cmp(&a.at)).then(a.name.cmp(&b.name))
-}
-
-fn is_new(c: &Card) -> bool {
-    c.unread > 0 || c.mentions > 0 || c.marked
-}
-
-fn wanted(c: &Card, filter: &str, find: &str, inside: Option<&HashSet<String>>) -> bool {
-    if c.moved.is_some() {
-        return false;
-    }
-    if !find.is_empty() {
-        // what you look for is looked for everywhere
-        return find.split_whitespace().all(|w| c.name.to_lowercase().contains(w) || c.alias.as_deref().unwrap_or("").to_lowercase().contains(w) || c.other.as_deref().unwrap_or("").to_lowercase().contains(w));
-    }
-    if inside.is_some_and(|i| !i.contains(&c.id)) {
-        return false;
-    }
-    match filter {
-        "people" => c.direct,
-        "groups" => !c.direct,
-        "unread" => is_new(c) || super::open_key().is_some_and(|k| k == key(&c.account, &c.id)),
-        _ => true,
-    }
-}
-
 pub fn row(c: &Card, many: bool) -> ChatRow {
     let k = key(&c.account, &c.id);
     // an invitation's picture says you've seen it: only once you let it
@@ -112,18 +64,15 @@ pub fn row(c: &Card, many: bool) -> ChatRow {
     let (face_url, face) = face(&c.account, avatar);
     let draft = write::kept(&k).filter(|_| super::open_key().as_deref() != Some(k.as_str()));
     let new = is_new(c);
+    let (who, words) = newest(c);
     ChatRow {
         name: ss(&c.name),
         face,
         face_url,
         crest: crest::image(c.other.as_deref().filter(|_| c.direct).unwrap_or(&c.id)),
         direct: c.direct,
-        who: if c.noted { ss("") } else if c.mine { ss("You") } else if c.direct { ss("") } else { ss(first_name(&c.who)) },
-        words: ss(draft.clone().unwrap_or_else(|| match (c.noted && !c.words.is_empty(), c.mine) {
-            (true, true) => format!("You {}", crate::matrix::talk::yours(&c.words)),
-            (true, false) => format!("{} {}", first_name(&c.who), c.words),
-            _ => c.words.clone(),
-        })),
+        who: ss(who),
+        words: ss(draft.clone().unwrap_or(words)),
         time: ss(when(c.at)),
         unread: i32::try_from(c.unread).unwrap_or(i32::MAX),
         named: c.mentions > 0,
@@ -154,24 +103,15 @@ pub fn asked(c: &Card) -> String {
     }
 }
 
-fn asker(c: &Card, name: &str, id: &str) -> String {
-    let who = if name.is_empty() || name == id { id.to_string() } else { format!("{name} ({id})") };
-    if c.direct { format!("{who} wants to write to you") } else { format!("{who} invites you") }
-}
-
-/// "Anna" of "Anna Bell": the list is narrow.
-fn first_name(n: &str) -> &str {
-    n.split_whitespace().next().unwrap_or(n)
-}
-
 pub fn rebuild() {
     let g = ui().global::<Chat>();
+    let open = super::open_key();
     let (filter, find, space) = (g.get_filter().to_string(), g.get_find().trim().to_lowercase(), g.get_space().to_string());
     LIST.with(|l| {
         let l = l.borrow();
         let many = l.cards.len() > 1;
         let inside: Option<HashSet<String>> = l.spaces.values().flatten().find(|s| key(&s.account, &s.id) == space).map(|s| s.rooms.iter().cloned().collect());
-        let mut all: Vec<&Card> = l.cards.values().flatten().filter(|c| c.invite.is_none() && wanted(c, &filter, &find, inside.as_ref())).collect();
+        let mut all: Vec<&Card> = l.cards.values().flatten().filter(|c| c.invite.is_none() && wanted(c, &filter, &find, inside.as_ref(), open.as_deref())).collect();
         all.sort_by(|a, b| order(a, b));
         let total = all.len();
         let mut rows: Vec<ChatRow> = all.iter().take(l.shown).map(|c| row(c, many)).collect();
@@ -213,18 +153,6 @@ pub fn rebuild() {
         let n: u64 = l.cards.values().flatten().map(loud).sum::<u64>() + asks.len() as u64;
         g.set_unread(i32::try_from(n).unwrap_or(0));
     });
-}
-
-/// What a room adds to the number beside "Chat".
-fn loud(c: &Card) -> u64 {
-    if c.invite.is_some() || c.moved.is_some() {
-        return 0;
-    }
-    match c.ring {
-        Ring::All => c.unread.max(u64::from(c.marked)),
-        Ring::Mentions => c.mentions,
-        Ring::Never => 0,
-    }
 }
 
 /// The conversation after (or before) the open one.
@@ -306,7 +234,15 @@ pub fn init() {
     g.on_answer(|k, yes| {
         let Some((a, r)) = split(&k) else { return };
         let k = k.to_string();
+        let space = card(&k).filter(|c| c.space).map(|c| c.name);
         engine::ask(find::answer(a, r, yes), move |res| match res {
+            // it has no conversation of its own: its rooms are shown
+            Ok(()) if let Some(name) = space => {
+                nav::replace("chat");
+                if yes {
+                    super::seek::space_called(&k, &name);
+                }
+            }
             Ok(()) if yes => open(&k),
             r => told(r),
         });
@@ -339,39 +275,4 @@ pub fn face(account: &str, mxc: Option<&str>) -> (SharedString, Image) {
     let url = mxc.map(|m| media::face(account, m)).unwrap_or_default();
     let img = images::get(&url, images::Size::Face);
     (ss(url), img)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn c(id: &str, at: i64) -> Card {
-        Card { account: "a".into(), id: id.into(), name: id.into(), at, ..Default::default() }
-    }
-
-    #[test]
-    fn pinned_first_put_aside_last_and_the_latest_before_the_rest() {
-        let mut l = [c("old", 1), c("new", 9), Card { favourite: true, ..c("pin", 2) }, Card { low: true, ..c("low", 99) }];
-        l.sort_by(order);
-        assert_eq!(l.map(|c| c.id), ["pin", "new", "old", "low"]);
-    }
-
-    #[test]
-    fn only_what_should_ring_counts() {
-        assert_eq!(loud(&Card { unread: 3, ..c("a", 1) }), 3);
-        assert_eq!(loud(&Card { unread: 3, ring: Ring::Never, ..c("a", 1) }), 0);
-        assert_eq!(loud(&Card { unread: 3, mentions: 1, ring: Ring::Mentions, ..c("a", 1) }), 1);
-        assert_eq!(loud(&Card { marked: true, ..c("a", 1) }), 1);
-    }
-
-    #[test]
-    fn finding_looks_at_names_and_addresses() {
-        let t = Card { name: "Tea House".into(), alias: Some("#tea:example.org".into()), ..c("!r", 1) };
-        assert!(wanted(&t, "people", "house te", None));
-        assert!(wanted(&t, "all", "#tea", None));
-        assert!(!wanted(&t, "all", "coffee", None));
-        assert!(!wanted(&t, "people", "", None) && wanted(&t, "groups", "", None));
-        assert!(!wanted(&t, "all", "", Some(&HashSet::new())));
-        assert_eq!(split("acc|!room:x.org"), Some(("acc".into(), "!room:x.org".into())));
-    }
 }

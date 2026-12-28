@@ -252,6 +252,15 @@ impl Source for Knows {
         letters();
         Ok(())
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        // a phone has the same mail in a store of its own: what's the same is the mail's own name
+        let (account, thread) = split(id)?;
+        let ids: Vec<String> = store::with(|db| {
+            let mut q = db.prepare("SELECT msgid FROM messages WHERE account = ?1 AND thread = ?2 AND msgid <> '' ORDER BY date DESC LIMIT 12").ok()?;
+            Some(q.query_map(params![account, thread], |r| r.get(0)).ok()?.flatten().collect())
+        })??;
+        (!ids.is_empty()).then(|| serde_json::json!({ "platform": "mail", "extra": { "kind": "mail", "ids": ids } }))
+    }
     fn writer(&self) -> Option<&'static dyn Writer> {
         (!on().is_empty()).then_some(&Knows as &'static dyn Writer)
     }
@@ -313,7 +322,7 @@ impl Writer for Knows {
                 return Err("It has nobody to go to.".to_string());
             }
             let pause = prefs().undo_send;
-            writer::queue(&d, &a, pause)?;
+            gather::queue(&d, &a, pause)?;
             Ok(if pause > 0 { format!("It goes out in {pause} seconds. Until then it can be taken back from Mail's Outbox.") } else { "It's on its way.".into() })
         });
         relist(false);

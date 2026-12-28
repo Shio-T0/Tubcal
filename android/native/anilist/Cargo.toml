@@ -1,0 +1,22 @@
+[package]
+name = "phone-anilist"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "AniList on Android: your account and what the rooms ask it"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tubcal-core = { package = "phone-core", path = "../core" }
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+ureq.workspace = true

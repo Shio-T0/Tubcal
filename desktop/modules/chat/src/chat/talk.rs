@@ -1,6 +1,7 @@
 //! The open conversation: its lines as the page draws them, where you are in
 //! it, and what can be done with a message.
 
+use super::gather::{self, Plan, day, file_of, kind_words, names, note, said_short, same_address, words_of};
 use super::*;
 use crate::blocks::Block;
 use crate::matrix::rooms::Ring;
@@ -14,9 +15,6 @@ use std::time::{Duration, Instant};
 /// How many lines are on the page at first, and how many more as you go up.
 const PAGE: usize = 110;
 const MORE: usize = 70;
-/// Messages closer together than this, by one person, are one stretch.
-const STRETCH: i64 = 5 * 60;
-
 struct Open {
     key: String,
     account: String,
@@ -44,35 +42,6 @@ struct Open {
     /// Asked for, or here.
     connecting: bool,
     busy: HashSet<String>,
-}
-
-/// What a line on the page is made from. The same plan isn't made twice.
-#[derive(Clone)]
-struct Plan {
-    key: String,
-    line: Arc<Line>,
-    first: bool,
-    last: bool,
-    lit: bool,
-    open: bool,
-    busy: bool,
-    column: bool,
-    /// It can't go out before one above it does.
-    waits: bool,
-    /// The lines folded into this one, for joins and the like.
-    folded: Vec<Arc<Line>>,
-    today: i64,
-}
-
-impl Plan {
-    fn same(&self, o: &Plan) -> bool {
-        self.key == o.key
-            && Arc::ptr_eq(&self.line, &o.line)
-            && (self.first, self.last, self.lit, self.open, self.busy, self.column, self.waits, self.today)
-                == (o.first, o.last, o.lit, o.open, o.busy, o.column, o.waits, o.today)
-            && self.folded.len() == o.folded.len()
-            && self.folded.iter().zip(&o.folded).all(|(a, b)| Arc::ptr_eq(a, b))
-    }
 }
 
 type Early = (u64, Vec<(String, Arc<Line>)>, bool, bool);
@@ -435,66 +404,13 @@ pub fn lines_came(id: u64, lines: Vec<(String, Arc<Line>)>, more: bool, loading:
     go_on_seeking();
 }
 
-/// Which lines are on the page, and how each is drawn.
-fn plan(o: &Open, column: bool) -> Vec<Plan> {
-    let from = o.lines.len().saturating_sub(o.shown);
-    let today = fmt::day_start(0);
-    let mut out: Vec<Plan> = Vec::new();
-    let mut stuck = o.lines[..from].iter().any(|(_, l)| matches!(&**l, Line::Message(m) if matches!(m.state, Sending::Failed(_))));
-    for (key, line) in &o.lines[from..] {
-        let mut waits = false;
-        if let Line::Message(m) = &**line {
-            waits = stuck && matches!(m.state, Sending::Going(_));
-            stuck |= matches!(m.state, Sending::Failed(_));
-        }
-        if let (Line::Note { .. }, Some(last)) = (&**line, out.last_mut())
-            && matches!(&*last.line, Line::Note { .. })
-        {
-            last.folded.push(line.clone());
-            continue;
-        }
-        let first = match (&**line, out.last().map(|p| &*p.line)) {
-            (Line::Message(m), Some(Line::Message(b))) => b.sender != m.sender || m.at - b.at > STRETCH || matches!(m.body, Body::Text { emote: true, .. }),
-            _ => true,
-        };
-        if !first && let Some(p) = out.last_mut() {
-            p.last = false;
-        }
-        out.push(Plan {
-            key: key.clone(),
-            line: line.clone(),
-            first,
-            last: true,
-            lit: o.lit.as_ref() == Some(key),
-            open: o.open_words.contains(key),
-            busy: o.busy.contains(key),
-            column,
-            waits,
-            folded: vec![],
-            today: if matches!(&**line, Line::Day(_)) { today } else { 0 },
-        });
-    }
-    // a day with nothing under it yet, or two in a row
-    let mut i = 0;
-    while i < out.len() {
-        let day = matches!(&*out[i].line, Line::Day(_));
-        let next = out.get(i + 1).map(|p| &*p.line);
-        if day && (next.is_none() || matches!(next, Some(Line::Day(_)))) {
-            out.remove(i);
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
 fn rebuild() {
     let g = t();
     let column = g.get_column();
     let done = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let o = o.as_mut()?;
-        let new = plan(o, column);
+        let new = gather::plan(&gather::Page { lines: &o.lines, shown: o.shown, column, lit: o.lit.as_deref(), open: &o.open_words, busy: &o.busy });
         let old = std::mem::replace(&mut o.plan, new);
         Some((old, o.plan.clone(), o.account.clone(), o.may, o.more || o.lines.len() > o.shown))
     });
@@ -522,20 +438,6 @@ fn rebuild() {
         }
     });
     g.set_more(more);
-}
-
-const DAYS: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
-
-fn day(at: i64) -> (String, String) {
-    use chrono::{Datelike, Local, TimeZone};
-    let Some(d) = Local.timestamp_opt(at, 0).single() else { return Default::default() };
-    let l = fmt::day_label(at);
-    let words = match l.as_str() {
-        "Today" | "Yesterday" => l,
-        _ if d.year() == Local::now().year() => d.format("%A %-d %B").to_string(),
-        _ => d.format("%A %-d %B %Y").to_string(),
-    };
-    (words, DAYS[d.weekday().num_days_from_sunday() as usize].to_string())
 }
 
 fn styled(md: &str, plain: &str) -> slint::StyledText {
@@ -572,61 +474,6 @@ fn fit(w: u32, h: u32, most_w: f32, most_h: f32) -> (f32, f32) {
     let (w, h) = (w as f32, h as f32);
     let k = (most_w / w).min(most_h / h).min(1.0);
     ((w * k).max(56.0), (h * k).max(40.0))
-}
-
-fn kind_words(name: &str, mime: &str, size: u64) -> String {
-    let ext = name.rsplit_once('.').map(|(_, e)| e).filter(|e| (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric())).map(str::to_uppercase);
-    let kind = ext.unwrap_or_else(|| mime.split('/').next_back().unwrap_or("File").to_uppercase());
-    if size > 0 { format!("{kind} · {}", send::size_words(size)) } else { kind }
-}
-
-/// What happened between two messages, in one line: "Anna started this
-/// conversation and invited you · You joined".
-fn note(p: &Plan) -> String {
-    const START: &str = "started this conversation";
-    // how a new conversation is set up says nothing to anyone
-    let setup = |w: &str| matches!(w, "joined" | "turned on encryption" | "changed who can join" | "changed who can read earlier messages" | "changed what it’s about" | "changed its picture") || w.starts_with("named it ");
-    let mut by: Vec<(String, Vec<String>)> = vec![];
-    let mut starter = None;
-    for l in std::iter::once(&p.line).chain(&p.folded) {
-        let Line::Note { who, mine, words } = &**l else { continue };
-        if words == START {
-            starter = Some(who.clone());
-        } else if starter.as_ref() == Some(who) && setup(words) {
-            continue;
-        }
-        let (who, words) = if *mine { ("You".to_string(), said::yours(words)) } else { (who.clone(), words.clone()) };
-        match by.last_mut() {
-            Some((w, l)) if *w == who => {
-                if !l.contains(&words) {
-                    l.push(words);
-                }
-            }
-            _ => by.push((who, vec![words])),
-        }
-    }
-    // "invited Ann, invited Ben" is one thing
-    for (_, l) in &mut by {
-        let guests: Vec<String> = l.iter().filter_map(|w| w.strip_prefix("invited ").map(str::to_string)).collect();
-        if guests.len() > 1 {
-            let at = l.iter().position(|w| w.starts_with("invited ")).unwrap_or(0);
-            l.retain(|w| !w.starts_with("invited "));
-            l.insert(at.min(l.len()), format!("invited {}", names(&guests)));
-        }
-    }
-    let one = |(who, l): &(String, Vec<String>)| match l.as_slice() {
-        [a] => format!("{who} {a}"),
-        [a @ .., z] => format!("{who} {} and {z}", a.join(", ")),
-        [] => String::new(),
-    };
-    // several people who did the same thing
-    if by.len() > 1 && by.iter().all(|b| b.1 == by[0].1) {
-        let who: Vec<String> = by.iter().map(|b| b.0.clone()).collect();
-        return format!("{} {}", names(&who), by[0].1.join(", "));
-    }
-    let n = by.len();
-    let said: Vec<String> = by.iter().take(if n > 3 { 2 } else { 3 }).map(one).collect();
-    if n > 3 { format!("{} · and {} more", said.join(" · "), n - 2) } else { said.join(" · ") }
 }
 
 fn line(p: &Plan, account: &str, may: find::May) -> ChatLine {
@@ -738,7 +585,7 @@ fn message(l: &mut ChatLine, p: &Plan, m: &Message, account: &str, may: find::Ma
             l.length_text = ss(fmt::length(*secs));
             if !wave.is_empty() {
                 let n = ((*secs * 5.0) as usize).clamp(24, 52);
-                l.wave = model_rc(voice::shape(wave, n));
+                l.wave = model_rc(gather::shape(wave, n));
             }
         }
         Body::Sound { name, secs, size, mime, caption: c, .. } => {
@@ -796,16 +643,6 @@ fn message(l: &mut ChatLine, p: &Plan, m: &Message, account: &str, may: find::Ma
 
 fn blocks_cut(s: &str, n: usize) -> String {
     crate::blocks::cut(s, n)
-}
-
-fn names(n: &[String]) -> String {
-    match n {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} and {b}"),
-        [a, b, c] => format!("{a}, {b} and {c}"),
-        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
-    }
 }
 
 fn readers(l: &mut ChatLine, p: &Plan, m: &Message, account: &str) {
@@ -1066,27 +903,6 @@ pub fn react(key: &str, sign: &str) {
     engine::ask(send::react(id, m.item, sign.to_string()), told);
 }
 
-fn words_of(m: &Message) -> Option<String> {
-    match &m.body {
-        Body::Text { words, .. } => Some(words.text.clone()),
-        Body::Picture { caption, .. } | Body::Video { caption, .. } | Body::Sound { caption, .. } | Body::File { caption, .. } => caption.as_ref().map(|c| c.text.clone()),
-        _ => None,
-    }
-}
-
-/// The file in a message: where it is, and what it's called.
-fn file_of(m: &Message) -> Option<(String, String)> {
-    let named = |full: &str, name: &str, or: &str| Some((full.to_string(), if name.trim().is_empty() { or.to_string() } else { look::safe_name(name) }));
-    match &m.body {
-        Body::Picture { full, name, .. } => named(full, name, "picture"),
-        Body::Video { full, name, .. } => named(full, name, "video.mp4"),
-        Body::Voice { full, .. } => named(full, "", &format!("voice {}.ogg", fmt::long_date(m.at))),
-        Body::Sound { full, name, .. } => named(full, name, "sound"),
-        Body::File { full, name, .. } => named(full, name, "file"),
-        _ => None,
-    }
-}
-
 fn busy(key: &str, on: bool) {
     with(|o| {
         if on { o.busy.insert(key.to_string()) } else { o.busy.remove(key) }
@@ -1152,12 +968,6 @@ fn link(key: &str, to: &str) {
         }
         None => tubcal_core::actions::open_web(to),
     }
-}
-
-fn same_address(a: &str, b: &str) -> bool {
-    let u = |s: &str| url::Url::parse(s).map(|u| u.to_string()).unwrap_or_else(|_| s.to_string());
-    let plain = |s: String| s.replace("%28", "(").replace("%29", ")");
-    plain(u(a)) == plain(u(b))
 }
 
 // ── finding in it ────────────────────────────────────────────────────────────
@@ -1445,22 +1255,6 @@ pub fn init() {
     g.on_close(|| nav::replace("chat"));
 }
 
-/// A message in one line, for the field's reply and edit bars.
-fn said_short(m: &Message) -> String {
-    match words_of(m) {
-        Some(w) if !w.trim().is_empty() => crate::blocks::cut(&w.split_whitespace().collect::<Vec<_>>().join(" "), 140),
-        _ => match &m.body {
-            Body::Picture { .. } => "A picture".into(),
-            Body::Video { .. } => "A video".into(),
-            Body::Voice { .. } => "A voice message".into(),
-            Body::Sound { name, .. } | Body::File { name, .. } => name.clone(),
-            Body::Poll { question, .. } => question.clone(),
-            Body::Place { .. } => "A place".into(),
-            _ => String::new(),
-        },
-    }
-}
-
 pub fn edit(key: &str) {
     if let Some(m) = message_of(key).filter(|m| m.can_edit)
         && let Some(w) = words_of(&m)
@@ -1508,87 +1302,6 @@ pub fn drive(arg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use matrix_sdk_ui::timeline::TimelineEventItemId;
-
-    fn msg(who: &str, at: i64) -> Arc<Line> {
-        Arc::new(Line::Message(Box::new(Message {
-            item: TimelineEventItemId::TransactionId("t".into()),
-            event: Some(format!("${who}{at}")),
-            sender: who.into(),
-            name: who.into(),
-            avatar: None,
-            mine: false,
-            at,
-            body: Body::Text { words: Words { text: "a".into(), html: None }, emote: false, notice: false, emoji: false },
-            reply: None,
-            reactions: vec![],
-            edited: false,
-            state: Sending::Sent,
-            shield: None,
-            readers: vec![],
-            can_edit: false,
-            can_reply: true,
-            loud: false,
-            letter: None,
-        })))
-    }
-    fn note(who: &str, words: &str) -> Arc<Line> {
-        Arc::new(Line::Note { who: who.into(), mine: who == "me", words: words.into() })
-    }
-    fn open_with(l: Vec<Arc<Line>>) -> Open {
-        Open {
-            key: "a|!r".into(),
-            account: "a".into(),
-            room: "!r".into(),
-            id: 1,
-            lines: l.into_iter().enumerate().map(|(i, l)| (format!("k{i}"), l)).collect(),
-            more: false,
-            asking: false,
-            shown: PAGE,
-            plan: vec![],
-            open_words: HashSet::new(),
-            lit: None,
-            hits: vec![],
-            hit: 0,
-            may: Default::default(),
-            sure: "",
-            held: false,
-            seek: None,
-            read_at: None,
-            connecting: false,
-            busy: HashSet::new(),
-        }
-    }
-
-    #[test]
-    fn a_stretch_by_one_person_is_one_stretch() {
-        let p = plan(&open_with(vec![Arc::new(Line::Day(0)), msg("a", 0), msg("a", 60), msg("b", 70), msg("a", 80), msg("a", 80 + STRETCH + 1)]), true);
-        let f: Vec<(bool, bool)> = p[1..].iter().map(|p| (p.first, p.last)).collect();
-        assert_eq!(f, [(true, false), (false, true), (true, true), (true, true), (true, true)]);
-    }
-
-    #[test]
-    fn joins_fold_into_one_line_and_empty_days_go() {
-        let day = |n| Arc::new(Line::Day(n));
-        let said = |l: Vec<Arc<Line>>| super::note(&plan(&open_with(l), true)[0]);
-        let p = plan(&open_with(vec![day(0), day(9), note("Ann", "joined"), note("Ben", "joined"), msg("a", 0), day(99)]), true);
-        assert_eq!(p.len(), 3);
-        assert_eq!(super::note(&p[1]), "Ann and Ben joined");
-        assert_eq!(said(["Ann", "Ben", "Cy", "Di"].map(|n| note(n, "joined")).to_vec()), "Ann, Ben and 2 more joined");
-        let start = ["started this conversation", "joined", "changed who can join", "turned on encryption", "invited Ann"].map(|w| note("me", w));
-        assert_eq!(said(start.into_iter().chain([note("Ann", "joined")]).collect()), "You started this conversation and invited Ann · Ann joined");
-        let guests = ["started this conversation", "joined", "invited Ann", "invited Ben", "invited Cy"].map(|w| note("me", w));
-        assert_eq!(said(guests.to_vec()), "You started this conversation and invited Ann, Ben and Cy");
-        assert_eq!(said(vec![note("me", "is now called M"), note("me", "changed their picture")]), "You are now called M and changed your picture");
-        assert_eq!(said(vec![note("A", "joined"), note("B", "left"), note("C", "left"), note("D", "joined")]), "A joined · B left · and 2 more");
-    }
-
-    #[test]
-    fn only_a_page_of_a_long_conversation_is_drawn() {
-        let p = plan(&open_with((0..500).map(|i| msg("a", i)).collect()), false);
-        assert_eq!(p.len(), PAGE);
-        assert_eq!(p.last().unwrap().key, "k499");
-    }
 
     #[test]
     fn pictures_keep_their_shape() {
@@ -1597,22 +1310,5 @@ mod tests {
         assert_eq!(fit(0, 0, 380.0, 330.0), (260.0, 180.0));
         let (w, h) = fit(20, 4000, 380.0, 330.0);
         assert!(w >= 56.0 && h <= 330.0);
-    }
-
-    #[test]
-    fn who_reacted_and_what_a_file_is() {
-        let l: Vec<String> = ["A", "B", "C", "D"].map(String::from).to_vec();
-        assert_eq!(names(&l[..2]), "A and B");
-        assert_eq!(names(&l[..3]), "A, B and C");
-        assert_eq!(names(&l), "A, B and 2 more");
-        assert_eq!(kind_words("a b.pdf", "application/pdf", 2048), "PDF · 2 KB");
-        assert_eq!(kind_words("noext", "image/png", 0), "PNG");
-        assert!(same_address("https://a.org/x_(b)", "https://a.org/x_%28b%29"));
-    }
-
-    #[test]
-    fn the_weekday_is_the_right_kanji() {
-        // Tuesday 22 December 2026, noon
-        assert_eq!(day(1797940800).1, "火");
     }
 }

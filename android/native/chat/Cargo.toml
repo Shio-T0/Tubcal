@@ -1,0 +1,36 @@
+[package]
+name = "phone-chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "The Chat room's Rust half on Android"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tubcal-core = { package = "phone-core", path = "../core" }
+base64.workspace = true
+chrono.workspace = true
+dom_query.workspace = true
+emojis.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+image.workspace = true
+libc.workspace = true
+matrix-sdk.workspace = true
+matrix-sdk-base.workspace = true
+matrix-sdk-store-encryption.workspace = true
+matrix-sdk-ui.workspace = true
+mime.workspace = true
+regex.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+url.workspace = true
+webpki-roots.workspace = true
+zeroize.workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "tubcal-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The encrypted link between Tubcal on a computer and Tubcal on a phone"
+
+[dependencies]
+getrandom.workspace = true
+iroh.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "net", "sync"] }

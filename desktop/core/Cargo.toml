@@ -45,3 +45,6 @@ windows-sys = { version = "0.61", features = [
 
 [build-dependencies]
 slint-build.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }

@@ -1,0 +1,22 @@
+[package]
+name = "tubcal_phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Links Tubcal on a phone to this computer"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+tubcal-link.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+slint.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "sync"] }
+
+[build-dependencies]
+slint-build.workspace = true

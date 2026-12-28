@@ -4,7 +4,8 @@
 # (README.md, "How it's put together").
 [workspace]
 resolver = "3"
-members = ["app", "backend", "core", "mpv", "modules/*"]
+# `../android/native` is the phone app's Rust, built for Android only (its build.sh)
+members = ["app", "backend", "core", "link", "mpv", "modules/*", "../android/native/*"]
 default-members = ["app", "core", "modules/*"]
 
 [workspace.package]
@@ -15,6 +16,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 tubcal-backend = { path = "backend" }
 tubcal-core = { path = "core" }
+tubcal-link = { path = "link" }
 tubcal-mpv = { path = "mpv" }
 
 anyhow = "1.0.105"
@@ -76,6 +78,7 @@ pulldown-cmark = { version = "0.13", default-features = false, features = [
 ] }
 quick-xml = "0.42"
 regex = "1"
+qrcode = { version = "0.15.0", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
@@ -87,7 +90,7 @@ rustls = { version = "0.23", default-features = false, features = [
 ] }
 ruzstd = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
 sha2 = "0.11.3"
 # chess: the rules, and moves in words. 0.30.2 and later want a newer Rust
 shakmaty = "=0.30.1"
@@ -128,3 +131,15 @@ iroh = { path = "vendor/iroh" }
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# the phone's libraries: small, and a debug build that can still be used
+[profile.phone]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+
+[profile.phone-debug]
+inherits = "dev"
+opt-level = 1
+debug = "line-tables-only"

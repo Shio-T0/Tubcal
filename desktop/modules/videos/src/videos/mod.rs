@@ -3,6 +3,7 @@
 //! are rebuilt from it whenever any part arrives or something you did changes
 //! what they show.
 
+pub mod share;
 pub mod knows;
 
 use crate::api::{Get, api, query, seg};

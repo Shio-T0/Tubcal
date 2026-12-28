@@ -428,11 +428,27 @@ mod keep {
         super::dir().join("key")
     }
 
+    /// The key as it's written in its file. A phone's keystore seals it.
+    #[cfg(not(phone))]
+    fn closed(key: &str) -> Result<Zeroizing<String>, String> {
+        Ok(Zeroizing::new(key.to_string()))
+    }
+    #[cfg(not(phone))]
+    fn opened(kept: String) -> Option<String> {
+        Some(kept)
+    }
+    #[cfg(phone)]
+    use tubcal_core::bridge::seal as closed;
+    #[cfg(phone)]
+    fn opened(kept: String) -> Option<String> {
+        tubcal_core::bridge::unseal(&kept)
+    }
+
     pub fn get(how: Lock) -> Option<Zeroizing<Vec<u8>>> {
         let text = Zeroizing::new(match how {
             Lock::Keyring => keyring::get()?,
             Lock::Credentials => creds::get()?,
-            Lock::File => std::fs::read_to_string(file()).ok()?,
+            Lock::File => opened(std::fs::read_to_string(file()).ok()?)?,
             Lock::Passphrase => return None,
         });
         super::B64.decode(text.trim()).ok().map(Zeroizing::new)
@@ -445,7 +461,7 @@ mod keep {
             Lock::Credentials => creds::set(&text),
             Lock::File => {
                 super::private_dir(&super::dir())?;
-                tubcal_core::local::write_private(&file(), text.as_bytes(), true).map_err(|e| format!("The key to your chats couldn’t be saved: {e}"))
+                tubcal_core::local::write_private(&file(), closed(&text)?.as_bytes(), true).map_err(|e| format!("The key to your chats couldn’t be saved: {e}"))
             }
             Lock::Passphrase => Ok(()),
         }

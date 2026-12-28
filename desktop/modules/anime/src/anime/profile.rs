@@ -1474,7 +1474,8 @@ fn score_columns(rows: &[Value], format: &str) -> Vec<(String, i64)> {
             continue;
         }
         let at = match format {
-            "POINT_100" => ((k / 10.0).round().max(1.0) as usize).min(10) - 1,
+            // AniList counts tenths out of 100 here too, unlike whole points out of 10
+            "POINT_100" | "POINT_10_DECIMAL" => ((k / 10.0).round().max(1.0) as usize).min(10) - 1,
             _ => (k.round().max(1.0) as usize).min(steps.len()) - 1,
         };
         out[at].1 += n;
@@ -1799,4 +1800,22 @@ fn build_compare() {
             .map(|r| show(r.at("media"), format!("You gave it {}{}", r.i("score").unwrap_or(0), if r.b("planned") { " · on their plan" } else { "" })))
             .collect(),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scores_fall_on_their_own_scale() {
+        let of = |rows: &[(i64, i64)], format: &str| {
+            let rows: Vec<Value> = rows.iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+            score_columns(&rows, format).into_iter().map(|c| c.1).collect::<Vec<_>>()
+        };
+        // tenths are counted out of 100, whole points out of 10
+        assert_eq!(of(&[(5, 1), (65, 3), (70, 2), (100, 4)], "POINT_10_DECIMAL"), [1, 0, 0, 0, 0, 0, 5, 0, 0, 4]);
+        assert_eq!(of(&[(7, 2), (10, 4)], "POINT_10"), [0, 0, 0, 0, 0, 0, 2, 0, 0, 4]);
+        assert_eq!(of(&[(72, 2), (100, 1)], "POINT_100"), [0, 0, 0, 0, 0, 0, 2, 0, 0, 1]);
+        assert_eq!(of(&[(1, 1), (3, 2)], "POINT_3"), [1, 0, 2]);
+    }
 }

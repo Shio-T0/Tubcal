@@ -1,6 +1,6 @@
 //! What you saved, for somebody who asks.
 
-use super::{Ask, Done, Found, Page, Source, Whole, around, fit, ranked, short};
+use super::{Ask, Done, Found, List, Page, Source, Whole, around, fit, ranked, short};
 use crate::api::{Get, api};
 use crate::{pool, saved, store};
 use serde_json::Value;
@@ -69,6 +69,23 @@ impl Source for Saved {
     }
     fn latest(&self, ask: Ask, done: Done<Vec<Found>>) {
         look(Ask { words: Vec::new(), ..ask }, done);
+    }
+    fn lists(&self) -> &'static [List] {
+        const ALL: List = List { key: "saved", name: "what they saved for later, the last one first", also: "saved, saved things, saved items, saved for later, save, bookmarks, bookmarked" };
+        &[ALL]
+    }
+    fn list(&self, _key: &str, most: usize, done: Done<Whole>) {
+        let name = self.lists()[0].name;
+        pool::interactive(
+            || {
+                let all = api().get("/saved")?;
+                let mut out: Vec<Found> = all.list("items").iter().map(|i| found(i, &[])).collect();
+                // what's done with goes after what isn't
+                out.sort_by_key(|f| (!f.note.is_empty(), std::cmp::Reverse(f.at)));
+                Ok(out)
+            },
+            move |r: Result<Vec<Found>, String>| done(r.map(|all| Whole::list(name, all, most))),
+        );
     }
     fn read(&self, id: &str, _about: &str, done: Done<Whole>) {
         entry(id, |r| {

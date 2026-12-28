@@ -122,6 +122,9 @@ impl Source for Knows {
         nav::go(&format!("book:{id}"));
         Ok(())
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        id.contains(':').then(|| json!({ "id": saved_id(id), "platform": "read", "extra": { "kind": "book", "key": id } }))
+    }
     /// Reads on from where you stopped, or a chapter by its number.
     fn play(&self, id: &str, which: Option<i64>, done: Done<String>) {
         let id = id.to_string();

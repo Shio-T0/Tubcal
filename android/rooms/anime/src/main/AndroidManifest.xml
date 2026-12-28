@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:dist="http://schemas.android.com/apk/distribution">
+    <dist:module dist:instant="false">
+        <dist:delivery><dist:on-demand /></dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+    <application android:hasCode="true">
+        <!-- AniList's links from other apps, once that's switched on in Settings -->
+        <activity-alias android:name="tubcal.anime.Links" android:targetActivity="tubcal.MainActivity" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="anilist.co" />
+                <data android:pathPrefix="/anime/" />
+                <data android:pathPrefix="/character/" />
+                <data android:pathPrefix="/staff/" />
+                <data android:pathPrefix="/studio/" />
+                <data android:pathPrefix="/user/" />
+                <data android:pathPrefix="/activity/" />
+                <data android:pathPrefix="/forum/thread/" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>
