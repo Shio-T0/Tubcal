@@ -5,8 +5,8 @@
 
 import { Theme, ThemeChoice } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Nav, AppState, Act, Shell, Modules } from "data.slint";
-import { Tap, Icon, IconButton, Toast, Breathing, Button, ButtonKind, FocusRing, Kicker, Pill, Grain, Keycap } from "widgets.slint";
+import { Nav, AppState, Act, Shell, Modules, Arrangement, SideGroup, Room } from "data.slint";
+import { Tap, Icon, IconButton, Toast, Breathing, Button, ButtonKind, FocusRing, Kicker, Pill, Grain, Keycap, Scroller, LineInput } from "widgets.slint";
 import { SettingsRoom } from "settings/page.slint";
 import { SavedRoom } from "saved.slint";
 import { Chooser } from "chooser.slint";
@@ -17,10 +17,10 @@ export { Icons } from "icons.slint";
 export { Tap, FocusRing, Icon, Grain, Kicker, Pill, Dot, ButtonKind, Button, IconButton,
     CircleButton, Card, Rule, Avatar, Progress, Breathing, Loading, Ghost, GhostTiles, Trouble,
     Empty, MoreLink, SectionHead, Figure, Figures, WeekChart, Dots, Keycap, Chip, Tabs, Segmented,
-    SearchBox, Scroller, ChoiceList, Toast, BackLink, Switch, Slider, Select } from "widgets.slint";
+    SearchBox, LineInput, Scroller, ChoiceList, Toast, BackLink, Switch, Slider, Select } from "widgets.slint";
 export { Measure, Page, WidePage, Band, BandShadow } from "room.slint";
 export { Video, Channel, Chapter, Comment, Stat, WeekDay, Choice, Util, Nav, Act, Room, Section,
-    Letter, Shell, ModuleLine, Modules, AppState, Player, Episode, Watching, Prefs, SavedLine,
+    Letter, Shell, Arrangement, SideGroup, SideLine, ModuleLine, Modules, AppState, Player, Episode, Watching, Prefs, SavedLine,
     SavedFact, SavedEntry, Saved, NewsBlock } from "data.slint";
 export { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from
     "settings/parts.slint";
@@ -37,12 +37,397 @@ component Mark inherits Path {
     fill: transparent;
 }
 
-// A room in the sidebar.
+// The heading of a list in the sidebar.
+export component SideHead inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> count;
+    padding-left: 12px;
+    padding-right: 6px;
+    height: 28px;
+    spacing: 8px;
+    Kicker { text: root.text; }
+    if !root.count.is-empty: Text {
+        text: root.count;
+        color: Theme.ink-4;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}
+
+// The sidebar's menus: a card over the window, a line for each thing to do.
+component MenuCard inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.rule;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.shadow;
+    VerticalLayout {
+        padding: 6px;
+        @children
+    }
+}
+
+component MenuLine inherits Tap {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> bad;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.down ? Theme.press : root.hovered || root.has-focus ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 15px; tint: root.bad ? Theme.shu : Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            color: root.bad ? Theme.shu : Theme.ink;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+}
+
+component MenuRule inherits Rectangle {
+    height: 9px;
+    Rectangle { x: 8px; y: 4px; width: parent.width - 16px; height: 1px; background: Theme.rule; }
+}
+
+component MenuKicker inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 10px;
+    padding-top: 4px;
+    height: 26px;
+    Kicker { text: root.text; color: Theme.ink-4; }
+}
+
+// A room in the sidebar. Pressed, it opens; held and moved, it goes where
+// you put it down; the right button has the rest.
+component SideRoom inherits FocusScope {
+    in property <Room> r;
+    in property <bool> on;
+    in property <bool> held;
+    callback lift(length);       // moved this far from where it was pressed
+    callback set-down();
+    height: 40px;
+    focus-on-click: false;
+    enabled: root.r.shown;
+    accessible-role: tab;
+    accessible-label: root.r.name;
+    accessible-item-selected: root.on;
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == " ") {
+            Nav.go(root.r.route);
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.held ? Theme.raised : root.on ? Theme.panel : ta.has-hover ? Theme.hover : transparent;
+        border-width: root.on || root.held ? 1px : 0px;
+        border-color: Theme.rule;
+        drop-shadow-blur: root.held ? 14px : 0px;
+        drop-shadow-offset-y: root.held ? 4px : 0px;
+        drop-shadow-color: Theme.shadow;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.r.icon; size: 18px; tint: root.on || root.held ? Theme.ink : Theme.ink-3; }
+        }
+        Text {
+            text: root.r.name;
+            color: root.on ? Theme.ink : Theme.ink-2;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.r.note != "": VerticalLayout {
+            alignment: center;
+            Pill { text: root.r.note; tint: Theme.shu; fill: Theme.shu-soft; }
+        }
+        // the grip, while you hover: it can be moved
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.grip-vertical;
+                size: 14px;
+                tint: Theme.ink-4;
+                opacity: root.held || (ta.has-hover && !root.on) ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+            }
+        }
+    }
+    ta := TouchArea {
+        property <length> from;
+        property <bool> holding;     // the left button is down
+        property <bool> away;        // it moved off the press: a drag, not a click
+        enabled: root.r.shown;
+        mouse-cursor: root.held ? MouseCursor.grabbing : MouseCursor.pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.from = self.absolute-position.y + self.mouse-y;
+                self.holding = true;
+                self.away = false;
+            } else if ((e.button == PointerEventButton.left && e.kind == PointerEventKind.up) || e.kind == PointerEventKind.cancel) {
+                self.holding = false;
+                if (self.away) {
+                    root.set-down();
+                }
+            } else if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                menu.show();
+            }
+        }
+        moved => {
+            if (self.holding && (self.away || abs(self.absolute-position.y + self.mouse-y - self.from) > 6px)) {
+                self.away = true;
+                root.lift(self.absolute-position.y + self.mouse-y - self.from);
+            }
+        }
+        clicked => {
+            if (!self.away) {
+                Nav.go(root.r.route);
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: min(ta.mouse-x, root.width - 120px);
+        y: ta.mouse-y + 6px;
+        width: 236px;
+        MenuCard {
+            if !root.r.leads: MenuLine {
+                icon: Icons.plus;
+                text: "New group from here";
+                clicked => { Arrangement.split(root.r.id, false); }
+            }
+            if !root.r.leads: MenuLine {
+                icon: Icons.minus;
+                text: "A line above it";
+                clicked => { Arrangement.split(root.r.id, true); }
+            }
+            if !root.r.leads && Arrangement.shown-groups > 1: MenuRule { }
+            if Arrangement.shown-groups > 1: MenuKicker { text: "MOVE TO"; }
+            for g[i] in Arrangement.groups: VerticalLayout {
+                if g.shown && i != root.r.group: MenuLine {
+                    icon: Icons.arrow-right;
+                    text: g.label;
+                    clicked => { Arrangement.move-to(root.r.id, i); }
+                }
+            }
+            MenuRule { }
+            MenuLine {
+                icon: Icons.sliders-horizontal;
+                text: "Arrange the sidebar…";
+                clicked => { Nav.go("settings:appearance"); }
+            }
+        }
+    }
+}
+
+// Over a group's rooms: its name in small capitals and a hairline to the edge,
+// or only the hairline. Pressing the name folds the group away.
+component GroupHead inherits Rectangle {
+    in property <SideGroup> g;
+    in property <int> index;
+    property <bool> named: !root.g.name.is-empty;
+    property <bool> writing: Arrangement.renaming == root.index;
+    tap := Tap {
+        accessible-role: button;
+        accessible-label: root.named ? root.g.name : "A line between rooms";
+        accessible-description: root.named ? (root.g.folded ? "Folded, press to unfold" : "Press to fold it away") : "";
+        active: root.named && !root.writing;
+        cursor: root.named ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { Arrangement.fold(root.index); }
+        area := TouchArea {
+            mouse-cursor: root.named ? MouseCursor.pointer : MouseCursor.default;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                    menu.show();
+                }
+            }
+            clicked => {
+                if (root.named && !root.writing) {
+                    Arrangement.fold(root.index);
+                }
+            }
+        }
+    }
+    if !root.named && !root.writing: Rectangle {
+        x: 12px;
+        y: (parent.height - 1px) / 2;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Theme.rule;
+    }
+    if root.named && !root.writing: Rectangle {
+        label := Text {
+            x: 12px;
+            width: min(self.preferred-width, root.width - 70px);
+            height: parent.height;
+            text: root.g.name.to-uppercase();
+            color: area.has-hover ? Theme.ink-3 : Theme.ink-4;
+            font-size: Theme.t-kicker;
+            font-weight: 600;
+            letter-spacing: Theme.kicker-spacing;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color { duration: Theme.quick; }
+        }
+        // folded: how many rooms are under it
+        if root.g.folded && root.g.away > 0: Text {
+            x: label.x + label.width + 7px;
+            height: parent.height;
+            text: "\{root.g.away}";
+            color: Theme.ink-4;
+            font-size: Theme.t-tiny;
+            vertical-alignment: center;
+        }
+        // the hairline from the name to the edge
+        Rectangle {
+            x: label.x + label.width + (root.g.folded && root.g.away > 0 ? 26px : 10px);
+            y: (parent.height - 1px) / 2;
+            width: max(0px, parent.width - self.x - 30px);
+            height: 1px;
+            background: Theme.rule;
+        }
+        Icon {
+            x: parent.width - 22px;
+            y: (parent.height - self.height) / 2;
+            source: root.g.folded ? Icons.chevron-right : Icons.chevron-down;
+            size: 12px;
+            tint: Theme.ink-3;
+            opacity: area.has-hover || tap.has-focus || root.g.folded ? 1 : 0;
+            animate opacity { duration: Theme.quick; }
+        }
+    }
+    // its name, being written: Enter keeps it, Esc leaves it as it was
+    if root.writing: FocusScope {
+        x: 6px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 12px;
+        height: 24px;
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Arrangement.renaming = -1;
+                Act.take-keys();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.sunken;
+            border-width: 1px;
+            border-color: Theme.ink-3;
+        }
+        if name.text.is-empty: Text {
+            x: 8px;
+            text: "No name: only a line";
+            color: Theme.ink-4;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+        name := LineInput {
+            height: parent.height;
+            x: 8px;
+            width: parent.width - 16px;
+            text: root.g.name;
+            color: Theme.ink;
+            font-size: Theme.t-small;
+            selection-background-color: Theme.accent-soft;
+            selection-foreground-color: Theme.ink;
+            init => {
+                self.focus();
+                self.select-all();
+            }
+            accepted => {
+                Arrangement.rename(root.index, self.text);
+                Arrangement.renaming = -1;
+                Act.take-keys();
+            }
+            changed has-focus => {
+                if (!self.has-focus && Arrangement.renaming == root.index) {
+                    Arrangement.rename(root.index, self.text);
+                    Arrangement.renaming = -1;
+                }
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: 12px;
+        y: root.height + 2px;
+        width: 236px;
+        MenuCard {
+            if root.named: MenuLine {
+                icon: Icons.pencil;
+                text: "Rename";
+                clicked => { Arrangement.rename-soon(root.index); }
+            }
+            if root.named: MenuLine {
+                icon: root.g.folded ? Icons.chevron-down : Icons.chevron-right;
+                text: root.g.folded ? "Unfold" : "Fold it away";
+                clicked => { Arrangement.fold(root.index); }
+            }
+            if !root.named: MenuLine {
+                icon: Icons.pencil;
+                text: "Give it a name";
+                clicked => {
+                    Arrangement.rename(root.index, "New group");
+                    Arrangement.rename-soon(root.index);
+                }
+            }
+            MenuLine {
+                icon: Icons.chevron-up;
+                text: root.named ? "Move the group up" : "Move it up";
+                clicked => { Arrangement.step-group(root.index, -1); }
+            }
+            MenuLine {
+                icon: Icons.chevron-down;
+                text: root.named ? "Move the group down" : "Move it down";
+                clicked => { Arrangement.step-group(root.index, 1); }
+            }
+            if Arrangement.shown-groups > 1: MenuRule { }
+            if Arrangement.shown-groups > 1: MenuLine {
+                icon: Icons.trash-2;
+                text: root.named ? "Take the group away" : "Take the line away";
+                bad: true;
+                clicked => { Arrangement.remove-group(root.index); }
+            }
+            MenuRule { }
+            MenuLine {
+                icon: Icons.sliders-horizontal;
+                text: "Arrange the sidebar…";
+                clicked => { Nav.go("settings:appearance"); }
+            }
+        }
+    }
+}
+
+// The window's own place in the foot of the sidebar.
 component Place inherits Tap {
     in property <string> text;
     in property <image> icon;
     in property <bool> on;
-    in property <string> note;
     height: 40px;
     Rectangle {
         border-radius: Theme.radius-l;
@@ -67,33 +452,14 @@ component Place inherits Tap {
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
-        if root.note != "": VerticalLayout {
-            alignment: center;
-            Pill { text: root.note; tint: Theme.shu; fill: Theme.shu-soft; }
-        }
     }
-}
-
-// The heading of a list in the sidebar.
-export component SideHead inherits HorizontalLayout {
-    in property <string> text;
-    in property <string> count;
-    padding-left: 12px;
-    padding-right: 6px;
-    height: 28px;
-    spacing: 8px;
-    Kicker { text: root.text; }
-    if !root.count.is-empty: Text {
-        text: root.count;
-        color: Theme.ink-4;
-        font-size: Theme.t-tiny;
-        vertical-alignment: center;
-    }
-    Rectangle { horizontal-stretch: 1; }
-    @children
 }
 
 component Sidebar inherits Rectangle {
+    // the room being dragged, where it was, and where its top is now
+    property <string> held;
+    property <length> held-from;
+    property <length> held-top;
     background: Theme.bg-side;
     Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
     Rectangle {
@@ -106,9 +472,9 @@ component Sidebar inherits Rectangle {
         padding-top: 20px;
         spacing: 2px;
         // the name, and when it is
-        HorizontalLayout {
+        name := HorizontalLayout {
             padding-left: 10px;
-            padding-bottom: 22px;
+            padding-bottom: 20px;
             spacing: 12px;
             VerticalLayout {
                 alignment: center;
@@ -130,19 +496,49 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
-        SideHead { text: "LIBRARY"; }
-        for r in Shell.rooms: Place {
-            text: r.name;
-            icon: r.icon;
-            on: Nav.section == r.id;
-            note: r.note;
-            clicked => { Nav.go(r.route); }
-        }
-        Place {
-            text: "Saved";
-            icon: Icons.bookmark;
-            on: Nav.section == "saved";
-            clicked => { Nav.go("saved"); }
+        // the rooms in their groups: as tall as they are, unless the room's
+        // own list below needs the space, and then they scroll
+        Scroller {
+            property <length> room: root.height - 34px - 8px - name.preferred-height - foot.preferred-height;
+            height: max(0px, min(Arrangement.height, Shell.side-shown ? max(self.room * 0.6, self.room - 150px) : self.room));
+            clip: true;
+            Rectangle {
+                height: Arrangement.height;
+                for g[i] in Arrangement.groups: GroupHead {
+                    x: 0;
+                    y: g.y;
+                    width: parent.width;
+                    height: max(g.height, 1px);
+                    visible: g.shown && g.height > 0;
+                    animate y { duration: Theme.calm; easing: ease-out; }
+                    g: g;
+                    index: i;
+                }
+                for r in Shell.rooms: SideRoom {
+                    x: 0;
+                    y: r.id == root.held ? root.held-top : r.y;
+                    z: r.id == root.held ? 2 : 0;
+                    width: parent.width;
+                    opacity: r.shown ? 1 : 0;
+                    animate y { duration: r.id == root.held ? 0ms : Theme.calm; easing: ease-out; }
+                    animate opacity { duration: Theme.quick; }
+                    r: r;
+                    on: Nav.section == r.id;
+                    held: r.id == root.held;
+                    lift(d) => {
+                        if (root.held != r.id) {
+                            root.held = r.id;
+                            root.held-from = r.y;
+                        }
+                        root.held-top = max(-8px, min(Arrangement.height - 32px, root.held-from + d));
+                        Arrangement.hold(r.id, root.held-top);
+                    }
+                    set-down() => {
+                        Arrangement.drop(r.id);
+                        root.held = "";
+                    }
+                }
+            }
         }
         // the room's own list
         Rectangle {
@@ -154,36 +550,39 @@ component Sidebar inherits Rectangle {
                 component-factory: Shell.side;
             }
         }
-        Rectangle { height: 1px; background: Theme.rule; }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 4px;
-            Place {
-                text: "Settings";
-                icon: Icons.settings;
-                on: Nav.section == "settings";
-                clicked => { Nav.go("settings"); }
-                horizontal-stretch: 1;
-            }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: Theme.choice == ThemeChoice.auto ? Icons.clock : Theme.dark ? Icons.moon : Icons.sun;
-                    label: Theme.choice == ThemeChoice.auto ? "Light by day, dark in the evening" : Theme.dark ? "Evening" : "Daylight";
-                    clicked => { AppState.theme-cycle(); }
+        foot := VerticalLayout {
+            spacing: 0px;
+            Rectangle { height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 4px;
+                Place {
+                    text: "Settings";
+                    icon: Icons.settings;
+                    on: Nav.section == "settings";
+                    clicked => { Nav.go("settings"); }
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Theme.choice == ThemeChoice.auto ? Icons.clock : Theme.dark ? Icons.moon : Icons.sun;
+                        label: Theme.choice == ThemeChoice.auto ? "Light by day, dark in the evening" : Theme.dark ? "Evening" : "Daylight";
+                        clicked => { AppState.theme-cycle(); }
+                    }
                 }
             }
-        }
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-top: 6px;
-            spacing: 6px;
-            Keycap { text: "/"; }
-            Text { text: "search"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
-            Rectangle { width: 6px; }
-            Keycap { text: "t"; }
-            Text { text: "light and dark"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
-            Rectangle { horizontal-stretch: 1; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-top: 6px;
+                spacing: 6px;
+                Keycap { text: "/"; }
+                Text { text: "search"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                Rectangle { width: 6px; }
+                Keycap { text: "t"; }
+                Text { text: "light and dark"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
         }
     }
 }

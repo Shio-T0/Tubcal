@@ -792,6 +792,62 @@ export component Segmented inherits Rectangle {
     }
 }
 
+// One line to write in. A bare TextInput neither clips what's written nor
+// follows the cursor, so a long line ran out of its box, over what's beside it,
+// or out of sight. This keeps it in its box and slides it along with the cursor,
+// as Slint's own line edit does. Every field of one line is one of these; the
+// field draws its own box and words for when it's empty.
+export component LineInput {
+    in-out property <string> text <=> input.text;
+    in property <length> font-size: Theme.t-body;
+    in property <string> font-family <=> input.font-family;
+    in property <int> font-weight <=> input.font-weight;
+    in property <length> letter-spacing <=> input.letter-spacing;
+    in property <brush> color: Theme.ink;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> read-only <=> input.read-only;
+    in property <bool> enabled <=> input.enabled;
+    in property <color> selection-background-color: Theme.accent-soft;
+    in property <color> selection-foreground-color: Theme.ink;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    callback key-pressed(KeyEvent) -> EventResult;
+    public function select-all() { input.select-all(); }
+    public function set-selection-offsets(anchor: int, cursor: int) { input.set-selection-offsets(anchor, cursor); }
+    // a clipped TextInput narrower than a pixel can't take the focus
+    min-width: 1px;
+    preferred-height: input.preferred-height;
+    forward-focus: input;
+    Rectangle {
+        clip: true;
+        input := TextInput {
+            // how far the words are slid left, to keep the cursor in the box
+            property <length> slid;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.slid));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: parent.height;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: root.font-size;
+            color: root.color;
+            input-type: root.input-type;
+            selection-background-color: root.selection-background-color;
+            selection-foreground-color: root.selection-foreground-color;
+            cursor-position-changed(p) => {
+                if (p.x + self.slid < 0px) {
+                    self.slid = -p.x;
+                } else if (p.x + self.slid > parent.width - self.text-cursor-width) {
+                    self.slid = parent.width - p.x - self.text-cursor-width;
+                }
+            }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+            key-pressed(e) => { root.key-pressed(e) }
+        }
+    }
+}
+
 // A field to type into: a soft well with a magnifier, a clear button, and the
 // key that puts the cursor there.
 export component SearchBox inherits Rectangle {
@@ -805,6 +861,8 @@ export component SearchBox inherits Rectangle {
     out property <bool> focused: input.has-focus;
     height: big ? 44px : 34px;
     border-radius: self.height / 2;
+    // folded down to its glass, nothing spills out of it
+    clip: true;
     // the big one sits on the header's band, so it carries an edge of its own
     background: input.has-focus ? Theme.panel-2 : root.big ? Theme.bg : Theme.sunken;
     border-width: 1px;
@@ -826,7 +884,7 @@ export component SearchBox inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
-            if root.text.is-empty: Text {
+            if root.text.is-empty && parent.width >= 48px: Text {
                 x: 0;
                 width: parent.width;
                 height: parent.height;
@@ -836,12 +894,12 @@ export component SearchBox inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            input := TextInput {
+            input := LineInput {
+                width: parent.width;
+                height: parent.height;
                 text <=> root.text;
                 color: Theme.ink;
                 font-size: root.big ? Theme.t-lead : Theme.t-body;
-                vertical-alignment: center;
-                single-line: true;
                 selection-background-color: Theme.accent-soft;
                 selection-foreground-color: Theme.ink;
                 edited => { root.edited(self.text); }

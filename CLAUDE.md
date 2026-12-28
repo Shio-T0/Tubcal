@@ -39,6 +39,19 @@ data that weren't asked for**, so keep these:
   different modules and compares what's on disk; `linux/smoke.sh APPIMAGE PARTS`
   and `linux/distros.sh` do it with the AppImage. `TUBCAL_MODULES_FROM=<folder>`
   takes modules from a folder instead of GitHub.
+- The sidebar's groups are `core/src/sidebar.rs`: `desktop.json` `sidebar` holds
+  each group's name ("" is only a line), whether it's folded, and its rooms in
+  order, rooms not on this computer included, so one that comes back keeps its
+  place. Nothing is kept until you change something, so the defaults can change.
+  The rules are pure and tested. The host works out every row's `y` (`lay`), so a
+  row glides when it moves; a drag asks `held_at` on every move, and Saved is a
+  row like the rooms. Settings → Appearance arranges it by the keys. Its global
+  is `Arrangement`: Videos has a `Side` of its own, and a core global can't share
+  a name with a module's.
+- A field of one line is a `LineInput` (`core/ui/widgets.slint`, from `@TcCore`),
+  never a bare `TextInput`: that one neither clips nor follows the cursor, so long
+  words ran over what's beside it or out of sight. It has no size of its own: give
+  it `width` and `height`. Its `color` is the words'.
 
 ### Chat (`desktop/modules/chat/`)
 

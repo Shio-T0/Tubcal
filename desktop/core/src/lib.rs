@@ -33,6 +33,7 @@ pub mod rich;
 mod saved;
 pub mod settings;
 pub mod shell;
+pub mod sidebar;
 pub mod store;
 pub mod toast;
 mod update;
@@ -198,6 +199,7 @@ pub fn run() -> anyhow::Result<()> {
     toast::init();
     nav::init();
     settings::init();
+    sidebar::init();
     saved::init();
     actions::init();
     player::hook(window);

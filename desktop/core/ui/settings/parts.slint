@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Choice, Nav, Prefs } from "../data.slint";
-import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
+import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing, LineInput } from "../widgets.slint";
 
 // The column the settings sit on, scrolling, in the middle of the space.
 export component Column inherits Scroller {
@@ -202,6 +202,8 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <bool> secret;
     callback accepted(string);
+    callback edited(string);
+    out property <bool> focused: input.has-focus;
     public function take-focus() { input.focus(); }
     height: 38px;
     border-radius: Theme.radius-l;
@@ -227,19 +229,18 @@ export component Field inherits Rectangle {
                 font-size: Theme.t-small;
                 vertical-alignment: center;
             }
-            input := TextInput {
+            input := LineInput {
                 // the whole box takes the click, not only the words in it
                 width: parent.width;
                 height: parent.height;
                 text <=> root.text;
                 color: Theme.ink;
                 font-size: Theme.t-small;
-                vertical-alignment: center;
-                single-line: true;
                 input-type: root.secret ? InputType.password : InputType.text;
                 selection-background-color: Theme.accent-soft;
                 selection-foreground-color: Theme.ink;
                 accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
             }
         }
     }

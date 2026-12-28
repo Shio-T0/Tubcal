@@ -271,15 +271,18 @@ pub fn add(module: Box<dyn Module>) {
 pub fn arrange() {
     let s = shell();
     let icons = ui().global::<crate::Icons>();
-    let rooms: Vec<Room> = catalogue::ROOMS
+    let mut rooms: Vec<Room> = catalogue::ROOMS
         .iter()
         .filter(|r| !r.home.is_empty())
         .filter_map(|r| find(r.id).map(|m| (r, m)))
-        .map(|(r, m)| Room { id: r.id.into(), name: r.name.into(), icon: (r.icon)(&icons), route: r.home.into(), note: m.glance().note.into() })
+        .map(|(r, m)| Room { id: r.id.into(), name: r.name.into(), icon: (r.icon)(&icons), route: r.home.into(), note: m.glance().note.into(), ..Room::default() })
+        .chain([crate::sidebar::saved_room(&icons)])
         .collect();
+    crate::sidebar::fill(&mut rooms);
     let rooms = Rc::new(VecModel::from(rooms));
     s.set_rooms(rooms.clone().into());
     ROOMS.with(|r| *r.borrow_mut() = Some(rooms));
+    crate::sidebar::place();
     s.set_strips(list(all().iter().filter_map(|m| m.strip()).collect()));
     s.set_overs(list(all().iter().filter_map(|m| m.over()).collect()));
     let mut letters: Vec<Letter> = all()
@@ -343,8 +346,14 @@ pub fn told(id: &str) {
     strips();
 }
 
+/// The sidebar's rows: every room here, and Saved.
+pub(crate) fn rooms() -> Option<Rc<VecModel<Room>>> {
+    ROOMS.with(|r| r.borrow().clone())
+}
+
 /// The room on screen changed: its page and its list in the sidebar.
 pub fn section_shown(section: &str) {
+    crate::sidebar::section_changed();
     let m = find(section);
     let id = m.map(|m| m.info().id).unwrap_or("");
     if PAGE_OF.with(|p| p.replace(id)) == id {

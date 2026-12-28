@@ -5,7 +5,7 @@
 
 import { Theme, ThemeChoice } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Choice, Nav, Prefs, AppState, Shell, Section, Modules, ModuleLine } from "../data.slint";
+import { Choice, Nav, Act, Prefs, AppState, Shell, Section, Modules, ModuleLine, Arrangement, SideLine } from "../data.slint";
 import { Tap, Icon, IconButton, Kicker, Button, ButtonKind, Segmented, Switch, Slider, Select, Scroller, Grain, Rule, Keycap, FocusRing, Avatar, Breathing } from "../widgets.slint";
 import { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from "parts.slint";
 
@@ -183,6 +183,113 @@ component Look inherits Tap {
     clicked => { Prefs.set-theme(root.choice == ThemeChoice.auto ? "auto" : root.choice == ThemeChoice.light ? "light" : "dark"); }
 }
 
+// A line of the sidebar's list: a group (its name to write, and what can be
+// done to it), or a room under it, a place up or down.
+component SideLineRow inherits Rectangle {
+    in property <SideLine> l;
+    property <bool> group: root.l.id.is-empty;
+    height: root.group ? 60px : 42px;
+    if root.group && !root.l.first: Rule { x: 22px; y: 0; width: parent.width - 44px; }
+    if root.group: HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        // the name as it's kept: written here, or changed elsewhere (in the
+        // sidebar, by Undo, by "As it came") while this one isn't being written
+        property <string> kept: root.l.name;
+        changed kept => {
+            if (!name.focused) {
+                name.text = self.kept;
+            }
+        }
+        name := Field {
+            horizontal-stretch: 1;
+            height: 36px;
+            text: root.l.name;
+            placeholder: "No name: only a line";
+            edited(t) => {
+                Arrangement.rename(root.l.group, t);
+                // a name is kept to 40 letters: the field stops there too
+                if (t.character-count > 40) {
+                    self.text = root.l.name;
+                }
+            }
+            accepted(t) => { Act.take-keys(); }
+        }
+        Rectangle { width: 8px; }
+        IconButton {
+            icon: root.l.folded ? Icons.eye-off : Icons.eye;
+            label: root.l.folded ? "Folded away: unfold it" : "Fold it away";
+            active: !root.l.name.is-empty;
+            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            on: root.l.folded;
+            clicked => { Arrangement.fold(root.l.group); }
+        }
+        IconButton {
+            icon: Icons.chevron-up;
+            label: "Move the group up";
+            active: !root.l.first;
+            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            clicked => { Arrangement.step-group(root.l.group, -1); }
+        }
+        IconButton {
+            icon: Icons.chevron-down;
+            label: "Move the group down";
+            active: !root.l.last;
+            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            clicked => { Arrangement.step-group(root.l.group, 1); }
+        }
+        IconButton {
+            icon: Icons.trash-2;
+            label: "Take the group away (its rooms join the one above)";
+            active: !root.l.alone;
+            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            clicked => { Arrangement.remove-group(root.l.group); }
+        }
+    }
+    if !root.group: HorizontalLayout {
+        padding-left: 36px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.l.icon; size: 17px; tint: Theme.ink-3; }
+        }
+        Text {
+            text: root.l.name;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                size: 30px;
+                icon-size: 16px;
+                icon: Icons.chevron-up;
+                label: "Move " + root.l.name + " up";
+                active: !root.l.first;
+                tint: self.active ? Theme.ink-2 : Theme.ink-4;
+                clicked => { Arrangement.step(root.l.id, -1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                size: 30px;
+                icon-size: 16px;
+                icon: Icons.chevron-down;
+                label: "Move " + root.l.name + " down";
+                active: !root.l.last;
+                tint: self.active ? Theme.ink-2 : Theme.ink-4;
+                clicked => { Arrangement.step(root.l.id, 1); }
+            }
+        }
+    }
+}
+
 component AppearancePage inherits Column {
     Head {
         number: Shell.section-number;
@@ -226,6 +333,38 @@ component AppearancePage inherits Column {
             Switch {
                 on: Prefs.still;
                 toggled(v) => { Prefs.set-still(v); }
+            }
+        }
+    }
+    Group {
+        title: "SIDEBAR";
+        note: "Or drag a room there, and right-click for more";
+        pad: 6px;
+        for l in Arrangement.lines: SideLineRow { l: l; }
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            Rule { }
+        }
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            Button {
+                text: "Add a group";
+                icon: Icons.plus;
+                kind: ButtonKind.soft;
+                small: true;
+                clicked => { Arrangement.add-group(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "As it came";
+                icon: Icons.rotate-ccw;
+                small: true;
+                clicked => { Arrangement.reset(); }
             }
         }
     }
@@ -998,11 +1137,28 @@ component SectionLine inherits Tap {
     in property <image> icon;
     in property <bool> rail;
     property <bool> on: Prefs.section == root.key && Prefs.reading.is-empty;
+    // it came on: the list scrolls it into view (by the keys, it may be out of sight)
+    callback came-on(length, length);
     height: root.rail ? 46px : 58px;
     accessible-role: tab;
     accessible-label: root.text;
     accessible-item-selected: root.on;
     clicked => { Prefs.open(root.key); }
+    changed on => {
+        if (root.on) {
+            root.came-on(root.absolute-position.y, root.height);
+        }
+    }
+    // Settings opened on it: the list scrolls once it has been laid out
+    property <bool> placed;
+    Timer {
+        interval: 40ms;
+        running: root.on && !root.placed;
+        triggered => {
+            root.placed = true;
+            root.came-on(root.absolute-position.y, root.height);
+        }
+    }
     Rectangle {
         x: 10px;
         width: parent.width - 20px;
@@ -1097,32 +1253,51 @@ component Sections inherits Rectangle {
             padding-bottom: 18px;
             Icon { source: Icons.settings; size: 18px; tint: Theme.ink-4; }
         }
-        for c in Shell.sections: VerticalLayout {
-            if c.apart: Rectangle {
-                height: 21px;
-                Rectangle {
-                    x: root.rail ? 18px : 24px;
-                    y: 14px;
-                    width: parent.width - 2 * self.x;
-                    height: 1px;
-                    background: Theme.rule;
+        // the sections scroll when the window is shorter than their list
+        list := Scroller {
+            vertical-stretch: 1;
+            clip: true;
+            VerticalLayout {
+                spacing: 2px;
+                padding-bottom: 8px;
+                for c in Shell.sections: VerticalLayout {
+                    if c.apart: Rectangle {
+                        height: 21px;
+                        Rectangle {
+                            x: root.rail ? 18px : 24px;
+                            y: 14px;
+                            width: parent.width - 2 * self.x;
+                            height: 1px;
+                            background: Theme.rule;
+                        }
+                    }
+                    SectionLine {
+                        key: c.key;
+                        text: c.name;
+                        number: c.number;
+                        icon: c.icon;
+                        state: c.key == "appearance" ? (Theme.choice == ThemeChoice.auto ? "By the time of day" : Theme.choice == ThemeChoice.light ? "Daylight" : "Evening") + (Prefs.still ? " · still" : "")
+                            : c.key == "modules" ? Modules.here-words
+                            : c.key == "keys" ? "What each key does"
+                            : c.key == "about" ? "Version " + Prefs.version
+                            : c.state;
+                        rail: root.rail;
+                        came-on(top, tall) => {
+                            // where it is in sight, from the top of the list
+                            let at = top - list.absolute-position.y;
+                            let lowest = min(0px, list.visible-height - list.viewport-height);
+                            if (at < 0px) {
+                                list.viewport-y = min(0px, list.viewport-y - at + 8px);
+                            } else if (at + tall > list.visible-height) {
+                                list.viewport-y = max(lowest, list.viewport-y - (at + tall - list.visible-height) - 8px);
+                            }
+                        }
+                    }
                 }
             }
-            SectionLine {
-                key: c.key;
-                text: c.name;
-                number: c.number;
-                icon: c.icon;
-                state: c.key == "appearance" ? (Theme.choice == ThemeChoice.auto ? "By the time of day" : Theme.choice == ThemeChoice.light ? "Daylight" : "Evening") + (Prefs.still ? " · still" : "")
-                    : c.key == "modules" ? Modules.here-words
-                    : c.key == "keys" ? "What each key does"
-                    : c.key == "about" ? "Version " + Prefs.version
-                    : c.state;
-                rail: root.rail;
-            }
         }
-        Rectangle { vertical-stretch: 1; }
         if !root.rail: HorizontalLayout {
+            padding-top: 12px;
             padding-left: 24px;
             spacing: 6px;
             Keycap { text: "1"; }
@@ -1136,6 +1311,25 @@ component Sections inherits Rectangle {
             Text { text: "back"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
         }
+    }
+    // more of the list above or below: it fades into the edge
+    Rectangle {
+        x: 1px;
+        y: list.y;
+        width: parent.width - 1px;
+        height: 24px;
+        opacity: list.viewport-y < -1px ? 1 : 0;
+        background: @linear-gradient(180deg, Theme.bg-side 0%, Theme.bg-side.transparentize(100%) 100%);
+        animate opacity { duration: Theme.quick; }
+    }
+    Rectangle {
+        x: 1px;
+        y: list.y + list.height - self.height;
+        width: parent.width - 1px;
+        height: 28px;
+        opacity: list.viewport-y > list.visible-height - list.viewport-height + 1px ? 1 : 0;
+        background: @linear-gradient(0deg, Theme.bg-side 0%, Theme.bg-side.transparentize(100%) 100%);
+        animate opacity { duration: Theme.quick; }
     }
 }
 
