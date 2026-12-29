@@ -208,7 +208,13 @@ impl Mpv {
         Some(s)
     }
 
+    /// Not for one key of a filter's metadata: mpv before 0.39 (the Mac's is 0.36)
+    /// goes through a null pointer for it once something plays. Watch all of it.
     pub fn observe(&self, id: u64, name: &str, format: PropFormat) {
+        debug_assert!(
+            !["af-metadata/", "vf-metadata/"].iter().any(|m| name.strip_prefix(m).is_some_and(|rest| rest.contains('/'))),
+            "{name} ends the program with an older mpv"
+        );
         let n = cstr(name);
         let f = match format {
             PropFormat::Flag => sys::FORMAT_FLAG,

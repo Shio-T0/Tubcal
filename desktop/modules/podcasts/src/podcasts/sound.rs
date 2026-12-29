@@ -20,6 +20,9 @@ use crate::backend::{Choice, Episode, Show};
 /// Quieter than this for this long is a silence. The dB are low enough for a
 /// softly spoken show, and pauses for breath are shorter than the seconds.
 const HUSH: &str = "@hush:lavfi=[silencedetect=noise=-38dB:d=0.35]";
+/// All that filter says, as JSON. Never one key of it (`…/by-key/…`): mpv before
+/// 0.39, the Mac's among them, ends the program when it's asked for that.
+const HUSH_SAYS: &str = "af-metadata/hush";
 /// Brings quiet voices up to loud ones: a gap of 20 LU is under 2 LU after it,
 /// and it looks no further ahead than half a wave, so nothing is delayed.
 const EVEN: &str = "@even:lavfi=[speechnorm=e=12:c=2:r=0.0002:f=0.0002]";
@@ -89,6 +92,28 @@ impl Hush {
     }
 }
 
+/// What the filter said last: where the latest silence began, and where one ended.
+#[derive(Default)]
+struct Said {
+    start: Option<String>,
+    end: Option<String>,
+}
+
+impl Said {
+    /// Whether a silence began, and whether one ended, since it last spoke.
+    fn news(&mut self, says: &Prop) -> (bool, bool) {
+        let all: serde_json::Value = match says {
+            Prop::Str(json) => serde_json::from_str(json).unwrap_or_default(),
+            _ => Default::default(),
+        };
+        let at = |key: &str| all[key].as_str().map(String::from);
+        let now = Said { start: at("lavfi.silence_start"), end: at("lavfi.silence_end") };
+        let news = (now.start.is_some() && now.start != self.start, now.end != self.end);
+        *self = now;
+        news
+    }
+}
+
 /// How fast a silence goes by at a given speed.
 fn over_silence(speed: f64) -> f64 {
     (speed * 3.0).clamp(1.0, 6.0)
@@ -123,8 +148,7 @@ fn started() -> Option<&'static Arc<Mpv>> {
                 ("demuxer-cache-time", PropFormat::Double),
                 ("pause", PropFormat::Flag),
                 ("paused-for-cache", PropFormat::Flag),
-                ("af-metadata/hush/by-key/lavfi.silence_start", PropFormat::Str),
-                ("af-metadata/hush/by-key/lavfi.silence_end", PropFormat::Str),
+                (HUSH_SAYS, PropFormat::Str),
             ] {
                 m.observe(0, name, f);
             }
@@ -142,6 +166,7 @@ fn started() -> Option<&'static Arc<Mpv>> {
 
 fn listen(m: Arc<Mpv>) {
     let mut entry = None;
+    let mut said = Said::default();
     let pace = |speed: f64| {
         let _ = m.set_f64("speed", speed);
     };
@@ -183,16 +208,16 @@ fn listen(m: Arc<Mpv>) {
                         l.buffering = matches!(v, Prop::Flag(true));
                         l.hush.lift();
                     }
-                    (n, v) if n.ends_with("silence_start") => {
-                        if matches!(v, Prop::Str(_)) && l.hush.enter() {
-                            let speed = over_silence(l.speed);
-                            drop(l);
+                    (HUSH_SAYS, v) => {
+                        let (began, over) = said.news(&v);
+                        let faster = (began && l.hush.enter()).then(|| over_silence(l.speed));
+                        drop(l);
+                        if let Some(speed) = faster {
                             pace(speed);
                         }
-                    }
-                    (n, _) if n.ends_with("silence_end") => {
-                        drop(l);
-                        leave_silence(&pace);
+                        if over {
+                            leave_silence(&pace);
+                        }
                     }
                     _ => {}
                 }
@@ -1232,6 +1257,20 @@ mod tests {
         assert!((h.saved - 2.5).abs() < 0.01, "{}", h.saved);
         let mut off = Hush::default();
         assert!(!off.enter() && !off.leave(t));
+    }
+
+    #[test]
+    fn a_silence_is_read_from_all_the_filter_says() {
+        let mut said = Said::default();
+        let mut news = |json: &str| said.news(&Prop::Str(json.into()));
+        assert_eq!(news("{}"), (false, false));
+        assert_eq!(news(r#"{"lavfi.silence_start":"3.01"}"#), (true, false));
+        assert_eq!(news(r#"{"lavfi.silence_start":"3.01","lavfi.silence_end":"6.01","lavfi.silence_duration":"3"}"#), (false, true));
+        // the last one's end is still there when the next begins
+        assert_eq!(news(r#"{"lavfi.silence_start":"9.01","lavfi.silence_end":"6.01","lavfi.silence_duration":"3"}"#), (true, false));
+        assert_eq!(news("not JSON"), (false, true));
+        // the filter is gone, or this mpv never had it
+        assert_eq!(said.news(&Prop::None), (false, false));
     }
 
     #[test]
