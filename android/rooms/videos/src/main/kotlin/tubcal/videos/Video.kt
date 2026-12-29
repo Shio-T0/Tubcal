@@ -84,7 +84,7 @@ import tubcal.ui.press
 
 /** A YouTube video, on its own or in a list that goes on by itself. */
 class Video(first: JsonObject, private val list: List<JsonObject> = emptyList()) : Play() {
-    override val elsewhere get() = "Open it on YouTube" to "https://m.youtube.com/watch?v=${id.removePrefix("yt:")}"
+    override val elsewhere get() = "Open on YouTube" to "https://m.youtube.com/watch?v=${id.removePrefix("yt:")}"
     override var item by mutableStateOf(first)
         private set
     override val id = first.s("id")
@@ -157,7 +157,7 @@ private fun About(v: Video) = Column(Modifier.fillMaxWidth().padding(horizontal 
         val shape = RoundedCornerShape(Round.m)
         val tint = ink.ink
         val text = remember(words, tint) { linked(words, tint) { to -> follow(to, v.item.vid) } }
-        Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(ink.panel, shape).press(shape, label = if (open) "Fold" else "Read it all") { open = !open }.padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(ink.panel, shape).press(shape, label = if (open) "Show less" else "Show more") { open = !open }.padding(14.dp)) {
             Text(text, color = ink.ink2, style = Type.small, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -213,7 +213,7 @@ private fun Chapters() {
 
 private fun LazyListScope.next(v: Video, list: List<JsonObject>) {
     if (Engine.queue.isNotEmpty()) {
-        item("qh") { Heading("Your queue") }
+        item("qh") { Heading("Queue") }
         items(Engine.queue.toList(), { "q" + it.id }) { q ->
             if (q is Video) VideoRow(q.item) {
                 Engine.queue.remove(q)
@@ -223,12 +223,12 @@ private fun LazyListScope.next(v: Video, list: List<JsonObject>) {
     }
     if (list.size > 1) {
         val at = list.indexOfFirst { it.s("id") == v.id }
-        item("lh") { Heading("In this list", note = "${at + 1} of ${list.size}") }
+        item("lh") { Heading("Playlist", note = "${at + 1} of ${list.size}") }
         items(list.drop(at + 1).take(30), { "l" + it.s("id") }) { x -> VideoRow(x) { Engine.play(Video(x, list), show = false) } }
         item("lr") { Rule(Modifier.padding(horizontal = Gap.edge, vertical = 14.dp)) }
     }
     val related = v.related()
-    if (related == null) item("wait") { if (Engine.trouble == null) Breathing("Looking", Modifier.padding(Gap.edge)) }
+    if (related == null) item("wait") { if (Engine.trouble == null) Breathing("Loading", Modifier.padding(Gap.edge)) }
     else items(related, { "r" + it.s("id") }) { x -> VideoRow(x) { Engine.play(Video(x), show = false) } }
 }
 
@@ -252,8 +252,8 @@ private fun LazyListScope.comments(v: Video, t: Talk) {
     if (top.items.isEmpty()) item("none") {
         val bad = top.trouble
         if (bad != null) Trouble(bad, Modifier.padding(Gap.edge)) { top.more() }
-        else if (top.busy) Breathing("Reading the comments", Modifier.padding(Gap.edge))
-        else Text(if (t.off) "Comments are switched off." else "No comments yet.", Modifier.padding(Gap.edge), ink.ink3, style = Type.body)
+        else if (top.busy) Breathing("Loading comments", Modifier.padding(Gap.edge))
+        else Text(if (t.off) "Comments are turned off." else "No comments yet.", Modifier.padding(Gap.edge), ink.ink3, style = Type.body)
         return@item
     }
     if (t.count > 0) item("count") { Text(Fmt.many(t.count, "comment"), Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), ink.ink3, style = Type.small) }
@@ -283,9 +283,9 @@ private fun Comment(c: CommentsInfoItem, v: Video, inner: Boolean = false) {
                     Glyph(R.drawable.ic_thumbs_up, 13.dp, ink.ink3)
                     Text(Fmt.count(c.likeCount.toLong()), color = ink.ink3, style = Type.tiny)
                 }
-                if (c.isHeartedByUploader) Glyph(R.drawable.ic_heart_fill, 12.dp, ink.shu, label = "The author liked this")
+                if (c.isHeartedByUploader) Glyph(R.drawable.ic_heart_fill, 12.dp, ink.shu, label = "Liked by the author")
                 if (c.replies != null && !inner) Text(
-                    if (replies != null) "Fold" else if (c.replyCount > 0) Fmt.many(c.replyCount, "reply", "replies") else "Replies",
+                    if (replies != null) "Hide replies" else if (c.replyCount > 0) Fmt.many(c.replyCount, "reply", "replies") else "Replies",
                     Modifier.press(RoundedCornerShape(Round.s)) {
                         replies = if (replies != null) null else Pages(scope, { it.commentId ?: it.hashCode() }) { after -> Tube.comments(v.item.vid, after ?: c.replies).let { it.items to it.next } }
                     }.padding(horizontal = 4.dp, vertical = 3.dp), ink.ink2, style = Type.tiny.copy(fontWeight = FontWeight.W600),

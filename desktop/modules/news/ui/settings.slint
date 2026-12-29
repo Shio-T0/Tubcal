@@ -41,7 +41,7 @@ component FeedRow inherits Rectangle {
                 name := Field {
                     horizontal-stretch: 1;
                     text <=> News.rename-text;
-                    placeholder: "Its own name";
+                    placeholder: "Feed's own name";
                     accepted(t) => { News.renamed(root.f.id, t); }
                     init => { self.take-focus(); }
                 }
@@ -157,12 +157,12 @@ export component NewsPage inherits Column {
         title: "READING";
         Row {
             first: true;
-            label: "Look for new stories";
+            label: "Check for new stories";
             Select {
                 options: News.every-options;
                 current: News.every;
                 heading: "LOOK FOR NEW STORIES";
-                text: News.every == "15" ? "Every 15 minutes" : News.every == "60" ? "Every hour" : News.every == "180" ? "Every three hours" : News.every == "never" ? "Only when I ask" : "Every half hour";
+                text: News.every == "15" ? "Every 15 minutes" : News.every == "60" ? "Every hour" : News.every == "180" ? "Every three hours" : News.every == "never" ? "Manually" : "Every half hour";
                 picked(k) => { News.set-every(k); }
             }
         }
@@ -176,8 +176,9 @@ export component NewsPage inherits Column {
             }
         }
         Row {
-            label: "Read ahead";
-            about: "Fetches the newest articles of headline-only feeds before you open them. Those sites see the visit when Tubcal makes it.";
+            label: "Load articles in advance";
+            hint: "Their sites see a visit even if you never open them.";
+            about: "Fetches the newest articles of headline-only feeds before you open them.";
             Switch {
                 on: News.ahead;
                 toggled(v) => { News.set-ahead(v); }

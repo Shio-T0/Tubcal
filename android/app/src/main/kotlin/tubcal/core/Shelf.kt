@@ -54,7 +54,7 @@ object Saved : Shared {
         if (has(id)) {
             val old = items.find { it.s("id") == id } ?: item
             drop(id)
-            Say.offer("Taken off Saved", "Undo") { put(old) }
+            Say.offer("Removed from Saved", "Undo") { put(old) }
         } else {
             put(item)
             Say.it("Saved")

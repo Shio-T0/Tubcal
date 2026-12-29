@@ -149,7 +149,7 @@ fn search_now() {
     }
     if typed.is_empty() {
         let l = known(&account());
-        g.set_note(if l.is_empty() { "Write somebody's name or Matrix address.".into() } else { "".into() });
+        g.set_note(if l.is_empty() { "Enter a name or Matrix address.".into() } else { "".into() });
         people_shown(l);
         return;
     }
@@ -165,7 +165,7 @@ fn search_now() {
                 all.extend(l.into_iter().filter(|p| !p.me));
                 let mut seen = std::collections::HashSet::new();
                 all.retain(|p| seen.insert(p.id.clone()));
-                g.set_note(if all.is_empty() { "Nobody your server knows by that name. A whole address, @name:server, always works.".into() } else { "".into() });
+                g.set_note(if all.is_empty() { "Your server found nobody by that name. Try a full address, like @name:server.".into() } else { "".into() });
                 people_shown(all);
             }
             Err(e) => g.set_trouble(ss(e)),
@@ -283,7 +283,7 @@ fn join(i: usize) {
         engine::ask(find::knock(a, f.address, f.via), move |r| {
             draw_places(None);
             match r {
-                Ok(()) => toast::say("Asked. You're let in once somebody there says yes."),
+                Ok(()) => toast::say("Request sent. You can join once someone accepts it."),
                 Err(e) => ui().global::<Seek>().set_trouble(ss(e)),
             }
         });

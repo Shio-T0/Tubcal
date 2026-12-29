@@ -265,8 +265,8 @@ pub fn preset(address: &str) -> Preset {
             p(Kind::Imap, "imap.mail.yahoo.com", 993, Tls, "smtp.mail.yahoo.com", 465, Tls, false, "An app password from Yahoo's account security page.")
         }
         "aol.com" => p(Kind::Imap, "imap.aol.com", 993, Tls, "smtp.aol.com", 465, Tls, false, "An app password from AOL's account security page."),
-        "gmx.com" | "gmx.net" | "gmx.de" => p(Kind::Imap, "imap.gmx.net", 993, Tls, "mail.gmx.net", 587, Starttls, true, "Your GMX password (IMAP has to be switched on in GMX's settings)."),
-        "web.de" => p(Kind::Imap, "imap.web.de", 993, Tls, "smtp.web.de", 587, Starttls, true, "Your WEB.DE password (IMAP has to be switched on in its settings)."),
+        "gmx.com" | "gmx.net" | "gmx.de" => p(Kind::Imap, "imap.gmx.net", 993, Tls, "mail.gmx.net", 587, Starttls, true, "Your GMX password (turn on IMAP in GMX's settings first)."),
+        "web.de" => p(Kind::Imap, "imap.web.de", 993, Tls, "smtp.web.de", 587, Starttls, true, "Your WEB.DE password (turn on IMAP in its settings first)."),
         "posteo.de" | "posteo.net" => p(Kind::Imap, "posteo.de", 993, Tls, "posteo.de", 465, Tls, true, "Your Posteo password."),
         "mailbox.org" => p(Kind::Imap, "imap.mailbox.org", 993, Tls, "smtp.mailbox.org", 465, Tls, true, "Your mailbox.org password."),
         "zoho.com" | "zohomail.com" => p(Kind::Imap, "imap.zoho.com", 993, Tls, "smtp.zoho.com", 465, Tls, true, "An app password from Zoho's security settings."),

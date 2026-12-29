@@ -121,7 +121,7 @@ pub fn open_door(code: String) {
                     page::linked(&phone.id);
                 }
                 Ok(Err(e)) => page::door_failed(&e),
-                Err(_) => page::door_failed("The code has run out. Ask for a new one."),
+                Err(_) => page::door_failed("The code has expired. Get a new one."),
             }
         })
         .await;
@@ -206,7 +206,7 @@ impl Host for It {
                 "lend" => lend(&phone, &ask, &mut line).await,
                 "bridge" => return bridge(&phone, &ask, line).await,
                 "assistant" => return assistant(&phone, ask, line).await,
-                _ => Err("Tubcal on the computer is older than on the phone, and doesn’t know this. Update it.".into()),
+                _ => Err("Tubcal on the computer is out of date. Update it to use this.".into()),
             };
             if let Err(e) = res {
                 let _ = line.tx.say(&json!({ "error": e })).await;
@@ -221,7 +221,7 @@ fn may(phone: &str, what: fn(&keep::Phone) -> bool) -> bool {
 }
 
 async fn hello(phone: &str, line: &mut Line) -> Result<(), String> {
-    let p = keep::phone(phone).ok_or("The phone isn’t linked.")?;
+    let p = keep::phone(phone).ok_or("This phone isn’t linked.")?;
     let (assistant, lends) = on_ui(|| {
         let it = shell::all().iter().find_map(|m| m.answers());
         (it.map(|a| a.state()), shell::all().iter().any(|m| m.lend("anilist").is_some()))
@@ -241,10 +241,10 @@ async fn hello(phone: &str, line: &mut Line) -> Result<(), String> {
 /// Both hear what they don't know yet, and the later change stays.
 async fn step(phone: &str, ask: &Value, line: &mut Line) -> Result<(), String> {
     if !may(phone, |p| p.step) {
-        return Err("Keeping things in step is switched off for this phone, in Settings → Phone on the computer.".into());
+        return Err("Sync is turned off for this phone, in Settings → Phone on the computer.".into());
     }
     if local::private() {
-        return Err("The computer is in a private session. Your things are brought into step after it.".into());
+        return Err("The computer is in a private session. Sync continues when it ends.".into());
     }
     let wants: Vec<Want> = serde_json::from_value(ask["want"].clone()).map_err(|_| "That can’t be read.")?;
     let shared = on_ui(share::all).await.ok_or("Tubcal is closing.")?;
@@ -271,7 +271,7 @@ async fn step(phone: &str, ask: &Value, line: &mut Line) -> Result<(), String> {
     let more = more || theirs.iter().any(|p| p.more);
     // a phone that was let go meanwhile changes nothing here
     if !may(phone, |p| p.step) || local::private() {
-        return Err("Keeping things in step was switched off.".into());
+        return Err("Sync was turned off.".into());
     }
     let (who, all) = (phone.to_string(), shared.clone());
     let taken = aside(move || {
@@ -345,7 +345,7 @@ async fn lend(phone: &str, ask: &Value, line: &mut Line) -> Result<(), String> {
     let it = on_ui(move || {
         let it = shell::all().iter().find_map(|m| m.lend(&of));
         if it.is_some() {
-            toast::say(&format!("{name} uses this computer’s AniList sign-in now"));
+            toast::say(&format!("{name} now uses this computer’s AniList sign-in"));
         }
         it
     })
@@ -358,8 +358,8 @@ async fn lend(phone: &str, ask: &Value, line: &mut Line) -> Result<(), String> {
 async fn bridge(phone: &str, ask: &Value, mut line: Line) {
     let port = ask["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| BRIDGE.contains(p));
     let door = match port {
-        _ if !may(phone, |p| p.bridge) => Err("The computer doesn’t let this phone reach Proton Mail Bridge. Switch it on there, in Settings → Phone."),
-        None => Err("That isn’t one of Bridge’s ports."),
+        _ if !may(phone, |p| p.bridge) => Err("Turn on “Proton Mail Bridge” for this phone in Settings → Phone on the computer."),
+        None => Err("That port isn’t one Bridge uses."),
         Some(p) => tokio::net::TcpStream::connect(("127.0.0.1", p)).await.map_err(|_| "Proton Mail Bridge isn’t running on the computer."),
     };
     match door {
@@ -379,7 +379,7 @@ async fn bridge(phone: &str, ask: &Value, mut line: Line) {
 async fn assistant(phone: &str, ask: Value, line: Line) {
     let Line { mut tx, mut rx } = line;
     if !may(phone, |p| p.asks) {
-        let _ = tx.say(&json!({ "error": "The computer doesn’t let this phone ask the Assistant. Switch it on there, in Settings → Phone." })).await;
+        let _ = tx.say(&json!({ "error": "Turn on “Use the Assistant” for this phone in Settings → Phone on the computer." })).await;
         tx.end();
         return;
     }
@@ -394,7 +394,7 @@ async fn assistant(phone: &str, ask: Value, line: Line) {
     .await
     .flatten();
     let Some(id) = id else {
-        let _ = tx.say(&json!({ "error": "The Assistant isn’t on the computer. Add it there, in Settings → Modules." })).await;
+        let _ = tx.say(&json!({ "error": "The Assistant isn’t installed on the computer. Install it in Settings → Modules." })).await;
         tx.end();
         return;
     };

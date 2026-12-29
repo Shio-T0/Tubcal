@@ -309,7 +309,7 @@ impl Session {
                 Some(t) => me.begin(t),
                 None => {
                     me.begin(Talk::new());
-                    me.trouble("That conversation isn't here any more.", "");
+                    me.trouble("That conversation is no longer here.", "");
                 }
             }
         });

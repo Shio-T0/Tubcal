@@ -122,7 +122,7 @@ fun ShowPage(e: Entry) {
     Column {
         TopBar(show?.title ?: "", scrolled(state, 90.dp, 40.dp)) {
             if (show != null) {
-                if (show.followed) RoundButton(if (show.feed in Set.tell.texts()) R.drawable.ic_bell else R.drawable.ic_sliders_horizontal, "How it plays") { settings = true }
+                if (show.followed) RoundButton(if (show.feed in Set.tell.texts()) R.drawable.ic_bell else R.drawable.ic_sliders_horizontal, "Show settings") { settings = true }
             }
         }
         if (load.trouble != null && show == null) return@Column Trouble(load.trouble ?: "", Modifier.padding(Gap.edge)) { load.again() }
@@ -140,9 +140,9 @@ fun ShowPage(e: Entry) {
             item("head") { ShowHead(show) }
             item("find") {
                 Column(Modifier.padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
-                    if (show.episodes > 12) Search(words, { words = it }, "Among ${Fmt.many(show.episodes, "episode")}", Modifier.padding(horizontal = Gap.edge))
+                    if (show.episodes > 12) Search(words, { words = it }, "Search ${Fmt.many(show.episodes, "episode")}", Modifier.padding(horizontal = Gap.edge))
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
-                        Chip("Not heard", unheard) { unheard = !unheard }
+                        Chip("Unplayed", unheard) { unheard = !unheard }
                         Chip("Oldest first", show.oldest_first) { choose(show, "oldest_first", !show.oldest_first) }
                     }
                 }
@@ -150,7 +150,7 @@ fun ShowPage(e: Entry) {
             items(list?.items.orEmpty(), { it.id }) { EpisodeRow(it, art = arts, show = false) }
             if (list?.trouble != null) item("bad") { Trouble(list.trouble ?: "", Modifier.padding(Gap.edge)) { list.again() } }
             else if (list?.busy == true) item("busy") { Breathing("", Modifier.padding(Gap.edge)) }
-            else if (list?.items?.isEmpty() == true) item("none") { Text(if (words.isNotEmpty()) "No episode has those words." else "There's nothing here you haven't heard.", Modifier.padding(Gap.edge), ink.ink3) }
+            else if (list?.items?.isEmpty() == true) item("none") { Text(if (words.isNotEmpty()) "No episodes found." else "No unplayed episodes.", Modifier.padding(Gap.edge), ink.ink3) }
         }
     }
     if (settings && show != null) ShowSheet(show) { settings = false }
@@ -168,10 +168,10 @@ private fun ShowHead(s: Show) = Column(Modifier.padding(horizontal = Gap.edge).p
         }
     }
     if (s.about.isNotEmpty()) Text(if (all) s.about else s.about.replace('\n', ' '), Modifier.press { all = !all }, ink.ink2, style = Type.body, maxLines = if (all) 60 else 3, overflow = TextOverflow.Ellipsis)
-    if (s.error.isNotEmpty()) Text("Its feed didn't answer: ${s.error}", color = ink.shu, style = Type.small)
+    if (s.error.isNotEmpty()) Text("The feed didn't answer: ${s.error}", color = ink.shu, style = Type.small)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(if (s.followed) "Following" else "Follow", icon = if (s.followed) R.drawable.ic_check else R.drawable.ic_plus, kind = if (s.followed) Kind.Line else Kind.Paper, caps = !s.followed) { Desk.follow(s, !s.followed) }
-        if (s.site.startsWith("http")) RoundButton(R.drawable.ic_globe, "Its page on the web", size = 48.dp, kind = Kind.Line) { Window.web(s.site) }
+        if (s.site.startsWith("http")) RoundButton(R.drawable.ic_globe, "Website", size = 48.dp, kind = Kind.Line) { Window.web(s.site) }
         RoundButton(R.drawable.ic_share, "Share", size = 48.dp, kind = Kind.Line) { Window.share(s.site.ifEmpty { s.feed }, s.title) }
     }
 }
@@ -189,28 +189,28 @@ private fun choose(s: Show, key: String, v: Any?) = Core.scope.launch {
 /** How a show plays, and what's done for you when it has something new. */
 @Composable
 private fun ShowSheet(s: Show, away: () -> Unit) = Sheet(away) { close ->
-    SheetTitle(s.title, note = "What you choose here is for this show only.")
+    SheetTitle(s.title, note = "Settings for this show only")
     Slide("Speed", s.speed ?: Set.speed, 0.6f..2.6f, 0.1f, ::speedName) { choose(s, "speed", it) }
-    Switch("Shorten silences", "Long pauses go by quickly", s.trim ?: Set.trim) { choose(s, "trim", it) }
-    Switch("Even out voices", "Quiet ones come up to loud ones", s.even ?: Set.even) { choose(s, "even", it) }
-    val skips = listOf(0, 10, 20, 30, 45, 60, 90, 120, 180).map { it.toDouble() to if (it == 0) "Nothing" else Fmt.clockOf(it.toDouble()) }
-    Choose("Leave out at the beginning", "", skips, s.skip_start) { choose(s, "skip_start", it) }
-    Choose("Leave out at the end", "", skips, s.skip_end) { choose(s, "skip_end", it) }
-    Choose("Keep the newest on this phone", "", listOf(0 to "None", 1 to "1", 2 to "2", 3 to "3", 5 to "5", 10 to "10"), s.keep_newest) { choose(s, "keep_newest", it) }
+    Switch("Shorten silences", value = s.trim ?: Set.trim, about = "Plays long pauses at three times the speed.") { choose(s, "trim", it) }
+    Switch("Even out voices", value = s.even ?: Set.even, about = "Raises quiet voices. It raises music too, so leave it off for music shows.") { choose(s, "even", it) }
+    val skips = listOf(0, 10, 20, 30, 45, 60, 90, 120, 180).map { it.toDouble() to if (it == 0) "None" else Fmt.clockOf(it.toDouble()) }
+    Choose("Skip at the start", "", skips, s.skip_start) { choose(s, "skip_start", it) }
+    Choose("Skip at the end", "", skips, s.skip_end) { choose(s, "skip_end", it) }
+    Choose("Download the newest", "", listOf(0 to "None", 1 to "1", 2 to "2", 3 to "3", 5 to "5", 10 to "10"), s.keep_newest) { choose(s, "keep_newest", it) }
     val tell = Set.tell.texts()
-    Switch("Tell me about new episodes", "", s.feed in tell) { on ->
+    Switch("Notify me about new episodes", "", s.feed in tell) { on ->
         fun put() = JsonArray((if (on) tell + s.feed else tell - s.feed).map(::JsonPrimitive)).let { Set.tell = it }
         if (on) Window.notices { put() } else put()
     }
-    Line("Mark every episode as heard", R.drawable.ic_check_check) {
+    Line("Mark all as played", R.drawable.ic_check_check) {
         close {
             Core.scope.launch {
                 val r = Lib.ask("of_show", "id" to s.id, "unheard" to true, "count" to 100_000).list("items").to<List<Episode>>()
-                if (r.isEmpty()) Say.it("You've heard them all") else Desk.heard(r, true)
+                if (r.isEmpty()) Say.it("All episodes are already played") else Desk.heard(r, true)
             }
         }
     }
-    Line("Copy its feed's address", R.drawable.ic_rss) { close { Window.copy(s.feed) } }
+    Line("Copy feed address", R.drawable.ic_rss) { close { Window.copy(s.feed) } }
 }
 
 // ── an episode ──────────────────────────────────────────────────────────────
@@ -239,7 +239,7 @@ fun EpisodePage(e: Entry) {
             item("nh") { Heading("About") }
             val n = notes.value
             if (n == null) item("nb") { Breathing("", Modifier.padding(Gap.edge)) }
-            else if (n.isEmpty()) item("nn") { Text("The show wrote nothing about this episode.", Modifier.padding(horizontal = Gap.edge), ink.ink3) }
+            else if (n.isEmpty()) item("nn") { Text("No show notes.", Modifier.padding(horizontal = Gap.edge), ink.ink3) }
             else items(n) { BlockView(it, 0.92f, link = { l -> link(l, id) }) }
             val c = chapters.value.orEmpty()
             if (c.isNotEmpty()) {
@@ -257,7 +257,7 @@ private fun kotlinx.serialization.json.JsonObject.t(k: String) = this[k].text()
 @Composable
 private fun EpisodeHead(x: Episode) = Column(Modifier.padding(horizontal = Gap.edge).padding(top = 6.dp), Arrangement.spacedBy(16.dp)) {
     val live = Track.now?.e?.id == x.id
-    Row(Modifier.press(RoundedCornerShape(Round.s), label = "The show") { Nav.open("podcast:${x.show_id}") }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
+    Row(Modifier.press(RoundedCornerShape(Round.s), label = "Open the show") { Nav.open("podcast:${x.show_id}") }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
         Picture(x.image, Modifier.size(56.dp), RoundedCornerShape(Round.s))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(x.show, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -270,16 +270,16 @@ private fun EpisodeHead(x: Episode) = Column(Modifier.padding(horizontal = Gap.e
     if (!x.heard && at >= 5 && long > 0) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Wave((at / long).toFloat(), Modifier.weight(1f))
         Text(Fmt.left(long - at), color = ink.ink2, style = Type.small)
-    } else Facts(if (x.heard) "Heard" else null, if (long > 0) Fmt.span(long) else null, color = ink.ink2)
+    } else Facts(if (x.heard) "Played" else null, if (long > 0) Fmt.span(long) else null, color = ink.ink2)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         val plays = live && !Engine.paused
-        Button(if (plays) "Pause" else if (live || x.begun && !x.heard) "Go on" else if (x.heard) "Hear again" else "Listen", icon = if (plays) R.drawable.ic_pause_fill else R.drawable.ic_play_fill) {
+        Button(if (plays) "Pause" else if (live || x.begun && !x.heard) "Resume" else if (x.heard) "Play again" else "Play", icon = if (plays) R.drawable.ic_pause_fill else R.drawable.ic_play_fill) {
             if (plays) Engine.pause() else if (live) { Engine.resume(); Stage.open() } else Desk.play(x.id)
         }
         val going = Keeper.going[x.id]
         if (going != null) Button("${(going * 100).toInt()}%", kind = Kind.Line, icon = R.drawable.ic_x) { Keeper.press(x) }
-        else RoundButton(if (x.kept) R.drawable.ic_smartphone else R.drawable.ic_download, if (x.kept) "Take it off this phone" else "Keep it on this phone", size = 48.dp, kind = Kind.Line, tint = if (x.kept) ink.moss else null) { Keeper.press(x) }
-        RoundButton(R.drawable.ic_list_plus, "The queue", size = 48.dp, kind = Kind.Line, tint = if (Desk.queue.any { it.id == x.id }) ink.moss else null) { Desk.queue(x) }
+        else RoundButton(if (x.kept) R.drawable.ic_smartphone else R.drawable.ic_download, if (x.kept) "Delete download" else "Download", size = 48.dp, kind = Kind.Line, tint = if (x.kept) ink.moss else null) { Keeper.press(x) }
+        RoundButton(R.drawable.ic_list_plus, if (Desk.queue.any { it.id == x.id }) "Remove from queue" else "Add to queue", size = 48.dp, kind = Kind.Line, tint = if (Desk.queue.any { it.id == x.id }) ink.moss else null) { Desk.queue(x) }
         val saved = Saved.has(Desk.savedId(x.id))
         RoundButton(if (saved) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark, "Save", size = 48.dp, kind = Kind.Line) { Core.scope.launch { Desk.save(x) } }
     }
@@ -310,12 +310,12 @@ fun FindPage(e: Entry) {
     val genres = e.load("genres") { Lib.ask("genres").asList.map { (it as JsonArray)[0].text().toInt() to it[1].text() } }.value.orEmpty()
     val country = Set.country()
     Column {
-        TopBar("Find a show", 1f)
+        TopBar("Search podcasts", 1f)
         Search(words, { words = it }, "A name, a subject, or a feed's address", Modifier.padding(horizontal = Gap.edge).padding(top = 12.dp, bottom = 10.dp), open = e.arg.isEmpty()) { asked = words.trim() }
         if (typed != null) return@Column Address(typed)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
             if (asked.isEmpty()) {
-                Chip("Everything", genre == 0) { genre = 0 }
+                Chip("All", genre == 0) { genre = 0 }
                 genres.forEach { (id, name) -> Chip(name, genre == id) { genre = id } }
             } else {
                 Chip("Shows", !episodes) { episodes = false }
@@ -331,7 +331,7 @@ fun FindPage(e: Entry) {
                     if (asked.isEmpty()) Lib.ask("top", "country" to country.lowercase(), "genre" to genre).to<List<Hit>>() else Lib.ask("search", "words" to asked, "country" to country.lowercase()).to()
                 }
                 Answers(l.value, l.trouble, l::again, "No shows for “$asked”") { all ->
-                    if (asked.isEmpty()) item { Kicker("Most listened to, ${java.util.Locale("", country).getDisplayCountry(java.util.Locale.UK)}", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 6.dp)) }
+                    if (asked.isEmpty()) item { Kicker("Popular in ${java.util.Locale("", country).getDisplayCountry(java.util.Locale.UK)}", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 6.dp)) }
                     itemsIndexed(all) { i, h -> HitRow(h, if (asked.isEmpty()) i + 1 else 0) }
                 }
             }
@@ -342,8 +342,8 @@ fun FindPage(e: Entry) {
 @Composable
 private fun <T> Answers(all: List<T>?, trouble: String?, again: () -> Unit, none: String, rows: androidx.compose.foundation.lazy.LazyListScope.(List<T>) -> Unit) = when {
     trouble != null && all == null -> Trouble(trouble, Modifier.padding(Gap.edge), does = again)
-    all == null -> Breathing("Asking", Modifier.padding(Gap.edge))
-    all.isEmpty() -> Empty(none, "Another word may find it. A feed's address works too.", R.drawable.ic_search)
+    all == null -> Breathing("Searching", Modifier.padding(Gap.edge))
+    all.isEmpty() -> Empty(none, "Try other words, or enter a feed address.", R.drawable.ic_search)
     else -> Flow(null) { rows(all) }
 }
 
@@ -357,10 +357,10 @@ private fun HitRow(h: Hit, rank: Int) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(h.title, style = Type.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Facts(h.author)
-            Facts(h.genre, if (h.latest > 0 && Fmt.now() - h.latest > 200 * 86_400) "quiet since ${Fmt.date(h.latest)}" else null, style = Type.tiny)
+            Facts(h.genre, if (h.latest > 0 && Fmt.now() - h.latest > 200 * 86_400) "last episode ${Fmt.date(h.latest)}" else null, style = Type.tiny)
         }
         if (busy) Box(Modifier.size(44.dp), Alignment.Center) { Turning() }
-        else RoundButton(if (mine != null) R.drawable.ic_check else R.drawable.ic_plus, if (mine != null) "You follow it" else "Follow", kind = if (mine != null) Kind.Quiet else Kind.Line, tint = if (mine != null) ink.moss else null) {
+        else RoundButton(if (mine != null) R.drawable.ic_check else R.drawable.ic_plus, if (mine != null) "Following" else "Follow", kind = if (mine != null) Kind.Quiet else Kind.Line, tint = if (mine != null) ink.moss else null) {
             if (mine != null) return@RoundButton Desk.follow(mine, false)
             busy = true
             Core.scope.launch {
@@ -395,10 +395,10 @@ private fun EpisodeHitRow(h: EpisodeHit) {
 private fun Address(url: String) = Column(Modifier.padding(Gap.edge), Arrangement.spacedBy(14.dp)) {
     var busy by remember { mutableStateOf(false) }
     var said by remember(url) { mutableStateOf("") }
-    Text("Open the show at this address", style = Type.h3)
+    Text("Open this feed", style = Type.h3)
     Text(url, color = ink.ink2, style = Type.small)
     if (said.isNotEmpty()) Text(said, color = ink.shu, style = Type.small)
-    Button("Open it", busy = busy) {
+    Button("Open", busy = busy) {
         busy = true
         said = ""
         Core.scope.launch {
@@ -418,39 +418,39 @@ private fun Address(url: String) = Column(Modifier.padding(Gap.edge), Arrangemen
 @Composable
 internal fun PodcastSettings() = Column {
     var sure by remember { mutableStateOf(false) }
-    Group("How they play") {
+    Group("Playback") {
         Slide("Speed", Set.speed, 0.6f..2.6f, 0.1f, ::speedName) { Set.speed = it; ways() }
-        Switch("Shorten silences", "Long pauses go by quickly.", Set.trim) { Set.trim = it; ways() }
-        Switch("Even out voices", "Quiet ones come up to loud ones.", Set.even) { Set.even = it; ways() }
-        Choose("The button back", "", listOf(10, 15, 30).map { it to "$it seconds" }, Set.back) { Set.back = it; ways() }
-        Choose("The button forward", "", listOf(15, 30, 45, 60).map { it to "$it seconds" }, Set.ahead) { Set.ahead = it; ways() }
-        Choose("After an episode", "", listOf("queue" to "The queue", "show" to "The queue, then the show's next", "stop" to "Stop"), Set.after) { Set.after = it }
+        Switch("Shorten silences", value = Set.trim, about = "Plays long pauses at three times the speed.") { Set.trim = it; ways() }
+        Switch("Even out voices", value = Set.even, about = "Raises quiet voices. It raises music too, so leave it off for music shows.") { Set.even = it; ways() }
+        Choose("Skip back", "", listOf(10, 15, 30).map { it to "$it seconds" }, Set.back) { Set.back = it; ways() }
+        Choose("Skip forward", "", listOf(15, 30, 45, 60).map { it to "$it seconds" }, Set.ahead) { Set.ahead = it; ways() }
+        Choose("After an episode", "", listOf("queue" to "Play the queue", "show" to "Play the queue, then the show's next episode", "stop" to "Stop"), Set.after) { Set.after = it }
     }
     Group("New episodes") {
-        Choose("Look at the feeds", "While Tubcal is open, and now and then while it's closed.", listOf(30 to "Every half hour", 60 to "Every hour", 180 to "Every three hours", 720 to "Twice a day", 0 to "Only when I ask"), Set.every) { Set.every = it }
-        Switch("Kept ones on mobile data too", "For shows that keep their newest episodes. What you ask for yourself is always fetched.", Set.mobile) { Set.mobile = it }
-        Switch("Delete them once heard", "The file goes from this phone. The episode still streams.", Set.dropHeard) { Set.dropHeard = it }
+        Choose("Check feeds", "", listOf(30 to "Every 30 minutes", 60 to "Every hour", 180 to "Every 3 hours", 720 to "Twice a day", 0 to "Manually"), Set.every, "Android may check less often while Tubcal is closed.") { Set.every = it }
+        Switch("Automatic downloads on mobile data", value = Set.mobile, about = "For shows set to download their newest episodes. Episodes you download yourself always use any connection.") { Set.mobile = it }
+        Switch("Delete after listening", value = Set.dropHeard, about = "Deletes the download. You can still stream the episode.") { Set.dropHeard = it }
     }
-    Group("The room") {
-        Switch("The sea moves", "", Set.moving) { Set.moving = it }
+    Group("Podcasts") {
+        Switch("Animated sea", "", Set.moving) { Set.moving = it }
         val places = remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-        LaunchedEffect(Unit) { places.value = listOf("" to "Where this phone is") + Lib.ask("regions").asList.map { (it as JsonArray)[0].text() to it[1].text() } }
-        Choose("Charts and search for", "", places.value, Set.country) { Set.country = it }
+        LaunchedEffect(Unit) { places.value = listOf("" to "Same as this phone") + Lib.ask("regions").asList.map { (it as JsonArray)[0].text() to it[1].text() } }
+        Choose("Directory country", "", places.value, Set.country, "Sets which popular shows and search results you see.") { Set.country = it }
     }
     Group("Your shows") {
-        Setting("Bring them in", "An OPML file from another podcast app", R.drawable.ic_folder_input, does = { bring() })
-        Setting("Write them to a file", "For another podcast app, as OPML", R.drawable.ic_download, does = {
+        Setting("Import shows", "From an OPML file", R.drawable.ic_folder_input, does = { bring() })
+        Setting("Export shows", "As an OPML file", R.drawable.ic_download, does = {
             Window.ask(ActivityResultContracts.CreateDocument("text/x-opml"), "tubcal-podcasts.opml") { uri ->
                 if (uri != null) Core.scope.launch {
                     val text = Lib.ask("opml").text()
                     io { Core.app.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
-                    Say.it("Written")
+                    Say.it("Shows exported")
                 }
             }
         })
-        Setting("Forget what you've heard", "And where you stopped, in every episode", R.drawable.ic_history, does = { sure = true })
+        Setting("Clear listening history", "", R.drawable.ic_history, does = { sure = true })
     }
-    if (sure) Sure("Forget what you've heard?", "Every episode counts as not heard again, and starts from its beginning. Your shows, your queue and your moments stay.", "Forget", { sure = false }) { Desk.act("forget") { Say.it("Forgotten") } }
+    if (sure) Sure("Clear listening history?", "All episodes are marked as unplayed and your place in each is cleared. Your shows, queue and marked moments stay.", "Clear", { sure = false }) { Desk.act("forget") { Say.it("Listening history cleared") } }
 }
 
 private fun ways() = Engine.ways()
@@ -461,13 +461,13 @@ private fun bring() = Window.ask(ActivityResultContracts.OpenDocument(), arrayOf
         val text = io { Core.app.contentResolver.openInputStream(uri)!!.use { it.readNBytes(8_000_000).decodeToString() } }
         val mine = Desk.shows.map { it.feed }.toSet()
         val feeds = Lib.ask("opml_feeds", "text" to text).asList.texts().filter { it !in mine }
-        if (feeds.isEmpty()) return@launch Say.it("There are no shows in that file you don't follow already")
+        if (feeds.isEmpty()) return@launch Say.it("You already follow every show in that file")
         var bad = 0
         feeds.forEachIndexed { i, f ->
-            Say.it("Reading ${i + 1} of ${feeds.size}")
+            Say.it("Importing ${i + 1} of ${feeds.size}")
             runCatching { Lib.ask("follow", "id" to Lib.ask("open", "url" to f, "typed" to true).text().toLong(), "on" to true) }.onFailure { bad++ }
         }
         Desk.lay()
-        Say.it("You follow ${Fmt.many(feeds.size - bad, "more show", "more shows")}" + if (bad > 0) ". ${Fmt.many(bad, "feed")} didn't answer" else "")
+        Say.it("Added ${Fmt.many(feeds.size - bad, "show")}" + if (bad > 0) ". ${Fmt.many(bad, "feed")} didn't answer" else "")
     }
 }

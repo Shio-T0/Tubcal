@@ -260,7 +260,7 @@ component Masthead inherits VerticalLayout {
             alignment: center;
             IconButton {
                 icon: Icons.refresh-cw;
-                label: "Look for new stories (r)";
+                label: "Check for new stories (r)";
                 size: 30px;
                 icon-size: 15px;
                 tint: Theme.ink-3;
@@ -847,7 +847,7 @@ component RailPanel inherits Rectangle {
 // in a row under the headline when there isn't.
 component ToolColumn inherits VerticalLayout {
     spacing: 6px;
-    IconButton { icon: News.story.saved ? Icons.bookmark-fill : Icons.bookmark; label: News.story.saved ? "Take it off Saved (s)" : "Save it (s)"; on: News.story.saved; clicked => { News.toggle-save(News.story.id); } }
+    IconButton { icon: News.story.saved ? Icons.bookmark-fill : Icons.bookmark; label: News.story.saved ? "Remove from Saved (s)" : "Save it (s)"; on: News.story.saved; clicked => { News.toggle-save(News.story.id); } }
     IconButton { icon: Icons.external-link; label: "Where it was published (o)"; clicked => { News.open-original(); } }
     if !News.comments.is-empty: IconButton { icon: Icons.message-square; label: "The discussion (c)"; clicked => { News.open-comments(); } }
     IconButton { icon: Icons.link; label: "Copy its link (y)"; clicked => { News.copy-link(); } }
@@ -858,7 +858,7 @@ component ToolColumn inherits VerticalLayout {
 component ToolRow inherits HorizontalLayout {
     spacing: 4px;
     alignment: start;
-    IconButton { icon: News.story.saved ? Icons.bookmark-fill : Icons.bookmark; label: News.story.saved ? "Take it off Saved (s)" : "Save it (s)"; on: News.story.saved; clicked => { News.toggle-save(News.story.id); } }
+    IconButton { icon: News.story.saved ? Icons.bookmark-fill : Icons.bookmark; label: News.story.saved ? "Remove from Saved (s)" : "Save it (s)"; on: News.story.saved; clicked => { News.toggle-save(News.story.id); } }
     IconButton { icon: Icons.external-link; label: "Where it was published (o)"; clicked => { News.open-original(); } }
     if !News.comments.is-empty: IconButton { icon: Icons.message-square; label: "The discussion (c)"; clicked => { News.open-comments(); } }
     IconButton { icon: Icons.link; label: "Copy its link (y)"; clicked => { News.copy-link(); } }

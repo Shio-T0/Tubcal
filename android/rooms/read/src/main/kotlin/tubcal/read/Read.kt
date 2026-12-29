@@ -164,8 +164,8 @@ object Desk {
     fun keep(key: String, on: Boolean): Unit = Core.scope.launch {
         val was = Lib.ask("keep", "key" to key, "on" to on)
         lay()
-        if (on) Say.it("On your desk")
-        else Say.offer("Taken off your desk", "Undo") {
+        if (on) Say.it("Added to your desk")
+        else Say.offer("Removed from your desk", "Undo") {
             Core.scope.launch {
                 Lib.ask("put_back", "kept" to was)
                 lay()
@@ -176,7 +176,7 @@ object Desk {
     fun mark(key: String, ids: List<String>, on: Boolean, say: Boolean = false): Unit = Core.scope.launch {
         val changed = Lib.ask("mark", "key" to key, "ids" to ids, "on" to on).asList.texts()
         lay()
-        if (say && changed.isNotEmpty()) Say.offer("${Fmt.many(changed.size, "chapter")} marked ${if (on) "read" else "not read"}", "Undo") { mark(key, changed, !on) }
+        if (say && changed.isNotEmpty()) Say.offer("${Fmt.many(changed.size, "chapter")} marked ${if (on) "as read" else "as unread"}", "Undo") { mark(key, changed, !on) }
     }.let {}
 }
 
@@ -291,7 +291,7 @@ object Read : Module {
         val new = Desk.look(false)
         if (!Set.notices) return
         Notices.channel("read", "New chapters")
-        new.forEach { b -> Notices.show("read:${b.key}", Notices.make("read", b.title, if (b.fresh == 1) "A new chapter is out" else "${b.fresh} new chapters are out", "book:${b.key}").build()) }
+        new.forEach { b -> Notices.show("read:${b.key}", Notices.make("read", b.title, if (b.fresh == 1) "New chapter" else "${b.fresh} new chapters", "book:${b.key}").build()) }
     }
 
     override fun full(entry: Entry) = entry.page == "reading"
@@ -311,7 +311,7 @@ object Read : Module {
 
     override fun resumes(): List<Resume> = Desk.going.filter { it.chapter.isNotEmpty() }.take(6).map { b ->
         val where = b.note.split(" · ", limit = 2)
-        Resume(id, where[0], b.title, where.getOrElse(1) { b.author }, b.cover.ifEmpty { null }, b.progress, b.at, tall = true, verb = "Read on", referer = referer(b.cover)) { b.on() }
+        Resume(id, where[0], b.title, where.getOrElse(1) { b.author }, b.cover.ifEmpty { null }, b.progress, b.at, tall = true, verb = "Read", referer = referer(b.cover)) { b.on() }
     }
 
     override suspend fun find(words: String): List<Found> {

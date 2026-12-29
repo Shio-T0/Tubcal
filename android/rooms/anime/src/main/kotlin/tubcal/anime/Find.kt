@@ -48,17 +48,17 @@ fun FindPage(e: Entry) {
             asked = typed.trim()
         }
     }
-    Page("Find") {
+    Page("Search") {
         Column {
             Search(typed, { typed = it }, "A name", Modifier.padding(horizontal = Gap.edge).padding(top = 12.dp), open = e.arg.isEmpty()) { asked = typed.trim() }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge, vertical = 11.dp), Arrangement.spacedBy(8.dp)) { faces.forEach { (k, name) -> Chip(name, k == kind) { kind = k } } }
             Rule()
             if (kind == "titles") {
-                if (asked.isEmpty()) return@Column Hint("Titles in any spelling: English, romaji or the original.")
+                if (asked.isEmpty()) return@Column Hint("Search by English, romaji or original title.")
                 val p = e.keep("titles $asked") { paged(it, "/anime/search", "q" to asked, key = Media::id) { x -> Desk.meet(Media(x)) } }
-                Tiles(p, none = "AniList has no title like that.")
+                Tiles(p, none = "No titles found.")
             } else {
-                if (asked.isEmpty() && kind == "users") return@Column Hint("People on AniList, by the name they go by.")
+                if (asked.isEmpty() && kind == "users") return@Column Hint("Search AniList members by username.")
                 val p = e.keep("$kind $asked") { paged(it, "/anime/people", "kind" to kind, "q" to asked, key = { x -> x.s("id") }) { x -> x } }
                 if (kind == "characters" || kind == "staff") Portraits(p, kind) else Rows(p, kind)
             }
@@ -94,7 +94,7 @@ private fun Rows(p: Pages<JsonObject>, kind: String) {
                     Column(Modifier.weight(1f)) {
                         Text(x.s("name"), style = Type.h3)
                         val n = x.i("favourites") ?: 0
-                        if (n > 0) Text("A favourite of ${Fmt.many(n, "person", "people")}", color = ink.ink3, style = Type.small)
+                        if (n > 0) Text("${Fmt.many(n, "favourite")}", color = ink.ink3, style = Type.small)
                     }
                     Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink3)
                 }
@@ -107,7 +107,7 @@ private fun Rows(p: Pages<JsonObject>, kind: String) {
 
 /** What stands at the end of a list that comes in pages. */
 @Composable
-internal fun <T> Foot(p: Pages<T>, modifier: Modifier = Modifier, none: String = "AniList has nothing by that name.") = when {
+internal fun <T> Foot(p: Pages<T>, modifier: Modifier = Modifier, none: String = "Nothing found.") = when {
     p.trouble != null -> Trouble(p.trouble!!, modifier, does = p::more)
     p.busy -> Breathing("", modifier.padding(vertical = 18.dp))
     p.items.isEmpty() -> Text(none, modifier.padding(vertical = 18.dp), ink.ink3, style = Type.small)
@@ -117,10 +117,10 @@ internal fun <T> Foot(p: Pages<T>, modifier: Modifier = Modifier, none: String =
 // ── by what it's like ───────────────────────────────────────────────────────
 
 private val formats = listOf("TV" to "TV", "MOVIE" to "Film", "TV_SHORT" to "TV short", "ONA" to "Online", "OVA" to "OVA", "SPECIAL" to "Special", "MUSIC" to "Music video")
-private val statuses = listOf("RELEASING" to "Airing now", "FINISHED" to "Finished", "NOT_YET_RELEASED" to "Not out yet", "HIATUS" to "On a break", "CANCELLED" to "Cancelled")
+private val statuses = listOf("RELEASING" to "Airing now", "FINISHED" to "Finished", "NOT_YET_RELEASED" to "Not out yet", "HIATUS" to "On hiatus", "CANCELLED" to "Cancelled")
 private val lengths = listOf(Triple("One episode, or a film", 0, 1), Triple("Up to 13 episodes", 2, 13), Triple("14 to 26 episodes", 14, 26), Triple("27 or more", 27, 0))
 private val countries = listOf("JP" to "Japan", "CN" to "China", "KR" to "South Korea", "TW" to "Taiwan")
-private val orders = listOf("popular" to "Most popular", "trending" to "Trending now", "score" to "Highest scored", "favourites" to "Most loved", "newest" to "Newest first", "oldest" to "Oldest first", "title" to "By title", "match" to "Closest to the tags")
+private val orders = listOf("popular" to "Most popular", "trending" to "Trending now", "score" to "Highest scored", "favourites" to "Most favourites", "newest" to "Newest first", "oldest" to "Oldest first", "title" to "By title", "match" to "Best tag match")
 
 /** What to look for, as it's written in the page's address: "genres=Drama&year_to=1999". */
 internal class Wanted(val all: Map<String, String>) {
@@ -162,12 +162,12 @@ internal class Wanted(val all: Map<String, String>) {
 }
 
 private val ideas = listOf(
-    "Quiet and gentle" to "genres=Slice of Life&tags=Iyashikei",
+    "Relaxing" to "genres=Slice of Life&tags=Iyashikei",
     "For one evening" to "formats=MOVIE&score_min=75",
-    "Short, and finished" to "episodes_min=2&episodes_max=13&statuses=FINISHED&score_min=75",
+    "Short and finished" to "episodes_min=2&episodes_max=13&statuses=FINISHED&score_min=75",
     "Coming soon" to "statuses=NOT_YET_RELEASED",
     "Older favourites" to "year_to=1999&score_min=75&sort=score",
-    "Well liked, and new to you" to "score_min=80&list=out&sort=score",
+    "Highly rated, not on your list" to "score_min=80&list=out&sort=score",
 )
 
 @Composable
@@ -178,8 +178,8 @@ fun BrowsePage(e: Entry) {
     var sorting by remember { mutableStateOf(false) }
     val p = e.keep("browse $said") { paged(it, "/anime/discover", *w.asked(), key = Media::id) { x -> Desk.meet(Media(x)).let { m -> if (x.has("tag_match")) Media(x) else m } } }
     Page("Browse", actions = {
-        RoundButton(R.drawable.ic_sliders_horizontal, "Order") { sorting = true }
-        RoundButton(R.drawable.ic_tag, "What to look for", lit = w.said().isNotEmpty()) { filtering = true }
+        RoundButton(R.drawable.ic_sliders_horizontal, "Sort") { sorting = true }
+        RoundButton(R.drawable.ic_tag, "Filters", lit = w.said().isNotEmpty()) { filtering = true }
     }) {
         Tiles(p, head = {
             Column(Modifier.padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
@@ -207,7 +207,7 @@ private fun Part(title: String, content: @Composable () -> Unit) = Column(Modifi
 private fun Filters(e: Entry, w: Wanted, away: () -> Unit, change: (Wanted) -> Unit) = Sheet(away, tall = true) { close ->
     val g = e.load("genres") { genres() }
     var typed by remember { mutableStateOf("") }
-    SheetTitle("What to look for")
+    SheetTitle("Filters")
     Part("Genres") {
         g.value?.first?.forEach { x -> Chip(x, x in w.many("genres")) { change(w.flip("genres", x)) } } ?: Turning()
     }
@@ -215,13 +215,13 @@ private fun Filters(e: Entry, w: Wanted, away: () -> Unit, change: (Wanted) -> U
         val all = g.value?.second.orEmpty()
         val on = w.many("tags")
         on.forEach { t -> Chip(t, true) { change(w.flip("tags", t)) } }
-        Search(typed, { typed = it }, "Find one of ${all.size}", Modifier.fillMaxWidth())
+        Search(typed, { typed = it }, "Search ${all.size} tags", Modifier.fillMaxWidth())
         val suggested = setOf("Iyashikei", "Coming of Age", "Found Family", "Food", "Travel", "Time Manipulation", "Ensemble Cast", "Rural", "Episodic", "Female Protagonist")
         (if (typed.isBlank()) all.filter { it.name in suggested } else all.filter { it.name.contains(typed.trim(), true) || it.words.contains(typed.trim(), true) }.sortedBy { !it.name.contains(typed.trim(), true) }.take(16)).filter { it.name !in on }.forEach { t -> Chip(t.name, false) { change(w.flip("tags", t.name)) } }
     }
-    Part("Kind") { formats.forEach { (k, name) -> Chip(name, k in w.many("formats")) { change(w.flip("formats", k)) } } }
-    Part("Where it stands") { statuses.forEach { (k, name) -> Chip(name, k in w.many("statuses")) { change(w.flip("statuses", k)) } } }
-    Part("When") {
+    Part("Format") { formats.forEach { (k, name) -> Chip(name, k in w.many("formats")) { change(w.flip("formats", k)) } } }
+    Part("Status") { statuses.forEach { (k, name) -> Chip(name, k in w.many("statuses")) { change(w.flip("statuses", k)) } } }
+    Part("Year") {
         val now = LocalDate.now().year
         val from = w["year_from"].toIntOrNull()
         val to = w["year_to"].toIntOrNull()
@@ -236,19 +236,19 @@ private fun Filters(e: Entry, w: Wanted, away: () -> Unit, change: (Wanted) -> U
         }
         Terms.seasons.forEach { s -> Chip(Terms.season(s), w["season"] == s) { change(w.with("season" to if (w["season"] == s) "" else s)) } }
     }
-    Part("How long") {
+    Part("Length") {
         lengths.forEach { (name, a, b) ->
             val on = w["episodes_min"].ifEmpty { "0" } == "$a" && w["episodes_max"].ifEmpty { "0" } == "$b"
             Chip(name, on) { change(if (on) w.with("episodes_min" to "", "episodes_max" to "") else w.with("episodes_min" to "$a", "episodes_max" to "$b")) }
         }
     }
     Part("Mean score") { listOf(60, 70, 75, 80, 85).forEach { s -> Chip("$s% and up", w["score_min"] == "$s") { change(w.with("score_min" to if (w["score_min"] == "$s") "" else "$s")) } } }
-    Part("From") { countries.forEach { (k, name) -> Chip(name, w["country"] == k) { change(w.with("country" to if (w["country"] == k) "" else k)) } } }
+    Part("Country") { countries.forEach { (k, name) -> Chip(name, w["country"] == k) { change(w.with("country" to if (w["country"] == k) "" else k)) } } }
     if (AniList.connected) Part("Your list") {
-        Chip("Leave out what's on it", w["list"] == "out") { change(w.with("list" to if (w["list"] == "out") "" else "out")) }
-        Chip("Only what's on it", w["list"] == "in") { change(w.with("list" to if (w["list"] == "in") "" else "in")) }
+        Chip("Hide titles on it", w["list"] == "out") { change(w.with("list" to if (w["list"] == "out") "" else "out")) }
+        Chip("Only titles on it", w["list"] == "in") { change(w.with("list" to if (w["list"] == "in") "" else "in")) }
     }
-    Switch("Little-known titles too", "Those on fewer than a thousand people's lists.", w["rare"].isNotEmpty()) { change(w.with("rare" to if (it) "1" else "")) }
+    Switch("Include little-known titles", "Titles on fewer than 1,000 lists", w["rare"].isNotEmpty()) { change(w.with("rare" to if (it) "1" else "")) }
     Row(Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp), Arrangement.spacedBy(10.dp)) {
         if (w.said().isNotEmpty()) Button("Clear", kind = Kind.Line, caps = false) { change(Wanted(mapOf("sort" to w.order))) }
         Button("Show", Modifier.weight(1f), caps = false) { close {} }

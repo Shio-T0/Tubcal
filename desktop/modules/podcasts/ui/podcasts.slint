@@ -17,15 +17,15 @@ component Ways inherits HorizontalLayout {
     Word { text: "Listen"; on: Nav.page == "podcasts"; count: Podcasts.new-total > 0 ? Podcasts.new-total : ""; clicked => { Nav.go("podcasts"); } }
     Word { text: "Shows"; on: Nav.page == "podcasts-shows" || Nav.page == "podcast"; clicked => { Nav.go("podcasts-shows"); } }
     Word { text: "Moments"; on: Nav.page == "podcasts-moments"; clicked => { Nav.go("podcasts-moments"); } }
-    Word { text: "Kept"; on: Nav.page == "podcasts-kept"; clicked => { Nav.go("podcasts-kept"); } }
-    Word { text: "Find"; on: Nav.page == "podcasts-find"; clicked => { Nav.go("podcasts-find"); } }
+    Word { text: "Downloads"; on: Nav.page == "podcasts-kept"; clicked => { Nav.go("podcasts-kept"); } }
+    Word { text: "Search"; on: Nav.page == "podcasts-find"; clicked => { Nav.go("podcasts-find"); } }
     Rectangle { horizontal-stretch: 1; }
-    if Podcasts.checking: Breathing { label: "Looking for new episodes"; tint: Shore.ink-3; }
+    if Podcasts.checking: Breathing { label: "Checking for new episodes"; tint: Shore.ink-3; }
     VerticalLayout {
         alignment: center;
         IconButton {
             icon: Icons.refresh-cw;
-            label: "Look for new episodes (r)";
+            label: "Check for new episodes (r)";
             tint: Shore.ink-3;
             hover-bg: Shore.wash-2;
             clicked => { Podcasts.refresh(); }
@@ -104,7 +104,7 @@ component Hero inherits Rectangle {
                 icon-size: 22px;
                 lit: true;
                 icon: root.playing ? Icons.pause-fill : Icons.play-fill;
-                label: root.playing ? "Pause" : root.e.progress > 0 ? "Go on listening" : "Listen";
+                label: root.playing ? "Pause" : root.e.progress > 0 ? "Continue listening" : "Listen";
                 clicked => { Podcasts.play(root.e.id); }
             }
             VerticalLayout {
@@ -132,7 +132,7 @@ component Hero inherits Rectangle {
                     if root.live: IconButton { icon: Icons.bookmark; label: "Mark this moment (m)"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Sound.mark(); } }
                     if !root.live: IconButton { icon: root.e.queued ? Icons.minus : Icons.list-plus; label: root.e.queued ? "Out of the queue" : "Up next"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.enqueue(root.e.id); } }
                     IconButton { icon: root.e.kept ? Icons.trash-2 : root.e.keeping >= 0 ? Icons.x : Icons.download; label: root.e.kept ? "Delete download" : root.e.keeping >= 0 ? "Stop fetching" : "Download"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.keep(root.e.id); } }
-                    IconButton { icon: Icons.scroll-text; label: "Notes, chapters and words"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.open-episode(root.e.id); } }
+                    IconButton { icon: Icons.scroll-text; label: "Notes, chapters and transcript"; size: 40px; tint: Shore.ink-2; hover-bg: Shore.wash-2; clicked => { Podcasts.open-episode(root.e.id); } }
                 }
             }
         }
@@ -270,11 +270,11 @@ component Listen inherits VerticalLayout {
         height: root.hero-height;
         alignment: center;
         Still {
-            title: Podcasts.shows.length > 0 ? "You're up to date" : "Nothing to listen to yet";
+            title: Podcasts.shows.length > 0 ? "You're up to date" : "No episodes yet";
             text: Podcasts.shows.length > 0
                 ? "New episodes appear here."
                 : "Follow a show to see its new episodes here.";
-            Quiet { text: Podcasts.shows.length > 0 ? "Your shows" : "Find a show"; icon: Podcasts.shows.length > 0 ? Icons.waves : Icons.search; clicked => { Nav.go(Podcasts.shows.length > 0 ? "podcasts-shows" : "podcasts-find"); } }
+            Quiet { text: Podcasts.shows.length > 0 ? "Your shows" : "Search shows"; icon: Podcasts.shows.length > 0 ? Icons.waves : Icons.search; clicked => { Nav.go(Podcasts.shows.length > 0 ? "podcasts-shows" : "podcasts-find"); } }
         }
     }
     Rectangle { height: 34px; }
@@ -375,7 +375,7 @@ component Shows inherits VerticalLayout {
     if Podcasts.loaded && Podcasts.shows.length == 0: Still {
         title: "No shows yet";
         text: "Search by name or feed address, or import an OPML file from another app.";
-        Quiet { text: "Find a show"; icon: Icons.search; clicked => { Nav.go("podcasts-find"); } }
+        Quiet { text: "Search shows"; icon: Icons.search; clicked => { Nav.go("podcasts-find"); } }
     }
 }
 
@@ -481,7 +481,7 @@ export component Moment inherits Rectangle {
                     height: 34px;
                     spacing: 2px;
                     if root.m.note.is-empty && root.m.said.is-empty && !root.m.editing: Text { text: "Marked \{root.m.made}"; color: Shore.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
-                    if root.m.editing: Quiet { text: "Keep the note"; icon: Icons.check; clicked => { Podcasts.note-mark(root.m.id, root.draft); } }
+                    if root.m.editing: Quiet { text: "Save note"; icon: Icons.check; clicked => { Podcasts.note-mark(root.m.id, root.draft); } }
                     if root.m.editing: Quiet { text: "Leave it"; clicked => { Podcasts.edit-mark(0); } }
                     if !root.m.editing && root.slim: HorizontalLayout {
                         opacity: root.over ? 1 : 0.0;
@@ -519,7 +519,7 @@ component Moments inherits VerticalLayout {
                 note: Podcasts.marks-total == 0 ? "" : Podcasts.marks-total;
                 if Podcasts.marks-total > 0: Field {
                     width: 240px;
-                    placeholder: "In your notes and the words";
+                    placeholder: "Search notes and transcripts";
                     edited(t) => { Podcasts.find-marks(t); }
                 }
             }
@@ -546,10 +546,10 @@ component Moments inherits VerticalLayout {
                 Moment { m: m; last: i + 1 == Podcasts.marks.length || Podcasts.marks[i + 1].first; }
             }
             if Podcasts.loaded && Podcasts.marks-total == 0: Still {
-                title: "Nothing marked yet";
+                title: "No moments yet";
                 text: "Press m while listening to mark a moment. It starts a few seconds back.";
             }
-            if Podcasts.marks-total > 0 && Podcasts.marks.length == 0: Text { text: "No marked moment has those words."; color: Shore.ink-3; height: 80px; vertical-alignment: center; }
+            if Podcasts.marks-total > 0 && Podcasts.marks.length == 0: Text { text: "No moments found."; color: Shore.ink-3; height: 80px; vertical-alignment: center; }
         }
         Rectangle { horizontal-stretch: 1; min-width: 0px; }
     }
@@ -722,7 +722,7 @@ component Find inherits VerticalLayout {
             height: 48px;
             spacing: 18px;
             Text {
-                text: Podcasts.finding ? (root.searching ? "Looking" : "Asking what's listened to") : Podcasts.find-note;
+                text: Podcasts.finding ? (root.searching ? "Searching" : "Loading popular shows") : Podcasts.find-note;
                 color: Shore.ink-2;
                 font-family: Theme.display;
                 font-size: 18px;
@@ -816,7 +816,7 @@ component HowItPlays inherits VerticalLayout {
         Stepper { label: "seconds at the end"; text: Podcasts.skip-end == 0 ? "None" : "\{Podcasts.skip-end} s"; down => { Podcasts.set-skip-end(Podcasts.skip-end - 5); } up => { Podcasts.set-skip-end(Podcasts.skip-end + 5); } }
     }
     if Podcasts.show-followed: Way {
-        title: "Keep on this computer";
+        title: "Automatic downloads";
         VerticalLayout {
             alignment: center;
             Select {
@@ -826,7 +826,7 @@ component HowItPlays inherits VerticalLayout {
                 ];
                 current: Podcasts.keep-newest;
                 text: Podcasts.keep-newest-text;
-                heading: "Episodes you haven't heard";
+                heading: "Unplayed episodes";
                 picked(k) => { Podcasts.set-keep-newest(k); }
             }
         }
@@ -906,7 +906,7 @@ component ShowPage inherits VerticalLayout {
                     alignment: center;
                     HorizontalLayout {
                         spacing: 18px;
-                        Word { plain: true; size: 12.5px; text: "not heard"; on: Podcasts.only-unheard; clicked => { Podcasts.set-only-unheard(!Podcasts.only-unheard); } }
+                        Word { plain: true; size: 12.5px; text: "unplayed"; on: Podcasts.only-unheard; clicked => { Podcasts.set-only-unheard(!Podcasts.only-unheard); } }
                         Word { plain: true; size: 12.5px; text: "oldest first"; on: Podcasts.oldest-first; clicked => { Podcasts.set-oldest-first(!Podcasts.oldest-first); } }
                     }
                 }
@@ -919,7 +919,7 @@ component ShowPage inherits VerticalLayout {
             for e in Podcasts.episodes: EpisodeLine { e: e; with-show: false; }
             if !Podcasts.show-busy && Podcasts.episodes.length == 0: Text {
                 height: 80px;
-                text: !Podcasts.episodes-find.is-empty ? "No episode has those words." : Podcasts.only-unheard ? "You've heard them all." : "This show has no episodes yet.";
+                text: !Podcasts.episodes-find.is-empty ? "No episodes found." : Podcasts.only-unheard ? "You've played them all." : "This show has no episodes yet.";
                 color: Shore.ink-3;
                 vertical-alignment: center;
             }
@@ -927,7 +927,7 @@ component ShowPage inherits VerticalLayout {
                 padding-top: 26px;
                 spacing: 4px;
                 alignment: start;
-                if Podcasts.episodes.length > 0: Quiet { text: "Mark them all as heard"; icon: Icons.check-check; clicked => { Podcasts.all-heard(); } }
+                if Podcasts.episodes.length > 0: Quiet { text: "Mark all as played"; icon: Icons.check-check; clicked => { Podcasts.all-heard(); } }
                 if !Podcasts.show-site.is-empty: Quiet { text: "Its page on the web"; icon: Icons.external-link; clicked => { Podcasts.link(Podcasts.show-site); } }
                 Quiet { text: "Copy the feed's address"; icon: Icons.rss; clicked => { Podcasts.copy-feed(); } }
             }

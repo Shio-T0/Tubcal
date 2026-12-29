@@ -55,7 +55,7 @@ pub fn toggle_save(id: &str) {
         pool::bg(
             move || api().delete(&path),
             move |res| match res {
-                Ok(_) => toast::offer("Taken off Saved", "Undo", move || save(back, true)),
+                Ok(_) => toast::offer("Removed from Saved", "Undo", move || save(back, true)),
                 Err(e) => {
                     store::mark_saved(&id, true);
                     changed(&id);
@@ -200,7 +200,7 @@ fn web_address(input: &str) -> Option<url::Url> {
 pub fn open_web(url: &str) {
     let Some(address) = web_address(url) else { return };
     if open::that_detached(address.as_str()).is_err() {
-        toast::bad("No browser answered.");
+        toast::bad("No browser could be opened.");
     }
 }
 

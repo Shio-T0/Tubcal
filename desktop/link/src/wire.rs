@@ -108,7 +108,7 @@ impl Sender {
 
     async fn put(&mut self, kind: u8, b: &[u8]) -> Result<(), String> {
         if b.len() > MOST {
-            return Err("That’s too much for one message.".into());
+            return Err("The message is too large.".into());
         }
         let mut head = [kind; 5];
         head[1..].copy_from_slice(&(b.len() as u32).to_be_bytes());
@@ -192,5 +192,5 @@ impl Line {
 }
 
 fn gone(e: impl std::fmt::Display) -> String {
-    format!("The link broke off ({e}).")
+    format!("The connection was lost ({e}).")
 }

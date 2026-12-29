@@ -194,7 +194,7 @@ impl Host {
         if stop.stopped() {
             return Err(crate::fetch::STOPPED.into());
         }
-        if whole { Ok(()) } else { Err("The model's download broke off. What's here is kept: try again.".into()) }
+        if whole { Ok(()) } else { Err("The model's download was interrupted. Try again to resume it.".into()) }
     }
 
     pub fn delete(&self, model: &str) -> Result<(), String> {

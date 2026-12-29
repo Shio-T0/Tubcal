@@ -105,19 +105,19 @@ private fun Head(only: String, open: () -> Unit) = Row(Modifier.fillMaxWidth().p
                 busy.isNotEmpty() -> busy
                 only.isNotEmpty() -> on.find { it.id == only }?.name ?: ""
                 on.size > 1 -> "All ${on.size} accounts"
-                else -> on.firstOrNull()?.name ?: "Every account is switched off"
+                else -> on.firstOrNull()?.name ?: "All accounts are turned off"
             },
             Modifier.padding(horizontal = 8.dp),
         )
-        Row(Modifier.press(RoundedCornerShape(Round.m), label = "Other boxes and folders", does = open).padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.press(RoundedCornerShape(Round.m), label = "Mailboxes and folders", does = open).padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Text(title(Desk.box), Modifier.weight(1f, fill = false).semantics { heading() }, ink.ink, style = Type.h1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Glyph(R.drawable.ic_chevron_down, 20.dp, ink.ink3, Modifier.padding(top = 6.dp))
         }
     }
     if (Desk.box == "trash" || Desk.box == "junk") {
         var sure by remember { mutableStateOf(false) }
-        RoundButton(R.drawable.ic_trash_2, "Delete everything here for good") { sure = true }
-        if (sure) Sure("Empty ${title(Desk.box).lowercase()}?", "Everything in it is deleted for good, on the server too.", "Empty it", { sure = false }) {
+        RoundButton(R.drawable.ic_trash_2, "Delete everything permanently") { sure = true }
+        if (sure) Sure("Empty ${title(Desk.box).lowercase()}?", "This permanently deletes everything in it, on the server too.", "Empty", { sure = false }) {
             Core.scope.launch { Lib.ask("empty", "box" to Desk.box, "account" to Desk.only); Desk.changed() }
         }
     }
@@ -178,13 +178,13 @@ private fun Waiting() = Column(Modifier.padding(horizontal = Gap.edge, vertical 
 
 @Composable
 private fun Nothing(l: Listing, got: Got) = when {
-    l.query.isNotEmpty() -> Empty("Nothing found", "It looked through ${kept()} mail, which is kept on this phone.", R.drawable.ic_search)
-    got.first && Desk.troubled.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Breathing("Getting your mail. The first time takes a minute.") }
-    l.box == "inbox" -> Empty(if (l.pile > 0) "No ${piles[l.pile].lowercase()}" else "Nothing in your inbox", if (l.pile > 0) "" else "What you archive is in ${if (Desk.on.all { it.kind == "gmail" }) "All Mail" else "Archive"}.", R.drawable.ic_inbox)
+    l.query.isNotEmpty() -> Empty("Nothing found", "Search only covers mail on this phone (${kept()}).", R.drawable.ic_search)
+    got.first && Desk.troubled.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Breathing("Downloading your mail. The first time can take a while.") }
+    l.box == "inbox" -> Empty(if (l.pile > 0) "No ${piles[l.pile].lowercase()}" else "Nothing in your inbox", if (l.pile > 0) "" else "", R.drawable.ic_inbox)
     else -> Empty("Nothing here", "", R.drawable.ic_mail)
 }
 
-private fun kept() = when (Set.keep) { "1y" -> "the last year's"; "all" -> "all your"; "open" -> "your opened"; else -> "the last three months'" }
+private fun kept() = when (Set.keep) { "1y" -> "the last year"; "all" -> "all mail"; "open" -> "mail you've opened"; else -> "the last 3 months" }
 
 /** The one button over the list. Further down it's only its icon. */
 @Composable
@@ -206,13 +206,13 @@ internal fun Picked(query: String) {
         Modifier.fillMaxWidth().shadow(12.dp, CircleShape).background(ink.raised, CircleShape).border(1.dp, ink.ruleStrong, CircleShape).padding(start = 6.dp, end = 6.dp).height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundButton(R.drawable.ic_x, "Pick none") { Desk.picked.clear() }
+        RoundButton(R.drawable.ic_x, "Clear selection") { Desk.picked.clear() }
         Text("${rows.size}", Modifier.weight(1f).padding(start = 4.dp), style = Type.strong)
-        if (gone) RoundButton(R.drawable.ic_inbox, "Back to the inbox") { Desk.act("inbox", rows, query = query) }
+        if (gone) RoundButton(R.drawable.ic_inbox, "Move to inbox") { Desk.act("inbox", rows, query = query) }
         else RoundButton(R.drawable.ic_archive, "Archive") { Desk.act("archive", rows, query = query) }
-        RoundButton(R.drawable.ic_trash_2, if (Desk.box == "trash") "Delete for good" else "To the bin") { if (Desk.box == "trash") more = true else Desk.act("trash", rows, query = query) }
+        RoundButton(R.drawable.ic_trash_2, if (Desk.box == "trash") "Delete permanently" else "Move to bin") { if (Desk.box == "trash") more = true else Desk.act("trash", rows, query = query) }
         val unread = rows.any { it.unread }
-        RoundButton(if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, if (unread) "Mark read" else "Mark unread") { Desk.act(if (unread) "read" else "unread", rows, query = query) }
+        RoundButton(if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, if (unread) "Mark as read" else "Mark as unread") { Desk.act(if (unread) "read" else "unread", rows, query = query) }
         RoundButton(R.drawable.ic_ellipsis, "More") { more = true }
     }
     if (more) {
@@ -231,7 +231,7 @@ internal fun MoreSheet(rows: List<Row>, star: Boolean, pile: Int?, places: List<
         when (step) {
             "snooze" -> {
                 val times by produceState(emptyList<Triple<String, String, String>>()) { value = Lib.ask("snoozes").asList.objs().map { Triple(it.s("key"), it.s("label"), it.s("when")) } }
-                SheetTitle("When should it come back?", note = "It's out of the inbox on this phone until then, and comes back unread by itself.")
+                SheetTitle("Snooze until", note = "It leaves the inbox on this phone and returns as unread.")
                 times.forEach { (k, l, w) -> Line(l, R.drawable.ic_clock, w) { close { Desk.act("snooze", rows, k, query, then) } } }
             }
             "move" -> {
@@ -239,26 +239,26 @@ internal fun MoreSheet(rows: List<Row>, star: Boolean, pile: Int?, places: List<
                 places.forEach { p -> Line(p.label, R.drawable.ic_folder) { close { Desk.act("folder", rows, p.path, query, then) } } }
             }
             "pile" -> {
-                SheetTitle("Where does their mail go?", note = "From now on, and what's here already.")
+                SheetTitle("Sort this sender into", note = "Applies to new mail and mail already here.")
                 piles.forEachIndexed { i, n -> Line(n, chosen = i == pile) { close { Desk.act("pile", rows, "$i", query) } } }
             }
             "destroy" -> {
-                SheetTitle("Delete for good?", note = "${if (rows.size == 1) "The conversation is" else "These ${rows.size} conversations are"} gone from the server too, and can't be brought back.")
+                SheetTitle("Delete permanently?", note = "${if (rows.size == 1) "This conversation is" else "These ${rows.size} conversations are"} also deleted from the server. This can't be undone.")
                 Row(Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
-                    Button("Not now", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
+                    Button("Cancel", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
                     Button("Delete", Modifier.weight(1f), kind = Kind.Danger, caps = false) { close { Desk.act("destroy", rows, query = query, then = then) } }
                 }
             }
             else -> {
-                Line(if (star) "Star" else "Take the star off", if (star) R.drawable.ic_star else R.drawable.ic_star_fill) { close { Desk.act("star", rows, query = query) } }
-                if (box == "snoozed") Line("Bring it back now", R.drawable.ic_inbox) { close { Desk.act("snooze", rows, "0", query, then) } }
+                Line(if (star) "Star" else "Remove star", if (star) R.drawable.ic_star else R.drawable.ic_star_fill) { close { Desk.act("star", rows, query = query) } }
+                if (box == "snoozed") Line("Move back to inbox now", R.drawable.ic_inbox) { close { Desk.act("snooze", rows, "0", query, then) } }
                 else Line("Snooze", R.drawable.ic_alarm_clock) { step = "snooze" }
                 if (places.isNotEmpty()) Line("Move to a folder", R.drawable.ic_folder_input) { step = "move" }
-                if (pile != null || rows.isNotEmpty() && box == "inbox" && Set.piles) Line("People, newsletters or notifications", R.drawable.ic_layers, "Where mail from ${if (rows.size == 1) rows[0].who else "them"} goes") { step = "pile" }
+                if (pile != null || rows.isNotEmpty() && box == "inbox" && Set.piles) Line("Sort sender", R.drawable.ic_layers, "Into People, Newsletters or Notifications") { step = "pile" }
                 if (box == "junk") Line("Not spam", R.drawable.ic_inbox) { close { Desk.act("inbox", rows, query = query, then = then) } }
                 else Line("Spam", R.drawable.ic_shield_alert) { close { Desk.act("junk", rows, query = query, then = then) } }
                 extra(close)
-                if (box == "trash") Line("Delete for good", R.drawable.ic_trash_2, danger = true) { step = "destroy" }
+                if (box == "trash") Line("Delete permanently", R.drawable.ic_trash_2, danger = true) { step = "destroy" }
             }
         }
     }
@@ -318,8 +318,8 @@ private fun Welcome(e: Entry) = RoomPage(e, "Mail", "", listOf(Tab(""))) {
     Flow(e) {
         item {
             Column(Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp)) {
-                Title("Your accounts, read and written here", Type.name, lines = 3)
-                Text("Tubcal talks to your mail's own servers, and keeps a copy on this phone so it opens at once and can be read offline. Passwords are sealed with a key that never leaves the phone.", color = ink.ink2, style = Type.body)
+                Title("Add a mail account", Type.name, lines = 3)
+                Text("Tubcal connects to your mail servers directly and keeps a copy of your mail on this phone. Passwords are encrypted with a key that never leaves the phone.", color = ink.ink2, style = Type.body)
             }
         }
         item { AddAccount() }
@@ -345,7 +345,7 @@ fun FindMail(e: Entry) {
                 RoundButton(R.drawable.ic_arrow_left, "Back") { Nav.back() }
                 Search(words, { words = it }, if (Desk.box in setOf("junk", "trash", "drafts") || Desk.box.startsWith("folder:")) "Search in ${title(Desk.box)}" else "Search all your mail", Modifier.weight(1f), open = true)
             }
-            if (asked.length < 2) Text("Names, addresses, subjects and what the mail says. It looks through ${kept()} mail, which is kept on this phone.", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
+            if (asked.length < 2) Text("Search only covers mail on this phone (${kept()}).", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
             else {
                 val l = e.keep(asked) { Listing(Desk.box, Desk.only, -1, asked) }
                 LaunchedEffect(l, Desk.turn) { l.load() }

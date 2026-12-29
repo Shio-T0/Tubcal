@@ -156,7 +156,7 @@ class Talking(val key: String, private val scope: CoroutineScope) : AutoCloseabl
         val h = Lib.ask("head", "key" to key)
         if (h.b("gone")) {
             head = null
-            if (state == "open") trouble = "You're not in this conversation any more."
+            if (state == "open") trouble = "You're no longer in this conversation."
         } else head = h.to<Head>().also { typing = it.typing }
     }
 

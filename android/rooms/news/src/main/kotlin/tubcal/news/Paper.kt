@@ -112,7 +112,7 @@ private fun Masthead(p: Paper?) = Column(Modifier.fillMaxWidth().padding(horizon
 }
 
 @Composable
-private fun none(add: () -> Unit) = Empty("No feeds yet", "Add the sites you read, by their address. Most news sites and blogs have a feed.", R.drawable.ic_rss, action = "Add a feed", does = add)
+private fun none(add: () -> Unit) = Empty("No feeds yet", "Add the address of a site or feed.", R.drawable.ic_rss, action = "Add a feed", does = add)
 
 // ── the front page ──────────────────────────────────────────────────────────
 
@@ -127,7 +127,7 @@ private fun Front(p: Paper?, add: () -> Unit) = Flow(null, busy = Desk.busy.isNo
         return@Flow
     }
     val all = listOfNotNull(p.lede) + p.brief + p.parts.flatMap { listOfNotNull(it.lead) + it.rest + it.under }
-    if (all.isEmpty()) item { if (Desk.busy.isNotEmpty()) Breathing(Desk.busy, Modifier.padding(Gap.edge)) else Empty("Nothing to print", "Your feeds have no stories at the moment.", R.drawable.ic_newspaper) }
+    if (all.isEmpty()) item { if (Desk.busy.isNotEmpty()) Breathing(Desk.busy, Modifier.padding(Gap.edge)) else Empty("No stories", "Your feeds have no stories right now.", R.drawable.ic_newspaper) }
     if (p.lede != null) item("lede") { Lede(p.lede, all) }
     if (p.brief.isNotEmpty()) {
         item("briefhead") { Heading("In brief") }
@@ -200,13 +200,13 @@ private fun WithMenu(s: Story, content: @Composable (() -> Unit) -> Unit) {
     if (open) Sheet({ open = false }) { close ->
         SheetTitle(s.title, s.source, Fmt.ago(s.at))
         val read = Desk.isRead(s)
-        Line(if (read) "Mark as not read" else "Mark as read", if (read) R.drawable.ic_eye_off else R.drawable.ic_eye) { close { Desk.mark(s, !read) } }
+        Line(if (read) "Mark as unread" else "Mark as read", if (read) R.drawable.ic_eye_off else R.drawable.ic_eye) { close { Desk.mark(s, !read) } }
         if (s.link.isNotEmpty()) {
-            Line(if (Saved.has(s.id)) "Take it off Saved" else "Save", R.drawable.ic_bookmark) { close { Saved.toggle(s.item()) } }
+            Line(if (Saved.has(s.id)) "Remove from Saved" else "Save", R.drawable.ic_bookmark) { close { Saved.toggle(s.item()) } }
             Line("Share", R.drawable.ic_share) { close { Window.share(s.link, s.title) } }
-            Line("Open where it was published", R.drawable.ic_external_link, Fmt.host(s.link)) { close { Window.web(s.link) } }
+            Line("Open the original", R.drawable.ic_external_link, Fmt.host(s.link)) { close { Window.web(s.link) } }
         }
-        if (s.comments.isNotEmpty() && s.comments != s.link) Line("Read the comments", R.drawable.ic_message_square, Fmt.host(s.comments)) { close { Window.web(s.comments) } }
+        if (s.comments.isNotEmpty() && s.comments != s.link) Line("Open the comments", R.drawable.ic_message_square, Fmt.host(s.comments)) { close { Window.web(s.comments) } }
     }
 }
 
@@ -228,7 +228,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.stories(list: List<St
     }
     item("which") {
         Row(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Chip("Only what's new", unread) { change(!unread) }
+            Chip("Unread only", unread) { change(!unread) }
             Spacer(Modifier.weight(1f))
             RoundButton(R.drawable.ic_check_check, "Mark all as read") { Desk.markAll(feed) }
         }
@@ -274,7 +274,7 @@ private fun Feeds(p: Paper?, add: () -> Unit) = Flow(null) {
         item { none(add) }
         return@Flow
     }
-    item("add") { Line("Add a feed", R.drawable.ic_plus, "By its address, or its site's", Modifier.padding(top = 6.dp), does = add) }
+    item("add") { Line("Add a feed", R.drawable.ic_plus, "", Modifier.padding(top = 6.dp), does = add) }
     items(p.feeds, { it.id }) { f ->
         var menu by remember { mutableStateOf(false) }
         Line(f.name, R.drawable.ic_rss, f.error.ifEmpty { Fmt.host(f.site.ifEmpty { f.url }) }, Modifier.animateItem(), end = { if (f.unread > 0) Pill("${f.unread}", tint = ink.ink2, fill = ink.sunken) }, long = { menu = true }) { Nav.open("feed:${f.id}") }

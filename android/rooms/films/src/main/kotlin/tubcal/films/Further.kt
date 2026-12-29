@@ -100,7 +100,7 @@ private fun LazyListScope.sleeves(p: Pages<Film>, none: String) {
     } else if (p.busy) item("more") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Turning() } }
 }
 
-private val orders = listOf("known" to "Best known", "az" to "A to Z", "random" to "Any of them")
+private val orders = listOf("known" to "Best known", "az" to "A to Z", "random" to "Random")
 
 @Composable
 private fun Orders(on: String, of: List<Pair<String, String>> = orders, does: (String) -> Unit) = Row(
@@ -123,12 +123,12 @@ fun YearsPage(e: Entry) {
         Flow(null, state = state) {
             item("years") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
-                    Chip("All of it", year == 0) { year = 0 }
+                    Chip("All years", year == 0) { year = 0 }
                     (decade..last).forEach { y -> Chip("$y", year == y) { year = y } }
                 }
             }
             item("sort") { Orders(sort) { if (it == "random" && sort == it) turn++ else sort = it } }
-            sleeves(p, "Wikipedia has no films from then")
+            sleeves(p, "No films found")
         }
     }
 }
@@ -151,8 +151,8 @@ fun FindPage(e: Entry) {
     }
     val genres = e.load("genres") { Lib.ask("genres").asList.map { (it as JsonArray)[0].text() to it[1].text() } }.value.orEmpty()
     Column {
-        TopBar("Find a film", 1f)
-        Search(words, { words = it }, if (kind == "people") "Somebody's name" else if (kind == "series") "A series' name" else "A film's title", Modifier.padding(horizontal = Gap.edge).padding(top = 12.dp, bottom = 10.dp), open = e.arg.isEmpty()) { asked = words.trim() }
+        TopBar("Search films", 1f)
+        Search(words, { words = it }, if (kind == "people") "Search people" else if (kind == "series") "Search series" else "Search films", Modifier.padding(horizontal = Gap.edge).padding(top = 12.dp, bottom = 10.dp), open = e.arg.isEmpty()) { asked = words.trim() }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
             listOf("films" to "Films", "people" to "People", "series" to "Series").forEach { (k, n) -> Chip(n, kind == k) { kind = k } }
         }
@@ -164,9 +164,9 @@ fun FindPage(e: Entry) {
                 Flow(null, state = state) {
                     if (asked.isEmpty()) item("through") {
                         Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
-                            Text("Or look through them all", Modifier.padding(horizontal = Gap.edge), ink.ink3, style = Type.small)
+                            Text("Or browse", Modifier.padding(horizontal = Gap.edge), ink.ink3, style = Type.small)
                             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge), Arrangement.spacedBy(8.dp)) {
-                                Chip("Every kind", genre.isEmpty()) { genre = "" }
+                                Chip("All genres", genre.isEmpty()) { genre = "" }
                                 genres.forEach { (k, n) -> Chip(n, genre == k) { genre = k } }
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge), Arrangement.spacedBy(8.dp)) {
@@ -176,9 +176,9 @@ fun FindPage(e: Entry) {
                             Orders(sort, orders - orders[1]) { if (it == "random" && sort == it) turn++ else sort = it }
                         }
                     }
-                    sleeves(p, if (asked.isEmpty()) "None of that kind from then" else "No film called “$asked”")
+                    sleeves(p, if (asked.isEmpty()) "No films found" else "No film called “$asked”")
                 }
-            } else if (asked.isEmpty()) Text(if (kind == "people") "Actors, directors, writers: everybody with a page on Wikipedia." else "James Bond, Studio Ghibli's, the ones that go on.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small)
+            } else if (asked.isEmpty()) Text(if (kind == "people") "Actors, directors, writers and composers" else "Film series, like Alien or Toy Story", Modifier.padding(Gap.edge), ink.ink3, style = Type.small)
             else {
                 val p = e.keep("$kind $asked") { scope ->
                     Pages<Person>(scope, { it.id }) { after ->
@@ -193,7 +193,7 @@ fun FindPage(e: Entry) {
                         else tubcal.ui.Line(x.name, note = x.role, end = { if (x.face.isNotEmpty()) Picture(x.face, Modifier.width(40.dp).aspectRatio(2f / 3f), Square, ground = Stage.back) }) { Nav.open("film-set:series:${x.id}") }
                     }
                     if (p.trouble != null) item("bad") { Trouble(p.trouble!!, Modifier.padding(Gap.edge)) { p.more() } }
-                    else if (p.items.isEmpty()) item("wait") { if (p.ended) Empty("Nobody found".takeIf { kind == "people" } ?: "No series found", icon = R.drawable.ic_search) else Breathing("Asking Wikipedia", Modifier.padding(Gap.edge)) }
+                    else if (p.items.isEmpty()) item("wait") { if (p.ended) Empty("No people found".takeIf { kind == "people" } ?: "No series found", icon = R.drawable.ic_search) else Breathing("Searching Wikipedia", Modifier.padding(Gap.edge)) }
                 }
             }
         }
@@ -219,7 +219,7 @@ fun PersonPage(e: Entry) {
     var whole by rememberSaveable { mutableStateOf(false) }
     val w = l.value
     Page(w?.name ?: "") {
-        if (w == null) return@Page if (l.trouble != null) Trouble(l.trouble!!, Modifier.padding(Gap.edge), does = l::again) else Breathing("Reading their record", Modifier.padding(Gap.edge))
+        if (w == null) return@Page if (l.trouble != null) Trouble(l.trouble!!, Modifier.padding(Gap.edge), does = l::again) else Breathing("Loading", Modifier.padding(Gap.edge))
         Flow(null) {
             item("head") {
                 Row(Modifier.padding(horizontal = Gap.edge).padding(top = 20.dp), Arrangement.spacedBy(18.dp), Alignment.Bottom) {
@@ -234,7 +234,7 @@ fun PersonPage(e: Entry) {
             if (w.bio.isNotEmpty()) item("bio") {
                 Column(Modifier.padding(horizontal = Gap.edge).padding(top = 20.dp), Arrangement.spacedBy(8.dp)) {
                     Text(w.bio, color = ink.ink2, style = Type.reading.copy(fontSize = 16.5.sp, lineHeight = 26.sp), maxLines = if (whole) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
-                    if (!whole && w.bio.length > 330) Button("Read all of it", kind = Kind.Quiet, small = true) { whole = true }
+                    if (!whole && w.bio.length > 330) Button("Show more", kind = Kind.Quiet, small = true) { whole = true }
                 }
             }
             if (w.known.isNotEmpty()) {
@@ -243,12 +243,12 @@ fun PersonPage(e: Entry) {
             }
             if (w.work.isNotEmpty()) item("workh") {
                 Column {
-                    Part("All their films", if (w.films == 0) "" else Fmt.many(w.films, "film") + if (w.seen > 0) ", ${w.seen} of them in your diary" else "")
+                    Part("All films", if (w.films == 0) "" else Fmt.many(w.films, "film") + if (w.seen > 0) ", ${w.seen} watched" else "")
                     if (w.work.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                         w.work.forEachIndexed { i, x -> Chip(x.name, i == dept, note = "${x.films.size}") { dept = i } }
                     }
                 }
-            } else item("none") { Text("Wikidata links no films to them.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
+            } else item("none") { Text("No films listed on Wikidata.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
             items(w.work.getOrNull(dept)?.films.orEmpty(), { "$dept ${it.id}" }) { FilmRow(it) }
             item("credit") { Credit(w.article) }
         }
@@ -290,7 +290,7 @@ fun SetPage(e: Entry) {
             }
             if (series != null) {
                 val s = series.value
-                if (s == null) item("wait") { if (series.trouble != null) Trouble(series.trouble!!, Modifier.padding(Gap.edge), does = series::again) else Breathing("Putting them in order", Modifier.padding(Gap.edge)) }
+                if (s == null) item("wait") { if (series.trouble != null) Trouble(series.trouble!!, Modifier.padding(Gap.edge), does = series::again) else Breathing("Loading", Modifier.padding(Gap.edge)) }
                 else {
                     val seen = s.films.count { it.id in Mine.watched }
                     if (seen > 0) item("seen") { Text(if (seen == s.films.size) "You've seen them all." else "You've seen $seen of ${s.films.size}.", Modifier.padding(horizontal = Gap.edge).padding(bottom = 6.dp), ink.ink3, style = Type.small) }
@@ -299,7 +299,7 @@ fun SetPage(e: Entry) {
             }
             if (all != null) {
                 item("sort") { Orders(sort) { if (it == "random" && sort == it) turn++ else sort = it } }
-                sleeves(all, "Wikidata links no films to it")
+                sleeves(all, "No films listed on Wikidata")
             }
         }
     }
@@ -315,7 +315,7 @@ internal fun FilmSettings() = Column {
     var c by remember { mutableStateOf<Choices?>(null) }
     var regions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
-        regions = listOf("" to "Where this phone is") + Lib.ask("regions").asList.map { (it as JsonArray)[0].text() to it[1].text() }
+        regions = listOf("" to "Same as this phone") + Lib.ask("regions").asList.map { (it as JsonArray)[0].text() to it[1].text() }
         c = Lib.ask("choices").to()
     }
     val now = c ?: return@Column Breathing("", Modifier.padding(Gap.edge))
@@ -323,16 +323,16 @@ internal fun FilmSettings() = Column {
         c = new
         Core.scope.launch { Lib.ask("choose", "key" to key, "value" to value); Tonight.lay() }
     }
-    Group("Your own films") {
-        Set.folders.texts().forEach { f -> Setting(Folders.name(f), "Looked through whenever Tubcal opens", R.drawable.ic_folder) { RoundButton(R.drawable.ic_x, "Stop looking in it") { Folders.drop(f) } } }
-        Setting("Add a folder", "Tubcal sees what's in the folders you choose, and nothing else. Files under 150 MB are left out.", R.drawable.ic_plus, does = { Folders.add() })
+    Group("Your files") {
+        Set.folders.texts().forEach { f -> Setting(Folders.name(f), "Scanned when Tubcal opens", R.drawable.ic_folder) { RoundButton(R.drawable.ic_x, "Remove this folder") { Folders.drop(f) } } }
+        Setting("Add a folder", icon = R.drawable.ic_plus, about = "Tubcal can only open the folders you choose. Files under 150 MB are skipped.", does = { Folders.add() })
     }
-    Group("Watching") {
-        Switch("Films from the Internet Archive", "Only the ones that are in the public domain, or that their makers gave away.", now.archive) { choose("archive", it, now.copy(archive = it)) }
-        Switch("A film you've seen leaves your watchlist", "", now.off_watchlist) { choose("off_watchlist", it, now.copy(off_watchlist = it)) }
+    Group("Sources") {
+        Switch("Internet Archive", value = now.archive, about = "Plays public-domain and openly licensed films from archive.org.") { choose("archive", it, now.copy(archive = it)) }
+        Switch("Remove watched films from the watchlist", "", now.off_watchlist) { choose("off_watchlist", it, now.copy(off_watchlist = it)) }
         if (Modules.all.any { it.peers != null }) {
-            Switch("Films from other people's computers", "They can see your IP address while one plays. Only stream what you may watch.", !now.p2p_off) { choose("p2p_off", !it, now.copy(p2p_off = !it)) }
-            Switch("Those on mobile data, too", "A whole film is often more than a gigabyte.", Set.peersAnywhere, !now.p2p_off) { Set.peersAnywhere = it }
+            Switch("P2P streams", "Other peers can see your IP address. Only stream what you have the right to watch.", !now.p2p_off) { choose("p2p_off", !it, now.copy(p2p_off = !it)) }
+            Switch("P2P on mobile data", "A film is often over 1 GB", Set.peersAnywhere, !now.p2p_off) { Set.peersAnywhere = it }
         }
     }
     Group("Stremio add-on") {
@@ -340,16 +340,16 @@ internal fun FilmSettings() = Column {
         var said by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(12.dp)) {
-            Text("Asked for a film only when you press it on the film's page. Empty is Stremio's own Public Domain Movies.", color = ink.ink3, style = Type.small)
+            Text("Only contacted when you tap it on a film's page. Leave it blank for Public Domain Movies.", color = ink.ink3, style = Type.small)
             Field(at, { at = it; said = "" }, Modifier.fillMaxWidth(), "https://…/manifest.json", type = androidx.compose.ui.text.input.KeyboardType.Uri)
             if (said.isNotEmpty()) Text(said, color = ink.shu, style = Type.small)
-            if (at.trim() != now.addon) Button("Use it", busy = busy) {
+            if (at.trim() != now.addon) Button("Save", busy = busy) {
                 busy = true
                 Core.scope.launch {
                     try {
                         Lib.ask("choose", "key" to "addon", "value" to at.trim())
                         c = now.copy(addon = at.trim())
-                        Say.it(if (at.isBlank()) "Back to Public Domain Movies" else "The add-on answers")
+                        Say.it(if (at.isBlank()) "Using Public Domain Movies" else "Add-on saved")
                     } catch (x: Exception) {
                         said = x.words()
                     } finally {
@@ -359,8 +359,8 @@ internal fun FilmSettings() = Column {
             }
         }
     }
-    Group("The catalogue") {
-        Choose("Release days and certificates for", "", regions, now.region) { choose("region", it, now.copy(region = it)) }
-        Setting("Where it comes from", "Films, people and dates are Wikidata's (CC0). Words and pictures are English Wikipedia's (CC BY-SA 4.0).", R.drawable.ic_info)
+    Group("Catalogue") {
+        Choose("Region", "", regions, now.region, "Used for release dates and certificates.") { choose("region", it, now.copy(region = it)) }
+        Setting("Data sources", "Films, people and dates from Wikidata (CC0). Text and pictures from English Wikipedia (CC BY-SA 4.0).")
     }
 }

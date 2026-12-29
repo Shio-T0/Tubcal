@@ -107,7 +107,7 @@ internal object Pieces {
 internal object Verdicts {
     private val files = listOf("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder", "forced")
     val colours = listOf(0xFF2FA698, 0xFF6A8FB4, 0xFF7BA552, 0xFF7BA552, 0xFF8BA676, 0xFFB0906D, 0xFFD9AC3C, 0xFFD98A4A, 0xFFD97568, 0xFFC94A3B, 0xFF8A9A86).map { Color(it) }
-    val names = listOf("brilliant", "a great move", "the best move", "excellent", "good", "in the book", "an inaccuracy", "a mistake", "a missed chance", "a blunder", "the only move")
+    val names = listOf("brilliant", "a great move", "the best move", "excellent", "good", "a book move", "an inaccuracy", "a mistake", "a missed chance", "a blunder", "the only move")
     private val kept = HashMap<Int, ImageBitmap>()
     fun of(kind: Int): ImageBitmap = synchronized(kept) { kept.getOrPut(kind) { Art.of("signs/${files[(kind - 1).coerceIn(0, 10)]}.webp").asImageBitmap() } }
 }
@@ -367,7 +367,7 @@ private fun Blind(cell: Dp, edge: Dp, men: List<Man>) {
         Box(Modifier.offset(edge + cell * (i % 8), edge + cell * (i / 8)).size(cell).clickable {
             Table.does("press", file, rank)
             Table.does("let_go", file, rank)
-        }.semantics { contentDescription = what + if (can) ", it can go here" else "" })
+        }.semantics { contentDescription = what + if (can) ", legal move" else "" })
     }
 }
 

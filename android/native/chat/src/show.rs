@@ -130,13 +130,13 @@ fn body(p: &Plan, m: &Message) -> Value {
             v["caption"] = caption(c, p.open);
             v
         }
-        Body::Place { words, geo } => json!({ "kind": "place", "name": if words.is_empty() { "A place" } else { words }, "note": geo.trim_start_matches("geo:").split(';').next().unwrap_or("") }),
+        Body::Place { words, geo } => json!({ "kind": "place", "name": if words.is_empty() { "Location" } else { words }, "note": geo.trim_start_matches("geo:").split(';').next().unwrap_or("") }),
         Body::Poll { question, answers, ended, many, votes } => {
             let top = answers.iter().map(|a| a.votes).sum::<usize>().max(1);
             let n = fmt::plural_of(*votes, "vote", "votes");
             json!({
                 "kind": "poll", "name": question, "over": ended, "many": many,
-                "note": if *ended { format!("Closed · {n}") } else if *many { format!("{n} · you can pick more than one") } else { n },
+                "note": if *ended { format!("Closed · {n}") } else if *many { format!("{n} · choose one or more") } else { n },
                 "answers": answers.iter().map(|a| json!({ "id": a.id, "text": a.text, "votes": a.votes, "share": a.votes as f32 / top as f32, "mine": a.mine })).collect::<Vec<_>>(),
             })
         }

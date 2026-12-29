@@ -340,7 +340,7 @@ component Stuck inherits HorizontalLayout {
     spacing: 8px;
     if root.short: VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 13px; tint: Theme.shu; } }
     if root.short: Text { text: root.l.stuck; color: Theme.shu; font-size: 12px; vertical-alignment: center; overflow: elide; }
-    Button { text: "Send again"; small: true; kind: ButtonKind.outline; clicked => { Talk.again(root.l.id); } }
+    Button { text: "Try again"; small: true; kind: ButtonKind.outline; clicked => { Talk.again(root.l.id); } }
     Button { text: "Delete"; small: true; clicked => { Talk.drop(root.l.id); } }
 }
 
@@ -733,7 +733,7 @@ component Rest inherits PopupWindow {
             Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.rule; } }
             if root.l.can-reply: MenuLine { icon: Icons.reply; text: "Reply"; clicked => { Talk.reply(root.l.id); } }
             if root.l.can-edit: MenuLine { icon: Icons.pencil; text: "Edit"; clicked => { Talk.edit(root.l.id); } }
-            if root.l.body == "text" || root.l.caption.length > 0: MenuLine { icon: Icons.copy; text: "Copy the words"; clicked => { Talk.copy(root.l.id); } }
+            if root.l.body == "text" || root.l.caption.length > 0: MenuLine { icon: Icons.copy; text: "Copy text"; clicked => { Talk.copy(root.l.id); } }
             if root.l.body == "picture" || root.l.body == "video" || root.l.body == "voice" || root.l.body == "sound" || root.l.body == "file": MenuLine {
                 icon: Icons.download;
                 text: "Save the file…";

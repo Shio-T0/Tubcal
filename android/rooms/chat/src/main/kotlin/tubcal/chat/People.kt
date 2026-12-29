@@ -59,7 +59,7 @@ private fun As(on: String, does: (String) -> Unit) {
     val all = Desk.accounts.orEmpty()
     if (all.size < 2) return
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text("As", color = ink.ink3, style = Type.small)
+        Text("From", color = ink.ink3, style = Type.small)
         all.forEach { a -> Chip(if (all.count { it.name == a.name } > 1) a.user else a.name, a.id == on) { does(a.id) } }
     }
 }
@@ -70,7 +70,7 @@ fun NewPage(e: Entry) {
     var account by rememberSaveable { mutableStateOf(Desk.accounts?.firstOrNull()?.id ?: "") }
     Page("New conversation") {
         Column {
-            Tabs(listOf(Tab("A person"), Tab("A group"), Tab("Public rooms")), tab) { tab = it }
+            Tabs(listOf(Tab("Person"), Tab("Group"), Tab("Public rooms")), tab) { tab = it }
             As(account) { account = it }
             when (tab) {
                 0 -> Persons(e, account)
@@ -102,7 +102,7 @@ private fun People(e: Entry, account: String, typed: String, chosen: List<Human>
                 if (trouble.isNotEmpty()) Trouble(trouble, Modifier.padding(Gap.edge))
                 else if (got == null) Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) { Breathing() }
                 else if (got!!.second.isNotEmpty()) Text(got!!.second, Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink3, style = Type.small)
-                else if (typed.isBlank()) Kicker("You already write to", Modifier.padding(horizontal = Gap.edge, vertical = 10.dp))
+                else if (typed.isBlank()) Kicker("Recent contacts", Modifier.padding(horizontal = Gap.edge, vertical = 10.dp))
             }
         }
         items(got?.first.orEmpty(), { it.id }) { p -> HumanRow(p, chosen.any { it.id == p.id }) { pick(p) } }
@@ -126,7 +126,7 @@ internal fun HumanRow(p: Human, chosen: Boolean = false, note: String = p.id, do
 /** The small shield: you've checked it's really them, or their identity has changed since. */
 @Composable
 internal fun Sure(sure: String) = when (sure) {
-    "yes" -> Glyph(R.drawable.ic_shield_check, 14.dp, ink.moss, label = "Checked")
+    "yes" -> Glyph(R.drawable.ic_shield_check, 14.dp, ink.moss, label = "Verified")
     "changed" -> Glyph(R.drawable.ic_shield_alert, 14.dp, ink.shu, label = "Their identity has changed")
     else -> {}
 }
@@ -165,18 +165,18 @@ private fun NewGroup(e: Entry, account: String) {
     var busy by remember { mutableStateOf(false) }
     Column {
         Column(Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), Arrangement.spacedBy(10.dp)) {
-            Field(name, { name = it }, hint = "What it's called", action = ImeAction.Next)
-            Field(topic, { topic = it }, hint = "What it's about, if you like", action = ImeAction.Next)
+            Field(name, { name = it }, hint = "Name", action = ImeAction.Next)
+            Field(topic, { topic = it }, hint = "Topic (optional)", action = ImeAction.Next)
         }
-        Box(Modifier.padding(horizontal = 2.dp)) { Switch("Anyone can find it and join", if (open) "It's listed on your server, and isn't encrypted." else "Only people who are invited. It's encrypted.", open) { open = it } }
+        Box(Modifier.padding(horizontal = 2.dp)) { Switch("Public", if (open) "Anyone can find and join it. Messages aren't encrypted, and the servers can read them." else "Invitation only. Messages are encrypted.", open) { open = it } }
         // always there: the people below don't move when the first is chosen
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min = 52.dp).padding(horizontal = Gap.edge, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            if (with.isEmpty()) Text("Nobody but you so far", color = ink.ink3, style = Type.small)
+            if (with.isEmpty()) Text("Nobody added yet", color = ink.ink3, style = Type.small)
             with.forEach { p -> Chip(p.name, true, icon = R.drawable.ic_x) { with.remove(p) } }
         }
         Row(Modifier.padding(horizontal = Gap.edge, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Search(typed, { typed = it }, "Who's in it", Modifier.weight(1f))
-            Button("Make it", on = name.isNotBlank(), busy = busy, caps = false) {
+            Search(typed, { typed = it }, "Add people", Modifier.weight(1f))
+            Button("Create", on = name.isNotBlank(), busy = busy, caps = false) {
                 busy = true
                 Core.scope.launch {
                     try {
@@ -219,7 +219,7 @@ private fun Public(e: Entry, account: String) {
                     trouble = ""
                     val g = Lib.ask("goes", "to" to asked.first, "from" to "$account|")
                     val address = if (g.s("kind") == "here") g.s("key").substringAfter('|') else g.s("address")
-                    note = if (address.isEmpty()) "A room's whole address looks like #room:server." else ""
+                    note = if (address.isEmpty()) "A full room address looks like #room:server." else ""
                     if (address.isNotEmpty()) all += Lib.ask("preview", "account" to account, "address" to address, "via" to g.list("via").texts()).to<Room>()
                     return@launch
                 }
@@ -239,8 +239,8 @@ private fun Public(e: Entry, account: String) {
     LaunchedEffect(account, asked) { more() }
     Column {
         Column(Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), Arrangement.spacedBy(9.dp)) {
-            Search(typed, { typed = it }, "What it's about, or #room:server")
-            Field(server, { server = it }, hint = "On another server: example.org", icon = R.drawable.ic_globe, round = true)
+            Search(typed, { typed = it }, "Search or enter #room:server")
+            Field(server, { server = it }, hint = "Another server, like example.org", icon = R.drawable.ic_globe, round = true)
         }
         val state = rememberLazyListState()
         More(state) { if (all.isNotEmpty()) more() }
@@ -250,7 +250,7 @@ private fun Public(e: Entry, account: String) {
                     Spacer(Modifier.height(1.dp))
                     if (trouble.isNotEmpty()) Trouble(trouble, Modifier.padding(Gap.edge))
                     else if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), ink.ink3, style = Type.small)
-                    else if (all.isEmpty()) Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) { Breathing("Asking the server") }
+                    else if (all.isEmpty()) Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) { Breathing("Loading rooms") }
                 }
             }
             items(all, { it.id }) { RoomRow(it, account) }
@@ -270,7 +270,7 @@ private fun RoomRow(r: Room, account: String) = Row(
         if (r.note.isNotEmpty()) Text(r.note, color = ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (r.topic.isNotEmpty()) Text(r.topic, color = ink.ink2, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    if (r.inside) Text("You're in", color = ink.ink3, style = Type.tiny)
+    if (r.inside) Text("Joined", color = ink.ink3, style = Type.tiny)
 }
 
 /** A room you aren't in: what it is, and the way in. */
@@ -283,16 +283,16 @@ fun PreviewPage(e: Entry) {
     Page("") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 26.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             got.trouble?.let { return@Column Trouble(it) { got.again() } }
-            val r = got.value ?: return@Column Breathing("Looking")
+            val r = got.value ?: return@Column Breathing("Loading")
             Who(r.face, r.id, 92.dp, tile = true)
             Text(r.name, Modifier.padding(top = 6.dp), style = Type.h2, textAlign = TextAlign.Center)
             if (r.note.isNotEmpty()) Text(r.note, color = ink.ink3, style = Type.small, textAlign = TextAlign.Center)
             if (r.topic.isNotEmpty()) Text(r.topic, color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             when {
-                r.inside -> Button(if (r.space) "Look inside" else "Open it") { Nav.replace(if (r.space) "chat-inside:${r.key}" else "chat-talk:${r.key}") }
-                knocked -> Text("You've asked to be let in. An invitation comes if somebody says yes.", color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
-                r.door == "ask" -> Button("Ask to be let in", busy = busy) {
+                r.inside -> Button(if (r.space) "View rooms" else "Open") { Nav.replace(if (r.space) "chat-inside:${r.key}" else "chat-talk:${r.key}") }
+                knocked -> Text("Request sent. You'll get an invitation if it's accepted.", color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
+                r.door == "ask" -> Button("Request to join", busy = busy) {
                     busy = true
                     Core.scope.launch {
                         try {
@@ -303,7 +303,7 @@ fun PreviewPage(e: Entry) {
                         }
                     }
                 }
-                r.door == "invite" -> Text("Only people who are invited can come in.", color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
+                r.door == "invite" -> Text("This room is invitation only.", color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
                 else -> Button(if (r.space) "Join the space" else "Join", busy = busy) {
                     busy = true
                     Core.scope.launch {
@@ -316,7 +316,7 @@ fun PreviewPage(e: Entry) {
                     }
                 }
             }
-            if (!r.inside && !r.space) Text("Everyone in it sees that you came.", color = ink.ink3, style = Type.tiny)
+            if (!r.inside && !r.space) Text("Everyone in the room can see that you joined.", color = ink.ink3, style = Type.tiny)
         }
     }
 }
@@ -328,8 +328,8 @@ fun InsidePage(e: Entry) {
     val got = e.load { Lib.ask("inside", "key" to e.arg).to<List<Room>>() }
     Page(space?.name ?: "Space") {
         got.trouble?.let { return@Page Trouble(it, Modifier.padding(Gap.edge)) { got.again() } }
-        val l = got.value ?: return@Page Box(Modifier.fillMaxWidth().padding(top = 60.dp), Alignment.Center) { Breathing("Looking") }
-        if (l.isEmpty()) return@Page Empty("Nothing in it yet", "", R.drawable.ic_compass)
+        val l = got.value ?: return@Page Box(Modifier.fillMaxWidth().padding(top = 60.dp), Alignment.Center) { Breathing("Loading") }
+        if (l.isEmpty()) return@Page Empty("No rooms yet", "", R.drawable.ic_compass)
         Flow(e) { items(l, { it.id }) { RoomRow(it, e.arg.substringBefore('|')) } }
     }
 }
@@ -375,25 +375,25 @@ fun AboutPage(e: Entry) {
                     Who(h.face, h.crest, 92.dp, Modifier.press(does = { if (h.face.isNotEmpty()) look(h.face, h.name) }), tile = !h.direct)
                     Text(h.name, Modifier.padding(top = 8.dp), style = Type.h2, textAlign = TextAlign.Center)
                     val address = h.alias ?: h.other
-                    if (address != null) Text(address, Modifier.press(CircleShape, label = "Copy the address") { Window.copy(address) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
+                    if (address != null) Text(address, Modifier.press(CircleShape, label = "Copy address") { Window.copy(address) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
                     if (h.topic.isNotEmpty()) SelectionContainer { Text(linked(h.topic), color = ink.ink2, style = Type.body, textAlign = TextAlign.Center, maxLines = 12, overflow = TextOverflow.Ellipsis) }
                 }
             }
             item("does") {
                 Group {
                     Setting(h.lock, h.lock_note, if (h.encrypted) R.drawable.ic_lock else R.drawable.ic_lock_open)
-                    if (h.may.encrypt) Setting("Encrypt it", "From then on only the people in it can read what's written. It can't be undone.", R.drawable.ic_shield_check, does = { sheet = "encrypt" })
-                    Setting("Notices", rings.first { it.first == h.ring }.second, R.drawable.ic_bell, does = { sheet = "ring" })
+                    if (h.may.encrypt) Setting("Turn on encryption", "This can't be undone", R.drawable.ic_shield_check, does = { sheet = "encrypt" })
+                    Setting("Notifications", rings.first { it.first == h.ring }.second, R.drawable.ic_bell, does = { sheet = "ring" })
                     if (h.may.name && !h.direct) Setting("Name and topic", icon = R.drawable.ic_pencil, does = { sheet = "name" })
                 }
             }
             if (h.direct && h.other != null) item("them") {
-                Group { Setting("About ${h.name}", "Check it's really them, or ignore them", R.drawable.ic_user, does = { Nav.open("chat-person:$key\u001f${h.other}") }) }
+                Group { Setting("About ${h.name}", "Verify or ignore them", R.drawable.ic_user, does = { Nav.open("chat-person:$key\u001f${h.other}") }) }
             }
             if (!h.direct) {
                 item("people") {
                     Heading("People", note = crowd.value?.let { "${it.count}" } ?: "")
-                    if (h.may.invite) Line("Invite somebody", R.drawable.ic_user_plus) { sheet = "invite" }
+                    if (h.may.invite) Line("Invite people", R.drawable.ic_user_plus) { sheet = "invite" }
                     crowd.trouble?.let { Trouble(it, Modifier.padding(horizontal = Gap.edge)) { crowd.again() } }
                 }
                 items(crowd.value?.people.orEmpty(), { it.id }) { p -> HumanRow(p) { Nav.open("chat-person:$key\u001f${p.id}") } }
@@ -405,17 +405,17 @@ fun AboutPage(e: Entry) {
         val away = { sheet = "" }
         when (sheet) {
             "ring" -> Sheet(away) { close ->
-                SheetTitle("Tell me about", h.name)
+                SheetTitle("Notifications", h.name)
                 rings.forEach { (k, n) -> Line(n, chosen = h.ring == k) { close { Desk.act("ring", "key" to key, "how" to k) { Desk.changed() } } } }
             }
-            "leave" -> Sure("Leave ${h.name}?", if (h.direct) "The conversation goes from your list on every device. They see that you left." else "To come back you may need an invitation.", "Leave", away) {
+            "leave" -> Sure("Leave ${h.name}?", if (h.direct) "This removes the conversation from all your devices. They can see that you left." else "You may need an invitation to come back.", "Leave", away) {
                 Desk.act("leave", "key" to key) { while (Nav.top.page in setOf("chat-about", "chat-talk") && Nav.top.arg == key) Nav.back() }
             }
-            "encrypt" -> Sure("Encrypt it?", "Only the people in it can read what's written from now on. What was written before stays as it is. This can't be undone.", "Encrypt", away, danger = false) { Desk.act("encrypt", "key" to key) { Desk.changed() } }
+            "encrypt" -> Sure("Turn on encryption?", "Only people in the room can read new messages. Earlier messages stay unencrypted. This can't be undone.", "Turn on", away, danger = false) { Desk.act("encrypt", "key" to key) { Desk.changed() } }
             "name" -> Sheet(away) { close ->
                 var name by remember { mutableStateOf(h.name) }
                 var topic by remember { mutableStateOf(h.topic) }
-                SheetTitle("Name and topic", note = "Everyone in it sees the change.")
+                SheetTitle("Name and topic", note = "Everyone in the room can see the change.")
                 Column(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(10.dp)) {
                     Field(name, { name = it }, hint = "Name")
                     Field(topic, { topic = it }, hint = "Topic", lines = 3)
@@ -431,20 +431,20 @@ fun AboutPage(e: Entry) {
 private fun InviteSheet(e: Entry, key: String, account: String, inside: kotlin.collections.Set<String>, away: () -> Unit, then: () -> Unit) = Sheet(away, scroll = false) { close ->
     var typed by remember { mutableStateOf("") }
     val with = remember { mutableStateListOf<Human>() }
-    SheetTitle("Invite somebody")
+    SheetTitle("Invite people")
     Row(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Search(typed, { typed = it }, "A name, or @name:server", Modifier.weight(1f))
         Button("Invite", on = with.isNotEmpty(), caps = false) {
             close {
                 Desk.act("invite", "key" to key, "people" to with.map { it.id }) {
-                    Say.it(if (with.size == 1) "${with[0].name} is invited" else "${with.size} people are invited")
+                    Say.it(if (with.size == 1) "Invited ${with[0].name}" else "Invited ${with.size} people")
                     then()
                 }
             }
         }
     }
     if (with.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge, vertical = 10.dp), Arrangement.spacedBy(8.dp)) { with.forEach { p -> Chip(p.name, true, icon = R.drawable.ic_x) { with.remove(p) } } }
-    Box(Modifier.height(380.dp)) { People(e, account, typed, with) { p -> if (p.id in inside) Say.it("${p.name} is in it already") else if (!with.removeIf { it.id == p.id }) with += p } }
+    Box(Modifier.height(380.dp)) { People(e, account, typed, with) { p -> if (p.id in inside) Say.it("${p.name} is already in the room") else if (!with.removeIf { it.id == p.id }) with += p } }
 }
 
 /** A picture on its own, over the window. */
@@ -463,7 +463,7 @@ fun PersonPage(e: Entry) {
     LaunchedEffect(Desk.check == null) { if (got.value != null) got.again() }
     Page("") {
         got.trouble?.let { return@Page Trouble(it, Modifier.padding(Gap.edge)) { got.again() } }
-        val p = got.value ?: return@Page Box(Modifier.fillMaxWidth().padding(top = 80.dp), Alignment.Center) { Breathing("Looking") }
+        val p = got.value ?: return@Page Box(Modifier.fillMaxWidth().padding(top = 80.dp), Alignment.Center) { Breathing("Loading") }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 12.dp), Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally) {
                 Who(p.face, p.id, 104.dp, Modifier.press(CircleShape) { if (p.face.isNotEmpty()) look(p.face, p.name) })
@@ -471,28 +471,28 @@ fun PersonPage(e: Entry) {
                     Text(p.name, Modifier.weight(1f, fill = false), style = Type.h2, textAlign = TextAlign.Center)
                     Sure(p.sure)
                 }
-                Text(p.id, Modifier.press(CircleShape, label = "Copy the address") { Window.copy(p.id) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
+                Text(p.id, Modifier.press(CircleShape, label = "Copy address") { Window.copy(p.id) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
                 if (p.role.isNotEmpty()) Pill(p.role, tint = ink.ink2, fill = ink.soft)
                 if (p.note.isNotEmpty()) Text(p.note, Modifier.padding(top = 6.dp), if (p.sure == "changed") ink.shu else ink.ink2, style = Type.small, textAlign = TextAlign.Center)
             }
             if (p.me) return@Column
             Group {
-                if (!p.here) Setting("Write to them", icon = R.drawable.ic_message_square, does = { writeTo(account, p.id) })
-                if (p.sure != "yes") Setting("Check it's really them", "You both compare seven small pictures.", R.drawable.ic_shield_check, does = { Desk.act("check person", "account" to account, "id" to p.id) })
-                if (p.sure == "changed") Setting("Go on without checking", "You accept their new identity as it is.", R.drawable.ic_check, does = { Desk.act("go on", "account" to account, "id" to p.id) { got.again() } })
-                Setting(if (p.ignored) "Stop ignoring them" else "Ignore them", if (p.ignored) "Their messages are hidden now." else "You see nothing they write, anywhere. They aren't told.", if (p.ignored) R.drawable.ic_eye else R.drawable.ic_eye_off, does = {
+                if (!p.here) Setting("Send a message", icon = R.drawable.ic_message_square, does = { writeTo(account, p.id) })
+                if (p.sure != "yes") Setting("Verify", icon = R.drawable.ic_shield_check, about = "You both compare seven pictures, to be sure nobody is posing as either of you.", does = { Desk.act("check person", "account" to account, "id" to p.id) })
+                if (p.sure == "changed") Setting("Accept without verifying", "Trusts their new identity", R.drawable.ic_check, does = { Desk.act("go on", "account" to account, "id" to p.id) { got.again() } })
+                Setting(if (p.ignored) "Stop ignoring" else "Ignore", if (p.ignored) "Their messages are hidden" else "Hides everything they write. They aren't told.", if (p.ignored) R.drawable.ic_eye else R.drawable.ic_eye_off, does = {
                     if (p.ignored) Desk.act("ignore", "account" to account, "id" to p.id, "on" to false) { got.again() } else sheet = "ignore"
                 })
-                if (p.may_remove) Setting(if (p.role == "Invited") "Take the invitation back" else "Remove them from the room", icon = R.drawable.ic_log_out, does = { sheet = "out" })
+                if (p.may_remove) Setting(if (p.role == "Invited") "Withdraw invitation" else "Remove from the room", icon = R.drawable.ic_log_out, does = { sheet = "out" })
             }
             Spacer(Modifier.height(24.dp))
         }
         when (sheet) {
-            "ignore" -> Sure("Ignore ${p.name}?", "You see nothing they write, in any room. They aren't told, and you can take it back here.", "Ignore", { sheet = "" }) { Desk.act("ignore", "account" to account, "id" to p.id, "on" to true) { got.again() } }
+            "ignore" -> Sure("Ignore ${p.name}?", "You won't see their messages in any room. They aren't told, and you can undo it here.", "Ignore", { sheet = "" }) { Desk.act("ignore", "account" to account, "id" to p.id, "on" to true) { got.again() } }
             "out" -> Sure(
-                if (p.role == "Invited") "Take back the invitation of ${p.name}?" else "Remove ${p.name}?",
-                "Everyone in the room sees that you did. They can come ${if (p.role == "Invited") "in" else "back"} if they're invited${if (p.role == "Invited") " again" else ""}, or if the room is open.",
-                if (p.role == "Invited") "Take it back" else "Remove", { sheet = "" }) { Desk.act("put out", "key" to key, "id" to p.id) { Nav.back() } }
+                if (p.role == "Invited") "Withdraw ${p.name}'s invitation?" else "Remove ${p.name}?",
+                "Everyone in the room can see this. They can come ${if (p.role == "Invited") "in" else "back"} if they're invited${if (p.role == "Invited") " again" else ""}, or if the room is open.",
+                if (p.role == "Invited") "Withdraw" else "Remove", { sheet = "" }) { Desk.act("put out", "key" to key, "id" to p.id) { Nav.back() } }
         }
     }
 }

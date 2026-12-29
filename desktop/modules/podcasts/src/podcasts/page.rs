@@ -343,12 +343,12 @@ fn all_heard() {
             let Ok((list, _)) = r else { return };
             let ids: Vec<i64> = list.iter().map(|e| e.id).collect();
             if ids.is_empty() {
-                toast::say("You've heard them all.");
+                toast::say("You've played them all.");
                 return;
             }
             let (n, back) = (ids.len(), ids.clone());
             lists::set_heard(ids, true, move || {
-                toast::offer(&format!("{} marked as heard", fmt::plural_of(n, "episode", "episodes")), "Undo", move || lists::set_heard(back, false, || {}))
+                toast::offer(&format!("{} marked as played", fmt::plural_of(n, "episode", "episodes")), "Undo", move || lists::set_heard(back, false, || {}))
             });
         },
     );
@@ -806,7 +806,7 @@ pub fn init() {
     pods.on_all_heard(all_heard);
     pods.on_copy_feed(|| {
         actions::copy(&g().get_show_feed());
-        toast::say("The feed's address is copied");
+        toast::say("Feed address copied");
     });
     pods.on_play_newest(play_newest);
     pods.on_open_panel(|k| open_panel(&k));

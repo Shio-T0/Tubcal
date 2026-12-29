@@ -117,7 +117,7 @@ component RoomCard inherits VerticalLayout {
             if About.may-lock: HorizontalLayout {
                 alignment: end;
                 Button {
-                    text: About.sure-of == "lock" ? "Encrypt it for good" : "Turn encryption on";
+                    text: About.sure-of == "lock" ? "Press again to turn on" : "Turn encryption on";
                     small: true;
                     kind: ButtonKind.outline;
                     clicked => { if (About.sure-of == "lock") { About.lock(); } else { About.sure-of = "lock"; } }
@@ -158,7 +158,7 @@ component RoomCard inherits VerticalLayout {
             Kicker { text: Talk.direct ? "THE TWO OF YOU" : "PEOPLE"; }
             Rectangle { horizontal-stretch: 1; }
             Text { text: About.count; color: Theme.ink-3; font-size: 11.5px; vertical-alignment: center; }
-            if About.may-invite && !Talk.direct: VerticalLayout { alignment: center; IconButton { icon: Icons.user-plus; label: "Invite somebody"; size: 26px; icon-size: 15px; clicked => { About.invite(); } } }
+            if About.may-invite && !Talk.direct: VerticalLayout { alignment: center; IconButton { icon: Icons.user-plus; label: "Invite people"; size: 26px; icon-size: 15px; clicked => { About.invite(); } } }
         }
         for p in About.people: Someone { p: p; }
         if About.loading: Text { text: "Looking…"; color: Theme.ink-3; font-size: 12px; }
@@ -212,12 +212,12 @@ component PersonCard inherits VerticalLayout {
         }
     }
     if !About.card.me: VerticalLayout {
-        if !Talk.direct: Deed { icon: Icons.message-square; text: "Write to them"; clicked => { About.write-to(About.card.id); } }
+        if !Talk.direct: Deed { icon: Icons.message-square; text: "Send a message"; clicked => { About.write-to(About.card.id); } }
         if About.card.sure != "yes": Deed { icon: Signs.shield-check; text: "Check it's really them"; clicked => { About.verify(About.card.id); } }
-        if About.card.sure == "changed": Deed { icon: Icons.check; text: "Go on without checking"; clicked => { About.go-on(About.card.id); } }
+        if About.card.sure == "changed": Deed { icon: Icons.check; text: "Accept without verifying"; clicked => { About.go-on(About.card.id); } }
         Deed {
             icon: Icons.eye-off;
-            text: About.card.ignored ? "Show their messages again" : About.sure-of == "ignore" ? "Press again to ignore them" : "Ignore them everywhere";
+            text: About.card.ignored ? "Stop ignoring" : About.sure-of == "ignore" ? "Press again to ignore" : "Ignore them everywhere";
             clicked => {
                 if (About.card.ignored) { About.ignore(About.card.id, false); }
                 else if (About.sure-of == "ignore") { About.ignore(About.card.id, true); }
@@ -226,7 +226,7 @@ component PersonCard inherits VerticalLayout {
         }
         if About.may-remove: Deed {
             icon: Icons.log-out;
-            text: About.sure-of == "remove" ? "Press again to remove them" : "Remove from this room";
+            text: About.sure-of == "remove" ? "Press again to remove" : "Remove from this room";
             bad: true;
             clicked => { if (About.sure-of == "remove") { About.remove(About.card.id); } else { About.sure-of = "remove"; } }
         }

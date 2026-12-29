@@ -91,7 +91,7 @@ impl Lock {
             Lock::Keyring => "The key to them is in your desktop’s keyring.",
             Lock::Credentials => "The key to them is in Windows’ Credential Manager.",
             Lock::File => "The key to them is in a file only your user account can read. Whoever can use your account, or takes the disk of a computer that isn’t encrypted, can open them.",
-            Lock::Passphrase => "Tubcal asks for it when it starts. It isn’t kept anywhere.",
+            Lock::Passphrase => "Tubcal asks for it when it starts, and doesn’t save it anywhere.",
         }
     }
 }
@@ -175,7 +175,7 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Open>> {
 
 fn random() -> Result<Zeroizing<[u8; 32]>, String> {
     let mut k = Zeroizing::new([0u8; 32]);
-    getrandom::fill(k.as_mut()).map_err(|_| "This computer gave no random numbers.".to_string())?;
+    getrandom::fill(k.as_mut()).map_err(|_| "Secure random numbers aren't available. Try again later.".to_string())?;
     Ok(k)
 }
 
@@ -203,7 +203,7 @@ fn unseal(s: &Sealed, seal: StoreCipher) -> Result<Open, String> {
     Ok(Open { lock: s.lock, seal, cipher: s.cipher.clone(), inside })
 }
 
-const GONE: &str = "If it’s gone for good, remove Chat in Settings → Modules together with what it kept, then add it and sign in again.";
+const GONE: &str = "If it’s lost, remove Chat and its data in Settings → Modules, then install it and sign in again.";
 
 /// Opens the vault, or says what it takes. Asks a keyring, so not on the
 /// interface thread.
@@ -243,7 +243,7 @@ pub fn open() -> Found {
 pub fn unlock(passphrase: &str) -> Result<(), String> {
     let Some(sealed) = read_file(&path())? else { return Ok(()) };
     let bytes = B64.decode(&sealed.cipher).map_err(|_| "The file with your chat accounts is damaged.")?;
-    let seal = StoreCipher::import(passphrase, &bytes).map_err(|_| "That isn’t the passphrase.")?;
+    let seal = StoreCipher::import(passphrase, &bytes).map_err(|_| "Wrong passphrase.")?;
     *lock() = Some(unseal(&sealed, seal)?);
     Ok(())
 }
@@ -518,7 +518,7 @@ mod keep {
                 i.write_all(secret.as_bytes()).map_err(|e| e.to_string())?;
             }
             let o = child.wait_with_output().map_err(|e| e.to_string())?;
-            if o.status.success() { Ok(()) } else { Err(format!("Your keyring wouldn’t keep the key: {}", String::from_utf8_lossy(&o.stderr).trim())) }
+            if o.status.success() { Ok(()) } else { Err(format!("Your keyring couldn’t save the key: {}", String::from_utf8_lossy(&o.stderr).trim())) }
         }
 
         pub fn forget() {
@@ -573,7 +573,7 @@ mod keep {
                 TargetAlias: std::ptr::null_mut(),
                 UserName: user.as_mut_ptr(),
             };
-            if unsafe { CredWriteW(&c, 0) } == 0 { Err("Windows wouldn’t keep the key to your chats.".into()) } else { Ok(()) }
+            if unsafe { CredWriteW(&c, 0) } == 0 { Err("Windows couldn’t save the key to your chats.".into()) } else { Ok(()) }
         }
 
         pub fn forget() {

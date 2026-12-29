@@ -267,7 +267,7 @@ fn came(id: &str, l: &Letter) -> Vec<News> {
     } else if real.contains(&News::Moved) {
         Some((format!("{they} played {last}"), "It’s your move.".into()))
     } else if real.contains(&News::Joined) {
-        Some((format!("{they} sat down at the board"), if g.your_turn() { "It’s your move.".into() } else { String::new() }))
+        Some((format!("{they} joined your game"), if g.your_turn() { "It’s your move.".into() } else { String::new() }))
     } else {
         None
     };
@@ -275,7 +275,7 @@ fn came(id: &str, l: &Letter) -> Vec<News> {
         tell(id, &title, &body);
     }
     if real.contains(&News::Refused) && table::shown().as_deref() == Some(id) {
-        toast::say(&format!("{they} would rather play on."));
+        toast::say(&format!("{they} declined the draw."));
     }
     news
 }
@@ -305,7 +305,7 @@ fn invited(g: Game) {
     let (id, they) = (g.id.clone(), words::they(&g));
     keep::put(g);
     room::relist();
-    tell(&id, &format!("{they} asks you to a game of chess"), "It’s waiting in Minigames.");
+    tell(&id, &format!("{they} invited you to a game of chess"), "Open Minigames to answer.");
 }
 
 /// Says something about a game, unless you're looking at it.
@@ -345,7 +345,7 @@ pub fn note(g: &Game) -> String {
     match (&g.foe, here(g)) {
         (Foe::Code { .. }, 1) => "at the board".into(),
         (Foe::Code { .. }, 2) => "away. The game waits".into(),
-        (Foe::Lichess { .. }, _) if g.over.is_none() && lichess::me().is_none() => "link Lichess again to go on".into(),
+        (Foe::Lichess { .. }, _) if g.over.is_none() && lichess::me().is_none() => "link Lichess again to continue".into(),
         (Foe::Lichess { game }, h) => {
             if h == 2 {
                 "away".into()

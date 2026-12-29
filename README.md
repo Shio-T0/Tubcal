@@ -32,8 +32,8 @@ ones you want and it downloads those.
 | Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
 | Chat | Encrypted conversations over Matrix, on any server | libmpv |
 | Minigames | Chess with friends, against the computer, and puzzles | |
-| Assistant | A local AI to write or talk to, which looks things up in your other modules | its speech library; the model you pick |
-| Phone | Links Tubcal on your phone: your things stay the same on both, and the phone can ask the Assistant | |
+| Assistant | A local AI to write or talk to, which can search your other modules | its speech library; the model you pick |
+| Phone | Links Tubcal on your phone, to sync the two and use the Assistant from the phone | |
 
 - **Settings → Modules** adds a module while Tubcal runs, or takes one off.
   Taking one off starts Tubcal again and deletes its files, and the shared parts
@@ -73,37 +73,36 @@ Open `Tubcal-Android.apk` on a phone with Android 10 or later and a 64-bit ARM
 processor. Android asks whether your browser may install apps. Tubcal then lists its
 modules, the same ones as on the computer, and installs those you pick. Each is an APK
 of its own that Android adds to Tubcal, so a module you left out isn't on the phone.
-**Settings → Modules** adds one or takes one off.
+You can add or remove modules in **Settings → Modules**.
 
-Tubcal looks for updates itself, in the same GitHub releases, and downloads them on
-Wi-Fi unless you allow mobile data. On Android 12 and later they go in by themselves while
-Tubcal is closed; older versions ask you first. Android accepts only updates signed with the
+Tubcal gets updates from the same GitHub releases and downloads them on Wi-Fi unless you
+allow mobile data. On Android 12 and later they install automatically while Tubcal is
+closed. Older versions ask you first. Android accepts only updates signed with the
 same key as the copy you have.
 
 These differ from the computer:
 
 - Videos come through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor)
   and play in Android's own player, so there's no yt-dlp and no libmpv.
-- The Assistant runs on your computer. The phone sends it what you write or say, and
-  what it opens or plays for you opens on the phone.
-- Films has no catalogue of your own server's and no lookup on YTS.
-- Mail can use Proton Mail only through Proton Mail Bridge on a linked computer.
+- The Assistant runs on your computer. The phone sends it what you type or say. Anything it
+  opens or plays for you opens on the phone.
+- Films can't use a catalogue server and doesn't search YTS.
+- Proton Mail works only through Proton Mail Bridge on a linked computer.
 
 ### Link the phone and the computer
 
-Add the **Phone** module on the computer, open **Settings → Phone** there and press
-**Link a phone**. On the phone, add the **Computer** module, open **Settings → Computer** and
-point the camera at the code, or type it.
+On the computer, add the **Phone** module, open **Settings → Phone** and press
+**Show code**. On the phone, add the **Computer** module, open **Settings → Computer** and
+scan the code or type it.
 
-- What you follow, save and stop in the middle of is then the same on both: channels,
-  feeds, podcasts, books, your watchlist, and your place in videos, films and episodes.
-  They're brought in step whenever both are on. Sign-ins to Mail and Chat are never copied.
+- Linking syncs what you follow and save, and your place in videos, films, episodes and
+  books. It happens whenever Tubcal is open on both. Mail and Chat sign-ins are never
+  copied.
 - The two talk directly where they can, at home or over the internet, and otherwise
   through one of [iroh](https://www.iroh.computer)'s public relays. Everything between them is encrypted
   with keys only the two have. A relay sees both internet addresses and how much passes, but not what.
-- On the computer, each phone has switches for keeping things in step, asking the
-  Assistant and reaching Proton Mail Bridge (off at first). Unlinking on either side
-  ends it at once.
+- On the computer, each phone has switches for sync, the Assistant and Proton Mail
+  Bridge (off at first). You can unlink on either side, and it takes effect immediately.
 
 ## Build from source
 
@@ -207,12 +206,12 @@ The terminal and web clients, the older Android app and their Python API have be
 
 ## Podcasts
 
-Find a show by name, subject or person in **Podcasts → Find**, or paste its
-feed's address. To bring shows from another podcast app, export an OPML file
-there and choose **Bring an OPML file**. Tubcal can write one too.
+Search for a show by name, subject or person in **Podcasts → Search**, or paste its
+feed's address. To move shows from another podcast app, export an OPML file
+there and choose **Import OPML**. Tubcal can export one too.
 
-The first page has the episode to go on with, new episodes by day and what's up
-next. Open an episode to see it by itself: the horizon is the episode from start
+The first page has the episode you were listening to, new episodes by day and what's up
+next. Open an episode for its own page: the horizon is the episode from start
 to end, and you can drag along it. The panel beside it has the show's notes,
 chapters, the transcript if the show publishes one, and the moments you marked.
 
@@ -221,8 +220,8 @@ chapters, the transcript if the show publishes one, and the moments you marked.
   all.
 - Speed, skipping silences, evening out voices and seconds to skip at the start
   or end are set for each show, on its page.
-- Episodes stream. **Keep** saves one in `podcasts/` beside the database, and a
-  show can keep its newest episodes by itself.
+- Episodes stream. **Download** saves one in `podcasts/` beside the database, and a
+  show can download its newest episodes automatically.
 - Skipping silences and evening out voices need libmpv built with FFmpeg's
   `silencedetect` and `speechnorm` filters. The library in the macOS package has
   neither, so those two switches do nothing there and Tubcal says so.
@@ -238,7 +237,7 @@ your address (`@you:example.org`) or your server's name, then sign in with your
 password or on the server's own page. You can add several accounts, and their
 conversations are shown together.
 
-One-to-one chats are slips of paper on two sides. Groups are one column with the
+One-to-one chats use bubbles. Groups are one column with the
 names in the margin. **Settings → Chat** can use either for everything, and can
 move the list of conversations to the right.
 
@@ -252,16 +251,16 @@ move the list of conversations to the right.
 - **Confirm this device** after you sign in to an account you already use, from
   another device or with the recovery key. Until then, people who only write to
   confirmed devices can't reach it.
-- To make sure of somebody, open their card and compare seven pictures with them,
-  in person or over a call. If their identity changes later, Tubcal warns you and
-  holds your messages to them until you have looked at their card.
+- To verify someone, open their profile and compare seven pictures with them,
+  in person or on a call. If their identity changes later, Tubcal warns you and
+  holds your messages to them until you have reviewed the change.
 - There are no voice or video calls, and replies in a thread are shown in the
   conversation itself.
 
 Chat encrypts your messages, keys and sign-ins on this computer. Your own Matrix
 address can still be read in its files. The key is in the desktop's keyring or
 Windows' Credential Manager. Without either, it is in a file that only your account
-can read. In **Settings → Chat → The lock** you can use a passphrase
+can read. In **Settings → Chat → Lock** you can set a passphrase
 instead, which Tubcal then asks for each time it starts.
 
 ## Minigames
@@ -270,10 +269,10 @@ Chess is the first game here. You can play a friend in three ways:
 
 - **With a code.** Tubcal makes a code of 16 letters and digits, you send it to
   your friend, and they type it in their Tubcal. Nobody needs an account. Moves
-  travel while you both have Tubcal open; otherwise the game waits, and goes on
-  when you're both back.
+  are sent while you both have Tubcal open; otherwise the game waits until
+  you're both back.
 - **Through Chat**, in an encrypted conversation of two. The invitation is a message in it, and the
-  moves are encrypted messages that don't show. You needn't be online at the
+  moves are encrypted messages that don't show. You don't have to be online at the
   same time. Both of you need the Chat module.
 - **On Lichess.** Link your account in the browser and challenge a friend by
   name. They can play in any browser or in Lichess's app. The games are casual
@@ -282,7 +281,7 @@ Chess is the first game here. You can play a friend in three ways:
 The computer plays at eight levels, from very gentle to its best, and works
 offline. There are 2,134 puzzles of one to three moves.
 
-Finished games stay in the list. **See where it turned** has the computer go
+Finished games stay in the list. **Analyse the game** has the computer go
 through the moves, and each gets a sign like the ones on chess.com: brilliant,
 great, best, excellent, good, book, inaccuracy, mistake, missed chance or blunder.
 Choose a move to see its sign on the board and the best move as a green arrow. If
@@ -291,8 +290,8 @@ copied as PGN.
 
 Drag a piece, click it and then its square, or type the move (`e2e4`). The arrow
 keys step through the moves. A right click marks a square in red, and dragging with
-the right button draws an arrow. A left click on the board clears them. **Settings → Minigames** has the board's letters, the
-marks for where a piece can go, the sound and the garden behind the board.
+the right button draws an arrow. A left click on the board clears them. **Settings → Minigames** has
+switches for coordinates, legal moves, sounds and the garden background.
 
 ## Assistant
 
@@ -307,8 +306,8 @@ things it came from; click one to open it.
 - The model. If you have [Ollama](https://ollama.com), the models already in it are
   listed. Otherwise pick one to download, from 2.7 to 17.5 GB; the one that suits
   your computer is marked. Without Ollama, Tubcal downloads a copy for itself (1.8 GB on
-  Linux), which needs no administrator, runs only while Tubcal is open, and goes when
-  you take the module off.
+  Linux), which needs no administrator rights, runs only while Tubcal is open, and is deleted
+  when you remove the module.
 - Whether you want to talk with it. The speech models are 180 to 620 MB.
 
 A graphics card with 6 GB or more, or a Mac with Apple Silicon, answers in a second
@@ -317,14 +316,14 @@ or two. Without one, choose the small model.
 **Talking.** Press Space and speak. It notices when you've finished, answers aloud
 and listens again. Speak over it to stop it. The conversation ends when you press
 Space or say nothing for 15 seconds, and the microphone is closed the rest of the time.
-In **Settings → Assistant** you can switch on "Hey Tubcal", which starts a conversation from any
+In **Settings → Assistant** you can turn on "Hey Tubcal", which starts a conversation from any
 page. The microphone then stays open while Tubcal runs.
 
-**Hearing English better.** **Settings → Assistant → Hearing** has a second model for
-English, "More accurate". It gets more words and names right, most of all in a noisy room.
+**Better English recognition.** **Settings → Assistant → Speech recognition** has a second model for
+English, "More accurate". It gets more words and names right, especially in a noisy room.
 It is a 482 MB download and takes about 1 GB of memory while you talk. The standard one is
 used until it has arrived. The one you don't use stays on the computer until you press
-"Delete what isn't used" on the same page.
+"Delete unused" on the same page.
 
 **What to ask.** Say "open", "show me" or "play" with a name or a page: "open Frieren",
 "show me the anime of winter 2026", "open the mail settings", "play episode 3 of Cowboy
@@ -342,12 +341,12 @@ means something it just told you about. A name that was heard wrong is compared 
 names in your own rooms, so "nine lana" finds 9Lana. If it still gets a name wrong, say
 only the name again.
 
-A video or episode that plays is paused while you talk and goes on afterwards.
+A video or episode pauses while you talk and resumes afterwards.
 
 **What it may do.** It reads your modules, and opens, plays or saves something when
 you ask. It sends an email or a chat message only after showing it to you and getting a
 yes. After it has read your mail or chats, it also asks before it searches a site
-on the web. **Settings → Assistant** has a switch for each module. One that is switched off
+on the web. **Settings → Assistant** has a switch for each module. One that is turned off
 or not installed isn't mentioned to the model at all.
 
 A local model makes mistakes, small ones more often. Check what matters in the
@@ -382,7 +381,7 @@ Stremio app.
 ### Disable peer-to-peer playback
 
 To have no peer-to-peer code at all, leave the P2P film streams module out or
-take it off in **Settings → Modules**. To keep the module and pause it, turn on **Settings → Films → Streams → Disable P2P** to stop active
+remove it in **Settings → Modules**. To keep the module and pause it, turn on **Settings → Films → Streams → Disable P2P** to stop active
 peer transfers, hide torrent choices and skip YTS. The setting persists
 across restarts. It starts off so existing profiles keep their current
 playback options. Turning it off again restores peer choices the next
@@ -566,7 +565,7 @@ lookup for videos identified as private, unlisted, or restricted.
   Tubcal tells nobody that you're online, writing or have read a message, sends
   messages only to devices their owner has confirmed, removes place, time and
   camera from the pictures and videos it can clean, makes no link previews, and
-  leaves the message out of notices. A file you open goes to a private temporary
+  leaves the message out of notifications. A file you open goes to a private temporary
   folder until Tubcal closes.
 - A chess game with a code is an encrypted connection between the two computers.
   Your friend can see your network address. To find each other, both use the
@@ -581,14 +580,13 @@ lookup for videos identified as private, unlisted, or restricted.
 - The Assistant's model, hearing and voice run on your computer, and what you say to
   it is not sent anywhere. Setting it up downloads the speech models and Tubcal's own Ollama
   from GitHub, and the model from ollama.com. A search it makes on a site for
-  you sends that site the words. The sound from the microphone is not kept. Conversations are
+  you sends that site the words. Sound from the microphone is not saved. Conversations are
   kept in your profile until you delete them; the last 400 stay. A private session
   keeps none. If you point `OLLAMA_HOST` at another computer, Tubcal ignores it.
-- A phone and a computer are linked by a code that works once, for ten minutes, and get to know
-  each other's lasting keys through it. From then on the computer answers only the phones it
-  knows. It listens while a phone is linked or a code is shown, and stays connected to
-  one of iroh's relays then, which sees its internet address. A phone you unlink is turned away. Nothing
-  is kept in step while either side has a private session.
+- You link a phone and a computer with a code that works once, for ten minutes. They use it to
+  exchange permanent keys, and from then on the computer answers only linked phones. While a phone is linked or a code is shown, the computer listens for connections and
+  stays connected to one of iroh's relays, which sees its IP address. An unlinked phone can't
+  connect. Nothing syncs while either side is in a private session.
 - On the phone, a sign-in to Mail, Chat, AniList or Lichess is encrypted with a key that Android's keystore
   holds. Android's backup leaves Tubcal's data out.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.

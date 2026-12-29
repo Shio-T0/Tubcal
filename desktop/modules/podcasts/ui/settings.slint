@@ -70,11 +70,11 @@ export component PodcastSettings inherits Column {
         title: "NEW EPISODES";
         Row {
             first: true;
-            label: "Look for new episodes";
+            label: "Check for new episodes";
             Select {
-                options: [{ key: "30", label: "Every half hour" }, { key: "60", label: "Every hour" }, { key: "180", label: "Every three hours" }, { key: "1440", label: "Once a day" }, { key: "never", label: "Only when I ask" }];
+                options: [{ key: "30", label: "Every half hour" }, { key: "60", label: "Every hour" }, { key: "180", label: "Every three hours" }, { key: "1440", label: "Once a day" }, { key: "never", label: "Manually" }];
                 current: PodPrefs.every;
-                text: PodPrefs.every == "30" ? "Every half hour" : PodPrefs.every == "180" ? "Every three hours" : PodPrefs.every == "1440" ? "Once a day" : PodPrefs.every == "never" ? "Only when I ask" : "Every hour";
+                text: PodPrefs.every == "30" ? "Every half hour" : PodPrefs.every == "180" ? "Every three hours" : PodPrefs.every == "1440" ? "Once a day" : PodPrefs.every == "never" ? "Manually" : "Every hour";
                 picked(k) => { PodPrefs.set-every(k); }
             }
         }

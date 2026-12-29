@@ -116,11 +116,11 @@ export component ReadSettings inherits Column {
         title: "NEW CHAPTERS";
         Row {
             first: true;
-            label: "Look for new chapters";
+            label: "Check for new chapters";
             Select {
                 options: ReadPrefs.every-options;
                 current: ReadPrefs.every;
-                text: ReadPrefs.every == "60" ? "Every hour" : ReadPrefs.every == "360" ? "Every six hours" : ReadPrefs.every == "1440" ? "Once a day" : ReadPrefs.every == "never" ? "Only when I ask" : "Every three hours";
+                text: ReadPrefs.every == "60" ? "Every hour" : ReadPrefs.every == "360" ? "Every six hours" : ReadPrefs.every == "1440" ? "Once a day" : ReadPrefs.every == "never" ? "Manually" : "Every three hours";
                 picked(k) => { ReadPrefs.set-every(k); }
             }
         }

@@ -124,7 +124,7 @@ fn fetch_into(
         tries += 1;
         ensure!(
             tries <= 5,
-            "The connection to the podcast's host kept breaking."
+            "The connection to the podcast's host keeps dropping."
         );
         std::thread::sleep(Duration::from_secs(tries));
     }

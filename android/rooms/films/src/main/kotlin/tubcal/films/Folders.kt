@@ -30,9 +30,9 @@ object Folders {
         Core.app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         Set.folders = json((Set.folders.texts() + uri.toString()).distinct()) as kotlinx.serialization.json.JsonArray
         Core.scope.launch {
-            Say.it("Looking through ${name(uri.toString())}")
+            Say.it("Scanning ${name(uri.toString())}")
             val (all, unknown) = look() ?: return@launch
-            Say.it(if (all == 0) "There are no film files in there" else Fmt.many(all, "film") + if (unknown > 0) ", $unknown not recognised" else "")
+            Say.it(if (all == 0) "No film files in this folder" else Fmt.many(all, "film") + if (unknown > 0) ", $unknown not recognised" else "")
         }
     }
 
@@ -43,7 +43,7 @@ object Folders {
     }
 
     /** "Films", or "SD card, Films". */
-    fun name(folder: String): String = Uri.parse(folder).lastPathSegment?.let { p -> (p.substringAfter(':').ifEmpty { "Everything" }) } ?: folder
+    fun name(folder: String): String = Uri.parse(folder).lastPathSegment?.let { p -> (p.substringAfter(':').ifEmpty { "All files" }) } ?: folder
 
     suspend fun look(): Pair<Int, Int>? {
         val folders = Set.folders.texts()
@@ -95,7 +95,7 @@ object Folders {
                 val tag = (if (own) bare.drop(stem.length) else bare).trim('.', '_', '-', ' ')
                 val lang = tag.split('.', '_', '-', ' ').lastOrNull()?.lowercase().orEmpty()
                 val known = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.UK).takeIf { lang.length in 2..3 && it.lowercase() != lang }
-                return Words(t.at.toString(), known ?: tag.ifEmpty { "Beside the film" }, if (known != null) lang else "", mime(t.name))
+                return Words(t.at.toString(), known ?: tag.ifEmpty { "Subtitle file" }, if (known != null) lang else "", mime(t.name))
             }
             near.mapNotNull { words(it, true) } + near.filter { it.folder && it.name.lowercase() in setOf("subs", "subtitles") }.flatMap { inside(tree, it.at) }.mapNotNull { words(it, false) }
         }.getOrDefault(emptyList())

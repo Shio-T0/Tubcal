@@ -209,24 +209,24 @@ pub fn head(c: &Card) -> Value {
         (false, false) => format!("Not encrypted · {many}"),
     };
     let (closed, closed_act) = if c.moved.is_some() {
-        ("This room has moved to a new one.", "Go there")
+        ("This room has moved to a new one.", "Open it")
     } else if !may.write {
-        ("Only some people can write in this room.", "")
+        ("You don’t have permission to write in this room.", "")
     } else {
         ("", "")
     };
     let live = engine::live(&c.account);
     let waits = live.as_ref().and_then(|l| l.verified.lock().ok().map(|v| *v == "no")).unwrap_or(false);
     let (warning, act) = if c.direct && sure == "changed" {
-        (format!("{} isn’t confirmed any more: their identity is new since you checked, or yours is.", c.name), "look")
+        (format!("{} is no longer verified. Their identity or yours has changed.", c.name), "look")
     } else if waits && c.encrypted && engine::rules().strict {
-        ("Confirm this phone before you write here: messages from devices nobody has confirmed aren’t sent.".to_string(), "confirm")
+        ("Confirm this phone to write here. Your settings block messages from unconfirmed devices.".to_string(), "confirm")
     } else {
         (String::new(), "")
     };
     let (lock, lock_note) = gather::lock_words(c.encrypted, c.public);
     let line = match live.map(|l| l.line()) {
-        Some(Line_::Offline) => "No connection. It keeps trying.",
+        Some(Line_::Offline) => "No connection. Reconnecting…",
         Some(Line_::SignedOut) => "Signed out by the server",
         _ => "",
     };
@@ -405,7 +405,7 @@ pub fn seek(event: &str) -> Answer {
             show_line(&k);
             Ok(k.into())
         }
-        None => Err("That message is further back than Tubcal has looked.".into()),
+        None => Err("That message is too far back to jump to.".into()),
     }
 }
 
@@ -497,7 +497,7 @@ pub fn pictures() -> Answer {
 
 /// A message's words, for copying, changing or answering it.
 pub fn words(k: &str) -> Answer {
-    let m = message(k).ok_or("That message isn’t there any more.")?;
+    let m = message(k).ok_or("That message is no longer here.")?;
     Ok(json!({ "text": words_of(&m), "short": said_short(&m), "event": m.event, "who": if m.mine { "You" } else { &m.name }, "file": file_of(&m).map(|f| f.1) }))
 }
 
@@ -535,7 +535,7 @@ pub fn send(a: &Value) -> Answer {
     let mut parcels = vec![];
     for f in &files {
         let path = s(f, "path");
-        let bytes = std::fs::read(path).map_err(|_| "A file you added couldn’t be read. Add it again.")?;
+        let bytes = std::fs::read(path).map_err(|_| "An attached file couldn’t be read. Attach it again.")?;
         let mut p = media::prepare(bytes, s(f, "name"), !engine::rules().strip);
         // what the phone knows of a video, and Rust doesn't
         if p.is_video() || p.mime.starts_with("audio/") {
@@ -564,7 +564,7 @@ pub fn send(a: &Value) -> Answer {
 
 pub fn edit(a: &Value) -> Answer {
     let id = id()?;
-    let m = message(s(a, "line")).ok_or("That message isn’t there any more.")?;
+    let m = message(s(a, "line")).ok_or("That message is no longer here.")?;
     crate::done(wait(send::edit(id, m.item, written(a))))
 }
 
@@ -624,7 +624,7 @@ pub fn names(text: &str, at: usize) -> Answer {
 // ── one message ──────────────────────────────────────────────────────────────
 
 pub fn act(what: &str, k: &str, sign: &str) -> Result<(), String> {
-    let m = message(k).ok_or("That message isn’t there any more.")?;
+    let m = message(k).ok_or("That message is no longer here.")?;
     let id = id()?;
     wait(async {
         match what {
@@ -637,21 +637,21 @@ pub fn act(what: &str, k: &str, sign: &str) -> Result<(), String> {
 }
 
 pub fn vote(k: &str, answers: Vec<String>) -> Result<(), String> {
-    let event = message(k).and_then(|m| m.event).ok_or("That poll isn’t there any more.")?;
+    let event = message(k).and_then(|m| m.event).ok_or("That poll is no longer here.")?;
     wait(send::vote(id()?, event, answers))
 }
 
 /// Fetches a message's file and writes it into a folder of the phone's cache, opened.
 /// Kotlin clears that folder.
 pub fn file(k: &str, into: &str) -> Answer {
-    let m = message(k).ok_or("That message isn’t there any more.")?;
-    let (url, name) = file_of(&m).ok_or("There’s no file in it.")?;
+    let m = message(k).ok_or("That message is no longer here.")?;
+    let (url, name) = file_of(&m).ok_or("This message has no file.")?;
     let path = std::path::Path::new(into).join(&name);
     if path.is_file() {
         return Ok(json!({ "path": path, "name": name }));
     }
     if !with(|o| o.busy.insert(k.into())).unwrap_or(false) {
-        return Err("It’s already on its way.".into());
+        return Err("It’s already being sent.".into());
     }
     told("lines");
     let r = wait(media::bytes(&url));

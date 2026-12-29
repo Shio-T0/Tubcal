@@ -135,7 +135,7 @@ internal fun Welcome(e: Entry) = Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().imePadding().padding(horizontal = 26.dp)) {
         Spacer(Modifier.height(54.dp))
         Text("Chat over Matrix", style = Type.h1)
-        Text("Sign in with a Matrix account from any server. Your conversations are kept encrypted on this phone, and nobody in between can read an encrypted one.", Modifier.padding(top = 12.dp, bottom = 26.dp), ink.ink2, style = Type.body)
+        Text("Sign in with a Matrix account from any server. Your conversations are encrypted on this phone.", Modifier.padding(top = 12.dp, bottom = 26.dp), ink.ink2, style = Type.body)
         Form()
         Spacer(Modifier.height(40.dp))
     }
@@ -166,32 +166,32 @@ private fun Form() {
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
             when (step) {
                 "server" -> {
-                    Field(j.typed, { j.typed = it }, label = "Your address, or your server", hint = "@you:example.org", type = KeyboardType.Email, action = ImeAction.Go, done = { if (j.typed.isNotBlank()) j.look() })
+                    Field(j.typed, { j.typed = it }, label = "Matrix address or server", hint = "@you:example.org", type = KeyboardType.Email, action = ImeAction.Go, done = { if (j.typed.isNotBlank()) j.look() })
                     Amiss(j.trouble)
                     Button("Continue", Modifier.fillMaxWidth(), on = j.typed.isNotBlank(), busy = j.busy) { j.look() }
-                    Text("No account yet? The server you choose makes one for you, on its own website.", color = ink.ink3, style = Type.small)
+                    Text("No account yet? Create one on a Matrix server's website.", color = ink.ink3, style = Type.small)
                 }
                 "doors" -> {
                     Text(j.home, style = Type.h2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (j.byPassword) "Sign in with your name and password" else "This server signs you in on its own page.", color = ink.ink2, style = Type.body)
+                    Text(if (j.byPassword) "Enter your username and password" else "This server signs you in through your browser.", color = ink.ink2, style = Type.body)
                     if (j.byPassword) {
                         // the address you gave may have said the name already
                         val named = remember { j.user.isNotBlank() }
-                        Field(j.user, { j.user = it }, label = "Name", type = KeyboardType.Email, action = ImeAction.Next, open = named.not())
+                        Field(j.user, { j.user = it }, label = "Username", type = KeyboardType.Email, action = ImeAction.Next, open = named.not())
                         Field(j.password, { j.password = it }, label = "Password", secret = true, action = ImeAction.Go, open = named, done = { if (j.user.isNotBlank() && j.password.isNotEmpty()) j.enter() })
                     }
                     Amiss(j.trouble)
                     if (j.byPassword) Button("Sign in", Modifier.fillMaxWidth(), on = j.user.isNotBlank() && j.password.isNotEmpty(), busy = j.busy) { j.enter() }
                     if (j.byBrowser) Button("Sign in with the browser", Modifier.fillMaxWidth(), R.drawable.ic_external_link, if (j.byPassword) Kind.Line else Kind.Paper, on = !j.busy, caps = false) { j.browser() }
-                    Button("Another server", Modifier.align(Alignment.CenterHorizontally), kind = Kind.Quiet, small = true) { j.back() }
+                    Button("Use another server", Modifier.align(Alignment.CenterHorizontally), kind = Kind.Quiet, small = true) { j.back() }
                 }
                 "browser" -> {
                     Text("Finish in your browser", style = Type.h2)
-                    Text("${j.home} has opened there. Tubcal goes on by itself once you've signed in.", color = ink.ink2, style = Type.body)
+                    Text("${j.home} is open there. Come back here once you've signed in.", color = ink.ink2, style = Type.body)
                     Breathing("Waiting for the browser")
-                    Button("Stop", kind = Kind.Line, caps = false) { j.back() }
+                    Button("Cancel", kind = Kind.Line, caps = false) { j.back() }
                 }
-                else -> Breathing("Getting your conversations")
+                else -> Breathing("Loading your conversations")
             }
         }
     }
@@ -263,7 +263,7 @@ internal object Proof {
 
     fun make(id: String) {
         account = id
-        Say.it("Making a key. It takes a moment.")
+        Say.it("Creating a key…")
         go { key() }
     }
 
@@ -293,28 +293,28 @@ private fun ProofSheet() = Sheet({ Proof.view = "" }) {
         when (p.view) {
             "device" -> {
                 Text("Confirm this phone", style = Type.h3)
-                Text("Until it's confirmed, it can't read your earlier encrypted messages, and other people see it as one they can't be sure of.", color = ink.ink2, style = Type.body)
+                Text("Until you confirm this phone, it can't read your earlier encrypted messages, and other people see it as unconfirmed.", color = ink.ink2, style = Type.body)
                 Amiss(p.trouble)
-                if (p.others) Button("Use another device of yours", Modifier.fillMaxWidth(), R.drawable.ic_laptop, caps = false, on = !p.busy) { p.other() }
+                if (p.others) Button("Use another device", Modifier.fillMaxWidth(), R.drawable.ic_laptop, caps = false, on = !p.busy) { p.other() }
                 Button("Use your recovery key", Modifier.fillMaxWidth(), R.drawable.ic_key_round, if (p.others) Kind.Line else Kind.Paper, on = !p.busy, caps = false) { p.trouble = ""; p.view = "key" }
-                Button(if (p.others) "I have neither" else "I don't have it", Modifier.align(Alignment.CenterHorizontally), kind = Kind.Quiet, small = true) { p.trouble = ""; p.view = "reset" }
+                Button(if (p.others) "I have neither" else "I don't have a recovery key", Modifier.align(Alignment.CenterHorizontally), kind = Kind.Quiet, small = true) { p.trouble = ""; p.view = "reset" }
             }
             "key" -> {
                 var key by remember { mutableStateOf("") }
                 Text("Your recovery key", style = Type.h3)
-                Text("It's the long key you were given when your messages were first backed up. A security phrase works too.", color = ink.ink2, style = Type.body)
+                Text("The long key you got when your messages were first backed up, or your security phrase.", color = ink.ink2, style = Type.body)
                 Field(key, { key = it }, hint = "Recovery key or phrase", secret = true, open = true, done = { if (key.isNotBlank()) p.use(key) })
                 Amiss(p.trouble)
-                Button("Use it", Modifier.fillMaxWidth(), on = key.isNotBlank(), busy = p.busy) { p.use(key) }
+                Button("Continue", Modifier.fillMaxWidth(), on = key.isNotBlank(), busy = p.busy) { p.use(key) }
             }
             "reset" -> {
                 var password by remember { mutableStateOf("") }
                 Text("Start over with a new identity", style = Type.h3)
-                Text("You'll have a new identity and a new recovery key. Encrypted messages that this phone can't read now stay that way. The people you've checked with will see that something changed, and you'll have to check each other again.", color = ink.ink2, style = Type.body)
-                Field(password, { password = it }, hint = "Your account's password, if it has one", secret = true)
+                Text("This creates a new identity and recovery key. You lose any encrypted messages this phone can't read now, and you'll have to verify people again.", color = ink.ink2, style = Type.body)
+                Field(password, { password = it }, hint = "Account password, if you have one", secret = true)
                 Amiss(p.trouble)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button("Not now", Modifier.weight(1f), kind = Kind.Line, caps = false, on = !p.busy) { p.view = "" }
+                    Button("Cancel", Modifier.weight(1f), kind = Kind.Line, caps = false, on = !p.busy) { p.view = "" }
                     Button("Start over", Modifier.weight(1f), kind = Kind.Danger, caps = false, busy = p.busy) { p.over(password) }
                 }
             }
@@ -341,29 +341,29 @@ private fun CheckSheet(c: Check) {
             if (whose.isNotEmpty()) Kicker(whose)
             Text(
                 when (c.stage) {
-                    "ask" -> if (c.own) "Is this you?" else "${c.name} asks to check"
-                    "wait" -> if (c.own) "Look at your other device" else "Waiting for ${c.name}"
+                    "ask" -> if (c.own) "Confirm your device?" else "${c.name} wants to verify you"
+                    "wait" -> if (c.own) "Accept on your other device" else "Waiting for ${c.name}"
                     "compare" -> "Do these match?"
-                    "confirmed" -> "Waiting for the other side"
-                    "done" -> if (c.own) if (mine) "This phone is confirmed" else "Your other device is confirmed" else "It's really ${c.name}"
-                    else -> "That didn't work out"
+                    "confirmed" -> "Waiting for the other device"
+                    "done" -> if (c.own) if (mine) "This phone is confirmed" else "Your other device is confirmed" else "${c.name} is verified"
+                    else -> "Verification failed"
                 },
                 style = Type.h3,
             )
             val words = when (c.stage) {
-                "ask" -> if (c.own) "Another device of yours, or one signed in to your account, wants to be confirmed. Go on only if you started this."
-                else "${c.user} wants to make sure you're both who you say you are. You'll each see seven small pictures and compare them, best over a call or face to face."
-                "wait" -> if (c.own) "Open Matrix on a device where you're already signed in and accept the request there." else "They have to accept it on their side. Both of you keep the conversation open."
-                "compare" -> if (c.own) "Your other device should show the same seven pictures in the same order." else "${c.name} should see the same seven pictures in the same order. Ask over a call or face to face, not in this chat."
-                "confirmed" -> "You said they match. The other side has to say so too."
-                "done" -> if (c.own) "It can read your encrypted messages, and other people can be sure it's yours." else "A small shield beside their name says so from now on."
+                "ask" -> if (c.own) "A device signed in to your account wants to be confirmed. Continue only if you started this."
+                else "${c.user} wants to verify you. You'll each see seven pictures to compare, ideally in person or on a call."
+                "wait" -> if (c.own) "Accept the request on a device where you're already signed in." else "They have to accept. Keep the conversation open on both sides."
+                "compare" -> if (c.own) "Your other device should show the same seven pictures in the same order." else "${c.name} should see the same seven pictures in the same order. Compare them in person or on a call, not in this chat."
+                "confirmed" -> "The other side has to confirm too."
+                "done" -> if (c.own) "It can read your encrypted messages, and other people can be sure it's yours." else "Their name now has a shield beside it."
                 else -> c.why
             }
             Text(words, color = ink.ink2, style = Type.body)
             when (c.stage) {
                 "ask" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button("No", Modifier.weight(1f), kind = Kind.Line, caps = false) { Desk.check = null; Desk.act("check close") }
-                    Button("Go on", Modifier.weight(1f), caps = false, busy = busy) { say("check accept") }
+                    Button("Continue", Modifier.weight(1f), caps = false, busy = busy) { say("check accept") }
                 }
                 "wait", "confirmed" -> Box(Modifier.fillMaxWidth().height(70.dp), Alignment.Center) { Turning(30.dp) }
                 "compare" -> {
@@ -401,12 +401,12 @@ fun KeyPage(e: Entry) {
         Window.hidden(true)
         onDispose { if (!Set.lock) Window.hidden(false) }
     }
-    BackHandler(!kept) { Say.it("Copy the key, save it or write it down first.") }
+    BackHandler(!kept) { Say.it("Save the key before you leave this page.") }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 30.dp), Arrangement.spacedBy(18.dp)) {
-        if (key.isEmpty()) return@Column Empty("The key was shown once", "You can make a new one in Settings, on the account's page.", R.drawable.ic_key_round, action = "Back") { Nav.back() }
+        if (key.isEmpty()) return@Column Empty("The key can't be shown again", "You can create a new one on the account's page in Settings → Chat.", R.drawable.ic_key_round, action = "Back") { Nav.back() }
         Glyph(R.drawable.ic_key_round, 26.dp, ink.ink3)
-        Text("Keep this key", style = Type.h1)
-        Text("With it you can read your encrypted messages again if you lose every device. Tubcal doesn't keep it and can't show it a second time. Keep it somewhere safe, such as a password manager or on paper.", color = ink.ink2, style = Type.body)
+        Text("Save your recovery key", style = Type.h1)
+        Text("You need this key to read your encrypted messages if you lose every device. Tubcal can't show it again, so save it somewhere safe, such as a password manager or on paper.", color = ink.ink2, style = Type.body)
         SelectionContainer {
             Text(key, Modifier.fillMaxWidth().background(ink.sunken, RoundedCornerShape(Round.l)).padding(20.dp), style = Type.body.copy(fontFamily = Face.mono, lineHeight = 26.sp), textAlign = TextAlign.Center)
         }

@@ -143,7 +143,7 @@ pub fn begin() -> Answer {
             }
             json!({ "trouble": "" })
         }
-        vault::Found::Shut => json!({ "trouble": "These chats are shut with a passphrase, which Tubcal on a phone doesn’t have." }),
+        vault::Found::Shut => json!({ "trouble": "These chats are locked with a passphrase, which Tubcal for Android doesn’t support." }),
         vault::Found::Trouble(e) => json!({ "trouble": here(&e) }),
     })
 }
@@ -202,7 +202,7 @@ pub fn accounts() -> Answer {
             (Some(l), _) => match l.line() {
                 Line_::Starting => ("Connecting…".into(), false),
                 Line_::Running => (String::new(), false),
-                Line_::Offline => ("No connection. It keeps trying.".into(), false),
+                Line_::Offline => ("No connection. Reconnecting…".into(), false),
                 Line_::SignedOut => ("Signed out by the server".into(), true),
             },
         };
@@ -224,9 +224,9 @@ pub fn accounts() -> Answer {
         if out {
             sign.get_or_insert(json!({ "kind": "sign", "account": a.id, "user": a.user, "words": format!("{of}the server ended this session."), "act": "Sign in again" }));
         } else if waits && !bad {
-            confirm.get_or_insert(json!({ "kind": "confirm", "account": a.id, "words": format!("{of}this phone isn't confirmed yet, so earlier encrypted messages stay closed."), "act": "Confirm it" }));
+            confirm.get_or_insert(json!({ "kind": "confirm", "account": a.id, "words": format!("{of}confirm this phone to read earlier encrypted messages."), "act": "Confirm" }));
         } else if recovery == "off" && !bad && !later.contains(&a.id) {
-            bare.get_or_insert(json!({ "kind": "recovery", "account": a.id, "words": format!("{of}without a recovery key, encrypted messages are lost if this phone is."), "act": "Make a key" }));
+            bare.get_or_insert(json!({ "kind": "recovery", "account": a.id, "words": format!("{of}without a recovery key, you lose your encrypted messages if you lose this phone."), "act": "Create a key" }));
         }
         let home = url::Url::parse(&a.homeserver).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
         rows.push(json!({
@@ -402,7 +402,7 @@ pub fn check() -> Answer {
             "account": c.account, "user": c.user, "name": c.name, "own": c.own,
             "stage": match c.stage { Stage::Asked => "ask", Stage::Waiting => "wait", Stage::Compare => "compare", Stage::Confirmed => "confirmed", Stage::Done => "done", Stage::Ended => "ended" },
             "signs": c.emoji.iter().map(|(s, n)| json!({ "sign": s, "name": n })).collect::<Vec<_>>(),
-            "why": if c.why.is_empty() { "It was called off, or took too long. You can start again.".to_string() } else { here(&c.why) },
+            "why": if c.why.is_empty() { "It was cancelled or took too long. You can start again.".to_string() } else { here(&c.why) },
         }),
     })
 }

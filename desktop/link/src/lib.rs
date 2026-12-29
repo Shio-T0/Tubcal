@@ -31,7 +31,7 @@ pub fn key_in(kept: Option<Vec<u8>>, keep: impl FnOnce(&[u8]) -> std::io::Result
         return Ok(iroh::SecretKey::from_bytes(&b));
     }
     let k = iroh::SecretKey::generate();
-    keep(&k.to_bytes()).map_err(|e| format!("A key for the link couldn’t be kept: {e}"))?;
+    keep(&k.to_bytes()).map_err(|e| format!("The link’s key couldn’t be saved: {e}"))?;
     Ok(k)
 }
 
@@ -54,5 +54,5 @@ pub(crate) async fn bind(key: iroh::SecretKey, alpn: &[u8], reach: Reach) -> Res
         Reach::World => iroh::Endpoint::builder(presets::N0),
         Reach::Here => iroh::Endpoint::builder(presets::Minimal).relay_mode(iroh::RelayMode::Disabled),
     };
-    b.secret_key(key).alpns(vec![alpn.to_vec()]).bind().await.map_err(|e| format!("No way out to the network: {e}"))
+    b.secret_key(key).alpns(vec![alpn.to_vec()]).bind().await.map_err(|e| format!("Can’t reach the network: {e}"))
 }

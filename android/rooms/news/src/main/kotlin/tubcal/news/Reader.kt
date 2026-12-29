@@ -93,7 +93,7 @@ fun Reader(e: Entry) {
     Column(Modifier.fillMaxSize()) {
         TopBar(s.title, scrolled(state, 60.dp, 60.dp)) {
             if (s.link.isNotEmpty()) SaveButton(s.item())
-            RoundButton(R.drawable.ic_a_large_small, "How it reads") { menu = true }
+            RoundButton(R.drawable.ic_a_large_small, "Text size and options") { menu = true }
         }
         val c = ink
         Box(Modifier.fillMaxWidth().height(2.dp).drawBehind { drawRect(c.ink3, size = size.copy(width = size.width * far)) })
@@ -109,7 +109,7 @@ fun Reader(e: Entry) {
                     )
                 }
             }
-            if (picture != null) item("picture") { Picture(picture, Modifier.padding(bottom = 10.dp).fillMaxWidth().aspectRatio(1.6f).press(label = "See the picture") { Viewer.show(picture, s.title) }, RoundedCornerShape(0.dp)) }
+            if (picture != null) item("picture") { Picture(picture, Modifier.padding(bottom = 10.dp).fillMaxWidth().aspectRatio(1.6f).press(label = "View picture") { Viewer.show(picture, s.title) }, RoundedCornerShape(0.dp)) }
             when {
                 text.trouble != null && a == null -> item("trouble") {
                     Column(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(16.dp)) {
@@ -121,9 +121,9 @@ fun Reader(e: Entry) {
                 a == null -> items(5) { Ghost(Modifier.padding(horizontal = Gap.edge, vertical = 7.dp).fillMaxWidth(if (it == 4) 0.6f else 1f).height(18.dp)) }
                 else -> {
                     items(blocks) { b -> BlockView(b, Set.size, video = { id -> if (!Modules.openSaved(of("id" to "yt:$id", "platform" to "youtube", "title" to s.title, "url" to "https://www.youtube.com/watch?v=$id"))) Window.web("https://www.youtube.com/watch?v=$id") }) }
-                    if (blocks.isEmpty()) item("empty") { Text("There's no text here to show. It may be a picture, a video, or a page that only works in a browser.", Modifier.padding(horizontal = Gap.edge), ink.ink2, style = Type.body) }
+                    if (blocks.isEmpty()) item("empty") { Text("No text to show. This page may only work in a browser.", Modifier.padding(horizontal = Gap.edge), ink.ink2, style = Type.body) }
                     if (a.s("from") == "feed" && s.link.isNotEmpty() && Set.whole != "never" && a.int("words") in 1..149) item("note") {
-                        Text("This is what the feed carries. The whole article is where it was published.", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
+                        Text("The feed only has part of this article. Open the page to read the rest.", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
                     }
                 }
             }
@@ -131,14 +131,14 @@ fun Reader(e: Entry) {
         }
     }
     if (menu) Sheet({ menu = false }) { close ->
-        SheetTitle("How it reads")
-        Pick(listOf(0.88f to "Small", 1f to "Usual", 1.14f to "Large", 1.3f to "Larger"), Set.size, Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp)) { Set.size = it }
+        SheetTitle("Text size")
+        Pick(listOf(0.88f to "Small", 1f to "Normal", 1.14f to "Large", 1.3f to "Larger"), Set.size, Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp)) { Set.size = it }
         if (s.link.isNotEmpty()) {
             Line("Share", R.drawable.ic_share) { close { Window.share(s.link, s.title) } }
-            Line("Open where it was published", R.drawable.ic_external_link, Fmt.host(s.link)) { close { Window.web(s.link) } }
+            Line("Open the original", R.drawable.ic_external_link, Fmt.host(s.link)) { close { Window.web(s.link) } }
         }
-        if (s.comments.isNotEmpty() && s.comments != s.link) Line("Read the comments", R.drawable.ic_message_square, Fmt.host(s.comments)) { close { Window.web(s.comments) } }
-        Line("Mark as not read", R.drawable.ic_eye_off) { close { Desk.mark(s, false); Nav.back() } }
+        if (s.comments.isNotEmpty() && s.comments != s.link) Line("Open the comments", R.drawable.ic_message_square, Fmt.host(s.comments)) { close { Window.web(s.comments) } }
+        Line("Mark as unread", R.drawable.ic_eye_off) { close { Desk.mark(s, false); Nav.back() } }
     }
 }
 

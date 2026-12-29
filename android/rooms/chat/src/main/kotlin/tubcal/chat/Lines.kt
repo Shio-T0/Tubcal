@@ -95,7 +95,7 @@ private fun Start(h: Head?, modifier: Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 40.dp).padding(top = 46.dp, bottom = 20.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Who(h.face, h.crest, 76.dp, tile = !h.direct)
         Text(h.name, Modifier.padding(top = 8.dp), style = Type.h3, textAlign = TextAlign.Center)
-        Text(if (h.direct) "The beginning of your conversation." else "The beginning of this room.", color = ink.ink3, style = Type.small, textAlign = TextAlign.Center)
+        Text(if (h.direct) "Start of the conversation" else "Start of the room", color = ink.ink3, style = Type.small, textAlign = TextAlign.Center)
         Text(h.lock_note, Modifier.padding(top = 4.dp), ink.ink3, style = Type.tiny, textAlign = TextAlign.Center)
     }
 }
@@ -106,7 +106,7 @@ private fun Start(h: Head?, modifier: Modifier) {
 private fun Modifier.held(l: Said, h: Hands): Modifier {
     val feel = LocalHapticFeedback.current
     return combinedClickable(
-        remember { MutableInteractionSource() }, null, onLongClickLabel = "What can be done with it",
+        remember { MutableInteractionSource() }, null, onLongClickLabel = "Message options",
         onLongClick = {
             feel.performHapticFeedback(HapticFeedbackType.LongPress)
             h.hold(l)
@@ -202,7 +202,7 @@ private fun After(l: Said, last: Boolean) {
     if (l.state == 2) return Failed(l)
     val words = listOfNotNull(
         l.time.takeIf { last && l.state == 0 }, "edited".takeIf { l.edited },
-        when { l.state != 1 -> null; l.waits -> "Waiting for the connection"; (l.progress ?: 0f) > 0f -> "Sending, ${(l.progress!! * 100).toInt()}%"; else -> "Sending" },
+        when { l.state != 1 -> null; l.waits -> "Waiting for a connection"; (l.progress ?: 0f) > 0f -> "Sending, ${(l.progress!! * 100).toInt()}%"; else -> "Sending" },
         l.readers_text.takeIf { it.isNotEmpty() && l.readers.isEmpty() },
     )
     if (words.isEmpty() && l.shield == null) return
@@ -214,10 +214,10 @@ private fun After(l: Said, last: Boolean) {
 
 @Composable
 private fun Failed(l: Said) = Column(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
-    Text(l.stuck.ifEmpty { "It wasn't sent." }, color = ink.shu, style = Type.tiny)
+    Text(l.stuck.ifEmpty { "Not sent" }, color = ink.shu, style = Type.tiny)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button("Delete", kind = Kind.Quiet, small = true) { Desk.act("drop", "line" to l.key) }
-        Button("Send again", kind = Kind.Line, small = true) { Desk.act("again", "line" to l.key) }
+        Button("Try again", kind = Kind.Line, small = true) { Desk.act("again", "line" to l.key) }
     }
 }
 
@@ -348,7 +348,7 @@ private fun Says(l: Said, t: Talking, h: Hands) {
             }
             caption()
         }
-        "place" -> Row(Modifier.press(RoundedCornerShape(Round.m), label = "Show it on a map") { Window.start(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${b.note}?q=${b.note}"))) }.padding(vertical = 3.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        "place" -> Row(Modifier.press(RoundedCornerShape(Round.m), label = "Open in maps") { Window.start(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${b.note}?q=${b.note}"))) }.padding(vertical = 3.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Glyph(R.drawable.ic_map_pin, 20.dp, ink.ink2)
             Column {
                 Text(b.name, style = Type.body)

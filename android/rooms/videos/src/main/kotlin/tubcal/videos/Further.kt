@@ -112,10 +112,10 @@ fun ChannelPage(e: Entry) {
                         Button(if (mine != null) "Following" else "Follow", Modifier.weight(1f), kind = if (mine != null) Kind.Line else Kind.Paper, on = name.isNotEmpty(), caps = false) {
                             if (mine != null) Follows.drop(e.arg) else Follows.follow(e.arg, name, face ?: "")
                         }
-                        if (mine != null) RoundButton(R.drawable.ic_bell, "Tell me about new videos", size = 48.dp, kind = if (mine.b("tell")) Kind.Paper else Kind.Line) {
+                        if (mine != null) RoundButton(R.drawable.ic_bell, "Notify me about new videos", size = 48.dp, kind = if (mine.b("tell")) Kind.Paper else Kind.Line) {
                             if (mine.b("tell")) Follows.tell(e.arg, false) else Window.notices {
                                 Follows.tell(e.arg, true)
-                                Say.it("A notice comes with each new video")
+                                Say.it("You'll get a notification for each new video")
                             }
                         }
                     }
@@ -141,7 +141,7 @@ fun PlaylistPage(e: Entry) {
         }
         if (c == null) {
             val bad = info.trouble
-            if (bad != null) Trouble(bad, Modifier.padding(Gap.edge)) { info.again() } else Breathing("Opening the list", Modifier.padding(Gap.edge))
+            if (bad != null) Trouble(bad, Modifier.padding(Gap.edge)) { info.again() } else Breathing("Loading the playlist", Modifier.padding(Gap.edge))
             return@Column
         }
         val list = e.keep("list") { scope ->
@@ -160,7 +160,7 @@ fun PlaylistPage(e: Entry) {
                 }
             }
             items(list.items, { it.s("id") }) { x -> VideoRow(x) { Videos.play(x, list.items.toList()) } }
-            foot(list, "This list is empty")
+            foot(list, "This playlist is empty")
         }
     }
 }
@@ -201,7 +201,7 @@ fun SearchPage(e: Entry) {
             val before = Set.words.texts().filter { text.isBlank() || it.startsWith(text, true) }.take(if (text.isBlank()) 12 else 3)
             Flow(null, Modifier.imePadding()) {
                 items(before, { "b$it" }) { w ->
-                    Line(w, R.drawable.ic_history, end = { RoundButton(R.drawable.ic_x, "Forget it", glyph = 15.dp) { words(Set.words.texts().filter { it != w }) } }) { ask(w) }
+                    Line(w, R.drawable.ic_history, end = { RoundButton(R.drawable.ic_x, "Remove", glyph = 15.dp) { words(Set.words.texts().filter { it != w }) } }) { ask(w) }
                 }
                 items(ideas.filter { it !in before }.distinct(), { "i$it" }) { w -> Line(w, R.drawable.ic_search) { ask(w) } }
             }

@@ -386,7 +386,7 @@ pub fn forget_copy() {
     }
     boxes();
     relist(true);
-    toast::say("The copy here is gone. Your mail is being brought in again.");
+    toast::say("Local copy deleted. Downloading your mail again.");
 }
 
 pub fn show(_route: &str, again: bool) {
@@ -440,7 +440,7 @@ pub fn look_now() {
         !s.hands.is_empty()
     });
     if any {
-        m().set_busy(ss("Looking for new mail…"));
+        m().set_busy(ss("Checking for new mail…"));
     } else if with(|s| s.accounts.is_empty()) {
         nav::go("settings:mail");
     }
@@ -1464,7 +1464,7 @@ fn move_targets(role: &str, done_words: &str) {
             for (a, from, ids) in back {
                 send_job(&a, work::Job::Move { ids, to: from });
             }
-            toast::say("Put back.");
+            toast::say("Undone.");
         });
     }
 }
@@ -1535,9 +1535,9 @@ fn act_bin() {
         })
         .flatten();
         match kept {
-            Some(false) => toast::bad("Too late: it's on its way."),
-            Some(true) => toast::say("Taken out of the outbox. It's in Drafts."),
-            None => toast::say("Taken out of the outbox. It won't be sent."),
+            Some(false) => toast::bad("Too late. It's already being sent."),
+            Some(true) => toast::say("Sending cancelled. The mail is in Drafts."),
+            None => toast::say("Sending cancelled."),
         }
         close_open();
         relist(true);
@@ -1548,7 +1548,7 @@ fn act_bin() {
         let armed = with(|s| s.destroy_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(5)));
         if !armed {
             with(|s| s.destroy_armed = Some(std::time::Instant::now()));
-            toast::say("Press delete again to delete it for good.");
+            toast::say("Press Delete again to delete it permanently.");
             return;
         }
         with(|s| s.destroy_armed = None);
@@ -1557,7 +1557,7 @@ fn act_bin() {
             with(|s| s.hidden.extend(ids.iter().copied()));
             send_job(&a, work::Job::Destroy { ids });
         }
-        toast::say("Deleted for good.");
+        toast::say("Deleted permanently.");
         after_away();
         return;
     }
@@ -1605,7 +1605,7 @@ fn act_snooze(when: &str) {
         }
     });
     if until == 0 {
-        toast::say("Not snoozed any more.");
+        toast::say("Snooze removed.");
     } else {
         let back = keys.clone();
         toast::offer(&format!("Snoozed until {}", ahead(until)), "Undo", move || {
@@ -1653,7 +1653,7 @@ fn act_unsubscribe() {
         toast::say(&format!("Unsubscribing from {who}…"));
         crate::pool::bg(move || crate::web::post_one_click(&url), move |r: Result<u16, String>| match r {
             Ok(code) if (200..300).contains(&code) => toast::say(&format!("Unsubscribed from {who}. It can take a few days to stop.")),
-            Ok(code) => toast::bad(&format!("The sender's site answered {code}. Try its own page from the mail.")),
+            Ok(code) => toast::bad(&format!("The sender's site returned an error ({code}). Try the link in the mail.")),
             Err(e) => toast::bad(&e),
         });
         return;
@@ -1663,14 +1663,14 @@ fn act_unsubscribe() {
         let Some(a) = account(&msg.account) else { return };
         let Some(d) = gather::leaving(&to, &a, &msg) else { return };
         match gather::leave(&d, &a) {
-            Ok(_) => toast::say(&format!("Asked {who} to unsubscribe you (a mail went to their list).")),
+            Ok(_) => toast::say(&format!("Sent {who} an unsubscribe request.")),
             Err(e) => toast::bad(&e),
         }
         return;
     }
     if let Some(url) = https {
         actions::open_web(&url);
-        toast::say("The sender's unsubscribe page is open in your browser.");
+        toast::say("Opened the sender's unsubscribe page in your browser.");
     }
 }
 
@@ -1706,7 +1706,7 @@ fn edit_open_draft() {
                     writer::from_raw(&d.account, &raw, None);
                     writer::replaces_server_draft(d.id);
                 }
-                None => toast::say("Its words aren't here yet. Try again in a moment."),
+                None => toast::say("This mail is still downloading. Try again in a moment."),
             }
         }
         _ => {}
@@ -1730,7 +1730,7 @@ fn empty_folder() {
     let armed = with(|s| s.destroy_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(5)));
     if !armed {
         with(|s| s.destroy_armed = Some(std::time::Instant::now()));
-        toast::say(&format!("Press again to delete everything in {} for good.", if key == "trash" { "the bin" } else { "spam" }));
+        toast::say(&format!("Press again to permanently delete everything in {}.", if key == "trash" { "the bin" } else { "spam" }));
         return;
     }
     with(|s| s.destroy_armed = None);
@@ -1778,7 +1778,7 @@ fn executable_mail_attachments_are_save_only() {
 fn file(id: i64, part: usize, save: bool) {
     let raw = store::with(|db| store::body(db, id)).flatten();
     let Some(raw) = raw else {
-        toast::bad("The mail isn't here whole yet.");
+        toast::bad("This mail hasn't fully downloaded yet.");
         return;
     };
     let l = parse::letter(&raw);
@@ -1786,7 +1786,7 @@ fn file(id: i64, part: usize, save: bool) {
     let Some(bytes) = parse::part_bytes(&raw, part) else { return };
     if save || crate::desk::runs_code(&f.name) {
         if !save {
-            toast::say("Files that can run things are saved, not opened from here.");
+            toast::say("This kind of file can run code, so it can only be saved.");
         }
         save_where_you_say(&f.name, move |_| Ok(bytes), |_| {});
         return;
@@ -1821,7 +1821,7 @@ fn open_outside(key: &str, name: &str, bytes: &[u8]) {
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(name);
     if account::write_private(&path, bytes).is_err() {
-        toast::bad("Couldn't put the file where it can be opened.");
+        toast::bad("Couldn't prepare the file for opening.");
         return;
     }
     crate::desk::open_file(&path);
@@ -1830,14 +1830,14 @@ fn open_outside(key: &str, name: &str, bytes: &[u8]) {
 fn show_source(id: i64) {
     let raw = store::with(|db| store::body(db, id)).flatten();
     let Some(raw) = raw else {
-        toast::say("The mail isn't here whole yet.");
+        toast::say("This mail hasn't fully downloaded yet.");
         return;
     };
     let text = String::from_utf8_lossy(&raw);
     // a very long one is cut: the words that matter are at the top
     let shown: String = text.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).take(200_000).collect();
     let mm = m();
-    mm.set_source_title(ss("The mail as it came"));
+    mm.set_source_title(ss("Mail source"));
     mm.set_source(ss(shown));
 }
 

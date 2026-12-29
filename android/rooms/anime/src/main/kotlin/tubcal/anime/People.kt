@@ -51,7 +51,7 @@ private fun Doing(v: JsonObject, kind: String) = Row {
 @Composable
 private fun Somebody(v: JsonObject, kind: String, facts: List<Pair<String, String>>) {
     Row(Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp), Arrangement.spacedBy(20.dp)) {
-        Picture(v.s("image"), Modifier.width(132.dp).aspectRatio(0.72f).press(Sleeve, label = "See the picture") { Viewer.show(v.s("image"), v.s("name")) }, Sleeve, align = Alignment.TopCenter)
+        Picture(v.s("image"), Modifier.width(132.dp).aspectRatio(0.72f).press(Sleeve, label = "View picture") { Viewer.show(v.s("image"), v.s("name")) }, Sleeve, align = Alignment.TopCenter)
         Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
             Title(v.s("name"), Type.h2.copy(fontSize = 27.sp, lineHeight = 32.sp), lines = 4)
             if (v.s("native").isNotEmpty() && v.s("native") != v.s("name")) Text(v.s("native"), color = ink.ink2, style = Type.body)
@@ -66,11 +66,11 @@ private fun Somebody(v: JsonObject, kind: String, facts: List<Pair<String, Strin
     val n = v.i("favourites") ?: 0
     var liked by remember(v) { mutableStateOf(v.b("is_favourite")) }
     Row(Modifier.padding(horizontal = Gap.edge).padding(top = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        if (AniList.connected) Button(if (liked) "A favourite" else "Favourite", icon = if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, kind = Kind.Line, small = true) {
+        if (AniList.connected) Button(if (liked) "Remove from favourites" else "Add to favourites", icon = if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, kind = Kind.Line, small = true) {
             liked = !liked
             favourite(kind, v.i("id") ?: 0, v.s("name"), liked) { ok -> if (!ok) liked = !liked }
         }
-        if (n > 0) Text("A favourite of ${Fmt.many(n, "person", "people")}", color = ink.ink3, style = Type.small)
+        if (n > 0) Text("${Fmt.many(n, "favourite")}", color = ink.ink3, style = Type.small)
     }
 }
 
@@ -85,7 +85,7 @@ private fun Life(v: JsonObject) {
     if (!said.b("empty")) MarkedText(said.s("md"), Type.reading.copy(fontSize = 16.sp, lineHeight = 25.sp), Modifier.padding(horizontal = Gap.edge).padding(top = 20.dp), lines = if (whole) Int.MAX_VALUE else 10)
     Row(Modifier.padding(horizontal = 8.dp).padding(top = 6.dp)) {
         if (said.s("md").length > 420) Button(if (whole) "Less" else "More", kind = Kind.Quiet, small = true) { whole = !whole }
-        if (said.b("spoilers") || hidden.isNotEmpty()) Button(if (shown) "Hide what gives it away" else "Show what gives it away", kind = Kind.Quiet, small = true, icon = if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye) { shown = !shown }
+        if (said.b("spoilers") || hidden.isNotEmpty()) Button(if (shown) "Hide spoilers" else "Show spoilers", kind = Kind.Quiet, small = true, icon = if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye) { shown = !shown }
     }
     val names = v.list("aliases").texts() + if (shown) hidden else emptyList()
     if (names.isNotEmpty()) Text("Also called ${names.joinToString(", ")}", Modifier.padding(horizontal = Gap.edge).padding(top = 4.dp), ink.ink3, style = Type.small)
@@ -96,7 +96,7 @@ private fun out(m: Media) = m.raw.s("start_date").ifEmpty { "9999" }
 @Composable
 private fun Seen(l: List<Media>) {
     val n = l.count { Desk.mine[it.id]?.status in setOf("COMPLETED", "REPEATING", "CURRENT") }
-    if (AniList.connected && l.isNotEmpty()) Text(if (n == 0) "You haven't seen any of these." else if (n == l.size) "You've seen all ${l.size}." else "You've seen $n of the ${l.size}.", Modifier.padding(horizontal = Gap.edge).padding(bottom = 6.dp), ink.ink3, style = Type.small)
+    if (AniList.connected && l.isNotEmpty()) Text(if (n == 0) "You've watched none of these" else if (n == l.size) "You've watched all ${l.size}" else "You've watched $n of ${l.size}", Modifier.padding(horizontal = Gap.edge).padding(bottom = 6.dp), ink.ink3, style = Type.small)
 }
 
 @Composable
@@ -114,7 +114,7 @@ fun CharacterPage(e: Entry) {
             val voices = all.flatMap { a -> a.list("voices").objs().filter { it.s("language") == on } }.distinctBy { it.s("id") }
             if (langs.isNotEmpty()) item {
                 Column {
-                    Heading("Voices")
+                    Heading("Voice actors")
                     if (langs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) { langs.forEach { x -> Chip(x, x == on) { lang = x } } }
                     People(voices.map { Triple(it, it.s("dub_group").ifEmpty { it.s("notes") }, "person:${it.s("id")}") })
                 }
@@ -139,7 +139,7 @@ fun CharacterPage(e: Entry) {
 /** What a title is to you, small, at a line's end. */
 @Composable
 internal fun Mine(m: Media) = when (Desk.mine[m.id]?.status) {
-    "COMPLETED" -> Glyph(R.drawable.ic_check, 15.dp, ink.moss, label = "Seen")
+    "COMPLETED" -> Glyph(R.drawable.ic_check, 15.dp, ink.moss, label = "Watched")
     "PLANNING" -> Glyph(R.drawable.ic_bookmark_fill, 14.dp, ink.ink3, label = "Planned")
     "CURRENT", "REPEATING" -> Glyph(R.drawable.ic_eye, 15.dp, ink.mist, label = "Watching")
     else -> {}
@@ -164,10 +164,10 @@ fun PersonPage(e: Entry) {
             item { Column { Life(v) } }
             if (roles.isNotEmpty() && credits.isNotEmpty()) item {
                 Row(Modifier.padding(horizontal = Gap.edge).padding(top = 26.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    Chip("Voices", on == "roles", note = "${roles.size}") { side = "roles" }
-                    Chip("Behind the scenes", on == "credits", note = "${credits.size}") { side = "credits" }
+                    Chip("Voice roles", on == "roles", note = "${roles.size}") { side = "roles" }
+                    Chip("Staff roles", on == "credits", note = "${credits.size}") { side = "credits" }
                 }
-            } else item { Heading(if (roles.isNotEmpty()) "Voices" else "Worked on") }
+            } else item { Heading(if (roles.isNotEmpty()) "Voice roles" else "Staff roles") }
             if (on == "roles") {
                 item { Seen(roles.map { Media(it.obj("media")) }) }
                 items(roles) { r -> Part(r) }
@@ -208,15 +208,15 @@ fun StudioPage(e: Entry) {
                 Text(v?.s("name") ?: "", style = Type.h1)
                 if (v != null) {
                     var liked by remember(v) { mutableStateOf(v.b("is_favourite")) }
-                    Text(v.i("favourites")?.let { "A favourite of ${Fmt.many(it, "person", "people")}" } ?: "", color = ink.ink2, style = Type.small)
-                    if (AniList.connected) Button(if (liked) "A favourite" else "Favourite", icon = if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, kind = Kind.Line, small = true) {
+                    Text(v.i("favourites")?.let { Fmt.many(it, "favourite") } ?: "", color = ink.ink2, style = Type.small)
+                    if (AniList.connected) Button(if (liked) "Remove from favourites" else "Add to favourites", icon = if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, kind = Kind.Line, small = true) {
                         liked = !liked
                         favourite("studio", v.i("id") ?: 0, v.s("name"), liked) { ok -> if (!ok) liked = !liked }
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    listOf("newest" to "Newest", "popular" to "Best known", "score" to "Highest scored").forEach { (k, name) -> Chip(name, sort == k) { sort = k } }
-                    Chip("Helped on too", !main) { main = !main }
+                    listOf("newest" to "Newest", "popular" to "Most popular", "score" to "Highest scored").forEach { (k, name) -> Chip(name, sort == k) { sort = k } }
+                    Chip("Include supporting work", !main) { main = !main }
                 }
             }
         }, note = { it.whenOut }, foot = { if (sort == "score" && it.score > 0) "${it.score}%" else "" })

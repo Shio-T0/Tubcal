@@ -143,11 +143,11 @@ fn regions_shown() {
     let p = fp();
     let chosen = store::read(|d| d.region.clone());
     let auto = super::region();
-    let mut rows = vec![Choice { key: "".into(), label: format!("As this computer says ({})", region_name(&auto)).into(), ..Default::default() }];
+    let mut rows = vec![Choice { key: "".into(), label: format!("Same as this computer ({})", region_name(&auto)).into(), ..Default::default() }];
     rows.extend(REGIONS.iter().map(|(c, n, _)| Choice { key: (*c).into(), label: capital(n).into(), ..Default::default() }));
     p.set_regions(ModelRc::new(VecModel::from(rows)));
     p.set_region(chosen.clone().into());
-    p.set_region_label(if chosen.is_empty() { format!("As this computer says ({})", region_name(&auto)) } else { capital(&region_name(&chosen)) }.into());
+    p.set_region_label(if chosen.is_empty() { format!("Same as this computer ({})", region_name(&auto)) } else { capital(&region_name(&chosen)) }.into());
 }
 
 
@@ -163,7 +163,7 @@ pub fn folders_shown() {
         } else if files.is_empty() {
             "No films found in them yet. A file counts when it's a video of 150 MB or more.".to_string()
         } else if unknown > 0 {
-            format!("{} found; Wikipedia couldn't tell which film {unknown} of them are. Their names need a title and a year, like \"Detour (1945).mkv\".", files.len())
+            format!("{} found, {unknown} not recognised. File names need a title and a year, like \"Detour (1945).mkv\".", files.len())
         } else {
             format!("{} found, each matched to its film.", files.len())
         }
@@ -200,7 +200,7 @@ fn add_folder(text: &str) {
         }
     });
     if !added {
-        toast::say("That folder is there already");
+        toast::say("That folder is already added");
         return;
     }
     fp().set_folder_text("".into());

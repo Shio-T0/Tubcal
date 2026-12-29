@@ -150,7 +150,7 @@ fn catalogue_workflow() {
     });
     view.invoke_find_streams();
     wait(&|| view.get_sources_loading());
-    assert!(view.get_not_here().contains("P2P is disabled"));
+    assert!(view.get_not_here().contains("P2P is turned off"));
     assert!(view.get_stremio_key().is_empty());
     title::bind_provider(|_, allow_yts| {
         assert!(!allow_yts);

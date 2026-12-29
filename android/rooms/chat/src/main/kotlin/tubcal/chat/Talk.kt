@@ -142,7 +142,7 @@ fun TalkPage(e: Entry) {
                 when {
                     h != null && h.asked.isNotEmpty() -> Invited(t, h)
                     t.trouble.isNotEmpty() -> Trouble(t.trouble, Modifier.align(Alignment.Center).padding(Gap.edge)) { t.open() }
-                    t.state == "wait" || t.lines == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Breathing(if (t.state == "wait") "Coming up" else "Opening") }
+                    t.state == "wait" || t.lines == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Breathing(if (t.state == "wait") "Joining" else "Opening") }
                     else -> LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(top = 12.dp, bottom = 6.dp), reverseLayout = true) {
                         item("foot") { Spacer(Modifier.height(1.dp)) }
                         items(lines.asReversed(), { it.key }, { if (it.kind == "said") if (it.pictured) "pictured" else "said" else it.kind }) { l ->
@@ -176,7 +176,7 @@ private fun Top(t: Talking, h: Head?, find: () -> Unit) = Row(Modifier.fillMaxWi
             Text(said, color = if (!h.encrypted && t.typing.isEmpty() && h.line.isEmpty()) ink.shu else ink.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    if (h.asked.isEmpty()) RoundButton(R.drawable.ic_search, "Find in this conversation", does = find)
+    if (h.asked.isEmpty()) RoundButton(R.drawable.ic_search, "Search this conversation", does = find)
 }
 
 @Composable
@@ -198,18 +198,18 @@ private fun FindBar(away: () -> Unit, go: (String) -> Unit) {
     }
     Row(Modifier.fillMaxWidth().background(ink.bg.copy(alpha = 0.92f)).statusBarsPadding().padding(horizontal = 4.dp).height(60.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(R.drawable.ic_x, "Close", does = away)
-        Search(words, { words = it }, "In what's loaded", Modifier.weight(1f), open = true)
+        Search(words, { words = it }, "Search loaded messages", Modifier.weight(1f), open = true)
         if (words.trim().length > 1) Text(if (found.isEmpty()) "None" else "${at + 1}/${found.size}", Modifier.padding(start = 10.dp), ink.ink3, style = Type.tiny)
-        RoundButton(R.drawable.ic_chevron_up, "The one before", on = found.isNotEmpty()) { step(-1) }
-        RoundButton(R.drawable.ic_chevron_down, "The next", on = found.isNotEmpty()) { step(1) }
+        RoundButton(R.drawable.ic_chevron_up, "Previous", on = found.isNotEmpty()) { step(-1) }
+        RoundButton(R.drawable.ic_chevron_down, "Next", on = found.isNotEmpty()) { step(1) }
     }
 }
 
 @Composable
 private fun BoxScope.Down(state: LazyListState, low: Boolean, new: Int, does: () -> Unit) = AnimatedVisibility(!low && state.layoutInfo.totalItemsCount > 1, Modifier.align(Alignment.BottomEnd).padding(14.dp), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
-    Row(Modifier.shadow(6.dp, CircleShape).background(ink.raised, CircleShape).border(1.dp, ink.rule, CircleShape).press(CircleShape, label = "To the last message", does = does).height(44.dp).widthIn(min = 44.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    Row(Modifier.shadow(6.dp, CircleShape).background(ink.raised, CircleShape).border(1.dp, ink.rule, CircleShape).press(CircleShape, label = "Go to the last message", does = does).height(44.dp).widthIn(min = 44.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         if (new > 0) Text(if (new > 99) "99+" else "$new new", color = ink.shu, style = Type.small.copy(fontWeight = FontWeight.W600))
-        Glyph(R.drawable.ic_chevron_down, 20.dp, ink.ink2, label = "To the last message")
+        Glyph(R.drawable.ic_chevron_down, 20.dp, ink.ink2, label = "Go to the last message")
     }
 }
 
@@ -221,7 +221,7 @@ private fun Invited(t: Talking, h: Head) = Column(Modifier.fillMaxSize().padding
     Text(h.asked, Modifier.padding(top = 6.dp), ink.ink2, style = Type.body, textAlign = TextAlign.Center)
     if (h.topic.isNotEmpty()) Text(h.topic, Modifier.padding(top = 10.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
     Row(Modifier.padding(top = 26.dp).widthIn(max = 360.dp), Arrangement.spacedBy(10.dp)) { Answers(t.key) { if (h.space) Nav.replace("chat-inside:${t.key}") else t.open() } }
-    Text("Nobody is told that you've seen this until you answer.", Modifier.padding(top = 16.dp), ink.ink3, style = Type.tiny, textAlign = TextAlign.Center)
+    Text("They won't know you've seen this until you answer.", Modifier.padding(top = 16.dp), ink.ink3, style = Type.tiny, textAlign = TextAlign.Center)
 }
 
 /** Where you write, or why you can't. */
@@ -230,7 +230,7 @@ private fun Foot(t: Talking, h: Head, sent: () -> Unit) = Column(Modifier.backgr
     if (h.warning.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().background(ink.shuSoft, RoundedCornerShape(Round.m)).padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Glyph(R.drawable.ic_shield_alert, 18.dp, ink.shu)
         Text(h.warning, Modifier.weight(1f), style = Type.small)
-        Button(if (h.warning_act == "look") "Look" else "Confirm", kind = Kind.Soft, small = true) { if (h.warning_act == "look") Nav.open("chat-person:${t.key}\u001f${h.other}") else Proof.device(h.account) }
+        Button(if (h.warning_act == "look") "Review" else "Confirm", kind = Kind.Soft, small = true) { if (h.warning_act == "look") Nav.open("chat-person:${t.key}\u001f${h.other}") else Proof.device(h.account) }
     }
     if (h.closed.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         Text(h.closed, Modifier.weight(1f, fill = false), ink.ink2, style = Type.small, textAlign = TextAlign.Center)
@@ -248,22 +248,22 @@ private fun HeldSheet(l: Said, t: Talking, h: Hands, away: () -> Unit) {
     val words by produceState("") { value = runCatching { Lib.ask("words", "line" to l.key).s("text") }.getOrDefault("") }
     if (step == "signs") return SignsSheet(away) { s -> Desk.act("react", "line" to l.key, "sign" to s) }
     if (step == "part") return Sheet(away) {
-        SheetTitle("Copy a part", note = "Hold a word to begin.")
+        SheetTitle("Select text", note = "Touch and hold a word to start.")
         SelectionContainer(Modifier.padding(horizontal = Gap.edge)) { Text(words, style = Type.body) }
     }
-    if (step == "delete") return Sure("Delete this message?", "It's taken away for everyone in the conversation. Somebody may have read it already.", "Delete", away) { Desk.act("remove", "line" to l.key) }
+    if (step == "delete") return Sure("Delete this message?", "This deletes it for everyone. Someone may have read it already.", "Delete", away) { Desk.act("remove", "line" to l.key) }
     Sheet(away) { close ->
         if (l.event != null && l.body.kind != "gone") Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             usual.forEach { s ->
                 val on = l.marks.any { it.mine && it.key.trimEnd('\uFE0F') == s.trimEnd('\uFE0F') }
                 Box(Modifier.size(46.dp).background(if (on) ink.shuSoft else ink.soft, CircleShape).press(CircleShape, label = s) { close { Desk.act("react", "line" to l.key, "sign" to s) } }, Alignment.Center) { Text(s, style = Type.body.copy(fontSize = 22.sp)) }
             }
-            RoundButton(R.drawable.ic_smile, "Another sign") { step = "signs" }
+            RoundButton(R.drawable.ic_smile, "More reactions") { step = "signs" }
         }
         if (l.can_reply) Line("Reply", R.drawable.ic_reply) { close { h.answer(l) } }
         if (words.isNotEmpty()) {
             Line("Copy", R.drawable.ic_copy) { close { Window.copy(words) } }
-            if (words.length > 40) Line("Copy a part", R.drawable.ic_a_large_small) { step = "part" }
+            if (words.length > 40) Line("Select text", R.drawable.ic_a_large_small) { step = "part" }
         }
         if (l.can_edit) Line("Edit", R.drawable.ic_pencil) { close { t.change(l) } }
         if (l.file) {
@@ -286,7 +286,7 @@ private fun MarksSheet(l: Said, away: () -> Unit) = Sheet(away) { close ->
         Row(Modifier.fillMaxWidth().padding(start = Gap.edge, end = 14.dp).heightIn(min = 58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Text(m.sign, style = Type.h2, maxLines = 1)
             Text(m.who, Modifier.weight(1f), ink.ink2, style = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Button(if (m.mine) "Take yours back" else "Add yours", kind = Kind.Soft, small = true) { close { Desk.act("react", "line" to l.key, "sign" to m.key) } }
+            Button(if (m.mine) "Remove yours" else "Add yours", kind = Kind.Soft, small = true) { close { Desk.act("react", "line" to l.key, "sign" to m.key) } }
         }
     }
 }
@@ -294,11 +294,11 @@ private fun MarksSheet(l: Said, away: () -> Unit) = Sheet(away) { close ->
 /** A link that says one place and leads to another. */
 @Composable
 private fun OddSheet(url: String, to: String, away: () -> Unit) = Sheet(away) { close ->
-    SheetTitle("This link really goes to $to", note = "Its words name another place.")
+    SheetTitle("This link goes to $to", note = "Its text shows a different address.")
     Text(url, Modifier.padding(horizontal = Gap.edge).padding(bottom = 16.dp), ink.ink2, style = Type.small, maxLines = 5, overflow = TextOverflow.Ellipsis)
     Row(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(10.dp)) {
-        Button("Don't open it", Modifier.weight(1f), caps = false) { close {} }
-        Button("Open it", Modifier.weight(1f), kind = Kind.Line, caps = false) { close { Window.follow(url) } }
+        Button("Cancel", Modifier.weight(1f), caps = false) { close {} }
+        Button("Open anyway", Modifier.weight(1f), kind = Kind.Line, caps = false) { close { Window.follow(url) } }
     }
 }
 
@@ -313,13 +313,13 @@ internal fun SignsSheet(away: () -> Unit, pick: (String) -> Unit) = Sheet(away, 
         val v = Lib.ask("emoji", "find" to words)
         value = if (v.has("found")) listOf("" to v.list("found").signs()) else v.list("groups").objs().map { it.s("name") to it.list("all").signs() }.filter { it.second.isNotEmpty() }
     }
-    Search(words, { words = it }, "Find a sign", Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp))
+    Search(words, { words = it }, "Search emoji", Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp))
     LazyVerticalGrid(GridCells.Adaptive(46.dp), Modifier.fillMaxWidth().height(380.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
         got.forEach { (name, all) ->
             if (name.isNotEmpty()) item("g $name", { GridItemSpan(maxLineSpan) }) { Kicker(name, Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp)) }
             items(all, { "$name ${it.first}" }) { (s, n) -> Box(Modifier.size(46.dp).press(CircleShape, label = n) { close { pick(s) } }, Alignment.Center) { Text(s, style = Type.body.copy(fontSize = 25.sp)) } }
         }
-        if (got.size == 1 && got[0].second.isEmpty()) item("none", { GridItemSpan(maxLineSpan) }) { Text("No sign like that", Modifier.padding(20.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center) }
+        if (got.size == 1 && got[0].second.isEmpty()) item("none", { GridItemSpan(maxLineSpan) }) { Text("No emoji found", Modifier.padding(20.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center) }
     }
 }
 
@@ -346,7 +346,7 @@ private fun opened(l: Said) {
         }
         "file", "sound" -> {
             // a program or a page never runs from a message; it can be kept or handed on
-            if (Files.runs(l.body.name, l.body.mime)) Say.offer("Files like this can run something, so Tubcal doesn't open them.", "Save it") { file(l) { f, n -> Files.keep(f, n, l.body.mime); Say.it("Saved to Downloads") } }
+            if (Files.runs(l.body.name, l.body.mime)) Say.offer("This kind of file can run code, so Tubcal won't open it.", "Save") { file(l) { f, n -> Files.keep(f, n, l.body.mime); Say.it("Saved to Downloads") } }
             else file(l) { f, n -> Files.open(f, n, l.body.mime) }
         }
     }

@@ -86,7 +86,7 @@ pub fn look(talk: &str) {
 
 pub fn send(talk: &str, l: &Letter, words: Option<&str>) {
     let Some(c) = post::carrier() else {
-        lose(&l.id, &format!("Chat isn’t on this {} any more.", crate::HERE));
+        lose(&l.id, &format!("Chat is no longer installed on this {}.", crate::HERE));
         return;
     };
     let id = l.id.clone();
@@ -196,7 +196,7 @@ impl post::Reader for Post {
             return;
         }
         if l.mine {
-            toast::say(&format!("This game isn’t kept on this {}.", crate::HERE));
+            toast::say(&format!("This game isn’t saved on this {}.", crate::HERE));
             return;
         }
         match as_game(&l, &x) {
@@ -205,7 +205,7 @@ impl post::Reader for Post {
                 sit_down(&x.id);
             }
             _ => {
-                toast::say("That game is over and gone.");
+                toast::say("That game has ended.");
                 if table::shown().is_none() {
                     nav::go("chess");
                 }

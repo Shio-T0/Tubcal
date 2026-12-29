@@ -88,7 +88,7 @@ pub fn browse(list: &str) -> Result<Vec<Card>, String> {
     let v = net::cached(&format!("ao3:list:{key}"), 6 * HOUR, || {
         let cards = cards_in(&page(&search_url("", revised))?);
         if cards.is_empty() {
-            return Err("Archive of Our Own's list came back empty.".into());
+            return Err("Archive of Our Own returned an empty list.".into());
         }
         serde_json::to_value(cards).map_err(|e| e.to_string())
     })?;
@@ -134,7 +134,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         if chapters.is_empty() {
             let restricted = nav.select("p.notice, div.flash.notice").text().to_lowercase();
             return Err(if restricted.contains("log in") || restricted.contains("registered users") {
-                "Only people signed in to Archive of Our Own can read this work.".into()
+                "This work can only be read when signed in to Archive of Our Own.".into()
             } else {
                 "Archive of Our Own has no such work.".into()
             });
@@ -171,7 +171,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         book.chapters = chapters;
         serde_json::to_value(&book).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 /// Rating, fandoms, tags, figures and summary from the download's preface.
@@ -283,7 +283,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
             }
         }
         let Some(body) = doc.select("#chapters div.userstuff[role='article'], #chapters div.userstuff").nodes().first().cloned() else {
-            return Err("Archive of Our Own's chapter page had no chapter in it.".into());
+            return Err("Archive of Our Own returned a page without the chapter.".into());
         };
         for h in Selection::from(body.clone()).select("h3.landmark").nodes() {
             h.remove_from_parent();
@@ -296,7 +296,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
         }
         serde_json::to_value(Content::Text { blocks }).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 #[cfg(test)]

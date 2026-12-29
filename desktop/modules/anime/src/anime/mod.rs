@@ -1552,14 +1552,14 @@ pub fn remove(id: i64) {
     let Some(e) = entry_of(id) else { return };
     let title = e.at("media").s("title").to_string();
     let eid = e.i("entry_id").unwrap_or(0);
-    toast::offer(&format!("Take {title} off your list?"), "Take it off", move || {
+    toast::offer(&format!("Remove {title} from your list?"), "Remove", move || {
         let before = entry_of(id);
         with(|d| d.entries.retain(|e| e.at("media").i("id") != Some(id)));
         changed();
         pool::bg(
             move || api().delete(&format!("/anime/list/{eid}")),
             move |res| match res {
-                Ok(_) => toast::say("Off your list"),
+                Ok(_) => toast::say("Removed from your list"),
                 Err(err) => {
                     restore(id, before);
                     toast::bad(&err);

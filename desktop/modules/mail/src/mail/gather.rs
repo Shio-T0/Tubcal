@@ -475,7 +475,7 @@ pub fn quote_line(q: &Quoted) -> String {
 
 /// Puts a mail in the outbox, to go in `delay` seconds. Returns its place.
 pub fn queue(d: &Draft, a: &Account, delay: i64) -> Result<i64, String> {
-    let built = store::with(|db| compose::build(d, a, db, false)).ok_or("The mail kept here can't be opened.")??;
+    let built = store::with(|db| compose::build(d, a, db, false)).ok_or("The saved mail can't be opened.")??;
     let json = serde_json::to_string(d).unwrap_or_default();
     let reply = if d.answers > 0 { format!("{}\u{1f}{}", d.account, d.answers) } else { String::new() };
     let id = store::with(|db| store::queue(db, &a.id, fmt::now() + delay, &built.raw, &built.from, &built.rcpt, d.subject.trim(), &d.to_line(), &json, &reply)).unwrap_or(0);
@@ -533,7 +533,7 @@ pub fn misses_a_file(d: &Draft) -> bool {
     mentions && d.files.iter().all(|f| !f.cid.is_empty())
 }
 
-pub const ATTACH_WARNING: &str = "It mentions an attachment, but there's none. Send again to send it as it is.";
+pub const ATTACH_WARNING: &str = "You mention an attachment, but nothing is attached. Press Send again to send it anyway.";
 
 /// "Send later": when each choice is; a number is a time itself.
 pub fn send_time(when: &str) -> i64 {

@@ -475,7 +475,7 @@ export component EpisodeLine inherits Rectangle {
                     if root.in-new: Act2 { icon: Icons.moon; label: "Remove from New"; clicked => { Podcasts.aside(root.e.id); } }
                     if !root.in-queue && !root.kept: Act2 {
                         icon: root.e.heard ? Icons.rotate-ccw : Icons.check;
-                        label: root.e.heard ? "Not heard yet" : "Heard";
+                        label: root.e.heard ? "Not played yet" : "Heard";
                         clicked => { Podcasts.heard(root.e.id, !root.e.heard); }
                     }
                     Act2 {

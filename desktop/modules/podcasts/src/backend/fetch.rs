@@ -107,8 +107,8 @@ fn trouble(e: ureq::Error) -> anyhow::Error {
 fn refusal(status: u16) -> anyhow::Error {
     match status {
         401 | 403 => anyhow::anyhow!("The podcast's host won't let Tubcal in ({status})."),
-        404 | 410 => anyhow::anyhow!("There's nothing at that address any more."),
-        429 => anyhow::anyhow!("The podcast's host asks Tubcal to come back later."),
+        404 | 410 => anyhow::anyhow!("There's no longer anything at that address."),
+        429 => anyhow::anyhow!("The podcast's host is limiting requests. Try again later."),
         500..=599 => anyhow::anyhow!("The podcast's host is having trouble ({status})."),
         _ => anyhow::anyhow!("The podcast's host answered {status}."),
     }

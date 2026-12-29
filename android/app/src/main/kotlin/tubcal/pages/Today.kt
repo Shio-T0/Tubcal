@@ -87,9 +87,9 @@ fun TodayPage(e: Entry) {
             items(slips, { it.first }) { (id, w) -> key(id) { Column(Modifier.animateItem()) { w.content() } } }
             if (going.isEmpty() && slips.isEmpty()) item("quiet") {
                 Empty(
-                    if (rooms.isEmpty()) "Nothing's in yet" else "Nothing's waiting",
-                    if (rooms.isEmpty()) "Choose the rooms you'd like on this phone." else "What you start in a room, and what's new there, shows up here.",
-                    if (rooms.isEmpty()) R.drawable.ic_package else R.drawable.ic_leaf, action = if (rooms.isEmpty()) "Choose rooms" else "",
+                    if (rooms.isEmpty()) "No modules yet" else "Nothing new",
+                    if (rooms.isEmpty()) "Choose which ones you want on this phone." else "New items and anything you haven't finished appear here.",
+                    if (rooms.isEmpty()) R.drawable.ic_package else R.drawable.ic_leaf, action = if (rooms.isEmpty()) "Choose modules" else "",
                 ) { Nav.open("modules") }
             }
         }
@@ -107,7 +107,7 @@ private fun Head(scroll: () -> Float) = Box(Modifier.fillMaxWidth().height(262.d
             Kicker(Fmt.dayMonth(), color = ink.ink2)
             Text(Fmt.weekday(), Modifier.semantics { heading() }, ink.ink, style = Type.h1)
         }
-        RoundButton(R.drawable.ic_search, "Find") { Nav.open("find") }
+        RoundButton(R.drawable.ic_search, "Search") { Nav.open("find") }
         RoundButton(R.drawable.ic_bookmark, "Saved") { Nav.open("saved") }
     }
 }
@@ -122,10 +122,10 @@ private fun NewVersion() {
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Tubcal ${r.version} is here", style = Type.strong)
-            Text(if (Installer.silent && Installer.allowed) "It goes in by itself once you've closed Tubcal. If you put it in now, Tubcal closes and a notice says when it's ready." else "Android asks you before it goes in.", color = ink.ink3, style = Type.small)
+            Text("Tubcal ${r.version} is ready", style = Type.strong)
+            Text(if (Installer.silent && Installer.allowed) "It installs when you close Tubcal. If you install it now, Tubcal closes and a notification tells you when it's done." else "Android asks you before installing it.", color = ink.ink3, style = Type.small)
         }
-        Button("Put in", kind = Kind.Line, small = true) {
+        Button("Install", kind = Kind.Line, small = true) {
             if (Installer.allowed) Window.notices { Releases.putIn() } else Nav.open("settings:updates")
         }
     }
@@ -137,7 +137,7 @@ private fun NewVersion() {
 @Composable
 private fun GoingOn(all: List<Resume>) = Column {
     val state = rememberLazyListState()
-    Heading("Go on")
+    Heading("Continue")
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = Gap.edge), horizontalArrangement = Arrangement.spacedBy(12.dp), flingBehavior = rememberSnapFlingBehavior(state)) {
         items(all, { it.module + it.title + it.kicker }) { r -> ResumeCard(r, if (all.size == 1) Modifier.fillParentMaxWidth() else Modifier.width(296.dp)) }
     }

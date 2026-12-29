@@ -265,7 +265,7 @@ pub fn init() {
         });
     });
     hv.on_clear_all(|| {
-        toast::offer("Forget every video you've watched here?", "Forget", || {
+        toast::offer("Clear your watch history?", "Forget", || {
             pool::bg(
                 || api().delete("/history?platform=youtube"),
                 |res| match res {

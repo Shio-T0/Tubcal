@@ -102,13 +102,13 @@ private fun Head(space: Space?, accounts: List<Account>, open: () -> Unit) = Row
             if (many) Glyph(R.drawable.ic_chevron_down, 20.dp, ink.ink3, Modifier.padding(top = 6.dp))
         }
     }
-    RoundButton(R.drawable.ic_search, "Find a conversation or a message") { Nav.open("chat-find") }
+    RoundButton(R.drawable.ic_search, "Search conversations and messages") { Nav.open("chat-find") }
 }
 
 @Composable
 private fun SpacesSheet(away: () -> Unit) = Sheet(away) { close ->
-    SheetTitle("Spaces", note = "Rooms that belong together, as whoever made the space sorted them.")
-    Line("Everything", R.drawable.ic_message_square, chosen = inside.isEmpty()) { close { inside = "" } }
+    SheetTitle("Spaces", note = "Groups of rooms")
+    Line("All conversations", R.drawable.ic_message_square, chosen = inside.isEmpty()) { close { inside = "" } }
     Desk.all.spaces.forEach { s ->
         Row(Modifier.fillMaxWidth().press(does = { close { inside = s.key } }).padding(start = Gap.edge, end = 10.dp).heightIn(min = 58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Who(s.face, s.crest, 34.dp, tile = true)
@@ -117,7 +117,7 @@ private fun SpacesSheet(away: () -> Unit) = Sheet(away) { close ->
                 Text(Fmt.many(s.rooms, "conversation"), color = ink.ink3, style = Type.small)
             }
             if (s.new > 0) Pill("${s.new}")
-            RoundButton(R.drawable.ic_compass, "Every room in ${s.name}") { close { Nav.open("chat-inside:${s.key}") } }
+            RoundButton(R.drawable.ic_compass, "All rooms in ${s.name}") { close { Nav.open("chat-inside:${s.key}") } }
         }
     }
 }
@@ -134,7 +134,7 @@ private fun Convs(l: Convs, state: LazyListState) {
                     Desk.banner?.let { Told(it) }
                     if (Set.closed.isEmpty()) Closed()
                 }
-                if (got == null || got.came == 0 && got.rows.isEmpty()) Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Breathing("Getting your conversations") }
+                if (got == null || got.came == 0 && got.rows.isEmpty()) Box(Modifier.fillMaxWidth().padding(top = 90.dp), Alignment.Center) { Breathing("Loading your conversations") }
                 else if (got.rows.isEmpty() && (got.asks.isEmpty() || l.filter != "all")) Nothing(l, got)
             }
         }
@@ -145,11 +145,11 @@ private fun Convs(l: Convs, state: LazyListState) {
         val aside = got.rows.filter { !it.pinned && it.low }
         if (pinned.isNotEmpty()) item("pinned") { Part("Pinned", R.drawable.ic_pin) }
         items(pinned, { it.key }) { ConvRow(it, Modifier.animateItem()) }
-        if (pinned.isNotEmpty() && rest.isNotEmpty()) item("rest") { Part("Everything else") }
+        if (pinned.isNotEmpty() && rest.isNotEmpty()) item("rest") { Part("Others") }
         items(rest, { it.key }) { ConvRow(it, Modifier.animateItem()) }
         if (aside.isNotEmpty()) {
             item("low") {
-                Row(Modifier.fillMaxWidth().press(label = if (low) "Fold" else "Unfold") { low = !low }.padding(horizontal = Gap.edge, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().press(label = if (low) "Collapse" else "Expand") { low = !low }.padding(horizontal = Gap.edge, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Kicker("Low priority", Modifier.weight(1f))
                     Text("${aside.size}", color = ink.ink3, style = Type.tiny)
                     Glyph(if (low) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, 16.dp, ink.ink3, Modifier.padding(start = 8.dp))
@@ -169,9 +169,9 @@ private fun Part(text: String, icon: Int? = null) = Row(Modifier.fillMaxWidth().
 @Composable
 private fun Nothing(l: Convs, got: Listed) = when {
     l.filter == "unread" -> Empty("Nothing unread", "", R.drawable.ic_check_check)
-    l.space.isNotEmpty() -> Empty("You're in none of its rooms", "", R.drawable.ic_compass, action = "See its rooms") { Nav.open("chat-inside:${l.space}") }
-    got.known == 0 -> Empty("No conversations yet", "Start one with somebody's name or Matrix address.", R.drawable.ic_message_square, action = "Write to somebody") { Nav.open("chat-new") }
-    else -> Empty(if (l.filter == "people") "Nobody here yet" else "No groups yet", "", R.drawable.ic_users)
+    l.space.isNotEmpty() -> Empty("You haven't joined any rooms here", "", R.drawable.ic_compass, action = "View rooms") { Nav.open("chat-inside:${l.space}") }
+    got.known == 0 -> Empty("No conversations yet", "", R.drawable.ic_message_square, action = "New conversation") { Nav.open("chat-new") }
+    else -> Empty(if (l.filter == "people") "No conversations with people yet" else "No groups yet", "", R.drawable.ic_users)
 }
 
 /** A conversation in the list. Held, it says what can be done with it. */
@@ -185,12 +185,12 @@ internal fun ConvRow(c: Conv, modifier: Modifier = Modifier) {
                 Row(Modifier.weight(1f), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                     Text(c.name, Modifier.weight(1f, fill = false), style = Type.title.copy(fontWeight = if (c.new) FontWeight.W600 else FontWeight.W500), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!c.encrypted) Glyph(R.drawable.ic_lock_open, 12.dp, ink.ink4, label = "Not encrypted")
-                    if (c.ring == "never") Glyph(R.drawable.ic_volume_x, 13.dp, ink.ink4, label = "No notices")
+                    if (c.ring == "never") Glyph(R.drawable.ic_volume_x, 13.dp, ink.ink4, label = "Muted")
                 }
                 Text(c.time, color = if (c.loud > 0) ink.shu else ink.ink3, style = Type.tiny, maxLines = 1)
             }
             Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (c.going == 1) Glyph(R.drawable.ic_clock, 12.dp, ink.ink3, label = "Being sent")
+                if (c.going == 1) Glyph(R.drawable.ic_clock, 12.dp, ink.ink3, label = "Sending")
                 if (c.going == 2) Glyph(R.drawable.ic_triangle_alert, 13.dp, ink.shu, label = "Not sent")
                 Text(
                     buildAnnotatedString {
@@ -212,7 +212,7 @@ internal fun ConvRow(c: Conv, modifier: Modifier = Modifier) {
     if (held) ConvSheet(c) { held = false }
 }
 
-internal val rings = listOf("all" to "Every message", "mentions" to "When I'm named", "never" to "Nothing")
+internal val rings = listOf("all" to "Every message", "mentions" to "Mentions only", "never" to "None")
 
 @Composable
 private fun ConvSheet(c: Conv, away: () -> Unit) {
@@ -220,23 +220,23 @@ private fun ConvSheet(c: Conv, away: () -> Unit) {
     Sheet(away) { close ->
         when (step) {
             "ring" -> {
-                SheetTitle("Tell me about", c.name)
+                SheetTitle("Notifications", c.name)
                 rings.forEach { (k, n) -> Line(n, chosen = c.ring == k) { close { Desk.act("ring", "key" to c.key, "how" to k) } } }
             }
             "leave" -> {
-                SheetTitle("Leave ${c.name}?", note = if (c.direct) "The conversation goes from your list on every device. They see that you left." else "To come back you may need an invitation.")
+                SheetTitle("Leave ${c.name}?", note = if (c.direct) "This removes the conversation from all your devices. They can see that you left." else "You may need an invitation to come back.")
                 Row(Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
-                    Button("Not now", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
+                    Button("Cancel", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
                     Button("Leave", Modifier.weight(1f), kind = Kind.Danger, caps = false) { close { Desk.act("leave", "key" to c.key) { Say.it("You left ${c.name}") } } }
                 }
             }
             else -> {
                 SheetTitle(c.name, c.whose)
-                Line(if (c.pinned) "Take it off the top" else "Keep it at the top", R.drawable.ic_pin) { close { Desk.act("pin", "key" to c.key, "on" to !c.pinned) } }
+                Line(if (c.pinned) "Unpin" else "Pin", R.drawable.ic_pin) { close { Desk.act("pin", "key" to c.key, "on" to !c.pinned) } }
                 if (c.new) Line("Mark as read", R.drawable.ic_check_check) { close { Desk.act("seen", "key" to c.key) { Chat.gone(c.key) } } }
                 else Line("Mark as unread", R.drawable.ic_mail) { close { Desk.act("mark", "key" to c.key, "on" to true) } }
-                Line("Notices", R.drawable.ic_bell, rings.first { it.first == c.ring }.second) { step = "ring" }
-                Line("About it", R.drawable.ic_info) { close { Nav.open("chat-about:${c.key}") } }
+                Line("Notifications", R.drawable.ic_bell, rings.first { it.first == c.ring }.second) { step = "ring" }
+                Line("Details", R.drawable.ic_info) { close { Nav.open("chat-about:${c.key}") } }
                 Line("Leave", R.drawable.ic_log_out, danger = true) { step = "leave" }
             }
         }
@@ -285,7 +285,7 @@ private fun Told(b: Banner) = Column(Modifier.padding(horizontal = 14.dp, vertic
         Text(b.words, Modifier.weight(1f), ink.ink, style = Type.small)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
-        if (b.kind == "recovery") Button("Not now", kind = Kind.Quiet, small = true) { Set.later += "\n${b.account}" }
+        if (b.kind == "recovery") Button("Later", kind = Kind.Quiet, small = true) { Set.later += "\n${b.account}" }
         Button(b.act, kind = Kind.Soft, small = true) {
             when (b.kind) {
                 "sign" -> Nav.open("chat-sign:${b.user}")
@@ -296,13 +296,13 @@ private fun Told(b: Banner) = Column(Modifier.padding(horizontal = 14.dp, vertic
     }
 }
 
-internal val ways = listOf("push" to "Straight away", "15" to "Every quarter of an hour", "off" to "Not at all")
-internal const val WAYS = "Straight away, Tubcal keeps its connection to your server open and Android shows a small standing notice for it. Nothing goes through Google. It uses a little more battery."
+internal val ways = listOf("push" to "Instantly", "15" to "Every 15 minutes", "off" to "Never")
+internal const val WAYS = "“Instantly” keeps a connection to your server open, which uses more battery and shows a silent notification. Nothing goes through Google."
 
 /** Asked once, after the first sign-in. */
 @Composable
 private fun Closed() = Slip(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth()) {
-    Text("When Tubcal is closed, look for messages", style = Type.title)
+    Text("Check for messages while Tubcal is closed", style = Type.title)
     Text(WAYS, Modifier.padding(top = 6.dp, bottom = 10.dp), ink.ink2, style = Type.small)
     ways.forEach { (k, n) ->
         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).press(RoundedCornerShape(Round.m)) { Set.closed = k; if (k != "off") Window.notices() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -333,7 +333,7 @@ fun FindPage(e: Entry) {
             RoundButton(R.drawable.ic_arrow_left, "Back") { Nav.back() }
             Search(words, { words = it }, "People, rooms and messages", Modifier.weight(1f), open = true)
         }
-        if (asked.isEmpty()) return@Column Text("Messages are looked for in what's kept on this phone. Your server isn't asked.", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
+        if (asked.isEmpty()) return@Column Text("Search only covers messages on this phone.", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), ink.ink3, style = Type.small)
         val named = Desk.all.rows.filter { it.name.contains(asked, true) }.take(12)
         Flow(e) {
             item("top") { Spacer(Modifier.height(1.dp)) }
@@ -369,10 +369,10 @@ private fun SaidRow(x: JsonObject) = Row(
 fun GivePage(e: Entry) {
     val g = Given.it
     var words by rememberSaveable { mutableStateOf("") }
-    Page("Send it to") {
-        if (Desk.accounts.isNullOrEmpty()) return@Page Empty("Nobody to send it to yet", "Sign in to Chat first.", R.drawable.ic_message_square, action = "Sign in") { Nav.open("chat-sign") }
+    Page("Send to") {
+        if (Desk.accounts.isNullOrEmpty()) return@Page Empty("You're not signed in to Chat", "", R.drawable.ic_message_square, action = "Sign in") { Nav.open("chat-sign") }
         Column {
-            Search(words, { words = it }, "Find a conversation", Modifier.padding(horizontal = Gap.edge, vertical = 8.dp))
+            Search(words, { words = it }, "Search conversations", Modifier.padding(horizontal = Gap.edge, vertical = 8.dp))
             Flow(e) {
                 item("top") {
                     if (g != null) Text(
@@ -401,7 +401,7 @@ fun GivePage(e: Entry) {
 internal fun OnToday() = Column {
     val l = Desk.all
     val n = Desk.count
-    tubcal.pages.RoomHead("chat", if (n == 1) "One new message" else "$n new messages")
+    tubcal.pages.RoomHead("chat", if (n == 1) "1 new message" else "$n new messages")
     val shape = RoundedCornerShape(Round.l)
     if (Set.lock && !Door.open) return@Column Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().background(ink.panel, shape).border(1.dp, ink.rule, shape).press(shape) { Nav.open("chat") }.padding(18.dp), Arrangement.spacedBy(12.dp)) {
         Glyph(R.drawable.ic_lock, 18.dp, ink.ink3)

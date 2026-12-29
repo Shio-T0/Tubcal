@@ -229,12 +229,12 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                             }
                         },
                     )
-                }.semantics { contentDescription = "Picture. Tap for its buttons" },
+                }.semantics { contentDescription = "Video. Tap for the controls" },
         )
 
         Jumped(jumped)
         if (hurried) Note("2×", R.drawable.ic_forward_10)
-        level?.let { (s, v) -> Note(if (s == 1) "Sound ${(v * 100).roundToInt()}%" else "Light ${(v * 100).roundToInt()}%", if (s == 1) R.drawable.ic_volume_2 else R.drawable.ic_sun) }
+        level?.let { (s, v) -> Note(if (s == 1) "Volume ${(v * 100).roundToInt()}%" else "Brightness ${(v * 100).roundToInt()}%", if (s == 1) R.drawable.ic_volume_2 else R.drawable.ic_sun) }
 
         val shown = (up || stays) && jumped == 0 && !hurried && Stage.counting == 0
         SideEffect { Stage.buttons = shown }
@@ -276,7 +276,7 @@ private fun On(icon: Int, label: String, size: Dp = 46.dp, glyph: Dp = 21.dp, on
 private fun Top(p: Play, whole: Boolean, modifier: Modifier, open: (String) -> Unit) = Row(
     modifier.fillMaxWidth().padding(horizontal = if (whole) 14.dp else 4.dp, vertical = if (whole) 10.dp else 2.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    On(R.drawable.ic_chevron_down, if (whole) "Leave the whole screen" else "Put it away") { if (whole) leaveWhole() else Stage.down() }
+    On(R.drawable.ic_chevron_down, if (whole) "Leave full screen" else "Minimize") { if (whole) leaveWhole() else Stage.down() }
     if (whole) Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
         Title(p.title, Type.title.copy(fontSize = 16.sp, lineHeight = 21.sp), white, lines = 1)
         Text(p.by, color = white.copy(alpha = 0.65f), style = Type.tiny, maxLines = 1)
@@ -286,19 +286,19 @@ private fun Top(p: Play, whole: Boolean, modifier: Modifier, open: (String) -> U
         white, style = Type.small.copy(fontWeight = FontWeight.W600),
     )
     if (Engine.stream?.words?.isNotEmpty() == true) On(R.drawable.ic_captions, "Subtitles") { open("words") }
-    On(R.drawable.ic_settings, "How it plays") { open("all") }
+    On(R.drawable.ic_settings, "Playback options") { open("all") }
 }
 
 @Composable
 private fun BoxScope.Middle(p: Play, whole: Boolean, touch: () -> Unit) = Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(if (whole) 34.dp else 18.dp), Alignment.CenterVertically) {
     val before = remember(p) { p.before() }
     val next = Engine.queue.firstOrNull() ?: remember(p) { p.next() }
-    if (before != null || next != null) On(R.drawable.ic_skip_back, "The one before", on = before != null) { before?.let { Engine.play(it, show = false) } }
+    if (before != null || next != null) On(R.drawable.ic_skip_back, "Previous", on = before != null) { before?.let { Engine.play(it, show = false) } }
     Box(Modifier.size(64.dp).background(Color(0x59000000), CircleShape).press(CircleShape, label = Engine.does) { Engine.toggle(); touch() }, Alignment.Center) {
         if (Engine.waiting) Turning(30.dp, white)
         else Glyph(if (Engine.over) R.drawable.ic_rotate_ccw else if (Engine.paused) R.drawable.ic_play_fill else R.drawable.ic_pause_fill, 26.dp, white, label = Engine.does)
     }
-    if (before != null || next != null) On(R.drawable.ic_skip_forward, "The next one", on = next != null) { Engine.goNext() }
+    if (before != null || next != null) On(R.drawable.ic_skip_forward, "Next", on = next != null) { Engine.goNext() }
 }
 
 @Composable
@@ -355,7 +355,7 @@ private fun BoxScope.Next(whole: Boolean) {
             Kicker("Next in ${Stage.counting}", color = white.copy(alpha = 0.6f))
             Title(n.title, Type.title, white, lines = 2, align = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Stay here", small = true, kind = Kind.Line, caps = false) { Stage.stay() }
+                Button("Cancel", small = true, kind = Kind.Line, caps = false) { Stage.stay() }
                 Button("Play now", small = true, caps = false, icon = R.drawable.ic_play_fill) {
                     Stage.stay()
                     Engine.goNext()
@@ -380,7 +380,7 @@ private fun Foot(whole: Boolean, modifier: Modifier, finding: Boolean, find: (Bo
         }
         val m = Engine.stream?.marks?.lastOrNull { it.at <= at }
         Text(if (m != null) "  ·  ${m.title}" else "", Modifier.weight(1f), white.copy(alpha = 0.75f), style = Type.small, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        On(if (whole) R.drawable.ic_minimize else R.drawable.ic_maximize, if (whole) "Leave the whole screen" else "The whole screen", glyph = 19.dp, does = turn)
+        On(if (whole) R.drawable.ic_minimize else R.drawable.ic_maximize, if (whole) "Leave full screen" else "Full screen", glyph = 19.dp, does = turn)
     }
     if (!live) Timeline(finding, { on, v ->
         to = v
@@ -416,7 +416,7 @@ fun Timeline(finding: Boolean, find: (Boolean, Float) -> Unit, modifier: Modifie
     Canvas(
         Modifier.align(Alignment.BottomStart).fillMaxWidth().height(24.dp)
             .semantics {
-                contentDescription = "Where it is"
+                contentDescription = "Position"
                 progressBarRangeInfo = ProgressBarRangeInfo((if (long > 0) Engine.position / long else 0.0).toFloat(), 0f..1f)
                 setProgress { Engine.seek(it * long); true }
             }

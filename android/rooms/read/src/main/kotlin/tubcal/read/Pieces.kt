@@ -132,17 +132,17 @@ internal fun BookLine(b: Book, note: String = b.note, about: Boolean = false, st
 @Composable
 private fun Quick(b: Book, away: () -> Unit) = Sheet(away) { close ->
     SheetTitle(b.title, b.origin, b.author)
-    if (b.chapter.isNotEmpty()) Line("Read on", R.drawable.ic_book_open, b.note) { close { b.on() } }
-    Line("Its contents", R.drawable.ic_list) { close { b.open() } }
+    if (b.chapter.isNotEmpty()) Line("Continue reading", R.drawable.ic_book_open, b.note) { close { b.on() } }
+    Line("Contents", R.drawable.ic_list) { close { b.open() } }
     if (!b.key.startsWith("anilist:")) {
-        if (b.kept) Line("Take it off your desk", R.drawable.ic_x, "Your place in it goes too. It can be undone.") { close { Desk.keep(b.key, false) } }
+        if (b.kept) Line("Remove from your desk", R.drawable.ic_x, "This also clears your place in it.") { close { Desk.keep(b.key, false) } }
     }
-    if (b.cover.isNotEmpty()) Line("See its cover", R.drawable.ic_image) { close { Viewer.show(b.cover, b.title, referer(b.cover)) } }
+    if (b.cover.isNotEmpty()) Line("View cover", R.drawable.ic_image) { close { Viewer.show(b.cover, b.title, referer(b.cover)) } }
 }
 
 /** On the Today page: the books with something new in them. */
 @Composable
 internal fun TodayShelf(books: List<Book>) = Column {
-    tubcal.pages.RoomHead("read", if (books.size == 1) "new in one book" else "new in ${books.size} books")
-    OnShelf(books, 92.dp) { if (it.fresh == 1) "A new chapter" else "${it.fresh} new chapters" }
+    tubcal.pages.RoomHead("read", if (books.size == 1) "1 book with new chapters" else "${books.size} books with new chapters")
+    OnShelf(books, 92.dp) { if (it.fresh == 1) "1 new chapter" else "${it.fresh} new chapters" }
 }

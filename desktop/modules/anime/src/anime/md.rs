@@ -177,7 +177,7 @@ pub fn bio(text: &str, show_spoilers: bool) -> Bio {
                 if show_spoilers {
                     push(&mut out, &block(inside));
                 } else {
-                    push(&mut out, &link("A part that gives the story away. Press to read it.", "spoilers:"));
+                    push(&mut out, &link("Spoiler. Press to read it.", "spoilers:"));
                 }
                 rest = next;
             }

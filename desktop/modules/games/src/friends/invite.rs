@@ -49,13 +49,13 @@ pub fn open(way: &str) {
     match way {
         "chat" => match post::carrier() {
             None => {
-                s.set_trouble(format!("This needs the Chat module, which isn’t on this {}. You and your friend both need it, and a Matrix account each.", crate::HERE).into());
-                s.set_trouble_act("See the modules".into());
+                s.set_trouble(format!("This needs the Chat module, which isn’t installed on this {}. You and your friend both need it, and a Matrix account each.", crate::HERE).into());
+                s.set_trouble_act("Open Modules".into());
             }
             Some(c) => match c.trouble() {
                 Some(t) => {
                     s.set_trouble(ss(t));
-                    s.set_trouble_act("Go to Chat".into());
+                    s.set_trouble_act("Open Chat".into());
                 }
                 None => {
                     let people = c.people();
@@ -132,12 +132,12 @@ fn use_code() {
         return;
     }
     let Some(code) = code::tidy(&s.get_typed()) else {
-        say("A code is sixteen letters and numbers, in four groups.", true);
+        say("A code has 16 letters and numbers.", true);
         return;
     };
     name();
     s.set_busy(true);
-    say("Looking for your friend’s Tubcal. It can take a few seconds.", false);
+    say("Connecting to your friend. This can take a few seconds.", false);
     code::join(code, |r| {
         sheet().set_busy(false);
         match r {
@@ -164,7 +164,7 @@ fn send() {
         "lichess" => {
             let to = s.get_typed().trim().to_string();
             if to.is_empty() || !to.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-                say("Names on Lichess are letters, numbers, - and _.", true);
+                say("Lichess usernames only have letters, numbers, - and _.", true);
                 return;
             }
             s.set_busy(true);

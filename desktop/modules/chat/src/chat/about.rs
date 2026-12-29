@@ -214,7 +214,7 @@ pub fn init() {
         ui().global::<About>().set_shown(false);
         nav::replace("chat");
         engine::ask(find::leave(a, r), |r| match r {
-            Ok(()) => toast::say("You left."),
+            Ok(()) => toast::say("You left the conversation."),
             Err(e) => toast::bad(&e),
         });
     });

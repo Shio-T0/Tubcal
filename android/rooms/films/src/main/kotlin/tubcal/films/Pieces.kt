@@ -117,7 +117,7 @@ internal fun Sleeve(f: Film, modifier: Modifier = Modifier, rank: Int = 0, note:
                 )
                 if (seen) Box(Modifier.matchParentSize().background(Color(0x59000000)))
                 val stars = Mine.stars[f.id]
-                if (seen) Mark(if (stars != null) starred(stars) else "Seen", R.drawable.ic_check, Modifier.align(Alignment.BottomStart).padding(7.dp), Color(0xFFC9D3B6))
+                if (seen) Mark(if (stars != null) starred(stars) else "Watched", R.drawable.ic_check, Modifier.align(Alignment.BottomStart).padding(7.dp), Color(0xFFC9D3B6))
                 else if (f.plays) Mark("Plays here", R.drawable.ic_play_fill, Modifier.align(Alignment.BottomStart).padding(7.dp).padding(bottom = if (part > 0) 3.dp else 0.dp))
                 if (part > 0 && !seen) tubcal.ui.Progress(part, Modifier.align(Alignment.BottomStart))
                 if (rank > 0) Box(Modifier.background(Color(0xC2000000)).padding(horizontal = 9.dp, vertical = 5.dp)) { Text("$rank", color = Color.White, style = Type.h3.copy(fontSize = 17.sp, lineHeight = 20.sp)) }
@@ -152,7 +152,7 @@ internal fun FilmRow(f: Film, note: String = f.note, end: @Composable () -> Unit
         if (note.isNotEmpty() && !f.caps.startsWith(note)) Text(note, color = ink.ink2, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (f.caps.isNotEmpty()) Caps(f.caps)
     }
-    if (f.id in Mine.watched) Glyph(R.drawable.ic_check, 16.dp, ink.moss, label = "Seen")
+    if (f.id in Mine.watched) Glyph(R.drawable.ic_check, 16.dp, ink.moss, label = "Watched")
     else if (f.id in Mine.listed) Glyph(R.drawable.ic_bookmark_fill, 14.dp, ink.ink3, label = "On your watchlist")
     end()
 }

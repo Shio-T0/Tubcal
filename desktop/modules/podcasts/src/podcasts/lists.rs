@@ -363,7 +363,7 @@ fn build_kept() {
     };
     g().set_kept_line(ss(&line));
     let pp = ui().global::<crate::PodPrefs>();
-    pp.set_kept_line(ss(if line.is_empty() { "Nothing is kept yet".into() } else { line }));
+    pp.set_kept_line(ss(if line.is_empty() { "No downloads yet".into() } else { line }));
     pp.set_folder(ss(folder));
     // what's on its way is at the top
     let going: Vec<i64> = going.into_iter().filter(|id| !kept.iter().any(|e| e.id == *id)).collect();
@@ -491,7 +491,7 @@ pub fn enqueue(id: i64) {
         let before = ids.clone();
         ids.retain(|x| *x != id);
         each_of(id, |r| r.queued = false);
-        set_queue(ids, || toast::offer("Taken out of the queue", "Undo", move || set_queue(before, || {})));
+        set_queue(ids, || toast::offer("Removed from the queue", "Undo", move || set_queue(before, || {})));
     } else if sound::current() == Some(id) {
         toast::say("It's playing now.");
     } else {
@@ -507,7 +507,7 @@ pub fn play_next(id: i64) {
     ids.retain(|x| *x != id);
     ids.insert(0, id);
     each_of(id, |r| r.queued = true);
-    set_queue(ids, || toast::say("It plays next"));
+    set_queue(ids, || toast::say("Playing next"));
 }
 
 fn queue_move(from: i32, to: i32) {
@@ -545,7 +545,7 @@ fn set_fresh(ids: Vec<i64>, on: bool, then: impl FnOnce() + 'static) {
 
 fn aside(id: i64) {
     each_of(id, |r| r.fresh = false);
-    set_fresh(vec![id], false, move || toast::offer("Set aside", "Undo", move || set_fresh(vec![id], true, || {})));
+    set_fresh(vec![id], false, move || toast::offer("Removed from New", "Undo", move || set_fresh(vec![id], true, || {})));
 }
 
 fn clear_new() {
@@ -557,7 +557,7 @@ fn clear_new() {
     let back = ids.clone();
     each(|r| r.fresh = false);
     set_fresh(ids, false, move || {
-        toast::offer(&format!("{} set aside", fmt::plural_of(n, "episode", "episodes")), "Undo", move || set_fresh(back, true, || {}))
+        toast::offer(&format!("{} removed from New", fmt::plural_of(n, "episode", "episodes")), "Undo", move || set_fresh(back, true, || {}))
     });
 }
 
@@ -589,7 +589,7 @@ fn heard(id: i64, now: bool) {
         sound::close();
     }
     set_heard(vec![id], now, move || {
-        toast::offer(if now { "Marked as heard" } else { "Marked as not heard" }, "Undo", move || set_heard(vec![id], !now, || {}))
+        toast::offer(if now { "Marked as played" } else { "Marked as unplayed" }, "Undo", move || set_heard(vec![id], !now, || {}))
     });
 }
 
@@ -646,7 +646,7 @@ pub fn open_saved(item: &Value) -> bool {
         |r| match r {
             Ok((_, Some(id))) => nav::go(&format!("listening:{id}")),
             Ok((show, None)) => {
-                toast::say("The show doesn't list this episode any more.");
+                toast::say("This episode is no longer in the show's feed.");
                 nav::go(&format!("podcast:{show}"));
             }
             Err(e) => toast::bad(&e),
@@ -685,7 +685,7 @@ fn unkeep(id: i64, say: bool) {
                 });
                 reload();
                 if say {
-                    toast::say("Taken off this computer. It still streams.");
+                    toast::say("Download deleted. You can still stream it.");
                 }
             }
             Err(e) if say => toast::bad(&e),
@@ -751,7 +751,7 @@ fn pump() {
                     Ok(()) if !stopped => {
                         each_of(id, |r| r.kept = true);
                         if !by_show {
-                            toast::say("It's on this computer now");
+                            toast::say("Downloaded");
                         }
                     }
                     Err(e) if !stopped && !by_show => toast::bad(&e),

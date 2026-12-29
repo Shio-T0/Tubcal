@@ -339,7 +339,7 @@ component Preview inherits Part {
                     link(u) => { Compose.preview-link(u); }
                 }
                 if Compose.preview.length == 0: Text {
-                    text: "Nothing written yet.";
+                    text: "Nothing to preview yet.";
                     color: Theme.ink-4;
                     font-size: Theme.t-small;
                 }
@@ -471,7 +471,7 @@ export component ComposeSheet inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            IconButton { icon: Icons.trash-2; label: "Throw the draft away"; clicked => { Compose.discard(); } }
+                            IconButton { icon: Icons.trash-2; label: "Delete draft"; clicked => { Compose.discard(); } }
                         }
                         VerticalLayout {
                             alignment: center;
@@ -596,7 +596,7 @@ export component ComposeSheet inherits Rectangle {
                                     }
                                     Tools {
                                         Tool { icon: Icons.link; label: "A link (Ctrl+K)"; act => { Compose.open-tray("link", words.anchor, words.cursor); } }
-                                        Tool { icon: Icons.image; label: "A picture in the words"; act => { Compose.picture(); } }
+                                        Tool { icon: Icons.image; label: "Insert a picture"; act => { Compose.picture(); } }
                                         Tool { icon: Icons.paperclip; label: "Attach files"; act => { Compose.attach(); } }
                                     }
                                     Tools {
@@ -668,7 +668,7 @@ export component ComposeSheet inherits Rectangle {
                                             x: 12px;
                                             width: parent.width - 24px;
                                             height: parent.height;
-                                            text: "The words (the address, if none)";
+                                            text: "Link text (optional)";
                                             color: Theme.ink-4;
                                             font-size: Theme.t-small;
                                             vertical-alignment: center;
@@ -676,7 +676,7 @@ export component ComposeSheet inherits Rectangle {
                                     }
                                     VerticalLayout {
                                         alignment: center;
-                                        Button { text: "Put it in"; small: true; kind: ButtonKind.soft; active: url.text != ""; clicked => { Compose.link(url.text, wds.text); } }
+                                        Button { text: "Insert"; small: true; kind: ButtonKind.soft; active: url.text != ""; clicked => { Compose.link(url.text, wds.text); } }
                                     }
                                     VerticalLayout {
                                         alignment: center;
@@ -743,7 +743,7 @@ export component ComposeSheet inherits Rectangle {
                                 qt := Tap {
                                     horizontal-stretch: 1;
                                     accessible-role: button;
-                                    accessible-label: Compose.quote-open ? "Fold the mail away" : "Show the mail";
+                                    accessible-label: Compose.quote-open ? "Minimize" : "Show the mail";
                                     clicked => { Compose.quote-open = !Compose.quote-open; }
                                     HorizontalLayout {
                                         padding-left: 6px;

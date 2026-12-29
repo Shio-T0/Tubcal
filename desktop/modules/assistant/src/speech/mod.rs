@@ -16,7 +16,7 @@ use std::ptr;
 /// Everything here works at this rate, one channel.
 pub const RATE: usize = 16_000;
 const FROM: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
-const TROUBLE: &str = "The voice can't start: a file it needs is missing or broken. Settings, Assistant, downloads it again.";
+const TROUBLE: &str = "Voice can't start because a file is missing or damaged. Download it again in Settings → Assistant.";
 
 const fn tar(name: &'static str, kind: &'static str, size: u64, sha256: &'static str) -> Thing {
     Thing { name, from: FROM, path: kind, file: name, ext: ".tar.bz2", size, sha256, form: Form::TarBz2 }

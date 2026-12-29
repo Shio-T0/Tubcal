@@ -155,7 +155,7 @@ component Swatch inherits Tap {
 export component LookPart inherits VerticalLayout {
     spacing: Theme.s7;
     EditHead {
-        title: "Look and names";
+        title: "Appearance and names";
         line: "Changes are sent to AniList right away.";
     }
     if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
@@ -400,7 +400,7 @@ export component ListsPart inherits VerticalLayout {
 export component NoticesPart inherits VerticalLayout {
     spacing: Theme.s7;
     EditHead {
-        title: "Notices and feed";
+        title: "Notifications and feed";
         line: "Changes are sent to AniList right away.";
     }
     if ProfileEdit.loading || ProfileEdit.error != "": Waiting { }
@@ -570,7 +570,7 @@ component FavRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Button {
-                text: root.f.sure ? "Take it off" : "Remove";
+                text: root.f.sure ? "Press again to remove" : "Remove";
                 kind: root.f.sure ? ButtonKind.danger : ButtonKind.quiet;
                 small: true;
                 clicked => { ProfileEdit.remove-fav(root.at); }
@@ -760,11 +760,11 @@ component LinkTray inherits Tray {
         words := TrayField {
             horizontal-stretch: 2;
             text: root.url-picked ? "" : ProfileEdit.bio-picked;
-            placeholder: "The words (the address, if none)";
+            placeholder: "Link text (optional)";
             accepted => { ProfileEdit.bio-insert("link", url.text, words.text, ""); }
         }
         Button {
-            text: "Put it in";
+            text: "Insert";
             kind: ButtonKind.soft;
             small: true;
             active: url.text != "";
@@ -787,7 +787,7 @@ component PictureTray inherits Tray {
             accepted => { ProfileEdit.bio-insert("picture", url.text, root.size, root.place); }
         }
         Button {
-            text: "Put it in";
+            text: "Insert";
             kind: ButtonKind.soft;
             small: true;
             active: url.text != "";
@@ -799,7 +799,7 @@ component PictureTray inherits Tray {
         TrayLabel { text: "Width"; width: 44px; }
         Segmented {
             options: [
-                { key: "", label: "Its own" },
+                { key: "", label: "Actual size" },
                 { key: "100%", label: "Full" },
                 { key: "50%", label: "Half" },
                 { key: "300", label: "300" },
@@ -847,7 +847,7 @@ component VideoTray inherits Tray {
             TrayLabel { text: "Centred"; }
         }
         Button {
-            text: "Put it in";
+            text: "Insert";
             kind: ButtonKind.soft;
             small: true;
             active: url.text != "";
@@ -893,7 +893,7 @@ component CardTray inherits Tray {
             grab: true;
             horizontal-stretch: 1;
             text: ProfileEdit.bio-picked;
-            placeholder: "Find a title";
+            placeholder: "Search titles";
             edited(t) => { ProfileEdit.bio-find(t); }
             accepted(t) => { ProfileEdit.bio-find(t); }
         }
@@ -935,14 +935,14 @@ component HelpTray inherits Tray {
         Sample { write: "~~struck~~"; makes: "Struck through"; }
         Sample { write: "# Heading"; makes: "A heading; ## and ### are smaller"; }
         Sample { write: "~~~words~~~"; makes: "Centred, over several lines too"; }
-        Sample { write: "~!the twist!~"; makes: "A spoiler, kept back until pressed"; }
+        Sample { write: "~!the twist!~"; makes: "A spoiler, hidden until pressed"; }
         Sample { write: "> words"; makes: "A quote, in a box"; }
         Sample { write: "- item"; makes: "A list"; }
         Sample { write: "---"; makes: "A rule across, after a blank line"; }
         Sample { write: "[words](https://…)"; makes: "A link"; }
         Sample { write: "<a>words</a>"; makes: "Words in your colour"; }
         Sample { write: "img200(https://…)"; makes: "A picture 200 px wide; img50% is half"; }
-        Sample { write: "<img align=\"left\" src=…>"; makes: "A picture with the words beside it"; }
+        Sample { write: "<img align=\"left\" src=…>"; makes: "A picture with text beside it"; }
         Sample { write: "youtube(https://…)"; makes: "A video"; }
         Sample { write: "https://anilist.co/anime/1/"; makes: "Alone on its line: the title's card"; }
         Sample { write: "`code`"; makes: "Typewriter letters"; }
@@ -951,7 +951,7 @@ component HelpTray inherits Tray {
 
 component VersionsTray inherits Tray {
     title: "EARLIER VERSIONS";
-    line: "Kept on this computer. Restoring one doesn't save it.";
+    line: "Saved on this computer. Restoring one doesn't publish it.";
     for v in ProfileEdit.bio-versions: Tap {
         height: 44px;
         accessible-role: button;
@@ -1178,7 +1178,7 @@ export component BioDesk inherits Rectangle {
             if ProfileEdit.bio-changed: VerticalLayout {
                 alignment: center;
                 Button {
-                    text: "Put back AniList's";
+                    text: "Use AniList's version";
                     icon: Icons.rotate-ccw;
                     kind: ButtonKind.quiet;
                     small: true;
@@ -1255,7 +1255,7 @@ export component BioDesk inherits Rectangle {
                     Tool { icon: Icons.palette; what: "tint"; label: "In your colour"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
                     ToolGap { }
                     Tool { icon: Icons.align-center; what: "centre"; label: "Centred"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
-                    Tool { icon: Icons.eye-off; what: "spoiler"; label: "Spoiler: kept back until pressed"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
+                    Tool { icon: Icons.eye-off; what: "spoiler"; label: "Spoiler: hidden until pressed"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
                     Tool { icon: Icons.quote; what: "quote"; label: "Quote, in a box"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
                     Tool { icon: Icons.list; what: "list"; label: "List"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }
                     Tool { icon: Icons.code; what: "code"; label: "Typewriter letters"; act(w) => { ProfileEdit.bio-act(w, writer.anchor, writer.cursor); } }

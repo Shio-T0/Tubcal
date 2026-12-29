@@ -48,7 +48,7 @@ object Keeper {
     private val line = ConcurrentHashMap<Long, Boolean>()
 
     suspend fun start() {
-        Notices.channel("podcasts.keep", "Episodes on their way", NotificationManager.IMPORTANCE_LOW)
+        Notices.channel("podcasts.keep", "Downloads", NotificationManager.IMPORTANCE_LOW)
         Lib.on(Core.scope) {
             val id = it.i("id") ?: return@on
             if (it.s("what") == "keeping" && line.containsKey(id)) going[id] = ((it.f("have") ?: 0.0) / (it.f("whole") ?: 1.0).coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
@@ -80,7 +80,7 @@ object Keeper {
     fun press(e: Episode) {
         when {
             e.id in going -> stop(e.id)
-            e.kept -> Desk.act("unkeep", "id" to e.id) { Say.it("Taken off this phone. It still streams.") }
+            e.kept -> Desk.act("unkeep", "id" to e.id) { Say.it("Download deleted") }
             else -> tubcal.ui.Window.notices { fetch(listOf(e.id), false) }
         }
     }
@@ -144,7 +144,7 @@ object Keeper {
                 Lib.ask("stop", "id" to e.id)
                 throw x
             }
-            r.onSuccess { if (!shows && !it.b("stopped") && Core.shown) Say.it("It's on this phone now") }
+            r.onSuccess { if (!shows && !it.b("stopped") && Core.shown) Say.it("Episode downloaded") }
                 .onFailure {
                     Log.w("tubcal", "keeping ${e.id}", it)
                     if (!shows) Say.bad(it.words())
@@ -153,7 +153,7 @@ object Keeper {
 
         private fun info(e: Episode): ForegroundInfo {
             val more = line.size - 1
-            val n = Notices.make("podcasts.keep", e.title, if (more > 0) "${e.show}, and ${Fmt.many(more, "more", "more")}" else e.show, "podcasts:kept").setOngoing(true).setProgress(0, 0, true).setSilent(true).build()
+            val n = Notices.make("podcasts.keep", e.title, if (more > 0) "${e.show} and $more more" else e.show, "podcasts:kept").setOngoing(true).setProgress(0, 0, true).setSilent(true).build()
             return ForegroundInfo(if (shows) 41 else 40, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }
     }

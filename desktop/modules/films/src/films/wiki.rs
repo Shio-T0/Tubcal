@@ -65,7 +65,7 @@ pub fn picture(url: &str) -> Result<Vec<u8>, String> {
     if !is_picture_host(&ureq::ResponseExt::get_uri(&resp).to_string()) {
         return Err("The picture moved off Wikimedia's hosts.".into());
     }
-    resp.body_mut().with_config().limit(12 * 1024 * 1024).read_to_vec().map_err(|_| "The picture was cut short.".to_string())
+    resp.body_mut().with_config().limit(12 * 1024 * 1024).read_to_vec().map_err(|_| "The picture didn't download completely.".to_string())
 }
 
 // ── one request ─────────────────────────────────────────────────────────────
@@ -106,7 +106,7 @@ fn call_once(url: &str, body: Body, accept: &str) -> Result<Value, String> {
     let mut resp = match resp {
         Ok(r) => r,
         Err(ureq::Error::Timeout(_)) => return Err(if query { "Wikidata's query service took too long to answer." } else { "Wikipedia took too long to answer." }.into()),
-        Err(ureq::Error::HostNotFound) => return Err("Wikipedia can't be reached: is this computer online?".into()),
+        Err(ureq::Error::HostNotFound) => return Err("Can't reach Wikipedia. Check your connection.".into()),
         Err(_) => return Err("Wikipedia didn't answer.".into()),
     };
     let status = resp.status().as_u16();

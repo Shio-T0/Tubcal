@@ -101,8 +101,8 @@ fn words_for(e: &ureq::Error, site: &str) -> String {
 
 fn status_words(status: u16, site: &str) -> String {
     match status {
-        401 | 403 => format!("{site} won't let Tubcal in just now."),
-        404 | 410 => format!("{site} has nothing at that address any more."),
+        401 | 403 => format!("{site} is blocking Tubcal right now."),
+        404 | 410 => format!("There's no longer anything at that address on {site}."),
         429 => format!("{site} declined the request (HTTP 429)."),
         500..=599 => format!("{site} is having trouble ({status})."),
         _ => format!("{site} answered {status}."),
@@ -126,7 +126,7 @@ pub fn fetch(req: &Req, max: u64) -> Result<Vec<u8>, String> {
         // AO3 answers programs that say what they are from servers of their own
         let body = resp.body_mut().with_config().limit(8192).read_to_string().unwrap_or_default();
         if body.contains("bot servers") {
-            return Err(format!("{site} is too busy to answer programs like Tubcal just now. Try again in a few minutes."));
+            return Err(format!("{site} is too busy right now. Try again in a few minutes."));
         }
         return Err(status_words(status, site));
     }
@@ -173,7 +173,7 @@ pub fn picture(url: &str) -> Result<Vec<u8>, String> {
     if !(200..300).contains(&status) {
         return Err(format!("The picture's host answered {status}."));
     }
-    resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The picture was cut short.".to_string())
+    resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The picture didn't download completely.".to_string())
 }
 
 /// For MANGA Plus's scrambled pages: the bytes with the headers it wants.
@@ -187,7 +187,7 @@ pub fn picture_with(url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>, Stri
     if !(200..300).contains(&status) {
         return Err(format!("MANGA Plus answered {status} for the page."));
     }
-    resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The page was cut short.".to_string())
+    resp.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|_| "The page didn't download completely.".to_string())
 }
 
 // ── kept answers ────────────────────────────────────────────────────────────

@@ -524,7 +524,7 @@ component Stream inherits VerticalLayout {
     }
     if Social.view == "circle" && Social.connected: Writing {
         text <=> Social.status-draft;
-        placeholder: "Write something for the people who follow you";
+        placeholder: "Write a post";
         action: "Post";
         roomy: true;
         preview: Social.status-preview;
@@ -545,18 +545,18 @@ component Stream inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
         IconButton {
             icon: Icons.refresh-cw;
-            label: "Ask again";
+            label: "Try again";
             size: 32px;
             icon-size: 15px;
             clicked => { Social.refresh(); }
         }
     }
     if Social.error != "": Trouble { message: Social.error; }
-    if Social.loading && Social.posts.length == 0: Loading { label: "Asking AniList"; }
+    if Social.loading && Social.posts.length == 0: Loading { label: "Loading"; }
     if !Social.loading && Social.error == "" && Social.posts.length == 0: Empty {
         icon: Icons.leaf;
         title: "No posts";
-        body: Social.view == "circle" ? "Nobody you follow has posted lately." : "";
+        body: Social.view == "circle" ? "No recent posts from people you follow." : "";
     }
     VerticalLayout {
         spacing: 12px;
@@ -739,7 +739,7 @@ component Forum inherits VerticalLayout {
         spacing: 12px;
         SearchBox {
             horizontal-stretch: 1;
-            placeholder: "Find a thread by its words";
+            placeholder: "Search threads";
             accepted(t) => { Social.search-forum(t); }
             edited(t) => {
                 if (t.is-empty) {
@@ -756,11 +756,11 @@ component Forum inherits VerticalLayout {
         }
     }
     if Social.error != "": Trouble { message: Social.error; }
-    if Social.loading && Social.topics.length == 0: Loading { label: "Asking AniList"; }
+    if Social.loading && Social.topics.length == 0: Loading { label: "Loading"; }
     if !Social.loading && Social.error == "" && Social.topics.length == 0: Empty {
         icon: Icons.message-square;
         title: "No threads here";
-        body: Social.category == "followed" ? "Threads you follow appear here." : "Try other words.";
+        body: Social.category == "followed" ? "Threads you follow appear here." : "Try a different search.";
     }
     VerticalLayout {
         spacing: 0;
@@ -884,7 +884,7 @@ component Inbox inherits VerticalLayout {
         }
     }
     if Social.error != "": Trouble { message: Social.error; }
-    if Social.loading && Social.notes.length == 0: Loading { label: "Asking AniList"; }
+    if Social.loading && Social.notes.length == 0: Loading { label: "Loading"; }
     if !Social.loading && Social.error == "" && Social.notes.length == 0: Empty {
         icon: Icons.bell;
         title: "Nothing here";
@@ -994,10 +994,10 @@ component PeopleView inherits VerticalLayout {
         }
     }
     if Social.error != "": Trouble { message: Social.error; }
-    if Social.loading && Social.people.length == 0: Loading { label: "Asking AniList"; }
+    if Social.loading && Social.people.length == 0: Loading { label: "Loading"; }
     if !Social.loading && Social.error == "" && Social.people.length == 0: Empty {
         icon: Icons.users;
-        title: Social.side == "followers" ? "Nobody follows you yet" : "You don't follow anyone yet";
+        title: Social.side == "followers" ? "No followers yet" : "You don't follow anyone yet";
         body: "Open someone's page to follow them.";
     }
     VerticalLayout {
@@ -1513,7 +1513,7 @@ export component Reader inherits Rectangle {
             Icon { source: Icons.message-square; size: 26px; tint: Theme.ink-4; }
         }
         Text {
-            text: "Nothing open";
+            text: "Nothing selected";
             font-family: Theme.display;
             font-size: 22px;
             color: Theme.ink-2;
@@ -1588,7 +1588,7 @@ export component Reader inherits Rectangle {
                 if Social.topic-spoilers: HorizontalLayout {
                     alignment: start;
                     Button {
-                        text: "Show what gives the story away";
+                        text: "Show spoilers";
                         icon: Icons.eye;
                         kind: ButtonKind.outline;
                         small: true;
@@ -1613,7 +1613,7 @@ export component Reader inherits Rectangle {
                     action: Social.reading == "topic" ? "Retry" : "";
                     act => { Social.retry-comments(); }
                 }
-                if Social.replies-loading && Social.replies.length == 0: Loading { label: "Asking AniList"; }
+                if Social.replies-loading && Social.replies.length == 0: Loading { label: "Loading"; }
                 VerticalLayout {
                     spacing: 0;
                     for r in Social.replies: ReplyRow { r: r; }

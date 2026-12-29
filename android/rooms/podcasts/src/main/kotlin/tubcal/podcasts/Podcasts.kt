@@ -189,17 +189,17 @@ object Desk {
     fun again() = Core.scope.launch { look(true) }.let {}
 
     fun follow(show: Show, on: Boolean) = act("follow", "id" to show.id, "on" to on) {
-        if (on) Say.it("You follow ${show.title}") else Say.offer("You no longer follow ${show.title}", "Undo") { act("follow", "id" to show.id, "on" to true) }
+        if (on) Say.it("Following ${show.title}") else Say.offer("Unfollowed ${show.title}", "Undo") { act("follow", "id" to show.id, "on" to true) }
     }
 
     fun queue(e: Episode) {
         val ids = queue.map { it.id }
-        if (e.id in ids) act("queue", "ids" to ids - e.id) { Say.offer("Taken out of the queue", "Undo") { act("queue", "ids" to ids) } }
-        else if (Track.now?.e?.id == e.id) Say.it("It's playing now.")
-        else act("queue", "ids" to ids + e.id) { Say.it(if (ids.isEmpty()) "Up next" else "In the queue, number ${ids.size + 1}") }
+        if (e.id in ids) act("queue", "ids" to ids - e.id) { Say.offer("Removed from queue", "Undo") { act("queue", "ids" to ids) } }
+        else if (Track.now?.e?.id == e.id) Say.it("This is already playing")
+        else act("queue", "ids" to ids + e.id) { Say.it(if (ids.isEmpty()) "Playing next" else "Added to queue, number ${ids.size + 1}") }
     }
 
-    fun playNext(e: Episode) = act("queue", "ids" to listOf(e.id) + (queue.map { it.id } - e.id)) { Say.it("It plays next") }
+    fun playNext(e: Episode) = act("queue", "ids" to listOf(e.id) + (queue.map { it.id } - e.id)) { Say.it("Playing next") }
 
     /** In another order: shown at once, written after. */
     fun order(new: List<Episode>) {
@@ -210,12 +210,12 @@ object Desk {
 
     fun clearQueue() {
         val ids = queue.map { it.id }
-        act("queue", "ids" to emptyList<Long>()) { Say.offer("The queue is empty", "Undo") { act("queue", "ids" to ids) } }
+        act("queue", "ids" to emptyList<Long>()) { Say.offer("Queue cleared", "Undo") { act("queue", "ids" to ids) } }
     }
 
     fun aside(list: List<Episode>) {
         val ids = list.map { it.id }
-        act("fresh", "ids" to ids, "on" to false) { Say.offer(if (ids.size == 1) "Set aside" else "${Fmt.many(ids.size, "episode")} set aside", "Undo") { act("fresh", "ids" to ids, "on" to true) } }
+        act("fresh", "ids" to ids, "on" to false) { Say.offer(if (ids.size == 1) "Removed from New" else "${Fmt.many(ids.size, "episode")} removed from New", "Undo") { act("fresh", "ids" to ids, "on" to true) } }
     }
 
     fun heard(list: List<Episode>, on: Boolean) {
@@ -223,7 +223,7 @@ object Desk {
         if (on && Track.now?.e?.id in ids) Engine.close()
         act("heard", "ids" to ids, "on" to on) {
             if (on) ids.forEach(Keeper::heard)
-            val said = if (ids.size == 1) "Marked as ${if (on) "" else "not "}heard" else "${Fmt.many(ids.size, "episode")} marked as heard"
+            val said = if (ids.size == 1) "Marked as ${if (on) "" else "un"}played" else "${Fmt.many(ids.size, "episode")} marked as played"
             Say.offer(said, "Undo") { act("heard", "ids" to ids, "on" to !on) }
         }
     }
@@ -240,7 +240,7 @@ object Desk {
         Lib.ask("unmark", "id" to m.id)
         layMarks()
         turn++
-        Say.offer("The moment is gone", "Undo") {
+        Say.offer("Moment deleted", "Undo") {
             Core.scope.launch {
                 Lib.ask("remark", "id" to m.id, "episode" to m.episode, "at" to m.at, "note" to m.note, "said" to m.said, "made" to m.made)
                 layMarks()
@@ -313,7 +313,7 @@ object Podcasts : Module {
     override fun today(): Waiting? = Desk.fresh.take(4).takeIf { it.isNotEmpty() }?.let { new -> Waiting(1) { Slip(new, Desk.fresh.size) } }
 
     override fun resumes(): List<Resume> = Desk.started.filter { it.begun && !it.heard }.take(6).map { e ->
-        Resume(id, e.show, e.title, Fmt.left(e.duration - e.position), e.image, e.part, e.played, tall = false, verb = "Listen") { Desk.play(e.id) }
+        Resume(id, e.show, e.title, Fmt.left(e.duration - e.position), e.image, e.part, e.played, tall = false, verb = "Play") { Desk.play(e.id) }
     }
 
     override suspend fun find(words: String): List<Found> {
@@ -336,7 +336,7 @@ object Podcasts : Module {
         if (guid.isEmpty()) return Nav.open("podcast:${Lib.ask("open", "url" to feed).text()}")
         val r = Lib.ask("by_guid", "feed" to feed, "guid" to guid)
         r.i("id")?.let { Nav.open("episode:$it") } ?: run {
-            Say.it("The show doesn't list this episode any more.")
+            Say.it("This episode is no longer in the show's feed.")
             Nav.open("podcast:${r.i("show")}")
         }
     }
@@ -346,7 +346,7 @@ object Podcasts : Module {
             "Podcasts" -> Nav.tab(id, "Listen")
             "Podcast shows" -> Nav.tab(id, "Shows")
             "Marked moments" -> Nav.tab(id, "Moments")
-            "Kept episodes" -> Nav.tab(id, "On this phone")
+            "Kept episodes" -> Nav.tab(id, "Downloads")
             "Find podcasts" -> Nav.open(if (words.isBlank()) "podcasts-find" else "podcasts-find:$words")
             else -> return false
         }
@@ -458,7 +458,7 @@ class Track(val e: Episode, show: Show) : tubcal.player.Play() {
             lines = Lib.ask("lines", "id" to e.id).to()
         } catch (x: Exception) {
             if (x is kotlinx.coroutines.CancellationException) throw x
-            noLines = x.message ?: "The transcript didn't come."
+            noLines = x.message ?: "The transcript couldn't be loaded."
         }
     }
 
@@ -496,7 +496,7 @@ class Track(val e: Episode, show: Show) : tubcal.player.Play() {
                 val id = Lib.ask("mark", "id" to t.e.id, "at" to at, "said" to (t.lines?.getOrNull(said)?.text ?: "")).text().toLongOrNull()
                 Desk.layMarks()
                 val m = Desk.marks?.find { it.id == id }
-                Say.offer("Marked at ${Fmt.clockOf(at)}", "Write a note") { if (m != null) Writing.of = m }
+                Say.offer("Marked at ${Fmt.clockOf(at)}", "Add a note") { if (m != null) Writing.of = m }
                 if (said < 0 && t.e.transcript) {
                     // its words come after, once the transcript is here
                     t.read()

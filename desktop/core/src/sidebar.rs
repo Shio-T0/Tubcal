@@ -436,7 +436,7 @@ pub fn init() {
         local::unset("sidebar");
         GROUPS.with(|g| *g.borrow_mut() = stored());
         place();
-        toast::offer("The sidebar is as it came", "Undo", move || {
+        toast::offer("Sidebar reset", "Undo", move || {
             change(move |gs| {
                 *gs = before;
                 true

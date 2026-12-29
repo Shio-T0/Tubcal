@@ -421,7 +421,7 @@ pub fn init() {
             let at = text.len();
             pe().set_bio_tray("".into());
             put(sel(text, at, at));
-            toast::say("That version is in the editor. Save to put it on AniList.");
+            toast::say("Restored in the editor. Save to update AniList.");
         }
     });
     p.on_bio_check(|i| {
@@ -627,7 +627,7 @@ fn send_from(field: &'static str, val: Value, before: Value) {
                 Err(e) => {
                     with(|s| s.settings = before);
                     fill();
-                    toast::bad(&format!("AniList kept it as it was: {}", super::social::error_words(&e)));
+                    toast::bad(&format!("AniList didn't save the change: {}", super::social::error_words(&e)));
                 }
             }
         },
@@ -677,7 +677,7 @@ fn add_custom_list(name: &str) {
         return;
     }
     if with(|s| s.settings.list("custom_lists").iter().any(|n| n.as_str() == Some(name))) {
-        toast::say(&format!("You have a list called “{name}” already."));
+        toast::say(&format!("You already have a list called “{name}”."));
         return;
     }
     let body = json!({ "name": name });
@@ -850,7 +850,7 @@ fn save_order(kind: &str) {
             match res {
                 Ok(_) => profile::favourites_saved(fav_key(&kind), favs),
                 Err(e) => {
-                    toast::bad(&format!("AniList kept the old order: {}", super::social::error_words(&e)));
+                    toast::bad(&format!("AniList didn't save the new order: {}", super::social::error_words(&e)));
                     fill_favs();
                 }
             }
@@ -882,7 +882,7 @@ fn remove_fav(i: usize) {
                 profile::favourites_saved(fav_key(&kind), now);
                 let name = if kind == "anime" { f.s("title") } else { f.s("name") }.to_string();
                 let (kind2, before2) = (kind.clone(), before.clone());
-                toast::offer(&format!("{name} is off your favourites."), "Put it back", move || put_back_fav(&kind2, id, before2));
+                toast::offer(&format!("{name} removed from favourites."), "Undo", move || put_back_fav(&kind2, id, before2));
             }
             Err(e) => {
                 with(|s| s.favs = before);

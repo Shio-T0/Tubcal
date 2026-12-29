@@ -49,7 +49,7 @@ pub fn init() {
     pr.on_set_sub(|k, v| set_sub(&k, &v));
     pr.on_reset_sub(|| {
         changed_sub(subtitle_style(&Value::Null));
-        toast::say("Subtitles are back to the defaults");
+        toast::say("Subtitle style reset");
     });
 }
 

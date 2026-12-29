@@ -279,9 +279,9 @@ fn tonight(a: &Value) -> Value {
     let place = regions::region_name(&region(a));
     json!({
         "features": features, "own": own, "going": rows(&going()), "listed": rows(&listed.into_iter().take(20).collect::<Vec<_>>()), "free": rows(&free),
-        "yours": rows(&seen.into_iter().take(20).map(film).collect::<Vec<_>>()), "lately_title": if here { format!("Out lately in {place}") } else { "Out lately".into() },
+        "yours": rows(&seen.into_iter().take(20).map(film).collect::<Vec<_>>()), "lately_title": if here { format!("New in {place}") } else { "New releases".into() },
         "lately": lately.iter().map(|x| row(x, if x.date.is_empty() { String::new() } else { shape::day(&x.date, this) })).collect::<Vec<_>>(),
-        "chart": chart.iter().take(10).map(|(x, n)| row(x, format!("{} readings", fmt::count(*n)))).collect::<Vec<_>>(),
+        "chart": chart.iter().take(10).map(|(x, n)| row(x, format!("{} views", fmt::count(*n)))).collect::<Vec<_>>(),
     })
 }
 
@@ -494,12 +494,12 @@ fn streams(id: i64) -> Answer {
         let d = data();
         d.details.get(&id).map(|x| x.imdb.clone()).unwrap_or_default()
     };
-    let Some(key) = movie_api::film_id(&imdb) else { return Err("This film has no IMDb number, which the add-on goes by.".into()) };
+    let Some(key) = movie_api::film_id(&imdb) else { return Err("This film has no IMDb number, which the add-on needs.".into()) };
     let mut found = movie_api::provider_streams(key, false)?;
     if store::p2p_disabled() && !found.is_empty() {
         found.retain(|x| !x.source.is_p2p());
         if found.is_empty() {
-            return Err("The add-on only has streams from other people's computers, and those are off.".into());
+            return Err("The add-on only has peer-to-peer streams, and those are turned off.".into());
         }
     }
     let out = found.iter().map(|x| json!({ "title": x.title, "choice": x.choice, "note": x.note, "height": x.height, "p2p": x.source.is_p2p() })).collect();
@@ -509,7 +509,7 @@ fn streams(id: i64) -> Answer {
 
 /// One of `streams`, ready to play: an address on this phone, or what P2P has to fetch.
 fn stream(id: i64, i: i64, lang: &str) -> Answer {
-    let x = data().streams.get(&id).and_then(|v| v.get(i as usize)).cloned().ok_or("Look for its streams again.")?;
+    let x = data().streams.get(&id).and_then(|v| v.get(i as usize)).cloned().ok_or("Search for its streams again.")?;
     let b = BACKEND.get().ok_or("Films hasn't opened.")?;
     let (guard, open) = b.prepare_movie(x.source);
     let subs: Vec<_> = guard.subtitles();

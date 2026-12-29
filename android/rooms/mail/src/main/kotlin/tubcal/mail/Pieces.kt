@@ -50,7 +50,7 @@ internal fun Mark(initial: String, tint: Int, size: Dp = 40.dp, faint: Boolean =
     val h = hue(tint)
     Box(
         Modifier.size(size).background(if (picked) ink.paper else h.copy(alpha = if (faint) 0.12f else 0.2f), CircleShape)
-            .then(if (does != null) Modifier.press(CircleShape, label = if (picked) "Picked" else "Pick", does = does) else Modifier),
+            .then(if (does != null) Modifier.press(CircleShape, label = if (picked) "Selected" else "Select", does = does) else Modifier),
         Alignment.Center,
     ) {
         if (picked) Glyph(R.drawable.ic_check, size * 0.45f, ink.paperInk)
@@ -78,8 +78,8 @@ internal fun RowLine(r: Row, picking: Boolean, picked: Boolean, alone: Boolean, 
                 )
                 if (r.count > 0) Text("${r.count}", color = ink.ink3, style = Type.tiny)
             }
-            if (r.answered) Glyph(R.drawable.ic_reply, 13.dp, ink.ink4, label = "Answered")
-            if (r.files) Glyph(R.drawable.ic_paperclip, 13.dp, ink.ink3, label = "With files")
+            if (r.answered) Glyph(R.drawable.ic_reply, 13.dp, ink.ink4, label = "Replied")
+            if (r.files) Glyph(R.drawable.ic_paperclip, 13.dp, ink.ink3, label = "Has attachments")
             if (r.starred) Glyph(R.drawable.ic_star_fill, 13.dp, ink.gold, label = "Starred")
             Text(r.time, color = if (r.unread) ink.shu else ink.ink3, style = Type.tiny.copy(fontWeight = if (r.unread) FontWeight.W600 else null), maxLines = 1)
         }
@@ -160,7 +160,7 @@ internal fun Troubled(s: Status) = Row(
 /** On the Today page: what people wrote to you. */
 @Composable
 internal fun OnToday() = Column {
-    tubcal.pages.RoomHead("mail", if (Desk.unread == 1) "One unread" else "${Desk.unread} unread")
+    tubcal.pages.RoomHead("mail", if (Desk.unread == 1) "1 unread" else "${Desk.unread} unread")
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(Round.l)
     Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().background(ink.panel, shape).border(1.dp, ink.rule, shape).padding(vertical = 4.dp)) {
         Desk.waiting.take(3).forEachIndexed { i, r ->

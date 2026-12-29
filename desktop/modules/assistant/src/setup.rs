@@ -188,8 +188,8 @@ fn show() {
     let speech: u64 = speech::needs(lang, prefs().fine).iter().filter(|t| !fetch::here(t, &speech::store())).map(|t| t.size).sum();
     g.set_aloud_size(if speech == 0 { "Here".into() } else { fetch::size_words(speech).into() });
     let sum: u64 = needs().iter().map(|n| n.1).sum();
-    g.set_total(if sum == 0 { "Everything it needs is here.".into() } else { format!("{} to download.", fetch::size_words(sum)).into() });
-    g.set_button(if sum == 0 { "Begin".into() } else { "Download and begin".into() });
+    g.set_total(if sum == 0 { "Everything is downloaded.".into() } else { format!("{} to download.", fetch::size_words(sum)).into() });
+    g.set_button(if sum == 0 { "Start".into() } else { "Download and start".into() });
     g.set_busy(busy());
 }
 
@@ -267,7 +267,7 @@ fn go() {
             } else {
                 host = if is_own { own::host()? } else { host::system() };
             }
-            let model = host.models()?.into_iter().find(|m| m.name == name).ok_or("The model isn't in Ollama any more.")?;
+            let model = host.models()?.into_iter().find(|m| m.name == name).ok_or("The model is no longer in Ollama.")?;
             if let Some(i) = i_speech {
                 let left: Vec<_> = speech::needs(lang, fine).into_iter().filter(|t| !fetch::here(t, &speech::store())).collect();
                 let all: u64 = left.iter().map(|t| t.size).sum();

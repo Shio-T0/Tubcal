@@ -74,13 +74,13 @@ import tubcal.ui.press
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Room(e: Entry) {
-    val tabs = listOf(Tab("Listen", Desk.fresh.size.takeIf { it > 0 }?.toString() ?: ""), Tab("Shows"), Tab("Moments"), Tab("On this phone"))
+    val tabs = listOf(Tab("Listen", Desk.fresh.size.takeIf { it > 0 }?.toString() ?: ""), Tab("Shows"), Tab("Moments"), Tab("Downloads"))
     val pager = rememberPagerState(if (e.arg == "kept") 3 else 0) { tabs.size }
     RoomPage(
         e, "Podcasts", "", tabs, pager = pager,
         actions = {
-            RoundButton(R.drawable.ic_search, "Find shows") { Nav.open("podcasts-find") }
-            RoundButton(R.drawable.ic_list_plus, "The queue") { Nav.open("podcasts-queue") }
+            RoundButton(R.drawable.ic_search, "Search podcasts") { Nav.open("podcasts-find") }
+            RoundButton(R.drawable.ic_list_plus, "Queue") { Nav.open("podcasts-queue") }
         },
         ground = {
             // the bay the room looks out on: the sun or the moon where it stands at this hour
@@ -112,7 +112,7 @@ private fun Listen() {
         val h = hero
         if (!Desk.ready) item("wait") { Ghost(Modifier.padding(Gap.edge).fillMaxWidth().height(170.dp)) }
         else if (h == null && Desk.shows.isEmpty()) item("none") {
-            Empty("You don't follow any shows yet", "Find one by its name, or add a feed's address. If you use another podcast app, its shows can come over in one file: Settings, Podcasts.", R.drawable.ic_waves, action = "Find a show") { Nav.open("podcasts-find") }
+            Empty("No shows yet", "Search by name or feed address, or import an OPML file from another app in Settings → Podcasts.", R.drawable.ic_waves, action = "Search podcasts") { Nav.open("podcasts-find") }
         }
         if (h != null) item("hero") { Hero(h) }
         if (Desk.queue.isNotEmpty()) {
@@ -122,26 +122,26 @@ private fun Listen() {
         }
         val going = Desk.started.filter { it.id != h?.id && !it.heard }.take(10)
         if (going.isNotEmpty()) {
-            item("gh") { Heading("Part way through") }
+            item("gh") { Heading("Continue listening") }
             item("g") { LazyRow(contentPadding = PaddingValues(horizontal = Gap.edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(going, { it.id }) { Half(it) } } }
         }
         val all = Desk.fresh.filter { it.id != h?.id }
         if (all.isNotEmpty()) {
-            item("nh") { Heading("New", more = "Set aside") { Desk.aside(all) } }
+            item("nh") { Heading("New", more = "Clear") { Desk.aside(all) } }
             item("time") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Any length", 20 to "Under 20 min", 40 to "Under 40 min", 60 to "Under an hour").forEach { (n, name) -> Chip(name, Set.longest == n) { Set.longest = n } }
+                    listOf(0 to "Any length", 20 to "Under 20 min", 40 to "Under 40 min", 60 to "Under 60 min").forEach { (n, name) -> Chip(name, Set.longest == n) { Set.longest = n } }
                 }
             }
             val most = if (Set.longest == 0) Double.MAX_VALUE else Set.longest * 60 + 59.0
             val fit = all.filter { most == Double.MAX_VALUE || it.duration > 0 && it.duration <= most }.take(120)
-            if (fit.isEmpty()) item("short") { Text("Nothing new is that short.", Modifier.padding(Gap.edge), ink.ink3) }
+            if (fit.isEmpty()) item("short") { Text("No new episodes that short.", Modifier.padding(Gap.edge), ink.ink3) }
             fit.groupBy { Fmt.dayLabel(it.at) }.forEach { (day, list) ->
                 item("d$day") { Kicker(day, Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp, bottom = 4.dp)) }
                 items(list, { it.id }) { EpisodeRow(it) }
             }
         } else if (Desk.ready && Desk.shows.isNotEmpty() && Desk.fresh.isEmpty()) item("quiet") {
-            Text("Nothing new since you last listened.", Modifier.padding(horizontal = Gap.edge, vertical = 26.dp), ink.ink3)
+            Text("No new episodes.", Modifier.padding(horizontal = Gap.edge, vertical = 26.dp), ink.ink3)
         }
     }
 }
@@ -162,7 +162,7 @@ private fun Hero(e: Episode) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Picture(e.image, Modifier.size(84.dp), RoundedCornerShape(Round.m))
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                Kicker(if (live) (if (Engine.paused) "Paused" else "Playing") else if (e.begun) "You stopped ${stopped(e.played)}" else if (e.fresh) "New ${Fmt.ago(e.at)}" else "Next in your queue")
+                Kicker(if (live) (if (Engine.paused) "Paused" else "Playing") else if (e.begun) "You stopped ${stopped(e.played)}" else if (e.fresh) "New ${Fmt.ago(e.at)}" else "Next in queue")
                 Title(e.title, Type.title, lines = 3)
                 Facts(e.show)
             }
@@ -201,7 +201,7 @@ private fun Half(e: Episode) = Column(Modifier.width(148.dp).press(RoundedCorner
 private fun Shows() {
     val shows = if (Set.order == "name") Desk.shows else Desk.shows.sortedByDescending { it.latest }
     if (Desk.ready && shows.isEmpty()) return Flow(null) {
-        item { Empty("No shows yet", "Look one up by name, or add it by its feed's address.", R.drawable.ic_waves, action = "Find a show") { Nav.open("podcasts-find") } }
+        item { Empty("No shows yet", "Search by name or feed address.", R.drawable.ic_waves, action = "Search podcasts") { Nav.open("podcasts-find") } }
     }
     tubcal.ui.Grid(GridCells.Adaptive(150.dp), busy = Desk.busy, again = Desk::again) {
         item(key = "order", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
@@ -219,7 +219,7 @@ private fun ShowTile(s: Show) = Column(Modifier.press(RoundedCornerShape(Round.m
     Picture(s.image, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(Round.m))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(s.title, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (s.error.isNotEmpty()) Text("Its feed doesn't answer", color = ink.shu, style = Type.small, maxLines = 1)
+        if (s.error.isNotEmpty()) Text("The feed doesn't answer", color = ink.shu, style = Type.small, maxLines = 1)
         else if (s.fresh > 0) News(s.fresh)
         else Text(if (s.latest > 0) Fmt.ago(s.latest) else "No episodes", color = ink.ink3, style = Type.small, maxLines = 1)
     }
@@ -234,9 +234,9 @@ private fun MomentsPage() {
     val w = words.lowercase().split(' ').filter { it.isNotBlank() }
     val shown = all.filter { m -> val x = "${m.said} ${m.note} ${m.title} ${m.show}".lowercase(); w.all { it in x } }.sortedByDescending { it.made }
     Flow(null) {
-        if (all.isEmpty()) item("none") { Empty("Nothing marked yet", "While you listen, press Mark. The moment starts a few seconds back, so what you just heard is in it, and you can write a note to it.", R.drawable.ic_bookmark) }
-        else item("find") { Search(words, { words = it }, "What was said, or what you wrote", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 8.dp)) }
-        if (all.isNotEmpty() && shown.isEmpty()) item("no") { Text("No marked moment has those words.", Modifier.padding(Gap.edge), ink.ink3) }
+        if (all.isEmpty()) item("none") { Empty("No marked moments", "Tap Mark while listening to mark a moment. It starts a few seconds back, and you can add a note.", R.drawable.ic_bookmark) }
+        else item("find") { Search(words, { words = it }, "Search transcripts and notes", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 8.dp)) }
+        if (all.isNotEmpty() && shown.isEmpty()) item("no") { Text("Nothing found.", Modifier.padding(Gap.edge), ink.ink3) }
         items(shown, { it.id }) { MomentCard(it) }
     }
 }
@@ -245,8 +245,8 @@ private fun MomentsPage() {
 private fun Kept() {
     Flow(null) {
         val coming = (Desk.fresh + Desk.started + Desk.queue).distinctBy { it.id }.filter { it.id in Keeper.going && !it.kept }
-        if (Desk.kept.isEmpty() && Keeper.going.isEmpty()) item("none") { Empty("Nothing kept yet", "Episodes stream as you listen. Keep one and it plays without a connection. A show's page can keep its newest episodes for you.", R.drawable.ic_smartphone) }
-        else item("n") { Text(listOf(if (Desk.kept.isEmpty()) "" else "${Fmt.many(Desk.kept.size, "episode")}, ${Fmt.size(Desk.kept.sumOf { it.bytes })}", if (Keeper.going.isEmpty()) "" else "${Keeper.going.size} on the way").filter { it.isNotEmpty() }.joinToString("  ·  "), Modifier.padding(horizontal = Gap.edge).padding(top = 16.dp, bottom = 6.dp), ink.ink3, style = Type.small) }
+        if (Desk.kept.isEmpty() && Keeper.going.isEmpty()) item("none") { Empty("No downloaded episodes", "Downloaded episodes play offline. A show's settings can download new ones automatically.", R.drawable.ic_smartphone) }
+        else item("n") { Text(listOf(if (Desk.kept.isEmpty()) "" else "${Fmt.many(Desk.kept.size, "episode")}, ${Fmt.size(Desk.kept.sumOf { it.bytes })}", if (Keeper.going.isEmpty()) "" else "${Keeper.going.size} downloading").filter { it.isNotEmpty() }.joinToString("  ·  "), Modifier.padding(horizontal = Gap.edge).padding(top = 16.dp, bottom = 6.dp), ink.ink3, style = Type.small) }
         items(coming, { "c${it.id}" }) { EpisodeRow(it) }
         items(Desk.kept, { it.id }) { EpisodeRow(it) }
     }
@@ -258,7 +258,7 @@ private fun Kept() {
 fun QueuePage(e: Entry) = Column {
     TopBar("Up next") { if (Desk.queue.isNotEmpty()) Small("Clear", kind = Kind.Quiet) { Desk.clearQueue() } }
     Flow(e) {
-        if (Desk.queue.isEmpty()) item("none") { Empty("The queue is empty", "Hold an episode and put it in the queue. It plays when the one before it ends.", R.drawable.ic_list_plus) }
+        if (Desk.queue.isEmpty()) item("none") { Empty("The queue is empty", "Touch and hold an episode to add it.", R.drawable.ic_list_plus) }
         else item("q") {
             Reorder(Desk.queue, { it.id }, 78.dp, Desk::order) { x ->
                 Row(Modifier.fillMaxWidth().press { Nav.open("episode:${x.id}") }.padding(start = Gap.edge), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -267,7 +267,7 @@ fun QueuePage(e: Entry) = Column {
                         Title(x.title, Type.strong, lines = 1)
                         Facts(x.show, x.long)
                     }
-                    RoundButton(R.drawable.ic_x, "Take it out", glyph = 16.dp) { Desk.queue(x) }
+                    RoundButton(R.drawable.ic_x, "Remove from queue", glyph = 16.dp) { Desk.queue(x) }
                 }
             }
         }

@@ -436,7 +436,7 @@ pub async fn set_name(account: String, name: String) -> Result<(), String> {
 pub async fn inside(account: String, space: String) -> Result<Vec<Found>, String> {
     let l = engine::need(&account)?;
     let id = matrix_sdk::ruma::RoomId::parse(&space).map_err(|_| "That isn’t a space.")?;
-    let s = l.spaces.get().ok_or("Its spaces aren’t here yet. Try again in a moment.")?;
+    let s = l.spaces.get().ok_or("Its spaces haven’t loaded yet. Try again in a moment.")?;
     let list = s.space_room_list(id).await;
     for _ in 0..4 {
         list.paginate().await.map_err(|e| engine::short(&e.to_string()))?;

@@ -580,7 +580,7 @@ fn message_body(account: &str, t: &MessageType, emoji: bool) -> Body {
             }
         }
         MessageType::Location(x) => Body::Place { words: clean(&x.body), geo: x.geo_uri.clone() },
-        MessageType::VerificationRequest(_) => Body::Other("Asked to check that you’re both who you say you are".into()),
+        MessageType::VerificationRequest(_) => Body::Other("Asked to verify each other".into()),
         other => Body::Text { words: words_of(other.body(), None), emote: false, notice: false, emoji: false },
     }
 }
@@ -601,7 +601,7 @@ pub fn message_words(t: &MessageType) -> String {
         MessageType::Audio(x) => with("Sound", Some(x.filename())),
         MessageType::File(x) => with("File", Some(x.filename())),
         MessageType::Location(_) => "A place".into(),
-        MessageType::VerificationRequest(_) => "Asked to check that you’re both who you say you are".into(),
+        MessageType::VerificationRequest(_) => "Asked to verify each other".into(),
         other => clean(other.body()),
     }
 }
@@ -629,7 +629,7 @@ pub fn sum_up(c: &TimelineItemContent, who: &str, sender: &str) -> String {
             MsgLikeKind::Message(x) => message_words(x.msgtype()),
             MsgLikeKind::Sticker(s) => format!("Sticker: {}", clean(&s.content().body)),
             MsgLikeKind::Poll(p) => format!("Poll: {}", clean(&p.results().question)),
-            MsgLikeKind::Redacted => "Message taken back".into(),
+            MsgLikeKind::Redacted => "Message deleted".into(),
             MsgLikeKind::UnableToDecrypt(_) => "A message this device can’t read".into(),
             _ => "Something Tubcal can’t show yet".into(),
         },
@@ -656,7 +656,7 @@ fn note(c: &TimelineItemContent, who: &str, sender: &str, name: &dyn Fn(&UserId)
                 MembershipChange::InvitationRevoked => format!("took back the invitation to {them}"),
                 MembershipChange::Knocked => "asks to join".into(),
                 MembershipChange::KnockRetracted => "no longer asks to join".into(),
-                MembershipChange::KnockDenied => format!("turned {them} down"),
+                MembershipChange::KnockDenied => format!("declined {them}"),
                 _ => return None,
             }
         }

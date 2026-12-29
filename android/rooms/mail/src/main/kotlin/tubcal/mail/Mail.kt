@@ -297,7 +297,7 @@ object Mail : Module {
                 if (e.b("ok")) {
                     if (Core.shown && !e.b("told")) Say.it(if (e.s("words").isEmpty()) "Sent" else "Sent: ${e.s("words")}")
                 } else if (Core.shown) Say.bad(e.s("words"))
-                else Notices.show("mail:out", Notices.make(CHANNEL, "A mail wasn't sent", e.s("words"), "mail-out:${e.s("out")}").build())
+                else Notices.show("mail:out", Notices.make(CHANNEL, "Mail not sent", e.s("words"), "mail-out:${e.s("out")}").build())
             }
             "web" -> Core.scope.launch { Signing.page(e.s("url")) }
         }
@@ -311,7 +311,7 @@ object Mail : Module {
         for (m in new.takeLast(8)) {
             val where = "${m.s("account")}\u001f${m.s("thread")}"
             val n = Notices.make(CHANNEL, if (Set.words) m.s("who") else "New mail", if (Set.words) m.s("subject") else "", "mail-conv:$where").setGroup("mail").setCategory(NotificationCompat.CATEGORY_EMAIL)
-                .addAction(R.drawable.ic_archive, "Archive", Notices.does(id, "archive", where)).addAction(R.drawable.ic_mail_open, "Mark read", Notices.does(id, "read", where))
+                .addAction(R.drawable.ic_archive, "Archive", Notices.does(id, "archive", where)).addAction(R.drawable.ic_mail_open, "Mark as read", Notices.does(id, "read", where))
             if (Set.words && m.s("snippet").isNotEmpty()) n.setStyle(NotificationCompat.BigTextStyle().bigText("${m.s("subject")}\n${m.s("snippet")}"))
             if (m.has("at")) n.setWhen(m.i("at")!! * 1000).setShowWhen(true)
             Notices.show("mail:$where", n.build())
@@ -371,7 +371,7 @@ object Mail : Module {
         if (item.s("platform") != "mail") return false
         Core.scope.launch {
             val at = Lib.ask("place", "ids" to item.obj("extra").list("ids"))
-            if (at !is JsonObject) Say.it("That mail isn't on this phone.") else Nav.open("mail-conv:${at.s("account")}\u001f${at.s("thread")}")
+            if (at !is JsonObject) Say.it("This mail isn't on this phone.") else Nav.open("mail-conv:${at.s("account")}\u001f${at.s("thread")}")
         }
         return true
     }

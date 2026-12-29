@@ -173,17 +173,17 @@ object Mine {
 
     fun list(id: Long, title: String) {
         val on = id !in listed
-        mark(id, "watchlist", on) { Say.offer(if (on) "$title is on your watchlist" else "$title is off your watchlist", "Undo") { mark(id, "watchlist", !on) } }
+        mark(id, "watchlist", on) { Say.offer(if (on) "$title added to your watchlist" else "$title removed from your watchlist", "Undo") { mark(id, "watchlist", !on) } }
     }
 
     fun favourite(id: Long, title: String) {
         val on = id !in favourites
-        mark(id, "favourite", on) { Say.offer(if (on) "$title is a favourite" else "$title isn't a favourite any more", "Undo") { mark(id, "favourite", !on) } }
+        mark(id, "favourite", on) { Say.offer(if (on) "$title added to your favourites" else "$title removed from your favourites", "Undo") { mark(id, "favourite", !on) } }
     }
 
     fun rate(id: Long, value: Double) = mark(id, "rating", value > 0, "value" to value)
-    fun watched(id: Long, at: Long) = mark(id, "watched", true, "at" to at) { Say.offer("In your diary", "Undo") { mark(id, "watched", false, "at" to at) } }
-    fun notWatched(id: Long, at: Long) = mark(id, "watched", false, "at" to at) { Say.offer("Out of your diary", "Undo") { mark(id, "watched", true, "at" to at) } }
+    fun watched(id: Long, at: Long) = mark(id, "watched", true, "at" to at) { Say.offer("Added to your diary", "Undo") { mark(id, "watched", false, "at" to at) } }
+    fun notWatched(id: Long, at: Long) = mark(id, "watched", false, "at" to at) { Say.offer("Removed from your diary", "Undo") { mark(id, "watched", true, "at" to at) } }
     fun begin(id: Long) = mark(id, "place", false)
 }
 
@@ -398,15 +398,15 @@ class Showing(val film: Film, private val from: Source) : Play() {
             is Source.File -> Stream(from.own.path, words = Folders.beside(from.own.path))
             is Source.Archive -> Stream(
                 from.copy.rungs.first().url, rungs = from.copy.rungs.map { Rung("${it.height}p", it.height, it.url) },
-                words = from.copy.subs.map { Words(it.url, if (it.machine) "${it.label}, made by a machine" else it.label, if (it.machine) "x-machine" else it.lang, mime(it.url)) },
+                words = from.copy.subs.map { Words(it.url, if (it.machine) "${it.label} (auto-generated)" else it.label, if (it.machine) "x-machine" else it.lang, mime(it.url)) },
             )
             is Source.Found -> {
                 val lang = java.util.Locale.getDefault().language
                 val s = Lib.ask("stream", "id" to film.id, "at" to from.at, "lang" to lang)
                 val more = s.list("subs").to<List<Caption>>()
                 if (!s.obj("peer").isEmpty()) {
-                    val peers = Modules.all.firstNotNullOfOrNull { it.peers } ?: throw Trouble("This one comes from other people's computers. The P2P module isn't on this phone.")
-                    if (!Set.peersAnywhere && Releases.metered()) throw Trouble("This one comes from other people's computers and would use your mobile data. Settings, Films, has a switch to allow that.")
+                    val peers = Modules.all.firstNotNullOfOrNull { it.peers } ?: throw Trouble("This source needs the P2P module, which isn't on this phone.")
+                    if (!Set.peersAnywhere && Releases.metered()) throw Trouble("P2P is off on mobile data. You can allow it in Settings → Films.")
                     val (url, subs) = peers.open(s.obj("peer"))
                     Stream(url, words = (subs.map { Caption(it.s("url"), it.s("label"), it.s("lang")) } + more).map(::words))
                 } else Stream(s.s("url"), words = more.map(::words))
@@ -416,7 +416,7 @@ class Showing(val film: Film, private val from: Source) : Play() {
 
     private fun words(c: Caption) = Words(Uri.fromFile(java.io.File(c.url)).toString(), c.label.ifEmpty { c.lang }.ifEmpty { "Subtitles" }, c.lang, mime(c.url))
 
-    override val patience get() = if ((from as? Source.Found)?.stream?.p2p == true) "Looking for computers that have it. It can take a minute." else ""
+    override val patience get() = if ((from as? Source.Found)?.stream?.p2p == true) "Looking for peers. This can take a minute." else ""
     override fun left() = Modules.all.forEach { it.peers?.close() }
 
     override fun at(position: Double, duration: Double) {
@@ -424,7 +424,7 @@ class Showing(val film: Film, private val from: Source) : Play() {
             val r = Lib.ask("progress", "id" to film.id, "position" to position, "duration" to if (duration > 0) duration else film.minutes * 60.0)
             if (r.b("watched") && !said) {
                 said = true
-                Say.it(if (r.b("off")) "In your diary, and off your watchlist" else "In your diary")
+                Say.it(if (r.b("off")) "Added to your diary and removed from your watchlist" else "Added to your diary")
             }
             if (r.b("watched") || Engine.paused) {
                 Mine.lay()

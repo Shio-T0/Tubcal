@@ -104,7 +104,7 @@ internal fun postsOf(scope: CoroutineScope, vararg q: Pair<String, Any?>) = Page
 private fun like(kind: String, id: Long, now: Boolean, back: () -> Unit) = Core.scope.launch {
     if (!AniList.connected) {
         back()
-        return@launch Say.offer("Liking needs your AniList account", "Connect") { Nav.open("anilist") }
+        return@launch Say.offer("Connect AniList to like posts", "Connect") { Nav.open("anilist") }
     }
     try {
         AniList.post("/anime/like", "id" to id, "type" to kind)
@@ -116,7 +116,7 @@ private fun like(kind: String, id: Long, now: Boolean, back: () -> Unit) = Core.
 
 // ── the tab ─────────────────────────────────────────────────────────────────
 
-private val shelves = listOf("" to "All of it", "1" to "Anime", "5" to "Episodes", "15" to "What to watch", "16" to "Games and meetups", "7" to "Anything else", "13" to "From AniList", "mine" to "Ones you follow")
+private val shelves = listOf("" to "All of it", "1" to "Anime", "5" to "Episodes", "15" to "What to watch", "16" to "Games and meetups", "7" to "Anything else", "13" to "From AniList", "mine" to "Followed")
 
 @Composable
 internal fun SocialTab(e: Entry) {
@@ -148,7 +148,7 @@ internal fun SocialTab(e: Entry) {
                     if ((about?.int("unread") ?: 0) > 0) Dot(modifier = Modifier.align(Alignment.TopEnd).padding(3.dp), size = 9.dp)
                 }
                 RoundButton(R.drawable.ic_users, "People you follow", kind = Kind.Line) { AniList.me?.let { Nav.open("anime-people:${it.id}/following") } }
-                RoundButton(R.drawable.ic_square_pen, "Write", kind = Kind.Paper) { Nav.open("anime-write:status") }
+                RoundButton(R.drawable.ic_square_pen, "New post", kind = Kind.Paper) { Nav.open("anime-write:status") }
             }
         }
         val circle = about?.list("circle")?.objs().orEmpty()
@@ -164,7 +164,7 @@ internal fun SocialTab(e: Entry) {
         }
         item("sides") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(top = 16.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
-                if (signed) Chip("People you follow", on == "circle") { side = "circle" }
+                if (signed) Chip("Following", on == "circle") { side = "circle" }
                 Chip("Everyone", on == "everyone") { side = "everyone" }
                 Chip("Forum", on == "forum") { side = "forum" }
             }
@@ -188,11 +188,11 @@ internal fun SocialTab(e: Entry) {
         Flow(null, state = state, busy = p.busy, again = { AniList.scopeForget { p.again() } }) {
             head()
             item("kinds") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 4.dp), Arrangement.spacedBy(16.dp)) {
-                listOf("" to "Everything", "text" to "Posts", "list" to "What they're watching").forEach { (k, name) -> Text(name, Modifier.press { kind = k }.padding(vertical = 10.dp), if (k == kind) ink.ink else ink.ink3, style = Type.small.copy(fontWeight = if (k == kind) FontWeight.W700 else FontWeight.W500)) }
+                listOf("" to "Everything", "text" to "Posts", "list" to "List updates").forEach { (k, name) -> Text(name, Modifier.press { kind = k }.padding(vertical = 10.dp), if (k == kind) ink.ink else ink.ink3, style = Type.small.copy(fontWeight = if (k == kind) FontWeight.W700 else FontWeight.W500)) }
             } }
             items(p.items, { "p${it.id}" }) { PostRow(it) }
-            item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), if (on == "circle") "Nobody you follow has posted." else "Nothing here yet.") }
-            if (AniList.known && !signed && p.items.isNotEmpty()) item("in") { Invitation("Post, reply and follow people with your AniList account.", Modifier.padding(Gap.edge)) }
+            item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), if (on == "circle") "No recent posts from people you follow." else "Nothing here yet.") }
+            if (AniList.known && !signed && p.items.isNotEmpty()) item("in") { Invitation("Connect it to post, reply and follow people.", Modifier.padding(Gap.edge)) }
         }
     }
 }
@@ -222,7 +222,7 @@ internal fun PostRow(p: Post, open: Boolean = true) = Column(Modifier.fillMaxWid
         if (p.list && p.media != null) Picture(p.media.cover, Modifier.width(44.dp).aspectRatio(0.7f).press(Sleeve, label = p.media.title) { Nav.open("title:${p.media.id}") }, Sleeve)
     }
     if (p.said.pictures.isNotEmpty()) Shots(p.said.pictures, Modifier.padding(start = 50.dp), if (open) 1 else 12)
-    if (open && (p.said.cut || p.said.spoilers)) Text(if (p.said.spoilers) "Some of it is hidden. Open it to read the rest." else "Read the rest", Modifier.padding(start = 50.dp), ink.ink3, style = Type.small)
+    if (open && (p.said.cut || p.said.spoilers)) Text(if (p.said.spoilers) "Contains spoilers. Open to read." else "Read more", Modifier.padding(start = 50.dp), ink.ink3, style = Type.small)
     Row(Modifier.padding(start = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Heart(p.likes, p.liked) {
             p.liked = !p.liked
@@ -235,7 +235,7 @@ internal fun PostRow(p: Post, open: Boolean = true) = Column(Modifier.fillMaxWid
 }
 
 @Composable
-private fun Heart(n: Int, on: Boolean, does: () -> Unit) = Row(Modifier.height(38.dp).press(CircleShape, label = if (on) "Take your like back" else "Like", does = does).padding(horizontal = 11.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+private fun Heart(n: Int, on: Boolean, does: () -> Unit) = Row(Modifier.height(38.dp).press(CircleShape, label = if (on) "Unlike" else "Like", does = does).padding(horizontal = 11.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
     Glyph(if (on) R.drawable.ic_heart_fill else R.drawable.ic_heart, 16.dp, if (on) ink.shu else ink.ink2)
     if (n > 0) Text("$n", color = ink.ink2, style = Type.small.copy(fontWeight = FontWeight.W600))
 }
@@ -258,8 +258,8 @@ internal fun ThreadRow(t: Thread, tagged: Boolean = true) = Column(Modifier.fill
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             if (tagged) Kicker(listOf(t.shelf, t.media?.title ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (t.raw.b("sticky")) Glyph(R.drawable.ic_pin, 14.dp, ink.ink3, Modifier.padding(top = 4.dp), "Kept on top")
-                if (t.raw.b("locked")) Glyph(R.drawable.ic_lock, 14.dp, ink.ink3, Modifier.padding(top = 4.dp), "Closed")
+                if (t.raw.b("sticky")) Glyph(R.drawable.ic_pin, 14.dp, ink.ink3, Modifier.padding(top = 4.dp), "Pinned")
+                if (t.raw.b("locked")) Glyph(R.drawable.ic_lock, 14.dp, ink.ink3, Modifier.padding(top = 4.dp), "Locked")
                 Title(t.title, lines = 3)
             }
             Text(listOf(t.last, if (t.raw.int("replies") > 0) Fmt.many(t.raw.i("replies") ?: 0, "reply", "replies") else "").filter { it.isNotEmpty() }.joinToString(" · "), color = ink.ink3, style = Type.small, maxLines = 2)
@@ -290,7 +290,7 @@ internal fun Follow(p: Person, small: Boolean = true) {
             try {
                 AniList.post("/anime/follow", "user_id" to p.id)
                 AniList.forget()
-                Say.it(if (on) "You follow ${p.name}" else "You don't follow ${p.name} any more")
+                Say.it(if (on) "Following ${p.name}" else "Unfollowed ${p.name}")
             } catch (e: Exception) {
                 on = !on
                 Say.failed(e)
@@ -327,7 +327,7 @@ private fun ReplyRow(r: Reply, op: Long, kind: String, answer: (() -> Unit)?) {
         Row(Modifier.press { Nav.open("user:${r.who.name}") }, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             Face(r.who.face, r.who.name, 26.dp, ring = r.who.tint)
             Text(r.who.name, style = Type.small.copy(fontWeight = FontWeight.W700), maxLines = 1)
-            if (r.who.id == op) Pill("Started it", tint = ink.mist, fill = ink.sunken)
+            if (r.who.id == op) Pill("Author", tint = ink.mist, fill = ink.sunken)
             Text(Fmt.ago(r.raw.i("created_at") ?: 0) + if (r.depth > 5) ", to ${r.to}" else "", color = ink.ink3, style = Type.tiny, maxLines = 1)
         }
         val s = shown ?: r.said
@@ -363,12 +363,12 @@ fun ThreadPage(e: Entry) {
     Page("Forum", actions = {
         if (t != null && AniList.connected) {
             var on by remember(t) { mutableStateOf(t.raw.b("subscribed")) }
-            RoundButton(R.drawable.ic_bell, if (on) "Stop following it" else "Follow it", lit = on) {
+            RoundButton(R.drawable.ic_bell, if (on) "Unfollow thread" else "Follow thread", lit = on) {
                 on = !on
                 Core.scope.launch {
                     try {
                         AniList.post("/anime/thread/${t.id}/subscribe", "subscribe" to on)
-                        Say.it(if (on) "New replies come to your inbox" else "You don't follow it any more")
+                        Say.it(if (on) "New replies will appear in your inbox" else "Thread unfollowed")
                     } catch (x: Exception) {
                         on = !on
                         Say.failed(x)
@@ -389,7 +389,7 @@ fun ThreadPage(e: Entry) {
                             Face(t.who.face, t.who.name, 32.dp, ring = t.who.tint)
                             Column {
                                 Text(t.who.name, style = Type.small.copy(fontWeight = FontWeight.W700))
-                                Text("${Fmt.ago(t.raw.i("created_at") ?: 0)} · read ${Fmt.count(t.raw.i("views") ?: 0)} times", color = ink.ink3, style = Type.tiny)
+                                Text("${Fmt.ago(t.raw.i("created_at") ?: 0)} · ${Fmt.count(t.raw.i("views") ?: 0)} views", color = ink.ink3, style = Type.tiny)
                             }
                         }
                         if (t.media != null) Row(Modifier.fillMaxWidth().border(1.dp, ink.rule, RoundedCornerShape(Round.m)).press(RoundedCornerShape(Round.m)) { Nav.open("title:${t.media.id}") }.padding(10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -415,7 +415,7 @@ fun ThreadPage(e: Entry) {
                     }
                 }
                 items(p.items, { "r${it.id}" }) { r -> ReplyRow(r, t.who.id, "THREAD_COMMENT", if (t.raw.b("locked") || !AniList.connected) null else ({ Nav.open("anime-write:comment:${t.id}:${r.id}:${r.who.name}") })) }
-                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "Nobody has replied yet.") }
+                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "No replies yet.") }
             }
             if (AniList.connected && !t.raw.b("locked")) Answer("Write a reply") { Nav.open("anime-write:comment:${t.id}") }
         }
@@ -487,7 +487,7 @@ fun InboxPage(e: Entry) {
                         if (i < fresh && group.isEmpty()) Dot()
                     }
                 }
-                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "Nothing has come in.") }
+                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "Your inbox is empty.") }
             }
         }
     }
@@ -512,7 +512,7 @@ fun PeoplePage(e: Entry) {
             Rule()
             Flow(null, state = state, busy = p.busy, again = { AniList.scopeForget { p.again() } }) {
                 items(p.items, { "u${it.id}" }) { Someone(it) }
-                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "Nobody yet.") }
+                item(if (p.items.isEmpty()) "wait" else "end") { Foot(p, Modifier.padding(horizontal = Gap.edge), "No one here yet.") }
             }
         }
     }
@@ -556,7 +556,7 @@ fun WritePage(e: Entry) {
                 Drafts.all = JsonObject(Drafts.all.filterKeys { it != e.arg })
                 Sent.turn++
                 Nav.back()
-                Say.it(if (what == "status") "Your post is on AniList" else if (what == "thread") "Your discussion is on AniList" else "Your reply is on AniList")
+                Say.it(if (what == "status") "Posted to AniList" else if (what == "thread") "Discussion posted to AniList" else "Reply posted to AniList")
             } catch (x: Exception) {
                 Say.failed(x)
             } finally {
@@ -570,7 +570,7 @@ fun WritePage(e: Entry) {
         Column(Modifier.imePadding()) {
             Row(Modifier.padding(horizontal = Gap.edge, vertical = 11.dp), Arrangement.spacedBy(8.dp)) {
                 Chip("Write", !seen) { seen = false }
-                Chip("See it", seen) { seen = true }
+                Chip("Preview", seen) { seen = true }
             }
             if (seen) {
                 val s by produceState<Said?>(null, text.text) { value = Lib.ask("draft", "text" to text.text, "tint" to "").let { Said(it.s("md"), it.list("pictures").texts(), false, false) } }
@@ -578,15 +578,15 @@ fun WritePage(e: Entry) {
                     item {
                         Column(Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), Arrangement.spacedBy(12.dp)) {
                             if (title.isNotBlank()) Text(title, style = Type.h2)
-                            if (text.text.isBlank()) Text("Nothing written yet.", color = ink.ink3, style = Type.small)
+                            if (text.text.isBlank()) Text("Nothing to preview.", color = ink.ink3, style = Type.small)
                             s?.let { x -> if (x.md.isNotBlank()) MarkedText(x.md, Type.body); if (x.pictures.isNotEmpty()) Shots(x.pictures, Modifier, 12) }
                         }
                     }
                 }
             } else {
                 Column(Modifier.weight(1f).padding(horizontal = Gap.edge), Arrangement.spacedBy(10.dp)) {
-                    if (what == "thread") Field(title, { title = it.take(120) }, hint = "What it's about, in 6 to 120 letters")
-                    Paper(text, { text = it }, Modifier.weight(1f), if (what == "status") "What are you watching?" else "Write here")
+                    if (what == "thread") Field(title, { title = it.take(120) }, hint = "Title (6 to 120 characters)")
+                    Paper(text, { text = it }, Modifier.weight(1f), if (what == "status") "What are you watching?" else "Your post")
                 }
                 Marks(text) { text = it }
             }
@@ -623,10 +623,10 @@ internal fun Marks(v: TextFieldValue, change: (TextFieldValue) -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 5.dp)) {
             RoundButton(R.drawable.ic_bold, "Bold") { around("__") }
             RoundButton(R.drawable.ic_italic, "Italic") { around("_") }
-            RoundButton(R.drawable.ic_strikethrough, "Crossed out") { around("~~") }
+            RoundButton(R.drawable.ic_strikethrough, "Strikethrough") { around("~~") }
             RoundButton(R.drawable.ic_eye_off, "Spoiler") { around("~!", "!~") }
             RoundButton(R.drawable.ic_link, "Link") { around("[", "](https://)", "words") }
-            RoundButton(R.drawable.ic_image, "Picture by its address") { around("img100%(", ")", "https://") }
+            RoundButton(R.drawable.ic_image, "Picture from a link") { around("img100%(", ")", "https://") }
             RoundButton(R.drawable.ic_quote, "Quote") { around("\n>", "\n") }
             RoundButton(R.drawable.ic_list, "List") { around("\n- ", "") }
         }

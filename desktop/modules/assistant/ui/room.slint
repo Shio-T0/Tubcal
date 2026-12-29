@@ -160,7 +160,7 @@ component Foot inherits Rectangle {
                             color: Theme.ink;
                             selection-background-color: Theme.dark ? #ffffff24 : #2a2b2e1f;
                             selection-foreground-color: Theme.ink;
-                            accessible-label: "Write to the Assistant";
+                            accessible-label: "Type a question";
                             changed has-focus => { Assist.writing = self.has-focus; }
                             property <int> want: Assist.focus-tick;
                             changed want => { self.focus(); }
@@ -176,7 +176,7 @@ component Foot inherits Rectangle {
                     if input.text.is-empty: Text {
                         x: 7px;
                         y: 13px;
-                        text: "Ask something";
+                        text: "Ask a question";
                         color: Theme.ink-4;
                         font-size: 14.5px;
                     }
@@ -245,7 +245,7 @@ export component TalkPage inherits Rectangle {
         width: root.ring-r * 2.3;
         height: self.width;
         accessible-role: button;
-        accessible-label: Assist.talking ? "End the conversation" : Assist.voice ? "Talk to the Assistant" : "Write to the Assistant";
+        accessible-label: Assist.talking ? "End the conversation" : Assist.voice ? "Talk to the Assistant" : "Type a question";
         clicked => { Assist.ring(); }
         FocusRing { shown: parent.has-focus; radius: parent.width / 2; }
     }

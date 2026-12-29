@@ -424,7 +424,7 @@ fn ask(address: &str, typed: bool) -> Result<(Source, feed::Parsed)> {
                 source.feed_url = link;
             }
             feed::Read::Page(None) => {
-                bail!("That page doesn't name a podcast feed. Paste the feed's own address.")
+                bail!("No podcast feed found on that page. Paste the feed's address instead.")
             }
             feed::Read::Feed(p) => {
                 source.etag = got.etag;
@@ -483,7 +483,7 @@ impl Shelf {
         found
             .into_iter()
             .next()
-            .ok_or_else(|| "That podcast isn't in Tubcal any more.".into())
+            .ok_or_else(|| "That podcast is no longer in Tubcal.".into())
     }
 
     /// Open a show by the address of its feed or its page: from the database
@@ -598,7 +598,7 @@ impl Shelf {
         }
         let feed::Read::Feed(mut parsed) = feed::read(&got.body, &got.content_type, &got.url)?
         else {
-            bail!("The podcast's address leads to a web page now.")
+            bail!("The podcast's address now leads to a web page.")
         };
         source.etag = got.etag;
         source.modified = got.modified;
@@ -683,7 +683,7 @@ impl Shelf {
         found
             .into_iter()
             .next()
-            .ok_or_else(|| "That episode isn't in Tubcal any more.".into())
+            .ok_or_else(|| "That episode is no longer in Tubcal.".into())
     }
 
     /// An episode by its show and the name its feed gives it.
@@ -709,7 +709,7 @@ impl Shelf {
         found
             .into_iter()
             .next()
-            .ok_or_else(|| "This episode isn't here any more.".into())
+            .ok_or_else(|| "This episode is no longer here.".into())
     }
 
     pub fn episode_notes(&self, id: i64) -> Result<(String, String), String> {

@@ -41,13 +41,13 @@ impl post::Carrier for Us {
     fn trouble(&self) -> Option<String> {
         let g = ui().global::<Chat>();
         if g.get_locked() {
-            return Some("Chat is locked. Give it your passphrase first.".into());
+            return Some("Chat is locked. Enter your passphrase first.".into());
         }
         if !g.get_trouble().is_empty() {
             return Some(g.get_trouble().into());
         }
         if ACCOUNTS.with(|m| m.row_count()) == 0 {
-            return Some(if g.get_ready() { "You aren’t signed in to Chat yet. It needs a Matrix account, and so does your friend." } else { "Chat is still opening. Try again in a moment." }.into());
+            return Some(if g.get_ready() { "Sign in to Chat first. You and your friend both need a Matrix account." } else { "Chat is still opening. Try again in a moment." }.into());
         }
         engine::lives().is_empty().then(|| "Chat isn’t connected yet. Try again in a moment.".into())
     }
@@ -59,7 +59,7 @@ impl post::Carrier for Us {
     }
 
     fn send(&self, talk: &str, body: serde_json::Value, words: Option<String>, done: post::Done) {
-        let Some((account, room)) = list::split(talk) else { return done(Err("That conversation isn’t there any more.".into())) };
+        let Some((account, room)) = list::split(talk) else { return done(Err("That conversation is no longer here.".into())) };
         engine::ask(letters::send(account, room, body, words), done);
     }
 

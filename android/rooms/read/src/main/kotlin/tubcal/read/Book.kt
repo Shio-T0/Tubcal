@@ -82,7 +82,7 @@ fun BookPage(e: Entry) {
             }
             if (l.trouble != null) item("bad") { Trouble(l.trouble!!, Modifier.padding(horizontal = Gap.edge).padding(top = 20.dp), does = l::again) }
             if (b == null) {
-                if (l.trouble == null) item("wait") { Breathing(if (known == null) "" else "Reading its contents", Modifier.padding(Gap.edge).padding(top = 14.dp)) }
+                if (l.trouble == null) item("wait") { Breathing(if (known == null) "" else "Loading the chapters", Modifier.padding(Gap.edge).padding(top = 14.dp)) }
                 return@Flow
             }
             item("do") { Doing(b) }
@@ -101,7 +101,7 @@ fun BookPage(e: Entry) {
             }
             chapters(order.drop(here * STRETCH).take(STRETCH), b, { held = it })
             if (order.size > (here + 1) * STRETCH) item("more") {
-                Button("The next ${minOf(STRETCH, order.size - (here + 1) * STRETCH)}", Modifier.padding(horizontal = Gap.edge, vertical = 16.dp).fillMaxWidth(), kind = Kind.Line, caps = false) {
+                Button("Show ${minOf(STRETCH, order.size - (here + 1) * STRETCH)} more", Modifier.padding(horizontal = Gap.edge, vertical = 16.dp).fillMaxWidth(), kind = Kind.Line, caps = false) {
                     stretch = here + 1
                     scope.launch { state.scrollToItem(state.layoutInfo.totalItemsCount.coerceAtMost(1 + listOfNotNull(l.trouble, 1, anilist, 1).size)) }
                 }
@@ -124,7 +124,7 @@ fun BookPage(e: Entry) {
 private fun Front(key: String, title: String, native: String, author: String, cover: String, what: List<String>, facts: List<String>) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 30.dp).padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
 ) {
-    if (title.isNotEmpty() || cover.isNotEmpty()) Cover(key, title, author, cover, Modifier.width(168.dp).shadow(18.dp, Board).then(if (cover.isNotEmpty()) Modifier.press(Board, label = "See the cover") { Viewer.show(cover, title, referer(cover)) } else Modifier), large = true)
+    if (title.isNotEmpty() || cover.isNotEmpty()) Cover(key, title, author, cover, Modifier.width(168.dp).shadow(18.dp, Board).then(if (cover.isNotEmpty()) Modifier.press(Board, label = "View cover") { Viewer.show(cover, title, referer(cover)) } else Modifier), large = true)
     else Ghost(Modifier.width(168.dp).aspectRatio(0.7f), Board)
     Spacer(Modifier.height(12.dp))
     Text(origin(what[0], what[1]).uppercase(), color = ink.ink3, style = Type.kicker, textAlign = TextAlign.Center)
@@ -141,8 +141,8 @@ private fun Doing(b: Contents) = Column(Modifier.padding(horizontal = Gap.edge).
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val s = b.start
         if (s != null) Button(s.label, Modifier.weight(1f), R.drawable.ic_book_open) { Nav.open("reading:${b.key}:${s.id}") }
-        else Text("None of its chapters can be read here now.", Modifier.weight(1f).align(Alignment.CenterVertically), ink.ink2, style = Type.small)
-        RoundButton(if (b.kept) R.drawable.ic_check else R.drawable.ic_plus, if (b.kept) "On your desk. Take it off" else "Put it on your desk", kind = if (b.kept) Kind.Soft else Kind.Line, size = 48.dp) { Desk.keep(b.key, !b.kept) }
+        else Text("No free chapters right now.", Modifier.weight(1f).align(Alignment.CenterVertically), ink.ink2, style = Type.small)
+        RoundButton(if (b.kept) R.drawable.ic_check else R.drawable.ic_plus, if (b.kept) "Remove from your desk" else "Add to your desk", kind = if (b.kept) Kind.Soft else Kind.Line, size = 48.dp) { Desk.keep(b.key, !b.kept) }
     }
     if (!b.start?.note.isNullOrEmpty()) Text(b.start!!.note, color = ink.ink3, style = Type.small, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
@@ -154,7 +154,7 @@ private fun Listed(b: Contents, m: JsonObject?, busy: Boolean, choose: () -> Uni
     // what's changed since: a chapter finished, another shelf
     val now = m?.i("id")?.let { Desk.turn.let { _ -> Lists.known(it) } } ?: m
     val words = when {
-        m == null -> if (busy) "Looking for it on AniList" else "AniList has no title by this name, so chapters aren't counted there."
+        m == null -> if (busy) "Looking for it on AniList" else "Not matched on AniList, so your progress isn't updated there."
         now.obj("entry").s("status").isEmpty() -> "Not on your AniList list"
         else -> {
             val n = now.obj("entry").i("progress") ?: 0
@@ -182,13 +182,13 @@ private fun ShelfSheet(m: JsonObject, away: () -> Unit) = Sheet(away) { close ->
                 if (s != now) Core.scope.launch {
                     Lists.put(id, s)
                     Desk.lay()
-                    Say.it("$name on AniList")
+                    Say.it("Changed to $name on AniList")
                 }
             }
         }
     }
     Rule(Modifier.padding(vertical = 6.dp))
-    Line("Open it on AniList", R.drawable.ic_external_link) { close { Window.web("https://anilist.co/manga/$id") } }
+    Line("Open on AniList", R.drawable.ic_external_link) { close { Window.web("https://anilist.co/manga/$id") } }
 }
 
 /** What it's about: a few lines, then all of it. */
@@ -204,7 +204,7 @@ private fun About(summary: String, about: String, tags: List<String>) {
                 summary, color = ink.ink, style = Type.reading.copy(fontSize = 16.5.sp, lineHeight = 26.sp, fontFamily = Face.serifOf(summary), localeList = if (cjk) Face.japanese else null),
                 maxLines = if (whole) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!whole) long = it.hasVisualOverflow },
             )
-            if (long && !whole) Text("Read all of it", color = ink.ink2, style = Type.small.copy(fontWeight = FontWeight.W600))
+            if (long && !whole) Text("Show more", color = ink.ink2, style = Type.small.copy(fontWeight = FontWeight.W600))
         }
         if (about.isNotEmpty()) Text(about, color = ink.ink3, style = Type.small)
         if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), color = ink.ink3, style = Type.small)
@@ -230,7 +230,7 @@ private fun Stretches(order: List<Chapter>, on: Int, does: (Int) -> Unit) {
 private fun LazyListScope.chapters(l: List<Chapter>, b: Contents, hold: (Chapter) -> Unit) = itemsIndexed(l, { _, c -> c.id }) { i, c ->
     Column {
         if (c.part.isNotEmpty() && (i == 0 || l[i - 1].part != c.part)) Title(c.part, Type.title.copy(fontSize = 18.sp), ink.ink2, Modifier.padding(horizontal = Gap.edge).padding(top = 24.dp, bottom = 8.dp), lines = 2)
-        ChapterLine(c, c.id == b.here, { hold(c) }) { if (c.locked) Say.it("${b.site} doesn't have this one free to read") else Nav.open("reading:${b.key}:${c.id}") }
+        ChapterLine(c, c.id == b.here, { hold(c) }) { if (c.locked) Say.it("This chapter isn't free on ${b.site}") else Nav.open("reading:${b.key}:${c.id}") }
     }
 }
 
@@ -282,10 +282,10 @@ private fun Leader(modifier: Modifier, tint: androidx.compose.ui.graphics.Color,
 @Composable
 private fun Held(b: Contents, c: Chapter, order: List<Chapter>, away: () -> Unit) = Sheet(away) { close ->
     SheetTitle(c.title, b.title)
-    Line("Read it", R.drawable.ic_book_open) { close { Nav.open("reading:${b.key}:${c.id}") } }
-    Line(if (c.read) "Mark it not read" else "Mark it read", if (c.read) R.drawable.ic_eye_off else R.drawable.ic_check) { close { Desk.mark(b.key, listOf(c.id), !c.read, say = true) } }
+    Line("Read", R.drawable.ic_book_open) { close { Nav.open("reading:${b.key}:${c.id}") } }
+    Line(if (c.read) "Mark as unread" else "Mark as read", if (c.read) R.drawable.ic_eye_off else R.drawable.ic_check) { close { Desk.mark(b.key, listOf(c.id), !c.read, say = true) } }
     val upTo = b.chapters.takeWhile { it.id != c.id }.filter { !it.locked && !it.read }.map { it.id } + listOfNotNull(c.id.takeIf { !c.read })
-    if (upTo.size > 1) Line("Mark everything up to it read", R.drawable.ic_check_check, Fmt.many(upTo.size, "chapter")) { close { Desk.mark(b.key, upTo, true, say = true) } }
+    if (upTo.size > 1) Line("Mark all up to here as read", R.drawable.ic_check_check, Fmt.many(upTo.size, "chapter")) { close { Desk.mark(b.key, upTo, true, say = true) } }
 }
 
 // ── a title that's only on AniList ──────────────────────────────────────────
@@ -305,12 +305,12 @@ fun TitlePage(e: Entry) {
             if (l.trouble != null) item("bad") { Trouble(l.trouble!!, Modifier.padding(horizontal = Gap.edge).padding(top = 20.dp), does = l::again) }
             if (b == null) return@Flow
             if (AniList.connected) item("anilist") { Listed(b, m, false) { shelf = true } }
-            item("whereh") { Heading("Where to read it") }
+            item("whereh") { Heading("Where to read") }
             val found = where?.value.orEmpty()
             when {
                 where?.trouble != null -> item("whereb") { Trouble(where.trouble!!, Modifier.padding(horizontal = Gap.edge), does = where::again) }
-                where?.value == null -> item("wherew") { Breathing("Asking the sites Read knows", Modifier.padding(horizontal = Gap.edge)) }
-                found.isEmpty() -> item("whereno") { Text("None of the sites Read knows has it to read for free." + if (b.about.isNotEmpty()) " ${b.about}" else "", Modifier.padding(horizontal = Gap.edge), ink.ink2, style = Type.small) }
+                where?.value == null -> item("wherew") { Breathing("Searching the sites", Modifier.padding(horizontal = Gap.edge)) }
+                found.isEmpty() -> item("whereno") { Text("Not found on any of the free sites." + if (b.about.isNotEmpty()) " ${b.about}" else "", Modifier.padding(horizontal = Gap.edge), ink.ink2, style = Type.small) }
                 else -> items(found, { it.key }) { x -> Column(Modifier.fillMaxWidth()) { There(x, id) } }
             }
             item("about") { About(b.summary, if (found.isEmpty()) "" else b.about, b.tags) }

@@ -1230,7 +1230,7 @@ fn fill_replies() {
     let total = if reading == "topic" { with(|s| s.topic.i("replies")).unwrap_or(rows.len() as i64) } else { rows.len() as i64 };
     s.set_replies_note(
         match total.max(rows.len() as i64) {
-            0 => "Nobody has answered yet.".to_string(),
+            0 => "No replies yet.".to_string(),
             1 => "1 reply".to_string(),
             n => format!("{} replies", fmt::grouped(n)),
         }
@@ -1397,7 +1397,7 @@ fn render_draft(which: &str) {
             } else if failed {
                 "AniList didn't answer, so this is a close guess"
             } else {
-                "A close guess, until AniList's own comes in"
+                "Preview (AniList's version is loading)"
             }
             .into(),
             pictures: ModelRc::from(model),
@@ -1591,7 +1591,7 @@ fn follow_topic() {
     pool::bg(
         move || api().post(&format!("/anime/thread/{id}/subscribe"), &json!({ "subscribe": on })),
         move |res| match res {
-            Ok(_) => toast::say(if on { "You follow this thread. Its replies come to your inbox." } else { "You don't follow this thread any more." }),
+            Ok(_) => toast::say(if on { "Following this thread. Replies go to your inbox." } else { "You no longer follow this thread." }),
             Err(e) => {
                 set_topic_flags(id, move |t| t["subscribed"] = json!(!on));
                 toast::bad(&error_words(&e));
@@ -1634,7 +1634,7 @@ fn reply(text: &str) {
             match res {
                 Ok(v) => {
                     if with(|s| s.read_token != token) {
-                        toast::say("Your reply is on AniList.");
+                        toast::say("Reply posted on AniList.");
                         return;
                     }
                     let mut row = json!({

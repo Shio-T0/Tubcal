@@ -49,11 +49,11 @@ private fun not(): Not? {
     val w = Talk.way
     val name = w?.name?.ifEmpty { null } ?: "your computer"
     return when {
-        w == null || !w.linked -> Not("It's on your computer", "The Assistant is the AI in Tubcal on your computer. Link this phone to it once, and ask from anywhere.", "Link to a computer") { Nav.open("computer") }
-        !w.here -> Not("$name isn't there", "Open Tubcal on it, and this page goes on by itself.", "Look again") { again(w) }
-        !w.may -> Not("Switched off on $name", "There, in Settings, Phone, “Ask the Assistant” lets this phone ask.", "Look again") { again(w) }
-        w.state.isEmpty() -> Not("$name doesn't have it yet", "Add the Assistant to Tubcal there: in Settings, Modules.", "Look again") { again(w) }
-        !w.state.b("ready") -> Not("It isn't set up yet", w.state.s("trouble").ifEmpty { "Open the Assistant once on $name." }, "Look again") { again(w) }
+        w == null || !w.linked -> Not("Link a computer first", "The Assistant runs in Tubcal on your computer. Link this phone to use it from here.", "Link to a computer") { Nav.open("computer") }
+        !w.here -> Not("$name is offline", "Open Tubcal on it to use the Assistant.", "Try again") { again(w) }
+        !w.may -> Not("Turned off on $name", "Turn on “Use the Assistant” there in Settings → Phone.", "Try again") { again(w) }
+        w.state.isEmpty() -> Not("Not installed on $name", "Install the Assistant there in Settings → Modules.", "Try again") { again(w) }
+        !w.state.b("ready") -> Not("The Assistant isn't set up yet", w.state.s("trouble").ifEmpty { "Open the Assistant once on $name." }, "Try again") { again(w) }
         else -> null
     }
 }
@@ -71,9 +71,9 @@ private fun state(): String = when {
 
 /** What the ring does when it's pressed, for a screen reader. */
 private fun ring(): String = when {
-    Talk.mode == Mode.Speaking || Talk.mode == Mode.Thinking -> "Stop it"
+    Talk.mode == Mode.Speaking || Talk.mode == Mode.Thinking -> "Stop"
     Talk.aloud -> "End the conversation"
-    else -> "Talk with the Assistant"
+    else -> "Talk to the Assistant"
 }
 
 // ── the conversation ────────────────────────────────────────────────────────
@@ -104,7 +104,7 @@ private fun Head() = Row(Modifier.statusBarsPadding().fillMaxWidth().height(58.d
     Column(Modifier.weight(1f)) {
         if (Talk.empty) Title("Assistant", Type.h3, lines = 1)
         else Title(Talk.title.ifEmpty { "New conversation" }, Type.strong, lines = 1)
-        if (Prefs.private) Text("Private: nothing of this is kept", color = ink.ink3, style = Type.tiny)
+        if (Prefs.private) Text("Private session: nothing is saved", color = ink.ink3, style = Type.tiny)
         else Talk.way?.name?.takeIf { it.isNotEmpty() && Talk.open }?.let { Text("On $it", color = ink.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
     if (Talk.open) RoundButton(R.drawable.ic_history, "Past conversations") { Nav.open("assistant-past") }
@@ -137,8 +137,8 @@ private fun Rest(not: Not?) = BoxWithConstraints(Modifier.fillMaxSize()) {
                     when {
                         Talk.heard.isNotEmpty() -> Talk.heard
                         Talk.aloud -> state()
-                        Talk.way?.state?.b("hears") == true -> "Press the ring and talk, or write"
-                        else -> "Write to it"
+                        Talk.way?.state?.b("hears") == true -> "Tap the ring to talk, or type"
+                        else -> "Type a question"
                     },
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, if (Talk.heard.isNotEmpty()) ink.ink else ink.ink3, style = if (Talk.heard.isNotEmpty()) Type.body else Type.small, textAlign = TextAlign.Center, maxLines = 4,
                 )
@@ -172,7 +172,7 @@ private fun Lines(e: Entry) {
                 val s = state()
                 if (s.isNotEmpty() && !Talk.aloud) Breathing(s, Modifier.padding(top = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 Talk.waits?.let { Card(it) }
-                if (Talk.trouble.isNotEmpty()) Trouble(Talk.trouble, Modifier.padding(top = 16.dp), if (Talk.asked.isNotEmpty()) "Ask again" else "Close") { if (Talk.asked.isNotEmpty()) Talk.again() else Talk.trouble = "" }
+                if (Talk.trouble.isNotEmpty()) Trouble(Talk.trouble, Modifier.padding(top = 16.dp), if (Talk.asked.isNotEmpty()) "Try again" else "Close") { if (Talk.asked.isNotEmpty()) Talk.again() else Talk.trouble = "" }
                 Spacer(Modifier.height(1.dp))
             }
         }
@@ -240,10 +240,10 @@ private fun Card(w: Waits) = Slip(Modifier.fillMaxWidth().padding(top = 18.dp)) 
         }
         if (w.subject.isNotEmpty()) Text(w.subject, style = Type.strong)
         Text(w.words, style = answer.copy(fontSize = 16.sp, lineHeight = 24.sp))
-        if (search) Text("This conversation has private things in it, so nothing is searched on the web without your yes.", color = ink.ink3, style = Type.small)
+        if (search) Text("This conversation includes private information, so web searches need your approval.", color = ink.ink3, style = Type.small)
         FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            Button(if (search) "Search" else "Send it", small = true, busy = Talk.sending) { Talk.yes() }
-            if (!search) Button("Change it", kind = Kind.Line, small = true, on = !Talk.sending) { Talk.change() }
+            Button(if (search) "Search" else "Send", small = true, busy = Talk.sending) { Talk.yes() }
+            if (!search) Button("Edit", kind = Kind.Line, small = true, on = !Talk.sending) { Talk.change() }
             Button(if (search) "Don't search" else "Don't send", kind = Kind.Line, small = true, on = !Talk.sending) { Talk.no() }
         }
     }
@@ -268,10 +268,10 @@ private fun Foot(can: Boolean) {
                     Talk.ask(words)
                     words = ""
                 }
-                Field(words, { words = it }, Modifier.weight(1f), if (Talk.waits != null) "Yes, no, or what to change" else "Ask something", lines = 5, action = ImeAction.Send, round = true, grows = true, open = write, done = ::send)
+                Field(words, { words = it }, Modifier.weight(1f), if (Talk.waits != null) "Yes, no, or what to change" else "Ask a question", lines = 5, action = ImeAction.Send, round = true, grows = true, open = write, done = ::send)
                 when {
                     words.isNotBlank() -> RoundButton(R.drawable.ic_send_horizontal, "Ask", size = 48.dp, kind = Kind.Paper, on = can) { send() }
-                    Talk.busy -> RoundButton(R.drawable.ic_square_stop, "Stop it", size = 48.dp) { Talk.stop() }
+                    Talk.busy -> RoundButton(R.drawable.ic_square_stop, "Stop", size = 48.dp) { Talk.stop() }
                     !Talk.empty && Talk.way?.state?.b("hears") == true -> Box(Modifier.size(48.dp).press(CircleShape, can) { Talk.press() }.semantics { contentDescription = ring() }, Alignment.Center) {
                         Ring(14.dp, Talk.mode, Modifier.fillMaxSize()) { Aloud.eye.look }
                     }
@@ -299,7 +299,7 @@ private fun Speaking(write: () -> Unit) = Column(Modifier.fillMaxWidth().padding
             Box(Modifier.size(128.dp).press(CircleShape, does = Talk::press).semantics { contentDescription = ring() })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp), Arrangement.SpaceBetween) {
-            RoundButton(R.drawable.ic_keyboard, "Write instead", size = 52.dp, kind = Kind.Soft, does = write)
+            RoundButton(R.drawable.ic_keyboard, "Type instead", size = 52.dp, kind = Kind.Soft, does = write)
             RoundButton(R.drawable.ic_x, "End the conversation", size = 52.dp, kind = Kind.Soft) { Talk.end() }
         }
     }
@@ -343,11 +343,11 @@ internal fun PastPage() {
     val all = Talk.past
     Page("Past conversations") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            item("search") { Search(words, { words = it }, "Something that was said", Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 8.dp)) }
+            item("search") { Search(words, { words = it }, "Search conversations", Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 8.dp)) }
             when {
                 all == null -> item("wait") { Breathing("", Modifier.padding(horizontal = Gap.edge, vertical = 24.dp)) }
                 all.isEmpty() -> item("none") {
-                    if (words.isEmpty()) Empty("Nothing yet", "Conversations with the Assistant are kept on ${Talk.way?.name ?: "the computer"}, and can be found and gone on with here.", R.drawable.ic_history)
+                    if (words.isEmpty()) Empty("No conversations yet", "They're saved on ${Talk.way?.name ?: "the computer"}, not on this phone.", R.drawable.ic_history)
                     else Empty("Nothing found", "No conversation has “$words” in it.", R.drawable.ic_search)
                 }
                 else -> all.groupBy { it.day }.forEach { (day, some) ->
@@ -365,7 +365,7 @@ internal fun PastPage() {
     held?.let { p ->
         Sheet({ held = null }) { close ->
             SheetTitle(p.title.ifEmpty { "A conversation" }, note = Fmt.date(p.at))
-            Line("Delete it", R.drawable.ic_trash_2, "On the computer too: it's kept only there", danger = true) { close { Talk.drop(p) } }
+            Line("Delete", R.drawable.ic_trash_2, "Also from the computer", danger = true) { close { Talk.drop(p) } }
         }
     }
 }
@@ -380,19 +380,19 @@ internal fun Settled() = Column {
     if (not != null) Group {
         Setting(not.title, not.words, does = if (w?.linked == true) null else ({ Nav.open("computer") })) { if (w?.linked != true) Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4) }
     }
-    Group("Aloud") {
-        Switch("Read answers out", "Also when the question was written.", Set.aloud) { Set.aloud = it }
-        if (Aloud.over) Switch("Speak over it", "It stops and listens when you begin to talk. On a loud loudspeaker it may hear itself.", Set.over) { Set.over = it }
-        Setting("The microphone", "Used only while you talk with it. The sound goes to your computer over the encrypted link and isn't kept. Leaving Tubcal ends the conversation.")
+    Group("Voice") {
+        Switch("Read answers to typed questions aloud", value = Set.aloud) { Set.aloud = it }
+        if (Aloud.over) Switch("Let me interrupt", value = Set.over, about = "It stops and listens when you start talking. If the speaker is loud, it may hear itself.") { Set.over = it }
+        Setting("Microphone", "Only used while you talk to the Assistant. Sound goes to your computer over the encrypted link and isn't saved.")
     }
     if (w != null && w.linked && w.state.isNotEmpty()) Group("On ${w.name}") {
-        Setting("Its mind", w.state.s("mind").ifEmpty { "None chosen yet" })
-        Setting("Its hearing and voice", if (w.state.b("hears")) "They're there" else "Not there yet. Add them in Settings, Assistant, on the computer.")
-        Setting("What it may look at", "It looks in the rooms the computer has, and which ones is chosen there. What it opens or plays for you is opened here.")
+        Setting("Model", w.state.s("mind").ifEmpty { "None chosen yet" })
+        Setting("Voice", if (w.state.b("hears")) "Installed" else "Not installed. Add it on the computer in Settings → Assistant.")
+        Setting("Rooms it can search", "Chosen on the computer")
     }
     if (not == null) Group("Conversations") {
-        Setting("Past conversations", "They're kept on the computer, not on this phone.", does = { Nav.open("assistant-past") }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4) }
-        Setting("Delete all of them", does = { sure = true })
+        Setting("Past conversations", "Saved on the computer, not on this phone", does = { Nav.open("assistant-past") }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4) }
+        Setting("Delete all", does = { sure = true })
     }
-    if (sure) Sure("Delete every conversation?", "Also those you had on the computer. They can't be brought back.", "Delete them", { sure = false }) { Talk.clear() }
+    if (sure) Sure("Delete all conversations?", "This includes the ones you had on the computer. It can't be undone.", "Delete all", { sure = false }) { Talk.clear() }
 }

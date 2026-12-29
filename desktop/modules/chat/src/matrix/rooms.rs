@@ -212,7 +212,7 @@ async fn card(live: &Live, room: &Room) -> Option<Card> {
                 c.at = at;
                 if c.words.is_empty() {
                     c.noted = true;
-                    c.words = "Nothing written yet".into();
+                    c.words = "No messages yet".into();
                 }
             }
             None => ask_newest(room),

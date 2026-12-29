@@ -157,7 +157,7 @@ pub async fn send(account: String, room: String, body: Value, said: Option<Strin
     let l = engine::need(&account)?;
     let room = l.room(&room)?;
     if !of_two(&room) {
-        return Err("That isn’t an encrypted conversation of two any more.".into());
+        return Err("That’s no longer an encrypted one-to-one conversation.".into());
     }
     if verify::held(&l, &room).await {
         return Err(verify::HELD.into());

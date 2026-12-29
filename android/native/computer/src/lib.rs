@@ -177,7 +177,7 @@ fn call(what: &str, a: Value) -> Answer {
         // a code read by the camera or typed: what it is, if it's one
         "tidy" => Ok(json!(code::tidy(s(&a, "code")).unwrap_or_default())),
         "knock" => {
-            let given = code::tidy(s(&a, "code")).ok_or("That isn’t one of Tubcal’s codes. It has sixteen letters and digits.")?;
+            let given = code::tidy(s(&a, "code")).ok_or("That isn’t a Tubcal code. Codes have 16 letters and digits.")?;
             let me = my_key()?;
             let pc = rt().block_on(knock(&given, &me, s(&a, "name"), Reach::World, &[]))?;
             if linked().is_ok_and(|l| l.id != pc.id) {
@@ -321,11 +321,11 @@ fn step(a: &Value) -> Answer {
     });
     let (theirs, done, sent) = rt().block_on(async {
         let (mut line, back) = ask(json!({ "what": "sync", "want": want })).await?;
-        let theirs: Vec<Page> = serde_json::from_value(back["pages"].clone()).map_err(|_| "What the computer sent can’t be read.")?;
-        let wants: Vec<Want> = serde_json::from_value(back["want"].clone()).map_err(|_| "What the computer sent can’t be read.")?;
+        let theirs: Vec<Page> = serde_json::from_value(back["pages"].clone()).map_err(|_| "The computer’s answer couldn’t be read.")?;
+        let wants: Vec<Want> = serde_json::from_value(back["want"].clone()).map_err(|_| "The computer’s answer couldn’t be read.")?;
         let pages: Vec<Page> = state(|st| wants.iter().filter_map(|w| rooms.iter().find(|(k, _)| *k == w.kind).map(|(_, all)| st.journal.since(w, &who, all))).collect());
         let sent: usize = pages.iter().map(|p| p.changes.len()).sum();
-        let done = tokio::time::timeout(Duration::from_secs(90), line.ask(&json!({ "pages": pages }))).await.map_err(|_| "The computer takes too long to answer.")??;
+        let done = tokio::time::timeout(Duration::from_secs(90), line.ask(&json!({ "pages": pages }))).await.map_err(|_| "The computer took too long to answer.")??;
         Ok::<_, String>((theirs, done, sent))
     })?;
     let came = state(|st| {

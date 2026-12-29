@@ -131,7 +131,7 @@ pub async fn look(typed: String) -> Result<Doors, String> {
     give_up().await;
     let server = server_of(&typed);
     if server.is_empty() {
-        return Err("Write your server’s name, for example matrix.org.".into());
+        return Err("Enter your server, for example matrix.org.".into());
     }
     let loopback = Url::parse(&server).is_ok_and(|u| on_this_computer(&u));
     if server.starts_with("http://") && !loopback {
@@ -187,7 +187,7 @@ pub async fn look(typed: String) -> Result<Doors, String> {
     doors.browser |= oauth;
     if !doors.browser && !doors.password {
         clear(&id);
-        return Err("This server has no way to sign in that Tubcal knows.".into());
+        return Err("Tubcal doesn’t support this server’s sign-in methods.".into());
     }
     *ENTRY.lock().await = Some(Entry { client, id, key, doors: doors.clone(), oauth });
     Ok(doors)
@@ -321,7 +321,7 @@ async fn through_oauth(e: &Entry) -> Result<(), String> {
         .await
         .map_err(|e| engine::short(&e.to_string()))?;
     open(auth.url.as_str())?;
-    let q = answer.await.ok_or("The browser didn’t come back.")?;
+    let q = answer.await.ok_or("The browser sign-in didn’t finish.")?;
     e.client.oauth().finish_login(UrlOrQuery::Query(q.0)).await.map_err(|e| words(&e))
 }
 
@@ -366,7 +366,7 @@ async fn finish() -> Result<String, String> {
             Err(format!("{user} is already signed in here."))
         } else {
             vault::remove(&old.id)?;
-            Err("The old session of this account is out of the way now. Sign in once more.".into())
+            Err("The account’s old session was removed. Sign in again.".into())
         };
     }
     let account = Account {
@@ -442,7 +442,7 @@ pub async fn again(id: &str) -> Result<(), String> {
     let Some(l) = engine::take(id) else { return Ok(()) };
     stop(&l).await;
     drop(l);
-    let a = vault::accounts().into_iter().find(|a| a.id == id).ok_or("That account isn’t here.")?;
+    let a = vault::accounts().into_iter().find(|a| a.id == id).ok_or("That account isn’t signed in here.")?;
     start(a).await.map(|_| ())
 }
 
@@ -681,7 +681,7 @@ pub async fn sign_out(id: String) -> Result<(), String> {
         if l.line() != Line_::SignedOut {
             let bye = tokio::time::timeout(Duration::from_secs(12), l.client.logout()).await;
             if !matches!(bye, Ok(Ok(()))) {
-                left = Err("The account is off this computer, but its server couldn’t be told. Remove the device “Tubcal” from another of your apps.".into());
+                left = Err("Signed out here, but the server couldn’t be reached. Remove the device “Tubcal” from another Matrix app.".into());
             }
         }
     }

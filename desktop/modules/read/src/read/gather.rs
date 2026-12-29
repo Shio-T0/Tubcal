@@ -114,8 +114,8 @@ pub fn locked_words(b: &Book) -> String {
         open.dedup();
         let gap = open.windows(2).map(|w| (w[0], w[1])).max_by_key(|(a, b)| b - a).filter(|(a, b)| b - a > 1);
         return match gap {
-            Some((a, b)) if b - a == 2 => format!("Chapter {} isn't free on MANGA Plus. It keeps the first chapters and the latest three free to read; the rest need its paid membership.", a + 1),
-            Some((a, b)) => format!("Chapters {} to {} aren't free on MANGA Plus. It keeps the first chapters and the latest three free to read; the rest need its paid membership.", a + 1, b - 1),
+            Some((a, b)) if b - a == 2 => format!("Chapter {} isn't free on MANGA Plus. Only the first chapters and the latest three are. The rest need a paid membership.", a + 1),
+            Some((a, b)) => format!("Chapters {} to {} aren't free on MANGA Plus. Only the first chapters and the latest three are. The rest need a paid membership.", a + 1, b - 1),
             None if locked > 0 => format!("{} aren't free on MANGA Plus. They need its paid membership.", fmt::plural_of(locked, "chapter", "chapters")),
             None => String::new(),
         };

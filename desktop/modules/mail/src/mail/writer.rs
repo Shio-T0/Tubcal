@@ -400,7 +400,7 @@ pub fn reply_to(msg: &store::Msg, how: &str) {
     }
     d.plain = p.plain_default;
     if raw.is_none() && how == "forward" {
-        toast::say("Its words aren't here yet, so the forward carries only its headers.");
+        toast::say("This mail hasn't downloaded yet, so only its headers are forwarded.");
     }
     open(d);
 }
@@ -489,7 +489,7 @@ fn files() {
                 part: if f.cid.is_empty() { 0 } else { 1 },
                 name: ss(&f.name),
                 size: ss(super::size_words(f.size)),
-                kind: ss(if !f.cid.is_empty() { "In the words" } else if f.mime.starts_with("image/") { "Picture" } else { "File" }),
+                kind: ss(if !f.cid.is_empty() { "In the text" } else if f.mime.starts_with("image/") { "Picture" } else { "File" }),
                 picture: if pic.is_empty() { Default::default() } else { crate::images::get(&pic, crate::images::Size::Thumb) },
                 picture_url: ss(&pic),
             }
@@ -506,7 +506,7 @@ fn files() {
     k.set_size_note(ss(if list.is_empty() {
         String::new()
     } else if total > 20_000_000 {
-        format!("{} in all: most mail servers turn away mail over 25 MB.", super::size_words(total))
+        format!("Attachments total {}. Most mail servers refuse mail over 25 MB.", super::size_words(total))
     } else {
         format!("{} in all", super::size_words(total))
     }));
@@ -693,7 +693,7 @@ fn save_local() {
         x.dirty = false;
         x.kept_at = fmt::now();
     });
-    c().set_status(ss(format!("Draft kept {}", fmt::clock_at(fmt::now()))));
+    c().set_status(ss(format!("Draft saved {}", fmt::clock_at(fmt::now()))));
 }
 
 /// Closes the composer; the draft stays (here, and on the server) unless
@@ -726,7 +726,7 @@ fn close(say: bool) {
         }
     }
     if say {
-        toast::say("Kept in Drafts.");
+        toast::say("Saved to Drafts.");
     }
     super::relist(false);
 }
@@ -750,7 +750,7 @@ fn discard() {
     drop_copies(&d, server_row);
     super::relist(false);
     let back = d.clone();
-    toast::offer("Draft thrown away.", "Undo", move || {
+    toast::offer("Draft deleted.", "Undo", move || {
         let mut b = back;
         b.id = compose::new_id();
         open(b);
@@ -763,11 +763,11 @@ fn checked() -> Option<(Draft, Account)> {
     let d = with(|x| x.draft.clone())?;
     let k = c();
     let Some(a) = super::account(&d.account) else {
-        k.set_trouble(ss("The account this was to go from is gone. Pick another in From."));
+        k.set_trouble(ss("The sender account no longer exists. Pick another in From."));
         return None;
     };
     if d.everyone().is_empty() {
-        k.set_trouble(ss("Who is it to? Add an address."));
+        k.set_trouble(ss("Add a recipient."));
         k.set_focus_field(ss("to"));
         k.set_focus_tick(k.get_focus_tick() + 1);
         return None;
@@ -821,7 +821,7 @@ fn send(at: Option<i64>) {
                     open(back);
                     toast::say("Not sent. It's back in the composer.");
                 } else {
-                    toast::bad("Too late: it's gone.");
+                    toast::bad("Too late. It's already sent.");
                 }
                 super::relist(false);
             });

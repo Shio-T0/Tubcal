@@ -95,7 +95,7 @@ component Moves inherits Rectangle {
     changed height => { root.follow(); }
     if Table.said.length == 0: Text {
         width: parent.width;
-        text: "The moves are written here.";
+        text: "No moves yet";
         color: Theme.ink-4;
         font-size: Theme.t-small;
         horizontal-alignment: center;
@@ -209,8 +209,8 @@ component Slip inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 if Table.puzzle-state != 2: Button { text: "A hint"; icon: Signs.lightbulb; kind: ButtonKind.outline; clicked => { Table.hint(); } }
-                if Table.puzzle-state != 2: Button { text: "Show me"; clicked => { Table.show-me(); } }
-                if Table.puzzle-state == 2: Button { horizontal-stretch: 1; text: "The next one"; icon: Icons.arrow-right; kind: ButtonKind.primary; clicked => { Table.next(); } }
+                if Table.puzzle-state != 2: Button { text: "Show solution"; clicked => { Table.show-me(); } }
+                if Table.puzzle-state == 2: Button { horizontal-stretch: 1; text: "Next puzzle"; icon: Icons.arrow-right; kind: ButtonKind.primary; clicked => { Table.next(); } }
             }
         }
 
@@ -223,7 +223,7 @@ component Slip inherits Rectangle {
                 background: Theme.rule;
                 Rectangle { x: 0; width: parent.width * min(1, max(0, Table.looking)); background: Theme.ink-3; animate width { duration: Theme.calm; } }
             }
-            if Table.looking < 0: HorizontalLayout { Button { horizontal-stretch: 1; text: "See where it turned"; icon: Icons.chart-column; kind: ButtonKind.soft; clicked => { Table.look(); } } }
+            if Table.looking < 0: HorizontalLayout { Button { horizontal-stretch: 1; text: "Analyse the game"; icon: Icons.chart-column; kind: ButtonKind.soft; clicked => { Table.look(); } } }
         }
 
         if Table.view != "puzzle" && Table.code.is-empty: Rule { }
@@ -233,11 +233,11 @@ component Slip inherits Rectangle {
         if Table.view != "puzzle" && Table.plies > 0: HorizontalLayout {
             spacing: 2px;
             alignment: center;
-            IconButton { icon: Icons.skip-back; label: "The start"; icon-size: 16px; active: Table.ply > 0; clicked => { Table.to(0); } }
-            IconButton { icon: Icons.chevron-left; label: "One move back"; active: Table.ply > 0; clicked => { Table.to(Table.ply - 1); } }
+            IconButton { icon: Icons.skip-back; label: "First move"; icon-size: 16px; active: Table.ply > 0; clicked => { Table.to(0); } }
+            IconButton { icon: Icons.chevron-left; label: "Previous move"; active: Table.ply > 0; clicked => { Table.to(Table.ply - 1); } }
             Text { width: 74px; text: Table.ply == Table.plies ? (Table.over ? "the end" : "now") : Table.ply + " of " + Table.plies; color: Theme.ink-3; font-size: Theme.t-tiny; horizontal-alignment: center; vertical-alignment: center; }
-            IconButton { icon: Icons.chevron-right; label: "One move on"; active: Table.ply < Table.plies; clicked => { Table.to(Table.ply + 1); } }
-            IconButton { icon: Icons.skip-forward; label: "Where it stands"; icon-size: 16px; active: Table.ply < Table.plies; clicked => { Table.to(Table.plies); } }
+            IconButton { icon: Icons.chevron-right; label: "Next move"; active: Table.ply < Table.plies; clicked => { Table.to(Table.ply + 1); } }
+            IconButton { icon: Icons.skip-forward; label: "Latest move"; icon-size: 16px; active: Table.ply < Table.plies; clicked => { Table.to(Table.plies); } }
         }
 
         if Table.view == "play" && (!Table.back-text.is-empty || Table.can-draw || Table.can-resign): Rule { }
@@ -251,8 +251,8 @@ component Slip inherits Rectangle {
         if Table.view == "play" && Table.resigning: HorizontalLayout {
             spacing: 6px;
             alignment: space-between;
-            Button { text: Table.code.is-empty ? "Yes, give up" : "Yes, take it back"; small: true; kind: ButtonKind.danger; clicked => { Table.resign(); } }
-            Button { text: Table.code.is-empty ? "Play on" : "Keep it"; small: true; clicked => { Table.resigning = false; } }
+            Button { text: Table.resign-text == "Cancel" ? "Cancel invitation" : "Resign"; small: true; kind: ButtonKind.danger; clicked => { Table.resign(); } }
+            Button { text: Table.resign-text == "Cancel" ? "Keep waiting" : "Keep playing"; small: true; clicked => { Table.resigning = false; } }
         }
         if Table.view == "look": Rule { }
         if Table.view == "look": HorizontalLayout {
@@ -262,7 +262,7 @@ component Slip inherits Rectangle {
             if !Table.forgetting: Button { text: root.width < 280px ? "Copy" : "Copy as PGN"; icon: Icons.copy; small: true; clicked => { Table.copy-game(); } }
             if !Table.forgetting: IconButton { icon: Icons.trash-2; label: "Delete this game"; size: 28px; icon-size: 15px; clicked => { Table.forgetting = true; } }
             if Table.forgetting: Button { text: "Delete this game"; small: true; kind: ButtonKind.danger; clicked => { Table.forget(); } }
-            if Table.forgetting: Button { text: "Keep it"; small: true; clicked => { Table.forgetting = false; } }
+            if Table.forgetting: Button { text: "Cancel"; small: true; clicked => { Table.forgetting = false; } }
         }
     }
 }
@@ -295,7 +295,7 @@ export component TableView inherits Rectangle {
         y: 14px;
         icon: Icons.refresh-cw;
         icon-size: 16px;
-        label: "Turn the board round";
+        label: "Flip the board";
         clicked => { Table.turn-round(); }
     }
 

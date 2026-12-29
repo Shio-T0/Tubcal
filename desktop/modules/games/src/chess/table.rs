@@ -716,7 +716,7 @@ fn copy_game() {
     actions::copy(&g.line().pgn(&tags, g.result()));
     // Android says that something was copied by itself
     #[cfg(not(phone))]
-    tubcal_core::toast::say("Copied. Any chess program can read it.");
+    tubcal_core::toast::say("Copied as PGN");
 }
 
 fn forget() {
@@ -923,11 +923,11 @@ fn title_of_puzzle() {
         let Some(Sit { what: What::Puzzle(q), line, white, .. }) = s.as_ref() else { return None };
         let side = if *white { "White" } else { "Black" };
         Some(match (t.get_puzzle_state(), q.shown) {
-            (2, true) => ("This was the way".to_string(), "It comes back another day.".to_string()),
-            (2, false) => ("That’s it".into(), format!("{} {}", line.words.last().map(String::as_str).unwrap_or(""), "was the move.")),
-            (1, _) => ("Not that one".into(), "There’s something better. Take your time.".into()),
-            _ if line.moves.len() < 2 => (format!("Your move, as {side}"), "Find the strongest one.".into()),
-            _ => ("Yes. And now?".into(), "There’s one more to find.".into()),
+            (2, true) => ("Solution".to_string(), "This puzzle will come up again.".to_string()),
+            (2, false) => ("Correct".into(), format!("{} {}", line.words.last().map(String::as_str).unwrap_or(""), "was the move.")),
+            (1, _) => ("Not quite".into(), "There’s a better move.".into()),
+            _ if line.moves.len() < 2 => (format!("Your move, as {side}"), "Find the best move.".into()),
+            _ => ("Correct. What’s next?".into(), "There’s one more move to find.".into()),
         })
     });
     if let Some((title, line)) = done {
@@ -1295,8 +1295,8 @@ pub fn draw() {
                 let hint = match q.hints {
                     0 => String::new(),
                     1 => puzzles::about(q.p.about).to_string(),
-                    2 => format!("{} It starts with the piece that’s marked.", puzzles::about(q.p.about)),
-                    _ => format!("{} The piece goes to the other marked square.", puzzles::about(q.p.about)),
+                    2 => format!("{} Start with the marked piece.", puzzles::about(q.p.about)),
+                    _ => format!("{} Move it to the other marked square.", puzzles::about(q.p.about)),
                 };
                 t.set_puzzle_hint(ss(if q.state == 2 { "" } else { &hint }));
                 keep::with(|k| {
@@ -1334,24 +1334,24 @@ fn draw_game(s: &Sit, g: &Game, all: &[Verdict]) {
     let (title, line) = if over {
         words::ended(g)
     } else if g.asked {
-        (they.clone(), format!("You’d have the {} pieces.", words::yours(g)))
+        (they.clone(), format!("You’d play {}.", words::yours(g)))
     } else if waiting {
         match &g.foe {
-            Foe::Code { code, .. } if !code.is_empty() => ("Waiting for your friend".into(), "They choose Chess, A friend, With a code, and type this. It works until they sit down.".into()),
-            Foe::Chat { .. } => (format!("Waiting for {they}"), "The invitation is in your conversation. You can leave: the game comes back when they answer.".into()),
-            Foe::Code { .. } => (format!("Waiting for {they}"), "They’ve been asked. You can leave: the game comes back when they answer.".into()),
-            _ => (format!("Waiting for {they}"), "The challenge is on Lichess. You can leave: the game comes back when they answer.".into()),
+            Foe::Code { code, .. } if !code.is_empty() => ("Waiting for your friend".into(), "Your friend opens Chess, chooses “With a code” and enters this. It works until they join.".into()),
+            Foe::Chat { .. } => (format!("Waiting for {they}"), "The invitation is in your chat. You can leave this page until they answer.".into()),
+            Foe::Code { .. } => (format!("Waiting for {they}"), "Invitation sent. You can leave this page until they answer.".into()),
+            _ => (format!("Waiting for {they}"), "The challenge is on Lichess. You can leave this page until they answer.".into()),
         }
     } else if g.your_turn() {
         let check = s.line.now().is_check();
         let line = match (check, theirs) {
             (true, _) => format!("{last} puts your king in check."),
             (false, true) => format!("{they} played {last}."),
-            (false, false) => "You have the white pieces, so you begin.".into(),
+            (false, false) => "You play White, so you go first.".into(),
         };
         ("Your move".into(), line)
     } else {
-        let line = if s.line.words.is_empty() { "They have the white pieces, so they begin.".into() } else { format!("You played {last}.") };
+        let line = if s.line.words.is_empty() { "They play White, so they go first.".into() } else { format!("You played {last}.") };
         (if g.computer() { "It’s thinking".into() } else { "Their move".into() }, line)
     };
     t.set_title(ss(title));
@@ -1360,26 +1360,26 @@ fn draw_game(s: &Sit, g: &Game, all: &[Verdict]) {
 
     let (asks, yes) = match (g.asked, g.tie.theirs) {
         _ if over => (String::new(), ""),
-        (true, _) => (format!("{they} asks you to a game of chess."), "Sit down"),
+        (true, _) => (format!("{they} invited you to a game of chess."), "Play"),
         (_, Ask::Draw(_)) => (format!("{they} offers a draw."), "Agree"),
-        (_, Ask::Back(to)) => (format!("{they} would like to take {} back.", if g.moves.len() - to > 1 { "the last two moves" } else { "their move" }), "Let them"),
+        (_, Ask::Back(to)) => (format!("{they} wants to take {} back.", if g.moves.len() - to > 1 { "the last two moves" } else { "their move" }), "Allow"),
         _ => (String::new(), ""),
     };
     t.set_asks(ss(asks));
     t.set_asks_yes(yes.into());
     if !over && matches!(g.tie.mine, Ask::Draw(_)) {
-        t.set_line(ss(format!("You offered a draw. {they} can say yes, or play on.")));
+        t.set_line(ss(format!("You offered {they} a draw.")));
     } else if !over && matches!(g.tie.mine, Ask::Back(_)) {
-        t.set_line(ss(format!("You asked {they} for your move back.")));
+        t.set_line(ss(format!("You asked {they} to let you take a move back.")));
     }
 
     let playing = !over && !g.waiting() && !g.asked;
-    t.set_back_text(if playing { "Take back" } else { "" }.into());
+    t.set_back_text(if playing { "Undo" } else { "" }.into());
     t.set_back_off(back_to(g).is_none() || g.tie.mine != Ask::Nothing);
     t.set_can_draw(playing && !g.computer());
     t.set_draw_off(g.tie.mine != Ask::Nothing || g.moves.len() < 2);
     t.set_can_resign(!over && !g.asked);
-    t.set_resign_text(if waiting { "Take it back" } else { "Give up" }.into());
+    t.set_resign_text(if waiting { "Cancel" } else { "Resign" }.into());
 
     // looking back
     let looked = !all.is_empty();
@@ -1393,7 +1393,7 @@ fn draw_game(s: &Sit, g: &Game, all: &[Verdict]) {
     t.set_again_text(match (&g.foe, g.over.map(|o| o.how)) {
         (Foe::Computer { .. }, _) => "Play again".into(),
         (_, Some(How::Declined)) => "".into(),
-        _ => "Ask for another".into(),
+        _ => "Challenge again".into(),
     });
     SAID.with(|m| same(m, said(&s.line, &signs)));
     t.set_signs(ModelRc::new(VecModel::from(signs)));

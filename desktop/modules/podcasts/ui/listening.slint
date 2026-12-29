@@ -233,7 +233,7 @@ component Transcript inherits Rectangle {
         x: 0;
         y: 0;
         width: parent.width - (Podcasts.lines-hits > 0 && root.searching ? 118px : 0px);
-        placeholder: "Look for words";
+        placeholder: "Search";
         text: Podcasts.lines-find;
         focus-tick: Podcasts.focus-episodes;
         edited(t) => { Podcasts.find-line(t); }
@@ -394,7 +394,7 @@ component Beside inherits Rectangle {
                         alignment: start;
                         Rectangle { width: 0px; }
                         Quiet { text: "The show"; icon: Icons.waves; clicked => { Podcasts.open-show(Podcasts.open.show-id); } }
-                        Quiet { text: Podcasts.open.heard ? "Not heard yet" : "Heard"; icon: Podcasts.open.heard ? Icons.rotate-ccw : Icons.check; clicked => { Podcasts.heard(Podcasts.open.id, !Podcasts.open.heard); } }
+                        Quiet { text: Podcasts.open.heard ? "Not played yet" : "Heard"; icon: Podcasts.open.heard ? Icons.rotate-ccw : Icons.check; clicked => { Podcasts.heard(Podcasts.open.id, !Podcasts.open.heard); } }
                         Quiet { text: "On the web"; icon: Icons.external-link; clicked => { Podcasts.web-page(); } }
                     }
                 }
@@ -586,7 +586,7 @@ export component ListeningView inherits Rectangle {
                 icon-size: 27px;
                 lit: true;
                 icon: root.playing ? Icons.pause-fill : Icons.play-fill;
-                label: root.playing ? "Pause" : root.e.progress > 0 ? "Go on listening" : "Listen";
+                label: root.playing ? "Pause" : root.e.progress > 0 ? "Continue listening" : "Listen";
                 clicked => { Podcasts.play(root.e.id); }
             }
             VerticalLayout { alignment: center; Leap { size: 50px; seconds: PodPrefs.ahead; active: root.live; clicked => { Sound.seek-by(PodPrefs.ahead); } } }

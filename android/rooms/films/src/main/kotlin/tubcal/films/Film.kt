@@ -160,7 +160,7 @@ fun FilmPage(e: Entry) {
                 }
             }
             if (d == null) {
-                item("wait") { if (p.about.trouble != null) Trouble(p.about.trouble!!, Modifier.padding(Gap.edge), does = p.about::again) else Breathing("Reading its record", Modifier.padding(horizontal = Gap.edge, vertical = 28.dp)) }
+                item("wait") { if (p.about.trouble != null) Trouble(p.about.trouble!!, Modifier.padding(Gap.edge), does = p.about::again) else Breathing("Loading", Modifier.padding(horizontal = Gap.edge, vertical = 28.dp)) }
                 return@Flow
             }
             item("by") {
@@ -172,8 +172,8 @@ fun FilmPage(e: Entry) {
                 Column(Modifier.padding(horizontal = Gap.edge).padding(top = 26.dp), Arrangement.spacedBy(12.dp)) {
                     Text(d.overview, color = ink.ink, style = Type.reading.copy(fontSize = 17.sp, lineHeight = 27.sp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (d.story.isNotEmpty()) Button("The whole story", kind = Kind.Line, small = true) { Nav.open("film-story:$id:story") }
-                        if (d.reception.isNotEmpty() || d.scores.isNotEmpty()) Button("How it was received", kind = Kind.Line, small = true) { Nav.open("film-story:$id:reception") }
+                        if (d.story.isNotEmpty()) Button("Plot (spoilers)", kind = Kind.Line, small = true) { Nav.open("film-story:$id:story") }
+                        if (d.reception.isNotEmpty() || d.scores.isNotEmpty()) Button("Reception", kind = Kind.Line, small = true) { Nav.open("film-story:$id:reception") }
                     }
                 }
             }
@@ -185,12 +185,12 @@ fun FilmPage(e: Entry) {
                     }
                 }
             }
-            item("watchh") { Part("Where to watch it") }
+            item("watchh") { Part("Watch") }
             ways(p, d, yours)
             if (d.series.isNotEmpty()) items(d.series, { "s${it.id}" }) { s -> SeriesShelf(e, s) }
             val like = p.like.value.orEmpty()
             if (like.isNotEmpty()) {
-                item("likeh") { Part("Something like it") }
+                item("likeh") { Part("Similar films") }
                 item("like") { Shelf(like) }
             }
             if (stills.size > 1) {
@@ -206,9 +206,9 @@ fun FilmPage(e: Entry) {
         TopBar(f.title, scrolled(state, 60.dp, high - 70.dp), over = true) {
             val shown = scrolled(state, 60.dp, high - 70.dp) > 0.6f
             val liked = id in Mine.favourites
-            Clear(!shown) { RoundButton(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "A favourite" else "Make it a favourite", tint = if (liked) (if (shown) ink.shu else Color(0xFFF0A48E)) else if (shown) null else Color.White) { Mine.favourite(id, f.title) } }
+            Clear(!shown) { RoundButton(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "Remove from favourites" else "Add to favourites", tint = if (liked) (if (shown) ink.shu else Color(0xFFF0A48E)) else if (shown) null else Color.White) { Mine.favourite(id, f.title) } }
             val kept = Saved.has(Films.savedId(id))
-            Clear(!shown) { RoundButton(if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark, if (kept) "Take it off Saved" else "Save", tint = if (shown) null else Color.White) { Films.save(id) } }
+            Clear(!shown) { RoundButton(if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark, if (kept) "Remove from Saved" else "Save", tint = if (shown) null else Color.White) { Films.save(id) } }
         }
     }
     if (rating) RateSheet(f, yours.rating) { rating = false }
@@ -230,20 +230,20 @@ private fun Stub(p: Pages, d: Details, y: You, rate: () -> Unit, diary: () -> Un
                     own != null -> TicketButton(if (part > 0) "Resume" else "Play", R.drawable.ic_play_fill, Modifier.weight(1f)) { Engine.play(Showing(f, Source.File(own))) }
                     copy != null -> TicketButton(if (part > 0) "Resume" else "Play", R.drawable.ic_play_fill, Modifier.weight(1f)) { Engine.play(Showing(f, Source.Archive(copy))) }
                     // until the Archive has answered: a button isn't to become another under your finger
-                    p.copy.value == null && p.copy.trouble == null -> TicketButton("Looking for a copy", R.drawable.ic_search, Modifier.weight(1f), on = false) {}
+                    p.copy.value == null && p.copy.trouble == null -> TicketButton("Checking for a copy", R.drawable.ic_search, Modifier.weight(1f), on = false) {}
                     d.trailer.isNotEmpty() -> TicketButton("Watch the trailer", R.drawable.ic_play_fill, Modifier.weight(1f)) { trailer(d) }
-                    d.elsewhere.isNotEmpty() -> TicketButton("Look it up on JustWatch", R.drawable.ic_external_link, Modifier.weight(1f)) { Window.web(d.elsewhere) }
+                    d.elsewhere.isNotEmpty() -> TicketButton("Look up on JustWatch", R.drawable.ic_external_link, Modifier.weight(1f)) { Window.web(d.elsewhere) }
                 }
-                TicketRound(if (on) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark_plus, if (on) "Take it off your watchlist" else "Put it on your watchlist") { Mine.list(f.id, f.title) }
+                TicketRound(if (on) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark_plus, if (on) "Remove from watchlist" else "Add to watchlist") { Mine.list(f.id, f.title) }
             }
         }) {
             Row {
                 Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                    Caps("Runs", color = ink.paperInk2)
-                    Text(if (f.minutes > 0) Fmt.span(f.minutes * 60.0) else "Not known", color = ink.paperInk, style = Type.figure.copy(fontSize = 25.sp))
+                    Caps("Length", color = ink.paperInk2)
+                    Text(if (f.minutes > 0) Fmt.span(f.minutes * 60.0) else "Unknown", color = ink.paperInk, style = Type.figure.copy(fontSize = 25.sp))
                 }
                 if (y.ends.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
-                    Caps(if (part > 0) "Go on now, ends" else "Start now, ends", color = ink.paperInk2)
+                    Caps(if (part > 0) "Resume now, ends" else "Start now, ends", color = ink.paperInk2)
                     Text(y.ends, color = ink.paperInk, style = Type.figure.copy(fontSize = 25.sp))
                 }
             }
@@ -254,7 +254,7 @@ private fun Stub(p: Pages, d: Details, y: You, rate: () -> Unit, diary: () -> Un
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Own("Your rating", Modifier.weight(1f), rate) { if (y.rating > 0) Stars(y.rating, 15.dp) else Text("Not rated", color = ink.ink2, style = Type.small) }
             Own("Your diary", Modifier.weight(1f), diary) {
-                Text(if (y.times.isEmpty()) "Not watched yet" else if (y.times.size == 1) "Seen ${Fmt.date(y.times.last())}" else "Seen ${y.times.size} times", color = ink.ink2, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (y.times.isEmpty()) "Not watched yet" else if (y.times.size == 1) "Watched ${Fmt.date(y.times.last())}" else "Watched ${y.times.size} times", color = ink.ink2, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -278,10 +278,10 @@ private fun RateSheet(f: Film, was: Double, away: () -> Unit) = Sheet(away) { cl
     SheetTitle(f.title, "Your rating")
     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
         Stars(now, 44.dp) { now = it }
-        Text(if (now > 0) starred(now) + " stars" else "Tap a star, or slide along them for halves", color = ink.ink2, style = Type.small)
+        Text(if (now > 0) starred(now) + " stars" else "Tap a star, or slide for half stars", color = ink.ink2, style = Type.small)
     }
     Row(Modifier.padding(horizontal = Gap.edge).padding(top = 8.dp), Arrangement.spacedBy(10.dp)) {
-        if (was > 0) Button("Take it back", Modifier.weight(1f), kind = Kind.Line, caps = false) { close { Mine.rate(f.id, 0.0) } }
+        if (was > 0) Button("Remove", Modifier.weight(1f), kind = Kind.Line, caps = false) { close { Mine.rate(f.id, 0.0) } }
         Button("Save", Modifier.weight(1f), on = now > 0 && now != was) { close { Mine.rate(f.id, now) } }
     }
 }
@@ -298,16 +298,16 @@ private fun DiarySheet(f: Film, times: List<Long>, away: () -> Unit) = Sheet(awa
             override fun isSelectableYear(year: Int) = year <= today.year
         })
         DatePicker(state, title = null, headline = null, showModeToggle = false, colors = DatePickerDefaults.colors(containerColor = ink.surface))
-        Button("Seen that day", Modifier.padding(horizontal = Gap.edge).fillMaxWidth(), on = state.selectedDateMillis != null) {
+        Button("Add to diary", Modifier.padding(horizontal = Gap.edge).fillMaxWidth(), on = state.selectedDateMillis != null) {
             val day = Instant.ofEpochMilli(state.selectedDateMillis!!).atZone(ZoneOffset.UTC).toLocalDate()
             close { Mine.watched(f.id, if (day == today) Fmt.now() else Fmt.time(day.atTime(21, 0))) }
         }
         return@Sheet
     }
-    Line(if (times.isEmpty()) "Seen today" else "Seen again today", R.drawable.ic_check) { close { Mine.watched(f.id, Fmt.now()) } }
-    Line("Seen on another day", R.drawable.ic_calendar) { other = true }
+    Line(if (times.isEmpty()) "Watched today" else "Watched again today", R.drawable.ic_check) { close { Mine.watched(f.id, Fmt.now()) } }
+    Line("Watched on another day", R.drawable.ic_calendar) { other = true }
     if (times.isNotEmpty()) Rule(Modifier.padding(horizontal = Gap.edge, vertical = 8.dp))
-    times.sortedDescending().forEach { t -> Line(Fmt.longDate(t), R.drawable.ic_book_open, Fmt.ago(t), end = { RoundButton(R.drawable.ic_x, "Take this day out") { close { Mine.notWatched(f.id, t) } } }) }
+    times.sortedDescending().forEach { t -> Line(Fmt.longDate(t), R.drawable.ic_book_open, Fmt.ago(t), end = { RoundButton(R.drawable.ic_x, "Remove this day") { close { Mine.notWatched(f.id, t) } } }) }
 }
 
 @Composable
@@ -325,7 +325,7 @@ private fun Actor(p: Person, face: String) = Column(Modifier.width(88.dp).press(
 private fun trailer(d: Details) {
     val url = "https://www.youtube.com/watch?v=${d.trailer}"
     // its name comes along, for when YouTube won't say it
-    if (!Modules.openSaved(of("id" to "yt:${d.trailer}", "platform" to "youtube", "title" to "${d.film.title}, the trailer", "url" to url))) Window.web(url)
+    if (!Modules.openSaved(of("id" to "yt:${d.trailer}", "platform" to "youtube", "title" to "${d.film.title} (trailer)", "url" to url))) Window.web(url)
 }
 
 /** Each way to watch it, the nearest first. */
@@ -335,24 +335,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ways(p: Pages, d: Det
     item("archive") {
         val c = p.copy.value?.first
         if (c != null && c.rungs.isNotEmpty()) Line("Free from the Internet Archive", R.drawable.ic_library, listOf(d.free, "${c.rungs.first().height}p", c.rungs.first().note).filter { it.isNotEmpty() }.joinToString(" · ")) { Engine.play(Showing(f, Source.Archive(c))) }
-        else if (d.free.isNotEmpty() && p.copy.busy) Breathing("Asking the Internet Archive", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp))
+        else if (d.free.isNotEmpty() && p.copy.busy) Breathing("Checking the Internet Archive", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp))
     }
     if (d.imdb) item("streams") {
         val l = p.streams.load
         val found = l?.value
         when {
-            l == null -> Line("Ask your Stremio add-on", R.drawable.ic_layers, "It's told which film you want. Set yours in Settings, Films.") { p.streams.go() }
-            found != null -> Column { found.forEachIndexed { i, s -> Line(s.title, if (s.p2p) R.drawable.ic_layers else R.drawable.ic_play, listOf(s.choice, s.note, if (s.p2p) "from other people's computers" else "").filter { it.isNotEmpty() }.joinToString(" · ")) { play(f, i, s) } } }
-            l.trouble != null -> Trouble(l.trouble!!, Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), "Ask again") { p.streams.go() }
-            else -> Breathing("Asking the add-on", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp))
+            l == null -> Line("Check your Stremio add-on", R.drawable.ic_layers, "The add-on sees which film you look up. Change it in Settings → Films.") { p.streams.go() }
+            found != null -> Column { found.forEachIndexed { i, s -> Line(s.title, if (s.p2p) R.drawable.ic_layers else R.drawable.ic_play, listOf(s.choice, s.note, if (s.p2p) "P2P: peers can see your IP address" else "").filter { it.isNotEmpty() }.joinToString(" · ")) { play(f, i, s) } } }
+            l.trouble != null -> Trouble(l.trouble!!, Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), "Try again") { p.streams.go() }
+            else -> Breathing("Checking the add-on", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp))
         }
     }
-    if (d.trailer.isNotEmpty()) item("trailer") { Line("Trailer", R.drawable.ic_circle_play, if (Modules.all.any { it.id == "videos" }) "On YouTube, in Tubcal's player" else "On YouTube") { trailer(d) } }
-    if (d.elsewhere.isNotEmpty()) item("elsewhere") { Line("Look it up on JustWatch", R.drawable.ic_external_link, "It lists what streams, rents or sells it where you are") { Window.web(d.elsewhere) } }
+    if (d.trailer.isNotEmpty()) item("trailer") { Line("Trailer", R.drawable.ic_circle_play, if (Modules.all.any { it.id == "videos" }) "Plays here, from YouTube" else "On YouTube") { trailer(d) } }
+    if (d.elsewhere.isNotEmpty()) item("elsewhere") { Line("Look up on JustWatch", R.drawable.ic_external_link, "Services that stream, rent or sell it in your country") { Window.web(d.elsewhere) } }
 }
 
 private fun play(f: Film, i: Int, s: Offer) {
-    if (s.p2p && Modules.all.none { it.peers != null }) return tubcal.core.Say.offer("It comes from other people's computers, which needs the P2P module", "Add it") { Nav.open("settings:modules") }
+    if (s.p2p && Modules.all.none { it.peers != null }) return tubcal.core.Say.offer("This source needs the P2P module", "Add it") { Nav.open("settings:modules") }
     Engine.play(Showing(f, Source.Found(i, s)))
 }
 
@@ -392,12 +392,12 @@ private fun Details(d: Details) = Column {
     }
     if (d.releases.isNotEmpty()) {
         var all by remember { mutableStateOf(false) }
-        Part("How it came out")
+        Part("Release dates")
         (if (all) d.releases else d.releases.take(4)).forEach { FactLine(it) }
-        if (d.releases.size > 4 && !all) Button("All ${d.releases.size} days", Modifier.padding(horizontal = 12.dp), kind = Kind.Quiet, small = true) { all = true }
+        if (d.releases.size > 4 && !all) Button("All ${d.releases.size} dates", Modifier.padding(horizontal = 12.dp), kind = Kind.Quiet, small = true) { all = true }
     }
     if (d.links.isNotEmpty()) {
-        Part("Elsewhere on the web")
+        Part("Links")
         d.links.forEach { x -> Line(x.label, R.drawable.ic_external_link, x.value) { Window.web(x.link) } }
     }
     Credit(d.article)
@@ -437,7 +437,7 @@ fun PeoplePage(e: Entry) {
         while (l.value == null && l.trouble == null) kotlinx.coroutines.delay(60)
         Lib.ask("pictures", "id" to id).obj("faces").mapValues { it.value.text() }
     }.value.orEmpty()
-    Page("Who made it") {
+    Page("Cast and crew") {
         val d = l.value ?: return@Page if (l.trouble != null) Trouble(l.trouble!!, Modifier.padding(Gap.edge), does = l::again) else Breathing("", Modifier.padding(Gap.edge))
         Flow(null) {
             item { Title(d.film.title, Type.h2, modifier = Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp, bottom = 4.dp)) }
@@ -475,8 +475,8 @@ fun StoryPage(e: Entry) {
         Flow(null) {
             item {
                 Column(Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp, bottom = 14.dp), Arrangement.spacedBy(6.dp)) {
-                    Title(if (what == "story") "The whole story" else "How it was received", Type.h2)
-                    if (what == "story") Text("From beginning to end, the ending included.", color = ink.ink3, style = Type.small)
+                    Title(if (what == "story") "Plot" else "Reception", Type.h2)
+                    if (what == "story") Text("Contains spoilers", color = ink.ink3, style = Type.small)
                 }
             }
             if (what != "story" && d.scores.isNotEmpty()) item {
@@ -511,7 +511,7 @@ internal fun Under(s: Showing) {
             Column(Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp), Arrangement.spacedBy(8.dp)) {
                 Title(f.title, Type.h2, lines = 3)
                 Caps(d?.kicker?.ifEmpty { f.caps } ?: f.caps, lines = 2)
-                if (Engine.duration > 0) Text("It ends at ${Fmt.clock(Fmt.now() + ((Engine.duration - Engine.position) / tubcal.player.Set.speed).toLong())}", color = ink.ink2, style = Type.small)
+                if (Engine.duration > 0) Text("Ends at ${Fmt.clock(Fmt.now() + ((Engine.duration - Engine.position) / tubcal.player.Set.speed).toLong())}", color = ink.ink2, style = Type.small)
             }
         }
         if (d != null) {
@@ -530,6 +530,6 @@ internal fun Under(s: Showing) {
                 }
             }
         }
-        item { Button("The film's page", Modifier.padding(Gap.edge), kind = Kind.Line, caps = false) { tubcal.player.Stage.down(); Nav.open("film:${f.id}") } }
+        item { Button("Open the film's page", Modifier.padding(Gap.edge), kind = Kind.Line, caps = false) { tubcal.player.Stage.down(); Nav.open("film:${f.id}") } }
     }
 }

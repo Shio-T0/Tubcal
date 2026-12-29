@@ -187,7 +187,7 @@ object Desk {
                 Nav.open("chat-talk:${v.s("key")}")
             }
             "room" -> Nav.open("chat-room:${v.s("account")}\u001f${v.s("address")}\u001f${v.list("via").texts().joinToString(",")}")
-            else -> Say.bad("That isn't an address Chat knows.")
+            else -> Say.bad("That isn't a Matrix address.")
         }
     }.let {}
 }
@@ -211,7 +211,7 @@ private object Letters : Carrier {
         val trouble = when {
             Desk.trouble.isNotEmpty() -> Desk.trouble
             a == null -> "Chat is still opening. Try again in a moment."
-            a.isEmpty() -> "You aren't signed in to Chat yet. It needs a Matrix account, and so does your friend."
+            a.isEmpty() -> "Sign in to Chat first. You and your friend both need a Matrix account."
             Set.lock && !Door.open -> "Chat is locked. Open it first."
             else -> null
         }
@@ -354,7 +354,7 @@ object Chat : Module {
         }
         val conv = Desk.all.rows.find { it.key == key }
         val face = conv?.face?.takeIf { it.isNotEmpty() }?.let { withTimeoutOrNull(3_000) { runCatching { Drawn.round(it) }.getOrNull() } }
-        val who = Person.Builder().setName(e.s("who").ifEmpty { "Somebody" }).setKey(e.s("who")).apply { if (face != null && e.b("direct")) setIcon(IconCompat.createWithBitmap(face)) }.build()
+        val who = Person.Builder().setName(e.s("who").ifEmpty { "Someone" }).setKey(e.s("who")).apply { if (face != null && e.b("direct")) setIcon(IconCompat.createWithBitmap(face)) }.build()
         val all = told.getOrPut(key) { mutableListOf() }
         // messages whose words aren't shown are counted, not said one after another
         val one = "A new message"
@@ -372,10 +372,10 @@ object Chat : Module {
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
         all.takeLast(7).forEach { style.addMessage(it) }
         if (!direct) style.setConversationTitle(room).isGroupConversation = true
-        val reply = NotificationCompat.Action.Builder(R.drawable.ic_reply, "Reply", Notices.does(id, "reply", key, words = true)).addRemoteInput(RemoteInput.Builder(Pressed.WORDS).setLabel("Write back").build())
+        val reply = NotificationCompat.Action.Builder(R.drawable.ic_reply, "Reply", Notices.does(id, "reply", key, words = true)).addRemoteInput(RemoteInput.Builder(Pressed.WORDS).setLabel("Reply").build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).setAllowGeneratedReplies(false).build()
         val n = Notices.make(CHANNEL, room, "", "chat-talk:$key").setStyle(style).setCategory(NotificationCompat.CATEGORY_MESSAGE).setGroup("chat").setSilent(quiet)
-            .addAction(reply).addAction(R.drawable.ic_check, "Mark read", Notices.does(id, "read", key))
+            .addAction(reply).addAction(R.drawable.ic_check, "Mark as read", Notices.does(id, "read", key))
         if (face != null) n.setLargeIcon(face)
         Notices.show(tag(key), n.build())
     }
@@ -407,7 +407,7 @@ object Chat : Module {
                 delay(1_200)
                 gone(arg)
             } catch (e: Trouble) {
-                Notices.show(tag(arg), Notices.make(CHANNEL, "Your answer wasn't sent", e.message ?: "", "chat-talk:$arg").build())
+                Notices.show(tag(arg), Notices.make(CHANNEL, "Your reply wasn't sent", e.message ?: "", "chat-talk:$arg").build())
             }
         }
         Desk.changed()

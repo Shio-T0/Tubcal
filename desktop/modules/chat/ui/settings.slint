@@ -130,7 +130,7 @@ export component ChatSettings inherits Column {
                 HorizontalLayout {
                     spacing: 8px;
                     Field { secret: true; placeholder: ChatSet.has-passphrase ? "A new passphrase" : "A passphrase"; text <=> ChatSet.pass; }
-                    Field { secret: true; placeholder: "The same again"; text <=> ChatSet.pass-again; accepted(t) => { ChatSet.set-pass(); } }
+                    Field { secret: true; placeholder: "Repeat the passphrase"; text <=> ChatSet.pass-again; accepted(t) => { ChatSet.set-pass(); } }
                 }
                 if !ChatSet.pass-trouble.is-empty: Amiss { text: ChatSet.pass-trouble; }
                 HorizontalLayout {

@@ -107,13 +107,13 @@ private fun Asked(w: Linking) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 24.dp), Arrangement.spacedBy(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Title("Link to your computer", Type.h2)
-                Text("In Tubcal on the computer, open Settings, then Phone, and press “Link a phone”. It shows a code for this one to read.", color = ink.ink2, style = Type.body)
+                Text("On the computer, open Settings → Phone in Tubcal and press “Show code”. Then scan the code.", color = ink.ink2, style = Type.body)
             }
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Round.l)).background(Stage.panel), Alignment.Center) {
                 when {
                     w.busy -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Turning(26.dp, Stage.ink2)
-                        Text("Asking your computer…", color = Stage.ink2, style = Type.small)
+                        Text("Connecting to your computer…", color = Stage.ink2, style = Type.small)
                     }
                     camera -> {
                         Eye { w.knock(it) }
@@ -121,7 +121,7 @@ private fun Asked(w: Linking) {
                     }
                     else -> Column(Modifier.padding(28.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                         Glyph(R.drawable.ic_camera, 26.dp, Stage.ink3)
-                        Text("The camera reads the code. Its picture stays on this phone and isn't kept.", color = Stage.ink2, style = Type.small, textAlign = TextAlign.Center)
+                        Text("Used to scan the code. The picture stays on this phone and isn't saved.", color = Stage.ink2, style = Type.small, textAlign = TextAlign.Center)
                         Button("Use the camera") { Window.with(Manifest.permission.CAMERA, "Without the camera, type the code below.") { camera = true } }
                     }
                 }
@@ -131,7 +131,7 @@ private fun Asked(w: Linking) {
                 typed, { typed = it.uppercase().filter(Char::isLetterOrDigit).take(16) }, label = "Or type the code", hint = "XXXX-XXXX-XXXX-XXXX",
                 type = KeyboardType.Password, drawn = Fours, end = { if (typed.length == 16) Button("Link", small = true, busy = w.busy) { go() } }, done = { go() },
             )
-            Text("The two talk to each other directly where they can, and through a relay (iroh's) where they can't. Everything between them is encrypted: the relay sees the internet addresses of both, and nothing else.", color = ink.ink3, style = Type.small)
+            Text("The phone and the computer connect directly when they can, and through a public iroh relay when they can't. Everything they send is encrypted. The relay can see both IP addresses, but not what's sent.", color = ink.ink3, style = Type.small)
         }
     }
 }
@@ -225,17 +225,17 @@ private fun Linked() = Column(Modifier.fillMaxSize().windowInsetsPadding(WindowI
     Two(Link.here, Step.busy, Modifier.fillMaxWidth().height(150.dp))
     Title("Linked to ${Link.name}", Type.h2, align = TextAlign.Center)
     val words = when {
-        Step.busy -> "Bringing your things into step. This can take a minute the first time."
+        Step.busy -> "Syncing. The first time can take a minute."
         Step.trouble != null -> Step.trouble!!
         Set.stepped > 0 -> listOfNotNull(
-            Step.came.takeIf { it > 0 }?.let { "${Fmt.many(it, "thing")} came from the computer" },
-            Step.went.takeIf { it > 0 }?.let { "${if (Step.came > 0) "" else "${Fmt.many(it, "thing")} went over"}${if (Step.came > 0) "$it went over" else ""}" },
-        ).joinToString(", and ").ifEmpty { "Both have the same already" } + "."
+            Step.came.takeIf { it > 0 }?.let { "${Fmt.many(it, "item")} received" },
+            Step.went.takeIf { it > 0 }?.let { "${if (Step.came > 0) "" else "${Fmt.many(it, "item")} sent"}${if (Step.came > 0) "$it sent" else ""}" },
+        ).joinToString(", ").ifEmpty { "Already in sync" }
         else -> "Connecting…"
     }
     Text(words, color = ink.ink2, style = Type.body, textAlign = TextAlign.Center)
     Spacer(Modifier.weight(1.3f))
-    if (Link.facts.b("asks") && Link.facts.obj("assistant").b("ready") && !Modules.has("assistant")) Text("The Assistant on the computer can answer here, too. Its room is under Settings, Add or take off.", color = ink.ink3, style = Type.small, textAlign = TextAlign.Center)
+    if (Link.facts.b("asks") && Link.facts.obj("assistant").b("ready") && !Modules.has("assistant")) Text("You can also use the computer's Assistant on this phone. Add it in Settings → Add or remove modules.", color = ink.ink3, style = Type.small, textAlign = TextAlign.Center)
     Button("Done", Modifier.fillMaxWidth()) { Nav.back() }
 }
 
@@ -319,45 +319,45 @@ internal fun Settled() = Column {
     if (linked == null) return@Column
     Two(Link.here, Step.busy, Modifier.fillMaxWidth().padding(top = 10.dp).height(136.dp))
     Column(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-        Title(if (linked) Link.name else "No computer yet", Type.name, align = TextAlign.Center)
+        Title(if (linked) Link.name else "No computer linked", Type.name, align = TextAlign.Center)
         Text(
             when {
-                !linked -> "Linked to Tubcal on your computer, this phone has the same things in its rooms, and can ask the Assistant there."
+                !linked -> "Link this phone to Tubcal on your computer to sync the two and use its Assistant."
                 Link.here -> if (Link.facts.b("direct")) "Connected directly" else "Connected through a relay"
                 Link.why.isNotEmpty() -> Link.why
-                else -> "Looking for it…"
+                else -> "Connecting…"
             },
             color = ink.ink2, style = Type.small, textAlign = TextAlign.Center,
         )
         if (!linked) Button("Link to a computer", Modifier.padding(top = 12.dp), icon = R.drawable.ic_link) { Nav.open("computer") }
     }
     if (!linked) return@Column
-    Group("Your things") {
-        Switch("Keep them in step", "What you follow, save and stop in the middle of is the same here and there. Sign-ins to Mail and Chat are never copied.", Set.step) { Set.step = it }
-        if (Set.step) Setting("In step", when {
-            Step.busy -> "Just now…"
-            Prefs.private -> "Not during a private session"
+    Group("Sync") {
+        Switch("Sync with the computer", value = Set.step, about = "Syncs what you follow, what you save and where you stopped. Mail and Chat sign-ins are never copied.") { Set.step = it }
+        if (Set.step) Setting("Last synced", when {
+            Step.busy -> "Syncing…"
+            Prefs.private -> "Paused during a private session"
             Step.trouble != null -> Step.trouble!!
             Set.stepped > 0 -> Fmt.ago(Set.stepped).replaceFirstChar(Char::uppercase)
-            else -> "Not yet"
-        }) { Button("Now", kind = Kind.Line, small = true, busy = Step.busy, on = !Prefs.private) { Core.scope.launch { Step.run() } } }
+            else -> "Never"
+        }) { Button("Sync", kind = Kind.Line, small = true, busy = Step.busy, on = !Prefs.private) { Core.scope.launch { Step.run() } } }
     }
-    if (Link.facts.isNotEmpty()) Group("What the computer lets this phone do") {
+    if (Link.facts.isNotEmpty()) Group("Allowed by the computer") {
         val mind = Link.facts.obj("assistant")
-        May("Ask the Assistant", when {
-            !Link.facts.b("asks") -> "Switched off there, in Settings, Phone"
+        May("Assistant", when {
+            !Link.facts.b("asks") -> "Turned off on the computer, in Settings → Phone"
             mind.isEmpty() -> "The Assistant isn't on the computer"
-            !mind.b("ready") -> mind.s("trouble").ifEmpty { "It isn't set up there yet" }
+            !mind.b("ready") -> mind.s("trouble").ifEmpty { "Not set up on the computer yet" }
             else -> mind.s("mind")
         }, Link.facts.b("asks") && mind.b("ready"))
-        May("Use its AniList sign-in", if (Computer.lends) "Only if you ask for it, in Settings, AniList" else "The computer isn't signed in to AniList", Computer.lends)
-        May("Reach Proton Mail Bridge", if (Link.facts.b("bridge")) "For a Proton account in Mail" else "Switched off there, in Settings, Phone", Link.facts.b("bridge"))
+        May("AniList sign-in", if (Computer.lends) "Used only if you choose it in Settings → Anime or Read" else "The computer isn't signed in to AniList", Computer.lends)
+        May("Proton Mail Bridge", if (Link.facts.b("bridge")) "For a Proton account in Mail" else "Turned off on the computer, in Settings → Phone", Link.facts.b("bridge"))
     }
     Group {
-        Setting("Link to another computer", "This one is forgotten then", does = { Nav.open("computer") }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4) }
+        Setting("Link to another computer", "Replaces this one", does = { Nav.open("computer") }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4) }
         Setting("Unlink", "Linked ${Fmt.date(Link.since)}", does = { sure = true })
     }
-    if (sure) Sure("Unlink ${Link.name}?", "What came from it stays on this phone. To link them again you need a new code.", "Unlink", { sure = false }) { scope.launch { Link.unlink() } }
+    if (sure) Sure("Unlink ${Link.name}?", "Synced items stay on this phone. You need a new code to link again.", "Unlink", { sure = false }) { scope.launch { Link.unlink() } }
 }
 
 @Composable
@@ -370,10 +370,10 @@ internal fun Invite() = Slip(Modifier.fillMaxWidth().padding(start = Gap.edge, t
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Two(false, false, Modifier.fillMaxWidth().height(96.dp))
         Text("Link this phone to your computer", style = Type.strong)
-        Text("What you follow there comes here, and you go on wherever you stopped.", color = ink.ink2, style = Type.small)
+        Text("Syncs what you follow and where you stopped.", color = ink.ink2, style = Type.small)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Link them", small = true) { Nav.open("computer") }
-            Button("Not now", kind = Kind.Quiet, small = true) { Set.later = true }
+            Button("Link", small = true) { Nav.open("computer") }
+            Button("Dismiss", kind = Kind.Quiet, small = true) { Set.later = true }
         }
     }
 }

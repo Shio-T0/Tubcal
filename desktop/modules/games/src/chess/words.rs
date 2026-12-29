@@ -61,10 +61,10 @@ pub fn ended(g: &Game) -> (String, String) {
         How::Stalemate => format!("Stalemate, after {}: no move left, and no check.", moves(g)),
         How::Material => "There’s too little left on the board to win with.".into(),
         How::Repetition => "The same position came three times.".into(),
-        How::Fifty => "Fifty moves went by with nothing taken and no pawn moved.".into(),
+        How::Fifty => "Fifty moves without a capture or a pawn move.".into(),
         How::Resigned => format!("{} gave up after {}.", who(lost), moves(g)),
         How::Agreed => format!("Agreed after {}.", moves(g)),
-        How::Declined => "The invitation was turned down, or taken back.".into(),
+        How::Declined => "The invitation was declined or cancelled.".into(),
         How::Time if won.is_none() => "Time ran out, with too little left to win with.".into(),
         How::Time => format!("{} ran out of time after {}.", who(lost), moves(g)),
         How::Left => format!("{} left after {}.", who(lost), moves(g)),
@@ -101,7 +101,7 @@ pub fn line(g: &Game, last: Option<&str>) -> String {
         return format!("{what}, {by}, {}", moves(g));
     }
     if g.asked {
-        return format!("Asks you to a game. You’d have the {} pieces.", yours(g));
+        return format!("Invited you to a game. You’d play {}.", yours(g));
     }
     if g.waiting() {
         return match &g.foe {

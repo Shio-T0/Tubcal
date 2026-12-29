@@ -76,19 +76,19 @@ pub fn access_token(a: &Account) -> Result<String, MailError> {
 }
 
 fn take(a: &Account, resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<String, MailError> {
-    let mut resp = resp.map_err(|_| MailError::network("Microsoft's sign-in can't be reached: is there a connection?"))?;
+    let mut resp = resp.map_err(|_| MailError::network("Can't reach Microsoft's sign-in. Check your connection."))?;
     let status = resp.status().as_u16();
     let v: serde_json::Value = resp.body_mut().with_config().limit(1024 * 1024).read_json().unwrap_or(serde_json::Value::Null);
     if status != 200 {
         let code = v.get("error").and_then(|x| x.as_str()).unwrap_or("");
         let said = v.get("error_description").and_then(|x| x.as_str()).unwrap_or("").lines().next().unwrap_or("").to_string();
         if code == "invalid_grant" || code == "interaction_required" {
-            return Err(MailError::new(Trouble::SignIn, "Microsoft wants you to sign in again: Settings → Mail → Sign in."));
+            return Err(MailError::new(Trouble::SignIn, "Sign in to Microsoft again in Settings → Mail."));
         }
         if code == "invalid_client" || code == "unauthorized_client" {
             return Err(MailError::new(Trouble::SignIn, format!("Microsoft doesn't accept this client ID ({}). Check the app registration's steps in Settings → Mail.", super::imap::short(&said))));
         }
-        return Err(MailError::server(format!("Microsoft's sign-in said no: {}", super::imap::short(if said.is_empty() { code } else { &said }))));
+        return Err(MailError::server(format!("Microsoft refused the sign-in: {}", super::imap::short(if said.is_empty() { code } else { &said }))));
     }
     let token = v.get("access_token").and_then(|x| x.as_str()).unwrap_or("").to_string();
     if token.is_empty() {
@@ -176,7 +176,7 @@ pub fn sign_in(a: &Account) -> Result<(), MailError> {
     if a.client_id.trim().is_empty() {
         return Err(MailError::new(Trouble::SignIn, "Give the client ID of your app registration first."));
     }
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| MailError::network(format!("No port free for the sign-in to come back to ({e}).")))?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| MailError::network(format!("The sign-in couldn't start: no free port ({e}).")))?;
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     let redirect = format!("http://localhost:{port}");
     let verifier = b64url(&random(48)?);
@@ -212,7 +212,7 @@ pub fn sign_in(a: &Account) -> Result<(), MailError> {
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
-            Err(e) => return Err(MailError::network(format!("The sign-in couldn't come back ({e})."))),
+            Err(e) => return Err(MailError::network(format!("The sign-in couldn't finish ({e})."))),
         };
         sock.set_nonblocking(false).ok();
         sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
@@ -232,7 +232,7 @@ pub fn sign_in(a: &Account) -> Result<(), MailError> {
         );
         if let Some(e) = q.get("error") {
             let said = q.get("error_description").cloned().unwrap_or_default();
-            return Err(MailError::new(Trouble::SignIn, format!("Microsoft said no: {}", super::imap::short(if said.is_empty() { e } else { &said }))));
+            return Err(MailError::new(Trouble::SignIn, format!("Microsoft returned an error: {}", super::imap::short(if said.is_empty() { e } else { &said }))));
         }
         match q.get("code") {
             Some(c) => break c.clone(),

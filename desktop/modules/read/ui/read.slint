@@ -34,7 +34,7 @@ component DeskView inherits Page {
         icon: Icons.book-open;
         title: "Nothing on your desk yet";
         body: "Books you start appear here with your place in them." + (Read.linked ? "" : " Link AniList in Settings → \{AppState.has-anime ? "Anime" : "Read"} and your manga list appears here too.");
-        action: "Find something to read";
+        action: "Browse books";
         act => { Read.pick-view("find"); }
     }
     if Read.busy && Read.going.length == 0 && Read.shelves.length == 0: GhostTiles { count: 6; label: "Loading your desk…"; }
@@ -103,7 +103,7 @@ component FindView inherits Page {
     }
     if Read.searching: VerticalLayout {
         spacing: Theme.s6;
-        if Read.found-busy && Read.results.length == 0: Breathing { label: "Looking on every site…"; }
+        if Read.found-busy && Read.results.length == 0: Breathing { label: "Searching every site…"; }
         for r in Read.results: VerticalLayout {
             spacing: Theme.s3;
             HorizontalLayout {
@@ -116,7 +116,7 @@ component FindView inherits Page {
         }
         if !Read.found-busy && Read.results.length == 0: Empty {
             icon: Icons.search;
-            title: "Nothing by that name";
+            title: "Nothing found";
             body: "Try the Japanese title for Japanese web novels.";
         }
         if !Read.hidden-note.is-empty: Text { text: Read.hidden-note; color: Theme.ink-4; font-size: Theme.t-tiny; }
@@ -152,7 +152,7 @@ component FindView inherits Page {
 component ListView inherits Page {
     if !Read.linked && !Read.list-busy: Empty {
         icon: Icons.list;
-        title: "Your AniList list goes here";
+        title: "Link AniList to see your list";
         body: "Link your AniList account in Settings → \{AppState.has-anime ? "Anime" : "Read"}. Your manga and novels are shown by shelf, and chapters you finish here move your progress on.";
         action: "Link AniList";
         act => { Read.link-account(); }
@@ -173,7 +173,7 @@ component ListView inherits Page {
         if Read.listed.length > 0: BookGrid { items: Read.listed; }
         if Read.listed.length == 0 && !Read.list-busy: Text { text: "Nothing on this shelf."; color: Theme.ink-3; }
     }
-    if Read.list-busy && Read.listed.length == 0: GhostTiles { count: 6; label: "Asking AniList…"; }
+    if Read.list-busy && Read.listed.length == 0: GhostTiles { count: 6; label: "Loading…"; }
     if !Read.error.is-empty: Trouble { message: Read.error; action: "Try again"; act => { Read.refresh(); } }
 }
 
@@ -182,7 +182,7 @@ export component ReadRoom inherits Rectangle {
         y: 0;
         width: parent.width;
         kicker: "Read";
-        title: Read.view == "find" ? "Find something to read" : Read.view == "list" ? "Your list" : "Your desk";
+        title: Read.view == "find" ? "Browse books" : Read.view == "list" ? "Your list" : "Your desk";
         line: Read.view == "desk" ? Read.desk-line : Read.view == "list" ? "From AniList" : "";
         views: [
             { key: "desk", label: "Your desk", icon: Icons.library },
@@ -190,13 +190,13 @@ export component ReadRoom inherits Rectangle {
             { key: "list", label: "Your list", icon: Icons.list },
         ];
         current: Read.view;
-        busy: Read.busy ? "Looking for new chapters…" : "";
+        busy: Read.busy ? "Checking for new chapters…" : "";
         picked(k) => { Read.pick-view(k); }
         VerticalLayout {
             alignment: center;
             IconButton {
                 icon: Icons.refresh-cw;
-                label: "Look again";
+                label: "Check again";
                 clicked => { Read.refresh(); }
             }
         }
@@ -331,7 +331,7 @@ export component BookPage inherits Page {
                 }
                 IconButton {
                     icon: Read.saved ? Icons.bookmark-fill : Icons.bookmark;
-                    label: Read.saved ? "Take off Saved" : "Save";
+                    label: Read.saved ? "Remove from Saved" : "Save";
                     on: Read.saved;
                     clicked => { Read.toggle-save(); }
                 }
@@ -421,7 +421,7 @@ export component BookPage inherits Page {
             if Read.book-state == "ready" && Read.book-url.is-empty: VerticalLayout {
                 spacing: Theme.s3;
                 Text { text: "Where to read it"; font-family: Theme.display; font-size: Theme.t-h2; color: Theme.ink; }
-                if Read.elsewhere-busy: Breathing { label: "Looking on the sites…"; }
+                if Read.elsewhere-busy: Breathing { label: "Searching the sites…"; }
                 for b in Read.elsewhere: BookLine { b: b; }
                 if !Read.elsewhere-busy && Read.elsewhere.length == 0: Text {
                     text: "Not found under this title. Light novels are often on Syosetu or Kakuyomu under another name.";

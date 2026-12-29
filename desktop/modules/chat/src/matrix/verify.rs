@@ -206,11 +206,11 @@ fn ended(id: &str, reason: &str, by_us: bool) {
     let why = if by_us {
         "You stopped the check."
     } else if reason.contains("mismatch") {
-        "The pictures weren’t the same. Somebody may be listening in: don’t write anything secret until you’ve found out why."
+        "The pictures didn’t match. Someone may be intercepting your messages, so don’t write anything private until you know why."
     } else if reason.contains("accepted") {
         "Another of the devices answered."
     } else if reason.contains("timeout") || reason.contains("timed") {
-        "Nobody answered in time."
+        "No answer in time."
     } else {
         "The other side stopped the check."
     };
@@ -377,7 +377,7 @@ pub async fn ask_person(account: String, user: String) -> Result<(), String> {
     let l = engine::need(&account)?;
     let u = UserId::parse(&user).map_err(|_| "That isn’t a Matrix ID.")?;
     let them = l.client.encryption().request_user_identity(&u).await.map_err(|e| words(&e))?;
-    let them = them.ok_or("They have no identity to check yet: their app hasn’t made one.")?;
+    let them = them.ok_or("They can’t be verified yet. Their app hasn’t created an identity.")?;
     make_way(&account, &them).await?;
     let r = them.request_verification_with_methods(HOW.to_vec()).await.map_err(|e| ask_words(&e))?;
     begin(&l, r, Stage::Waiting).await;
@@ -386,7 +386,7 @@ pub async fn ask_person(account: String, user: String) -> Result<(), String> {
 
 /// Yes, let's check.
 pub async fn accept() -> Result<(), String> {
-    let (r, c) = with(|x| (x.request.clone(), x.check.clone())).ok_or("That check is over.")?;
+    let (r, c) = with(|x| (x.request.clone(), x.check.clone())).ok_or("That verification has ended.")?;
     show(r.flow_id(), |c| c.stage = Stage::Waiting);
     if !c.own
         && let Ok(l) = engine::need(&c.account)
@@ -399,13 +399,13 @@ pub async fn accept() -> Result<(), String> {
 
 /// They're the same.
 pub async fn same() -> Result<(), String> {
-    let s = with(|x| x.sas.clone()).flatten().ok_or("That check is over.")?;
+    let s = with(|x| x.sas.clone()).flatten().ok_or("That verification has ended.")?;
     s.confirm().await.map_err(|e| words(&e))
 }
 
 /// They're not.
 pub async fn different() -> Result<(), String> {
-    let s = with(|x| x.sas.clone()).flatten().ok_or("That check is over.")?;
+    let s = with(|x| x.sas.clone()).flatten().ok_or("That verification has ended.")?;
     s.mismatch().await.map_err(|e| words(&e))?;
     let id = with(|x| x.request.flow_id().to_string()).unwrap_or_default();
     ended(&id, "mismatch", false);
@@ -448,7 +448,7 @@ pub async fn new_key(account: String) -> Result<String, String> {
     l.client.encryption().wait_for_e2ee_initialization_tasks().await;
     let made = match r.state() {
         RecoveryState::Enabled => r.reset_key().await,
-        RecoveryState::Incomplete => return Err("Confirm this device first: only then does it know the keys that go in the backup.".into()),
+        RecoveryState::Incomplete => return Err("Confirm this device first.".into()),
         _ => r.enable().await,
     };
     made.map_err(|e| engine::short(&e.to_string()))
@@ -466,7 +466,7 @@ pub async fn start_over(account: String, password: String) -> Result<(), String>
         A::Uiaa(i) => {
             if password.is_empty() {
                 h.cancel().await;
-                return Err("Write your account’s password too.".into());
+                return Err("Enter your account’s password too.".into());
             }
             i.as_password_auth_data(UserIdentifier::Matrix(MatrixUserIdentifier::new(l.user.to_string())), password)
         }
@@ -503,7 +503,7 @@ pub async fn start_over(account: String, password: String) -> Result<(), String>
         }),
         Err(_) => {
             h.cancel().await;
-            Err("Your server’s page wasn’t answered in time.".into())
+            Err("The browser sign-in took too long.".into())
         }
     }
 }
@@ -542,7 +542,7 @@ pub async fn held(l: &Live, room: &matrix_sdk::Room) -> bool {
 }
 
 /// What to say of it.
-pub const HELD: &str = "Not sent: somebody here isn’t confirmed any more. Look at their card first.";
+pub const HELD: &str = "Not sent: someone here is no longer verified. Open their profile first.";
 
 /// You know their identity changed, and go on without having checked it.
 pub async fn go_on(account: String, user: String) -> Result<(), String> {

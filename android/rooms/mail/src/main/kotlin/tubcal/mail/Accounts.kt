@@ -39,7 +39,7 @@ internal fun MailSettings() {
                 Mark(a.name.take(1).uppercase(), a.tint, 36.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                     Text(a.name, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (a.on) a.state else "Switched off", color = if (a.bad && a.on) ink.shu else ink.ink3, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (a.on) a.state else "Turned off", color = if (a.bad && a.on) ink.shu else ink.ink3, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4)
             }
@@ -48,44 +48,44 @@ internal fun MailSettings() {
     }
     Group("New mail") {
         Choose(
-            "While Tubcal is closed", about = "Straight away keeps a connection to your mail open, which takes a little battery, and Android shows a quiet notice while it does. With Tubcal open, mail always comes straight away.",
-            options = listOf("push" to "Straight away", "15" to "Every 15 minutes", "off" to "Not at all"), on = Set.closed,
+            "Check while Tubcal is closed", about = "“Instantly” keeps a connection open, which uses some battery and shows a silent notification. While Tubcal is open, new mail always arrives instantly.",
+            options = listOf("push" to "Instantly", "15" to "Every 15 minutes", "off" to "Never"), on = Set.closed,
         ) { v -> if (v == "off") Set.closed = v else Window.notices { Set.closed = v } }
-        Choose("Tell me about", options = listOf("people" to "Mail from people", "all" to "All mail", "none" to "Nothing"), on = Set.notify) { v -> if (v == "none") Set.notify = v else Window.notices { Set.notify = v } }
-        Switch("Who and what, in the notice", "Off, it only says that there's new mail.", Set.words, Set.notify != "none") { Set.words = it }
+        Choose("Notifications", options = listOf("people" to "Mail from people", "all" to "All mail", "none" to "Nothing"), on = Set.notify) { v -> if (v == "none") Set.notify = v else Window.notices { Set.notify = v } }
+        Switch("Show sender and subject", value = Set.words, active = Set.notify != "none", about = "When this is off, notifications only say that there's new mail.") { Set.words = it }
     }
     Group("Reading") {
-        Choose("Size of the words", options = listOf(0 to "Small", 1 to "Usual", 2 to "Large"), on = Set.size) { Set.size = it }
-        Switch("The inbox in three", "People, newsletters and notifications, told apart by what the mail itself says it is.", Set.piles) { Set.piles = it }
-        Choose("Pictures from the web", "Loading one tells the sender when you opened the mail, and roughly from where.", listOf("ask" to "Held back", "always" to "Shown"), Set.pictures) { Set.pictures = it }
-        Switch("Mail as it was laid out", "Headings, lists and pictures in their places. Off, only its plain words, when it has them.", Set.formatted) { Set.formatted = it }
-        Switch("Mark read when opened", value = Set.read) { Set.read = it }
-        Choose("After archiving or deleting", options = listOf("list" to "The list", "next" to "The next one"), on = Set.after) { Set.after = it }
-        Switch("Push a conversation aside", "In a list: to the right archives it, to the left puts it in the bin. Both can be undone.", Set.swipe) { Set.swipe = it }
+        Choose("Text size", options = listOf(0 to "Small", 1 to "Normal", 2 to "Large"), on = Set.size) { Set.size = it }
+        Switch("Split the inbox", value = Set.piles, about = "Sorts mail into People, Newsletters and Notifications by its headers. You can move a sender to another group.") { Set.piles = it }
+        Choose("Remote pictures", "Loading one tells the sender when you opened the mail, and roughly where you are.", listOf("ask" to "Blocked", "always" to "Shown"), Set.pictures) { Set.pictures = it }
+        Switch("Original layout", value = Set.formatted, about = "Keeps headings, lists and pictures in place. When this is off, you see the plain text version if the mail has one.") { Set.formatted = it }
+        Switch("Mark as read when opened", value = Set.read) { Set.read = it }
+        Choose("After archiving or deleting", options = listOf("list" to "Back to the list", "next" to "Open the next mail"), on = Set.after) { Set.after = it }
+        Switch("Swipe actions", "Right to archive, left to delete", Set.swipe) { Set.swipe = it }
     }
     Group("Writing") {
-        Choose("Time to take a mail back", options = listOf(0 to "None", 5 to "5 seconds", 10 to "10 seconds", 20 to "20 seconds", 30 to "30 seconds"), on = Set.undo) { Set.undo = it }
-        Switch("Quote the mail you answer", value = Set.quote) { Set.quote = it }
+        Choose("Undo send", options = listOf(0 to "Off", 5 to "5 seconds", 10 to "10 seconds", 20 to "20 seconds", 30 to "30 seconds"), on = Set.undo) { Set.undo = it }
+        Switch("Quote when replying", value = Set.quote) { Set.quote = it }
         Switch("Plain text by default", value = Set.plain) { Set.plain = it }
-        Switch("Drafts on the server too", "So your computer has them.", Set.drafts) { Set.drafts = it }
+        Switch("Save drafts to the server", value = Set.drafts, about = "So you can finish them on another device.") { Set.drafts = it }
     }
-    Group("On this phone") {
-        Choose("Keep a copy of", "For reading offline and for searching.", listOf("3m" to "The last three months", "1y" to "The last year", "all" to "All of it", "open" to "Only what I open"), Set.keep) { Set.keep = it }
+    Group("Storage") {
+        Choose("Mail on this phone", "", listOf("3m" to "Last 3 months", "1y" to "Last year", "all" to "All mail", "open" to "Only mail I open"), Set.keep, "Only mail on this phone can be searched or read offline. The rest stays on the server.") { Set.keep = it }
         var copy by remember { mutableStateOf<JsonObject?>(null) }
         var sure by remember { mutableStateOf(false) }
         LaunchedEffect(Desk.turn) { copy = Lib.ask("copy").asObj }
         val c = copy
-        if (c != null && c.int("mails") > 0) Setting("Delete the copy", "${Fmt.many(c.int("mails"), "mail")}, ${c.s("size")}. It's brought in again from the server.", does = { sure = true })
-        if (sure) Sure("Delete the copy?", "Your mail stays on its server, and is brought in again. Drafts and mail that waits to go stay too.", "Delete it", { sure = false }) {
+        if (c != null && c.int("mails") > 0) Setting("Delete the local copy", "${Fmt.many(c.int("mails"), "mail")}, ${c.s("size")}", does = { sure = true })
+        if (sure) Sure("Delete the local copy?", "Your mail stays on the server and is downloaded again. Drafts and unsent mail are kept.", "Delete", { sure = false }) {
             Core.scope.launch {
                 Lib.ask("forget")
                 Desk.changed()
-                Say.it("Deleted. Your mail is on its way in again.")
+                Say.it("Deleted. Downloading your mail again.")
             }
         }
     }
     if (adding) Sheet({ adding = false }) { close ->
-        SheetTitle("Which kind of account?")
+        SheetTitle("Choose an account type")
         kinds.forEach { (k, n, w, i) -> Line(n, i, w) { close { Nav.open("mail-account:new $k") } } }
     }
 }
@@ -94,9 +94,9 @@ private data class KindOf(val key: String, val name: String, val words: String, 
 
 private val kinds = listOf(
     KindOf("gmail", "Gmail", "With an app password", R.drawable.ic_mail),
-    KindOf("outlook", "Outlook or Hotmail", "Signing in with Microsoft", R.drawable.ic_mail),
-    KindOf("proton", "Proton Mail", "Through Bridge on your computer", R.drawable.ic_lock),
-    KindOf("imap", "Another account", "Any provider with IMAP: Fastmail, iCloud, GMX, your own server", R.drawable.ic_at_sign),
+    KindOf("outlook", "Outlook or Hotmail", "With a Microsoft sign-in", R.drawable.ic_mail),
+    KindOf("proton", "Proton Mail", "Through Proton Mail Bridge on your computer", R.drawable.ic_lock),
+    KindOf("imap", "Other account", "Any IMAP provider, such as Fastmail, iCloud or GMX", R.drawable.ic_at_sign),
 )
 
 @Composable
@@ -243,16 +243,16 @@ fun AccountPage(e: Entry) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(top = 14.dp), Arrangement.spacedBy(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Title(if (fresh) (if (f.kind == "imap") "A mail account" else kind.name) else f.label.ifEmpty { f.address }, Type.name)
+                Title(if (fresh) (if (f.kind == "imap") "Mail account" else kind.name) else f.label.ifEmpty { f.address }, Type.name)
                 if (f.note.isNotEmpty() && f.kind != "imap") Text(f.note, color = ink.ink2, style = Type.small)
                 if (w.alone) Slip(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Bridge runs on your computer", style = Type.strong)
-                        Text(if (Modules.has("computer")) "Link this phone to it first. Then switch on “Reach Proton Mail Bridge” there, in Settings, Phone." else "This phone reaches it with the Computer module, which isn't here yet.", color = ink.ink2, style = Type.small)
+                        Text(if (Modules.has("computer")) "Link this phone to your computer, then turn on “Proton Mail Bridge” there in Settings → Phone." else "You need the Computer module to connect to it.", color = ink.ink2, style = Type.small)
                         Row { Button(if (Modules.has("computer")) "Link to the computer" else "Add the module", small = true) { Nav.open(if (Modules.has("computer")) "computer" else "modules") } }
                     }
                 }
-                if (fresh && f.kind == "gmail") Row { Button("Open Google's page for it", icon = R.drawable.ic_external_link, kind = Kind.Line, small = true) { Window.web("https://myaccount.google.com/apppasswords") } }
+                if (fresh && f.kind == "gmail") Row { Button("Create an app password", icon = R.drawable.ic_external_link, kind = Kind.Line, small = true) { Window.web("https://myaccount.google.com/apppasswords") } }
             }
             LaunchedEffect(f.address) {
                 delay(350)
@@ -260,54 +260,54 @@ fun AccountPage(e: Entry) {
             }
             Field(f.address, { set(f.copy(address = it.trim())) }, hint = "you@example.org", label = "Address", type = KeyboardType.Email, open = fresh)
             if (f.kind != "outlook") Field(
-                w.password, { w.password = it; w.words() }, label = when (f.kind) { "gmail" -> "App password"; "proton" -> "The password Bridge shows"; else -> "Password" },
-                hint = if (f.has_password) "Kept. Type here to change it." else "", secret = true,
+                w.password, { w.password = it; w.words() }, label = when (f.kind) { "gmail" -> "App password"; "proton" -> "Bridge password"; else -> "Password" },
+                hint = if (f.has_password) "Saved. Type a new one to change it." else "", secret = true,
             ) else Microsoft(w, f, { set(it) })
             // it comes as the address is typed: above the fields it would push them away from under your thumb
             if (f.note.isNotEmpty() && f.kind == "imap") Text(f.note, Modifier.padding(horizontal = 4.dp).offset(y = (-8).dp), ink.ink3, style = Type.small)
-            Field(f.name, { set(f.copy(name = it)) }, hint = "As people see it on your mail", label = "Your name")
+            Field(f.name, { set(f.copy(name = it)) }, hint = "Shown on mail you send", label = "Your name")
 
             if (f.kind == "imap" || f.kind == "proton") {
                 val unknown = f.address.contains('@') && f.imap_host.isEmpty()
                 val open = w.servers || unknown
-                Setting("Servers", if (unknown) "This provider isn't known here: its help pages say what they are." else "${f.imap_host.ifEmpty { "Filled in from the address" }}${if (f.smtp_host.isNotEmpty() && f.smtp_host != f.imap_host) " and ${f.smtp_host}" else ""}", does = { w.servers = !w.servers }) {
+                Setting("Servers", if (unknown) "Unknown provider. Look up its IMAP and SMTP servers in its help pages." else "${f.imap_host.ifEmpty { "Set from your address" }}${if (f.smtp_host.isNotEmpty() && f.smtp_host != f.imap_host) " and ${f.smtp_host}" else ""}", does = { w.servers = !w.servers }) {
                     Glyph(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, 16.dp, ink.ink3)
                 }
                 if (open) {
                     ServerFields("Incoming (IMAP)", f.imap_host, f.imap_port, f.imap_sec) { h, p, s -> set(f.copy(imap_host = h, imap_port = p, imap_sec = s)) }
                     ServerFields("Outgoing (SMTP)", f.smtp_host, f.smtp_port, f.smtp_sec) { h, p, s -> set(f.copy(smtp_host = h, smtp_port = p, smtp_sec = s)) }
-                    Field(f.login, { set(f.copy(login = it.trim())) }, hint = f.address, label = "Name to sign in with, if it isn't the address")
-                    if (f.kind == "imap") Inset { Switch("Keep a copy of what you send in Sent", "Most servers want this. Some keep one themselves, and a second would show twice.", f.save_sent) { set(f.copy(save_sent = it)) } }
+                    Field(f.login, { set(f.copy(login = it.trim())) }, hint = f.address, label = "Username, if it isn't your address")
+                    if (f.kind == "imap") Inset { Switch("Save sent mail to Sent", value = f.save_sent, about = "Turn this off if sent mail shows up twice. Some servers save a copy themselves.") { set(f.copy(save_sent = it)) } }
                 }
             }
             if (!fresh) {
-                Field(f.signature, { set(f.copy(signature = it)) }, hint = "Under what you write", label = "Signature", lines = 3)
+                Field(f.signature, { set(f.copy(signature = it)) }, hint = "Added below your mail", label = "Signature", lines = 3)
                 if (f.kind != "outlook") Field(f.aliases, { set(f.copy(aliases = it)) }, hint = "other@example.org, Name <third@example.org>", label = "Other addresses you send from")
-                Field(f.label, { set(f.copy(label = it)) }, hint = f.address, label = "What it's called here")
+                Field(f.label, { set(f.copy(label = it)) }, hint = f.address, label = "Account name")
             }
             Outcome(w, fresh)
             Do(w, f, fresh)
             if (!fresh) {
                 val on = Desk.accounts.orEmpty().find { it.id == f.id }?.on != false
                 Inset {
-                    Switch("In use", "Switched off, its mail stays here and nothing is asked of its server.", on) { v -> scope.launch { Lib.ask("on", "id" to f.id, "on" to v); Desk.who(); Desk.changed() } }
-                    if (Desk.accounts.orEmpty().size > 1) Setting("Its place among your accounts") {
-                        RoundButton(R.drawable.ic_chevron_up, "Higher") { scope.launch { Lib.ask("move", "id" to f.id, "by" to -1); Desk.who() } }
-                        RoundButton(R.drawable.ic_chevron_down, "Lower") { scope.launch { Lib.ask("move", "id" to f.id, "by" to 1); Desk.who() } }
+                    Switch("Account on", value = on, about = "When this is off, its mail stays on this phone but new mail isn't checked.") { v -> scope.launch { Lib.ask("on", "id" to f.id, "on" to v); Desk.who(); Desk.changed() } }
+                    if (Desk.accounts.orEmpty().size > 1) Setting("Order") {
+                        RoundButton(R.drawable.ic_chevron_up, "Move up") { scope.launch { Lib.ask("move", "id" to f.id, "by" to -1); Desk.who() } }
+                        RoundButton(R.drawable.ic_chevron_down, "Move down") { scope.launch { Lib.ask("move", "id" to f.id, "by" to 1); Desk.who() } }
                     }
                 }
-                Button("Take this account off the phone", Modifier.fillMaxWidth(), R.drawable.ic_log_out, Kind.Danger) { remove = true }
+                Button("Remove account", Modifier.fillMaxWidth(), R.drawable.ic_log_out, Kind.Danger) { remove = true }
             }
             Spacer(Modifier.height(20.dp))
         }
     }
-    if (remove && f != null) Sure("Take ${f.address} off?", "Its sign-in and the copy of its mail on this phone are deleted. The mail itself stays on its server.", "Take it off", { remove = false }) {
+    if (remove && f != null) Sure("Remove ${f.address}?", "This deletes its sign-in and its mail from this phone. The mail stays on the server.", "Remove", { remove = false }) {
         Core.scope.launch {
             Lib.ask("remove", "id" to f.id)
             Desk.who()
             if (Desk.accounts.orEmpty().none { it.id == Set.only }) Set.only = ""
             Desk.to("inbox")
-            Say.it("Taken off")
+            Say.it("Account removed")
         }
         Nav.back()
     }
@@ -335,7 +335,7 @@ private fun Do(w: Filling, f: Form, fresh: Boolean) {
     val keys = LocalSoftwareKeyboardController.current
     suspend fun keep() = keep(w, fresh)
     if (fresh) {
-        if (f.kind == "outlook") Button("Go on", Modifier.fillMaxWidth(), on = f.address.isNotBlank() && f.client_id.isNotBlank(), busy = w.busy.isNotEmpty()) { scope.launch { keep() } }
+        if (f.kind == "outlook") Button("Continue", Modifier.fillMaxWidth(), on = f.address.isNotBlank() && f.client_id.isNotBlank(), busy = w.busy.isNotEmpty()) { scope.launch { keep() } }
         else {
             Button("Sign in", Modifier.fillMaxWidth(), on = f.address.isNotBlank() && w.password.isNotEmpty() && f.imap_host.isNotEmpty(), busy = w.busy.isNotEmpty()) {
                 // what the servers say comes under the fields
@@ -343,11 +343,11 @@ private fun Do(w: Filling, f: Form, fresh: Boolean) {
                 scope.launch { if (w.check()) keep() }
             }
             // the server may only be away for now
-            if (w.bad.isNotEmpty() && w.print.first.isEmpty()) Button("Keep it as it is", Modifier.fillMaxWidth(), kind = Kind.Quiet) { scope.launch { keep() } }
+            if (w.bad.isNotEmpty() && w.print.first.isEmpty()) Button("Save anyway", Modifier.fillMaxWidth(), kind = Kind.Quiet) { scope.launch { keep() } }
         }
     } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button("Save", Modifier.weight(1f), on = f != w.was || w.password.isNotEmpty(), busy = w.busy == "save") { scope.launch { keep() } }
-        Button("Check it", Modifier.weight(1f), kind = Kind.Line, busy = w.busy == "check") { scope.launch { w.check() } }
+        Button("Test", Modifier.weight(1f), kind = Kind.Line, busy = w.busy == "check") { scope.launch { w.check() } }
     }
 }
 
@@ -364,16 +364,16 @@ private fun ServerFields(name: String, host: String, port: String, sec: String, 
 @Composable
 private fun Microsoft(w: Filling, f: Form, set: (Form) -> Unit) {
     val scope = rememberCoroutineScope()
-    Step(1, "Register an app", "At entra.microsoft.com, best on a computer: App registrations, then New registration. Any name. Supported accounts: personal Microsoft accounts. Then Authentication, Add a platform, Mobile and desktop applications, with the address http://localhost. It's free, and done once: your computer's Tubcal can use the same one.") {
+    Step(1, "Register an app", "At entra.microsoft.com, preferably on a computer: App registrations → New registration, with any name and personal Microsoft accounts allowed. Then Authentication → Add a platform → Mobile and desktop applications, with the address http://localhost. It's free, and Tubcal on your computer can use the same one.") {
         Button("Open the page", icon = R.drawable.ic_external_link, kind = Kind.Line, small = true) { Window.web("https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade") }
     }
-    Step(2, "Its Application (client) ID", "On the app's Overview page. It isn't a secret.") { Field(f.client_id, { set(f.copy(client_id = it.trim())) }, Modifier.fillMaxWidth(), "00000000-0000-0000-0000-000000000000") }
-    Step(3, if (f.signed_in) "Signed in" else "Sign in", if (f.signed_in) "Tubcal keeps Microsoft's sign-in, not your password. Sign in again if Microsoft asks." else "Microsoft's page opens in your browser and sends you back here.") {
+    Step(2, "Application (client) ID", "On the app's Overview page") { Field(f.client_id, { set(f.copy(client_id = it.trim())) }, Modifier.fillMaxWidth(), "00000000-0000-0000-0000-000000000000") }
+    Step(3, if (f.signed_in) "Signed in" else "Sign in", if (f.signed_in) "Tubcal never sees your password." else "Opens in your browser.") {
         if (f.id.isNotEmpty()) Button(if (f.signed_in) "Sign in again" else "Sign in with Microsoft", kind = if (f.signed_in) Kind.Line else Kind.Paper, small = true, caps = false, busy = Signing.on == f.id) {
             Signing.start(f.id) { trouble ->
                 if (trouble != null) w.bad = trouble else {
                     w.load(f.id)
-                    w.good = "Signed in. Your mail is on its way."
+                    w.good = "Signed in. Downloading your mail."
                     Desk.who()
                     Desk.look()
                 }
@@ -398,7 +398,7 @@ private fun Step(n: Int, title: String, words: String, content: @Composable () -
 private fun Outcome(w: Filling, fresh: Boolean) {
     if (w.busy == "check") return Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
         Turning(16.dp)
-        Text("Signing in to its servers", color = ink.ink2, style = Type.small)
+        Text("Testing the connection", color = ink.ink2, style = Type.small)
     }
     if (w.good.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(R.drawable.ic_check, 17.dp, ink.moss)
@@ -411,7 +411,7 @@ private fun Outcome(w: Filling, fresh: Boolean) {
             Text(w.bad, style = Type.small)
         }
         if (w.print.first.isNotEmpty()) {
-            Text("Its certificate's fingerprint, to compare with the one Bridge exports in its advanced settings:", color = ink.ink2, style = Type.small)
+            Text("Certificate fingerprint. Compare it with the one Bridge exports in its advanced settings:", color = ink.ink2, style = Type.small)
             SelectionContainer { Text(w.print.second.split(':').chunked(8).joinToString("\n") { it.joinToString(":") }, style = Type.tiny.copy(fontFamily = tubcal.ui.Face.mono, fontWeight = FontWeight.W500)) }
             Row {
                 Button("Trust this certificate", icon = R.drawable.ic_lock, kind = Kind.Line, small = true) {

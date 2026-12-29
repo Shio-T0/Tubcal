@@ -1194,7 +1194,7 @@ component Notes inherits Rectangle {
                     padding: 12px;
                     padding-top: 4px;
                     spacing: 4px;
-                    if Watching.episodes-loading && Watching.episodes.length == 0: Breathing { tint: Theme.stage-ink-2; label: "Looking for the episodes"; }
+                    if Watching.episodes-loading && Watching.episodes.length == 0: Breathing { tint: Theme.stage-ink-2; label: "Loading episodes"; }
                     if !Watching.episodes-loading && Watching.episodes.length == 0: Text {
                         text: "No episodes available.";
                         color: Theme.stage-ink-2;
@@ -1365,7 +1365,7 @@ component Notes inherits Rectangle {
                     }
                     if root.videos && Player.related-loading: Breathing {
                         tint: Theme.stage-ink-3;
-                        label: Player.related.length == 0 ? "Finding related videos" : "";
+                        label: Player.related.length == 0 ? "Loading related videos" : "";
                     }
                     if root.videos && !Player.related-loading && Player.related-note != "": HorizontalLayout {
                         padding-left: 6px;

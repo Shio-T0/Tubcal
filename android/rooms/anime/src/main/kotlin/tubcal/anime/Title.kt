@@ -77,7 +77,7 @@ internal class Series(private val scope: kotlinx.coroutines.CoroutineScope, priv
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            trouble = "The order may not be complete. ${e.words()}"
+            trouble = "This order may be incomplete. ${e.words()}"
         } finally {
             busy = false
         }
@@ -109,12 +109,12 @@ fun TitlePage(e: Entry) {
     LaunchedEffect(l.value) { if (l.value != null && m.status != "NOT_YET_RELEASED") Core.scope.launch { runCatching { Desk.episodes(m) } } }
     val w = Desk.where(m)
     val single = m.format == "MOVIE" || m.episodes == 1
-    val tabs = listOfNotNull(if (single) null else "Episodes", "About", "Cast", "Order", "Talk")
+    val tabs = listOfNotNull(if (single) null else "Episodes", "About", "Cast", "Watch order", "Discussion")
     var tab by rememberSaveable { mutableStateOf(tabs.first()) }
     // the list below runs again as soon as `tab` changes, before what the new one needs is there
     val on = tab
-    val series = if (on == "Order") e.keep("series") { Series(it) { Desk.whole(id) } } else null
-    val talk = if (on == "Talk") e.keep("talk") { threads(it, "media_id" to id) } else null
+    val series = if (on == "Watch order") e.keep("series") { Series(it) { Desk.whole(id) } } else null
+    val talk = if (on == "Discussion") e.keep("talk") { threads(it, "media_id" to id) } else null
     val high = 196.dp
     Box(Modifier.fillMaxSize()) {
         Flow(null, state = state, busy = l.busy, again = l::again) {
@@ -126,8 +126,8 @@ fun TitlePage(e: Entry) {
                 "Episodes" -> episodes(e, m, w)
                 "About" -> about(m)
                 "Cast" -> cast(m)
-                "Order" -> order(series!!, id)
-                "Talk" -> talk(talk!!, m)
+                "Watch order" -> order(series!!, id)
+                "Discussion" -> talk(talk!!, m)
             }
         }
         Held(state, if (l.trouble != null) 3 else 2, tabs.map { Tab(it) }, tabs.indexOf(tab).coerceAtLeast(0)) { tab = tabs[it] }
@@ -137,14 +137,14 @@ fun TitlePage(e: Entry) {
             if (AniList.connected && m.whole) {
                 var liked by remember(m) { mutableStateOf(m.raw.b("is_favourite")) }
                 Clear(!shown) {
-                    RoundButton(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "A favourite" else "Make it a favourite", tint = if (liked) (if (shown) ink.shu else Color(0xFFF0A48E)) else tint) {
+                    RoundButton(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "Remove from favourites" else "Add to favourites", tint = if (liked) (if (shown) ink.shu else Color(0xFFF0A48E)) else tint) {
                         liked = !liked
                         favourite("anime", id, m.title, liked) { ok -> if (ok) Desk.meet(Media(m.raw.with("is_favourite" to liked))) else liked = !liked }
                     }
                 }
             }
             val kept = Saved.has("anime:$id")
-            Clear(!shown) { RoundButton(if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark, if (kept) "Take it off Saved" else "Save", tint = tint) { Core.scope.launch { Saved.toggle(Anime.saved(m)) } } }
+            Clear(!shown) { RoundButton(if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark, if (kept) "Remove from Saved" else "Save", tint = tint) { Core.scope.launch { Saved.toggle(Anime.saved(m)) } } }
             Clear(!shown) { RoundButton(R.drawable.ic_share, "Share", tint = tint) { Window.share("https://anilist.co/anime/$id", m.title) } }
         }
     }
@@ -154,7 +154,7 @@ fun TitlePage(e: Entry) {
 internal fun favourite(kind: String, id: Long, name: String, on: Boolean, done: (Boolean) -> Unit) = Core.scope.launch {
     try {
         AniList.post("/anime/favourite", "kind" to kind, "id" to id)
-        Say.it(if (on) "$name is a favourite" else "$name isn't a favourite any more")
+        Say.it(if (on) "$name added to your favourites" else "$name removed from your favourites")
         done(true)
     } catch (e: Exception) {
         Say.failed(e)
@@ -190,15 +190,15 @@ private fun Doing(m: Media, w: Where) = Column(Modifier.padding(horizontal = Gap
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             w.next > 0 -> Button(if (w.part > 0) (if (w.total == 1) "Resume" else "Resume episode ${w.next}") else if (w.total == 1) "Play" else "Play episode ${w.next}", Modifier.weight(1f), R.drawable.ic_play_fill) { Desk.next(m) }
-            again && k?.status == "COMPLETED" -> Button("Watch it again", Modifier.weight(1f), R.drawable.ic_rotate_ccw, Kind.Line) { Desk.play(m, 1) }
+            again && k?.status == "COMPLETED" -> Button("Watch again", Modifier.weight(1f), R.drawable.ic_rotate_ccw, Kind.Line) { Desk.play(m, 1) }
             else -> Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(w.words(m), style = Type.strong)
                 if (w.airsAt > 0) Text(Fmt.until(w.airsAt).replaceFirstChar(Char::uppercase), color = ink.ink3, style = Type.small)
             }
         }
         if (AniList.connected) {
-            if (k == null) RoundButton(R.drawable.ic_bookmark_plus, "Put it on your plan", kind = Kind.Line, size = 48.dp) { Desk.status(m, "PLANNING") }
-            else if (w.bump && w.next > 0) RoundButton(R.drawable.ic_check, "Mark episode ${w.next} as seen", kind = Kind.Line, size = 48.dp) { Desk.bump(m, 1) }
+            if (k == null) RoundButton(R.drawable.ic_bookmark_plus, "Add to Planning", kind = Kind.Line, size = 48.dp) { Desk.status(m, "PLANNING") }
+            else if (w.bump && w.next > 0) RoundButton(R.drawable.ic_check, "Mark episode ${w.next} as watched", kind = Kind.Line, size = 48.dp) { Desk.bump(m, 1) }
         }
     }
     if (w.part > 0) Text("${Fmt.left(w.long - w.at)}, until ${Fmt.clock(Fmt.now() + (w.long - w.at).toLong())}", color = ink.ink3, style = Type.small)
@@ -206,7 +206,7 @@ private fun Doing(m: Media, w: Where) = Column(Modifier.padding(horizontal = Gap
         Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
             val score = Terms.score(AniList.me?.format ?: "", k?.score ?: 0.0)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (k != null) Terms.shelf(k.status) else "Seen here", style = Type.strong)
+                Text(if (k != null) Terms.shelf(k.status) else "Watched here", style = Type.strong)
                 Text("${w.seen}" + if (w.total > 0) " of ${w.total}" else "", color = ink.ink2, style = Type.small)
                 if (score.isNotEmpty()) {
                     Glyph(R.drawable.ic_star_fill, 12.dp, ink.gold)
@@ -214,7 +214,7 @@ private fun Doing(m: Media, w: Where) = Column(Modifier.padding(horizontal = Gap
                 }
             }
             Tape(w)
-            val dates = if (k == null) "" else listOf(k.raw.s("started_at").let { if (it.isEmpty()) "" else "Started ${Terms.date(it)}" }, k.raw.s("completed_at").let { if (it.isEmpty()) "" else "finished ${Terms.date(it)}" }, k.raw.int("repeat").let { if (it == 0) "" else if (it == 1) "seen twice" else "seen ${it + 1} times" }).filter { it.isNotEmpty() }.joinToString(", ")
+            val dates = if (k == null) "" else listOf(k.raw.s("started_at").let { if (it.isEmpty()) "" else "Started ${Terms.date(it)}" }, k.raw.s("completed_at").let { if (it.isEmpty()) "" else "finished ${Terms.date(it)}" }, k.raw.int("repeat").let { if (it == 0) "" else if (it == 1) "watched twice" else "watched ${it + 1} times" }).filter { it.isNotEmpty() }.joinToString(", ")
             if (dates.isNotEmpty()) Text(dates.replaceFirstChar(Char::uppercase), color = ink.ink3, style = Type.tiny)
         }
         if (k != null) Button("Edit", kind = Kind.Quiet, small = true, icon = R.drawable.ic_pencil) { Nav.open("title-mark:${m.id}") }
@@ -235,9 +235,9 @@ private fun LazyListScope.episodes(e: Entry, m: Media, w: Where) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
-                        going -> "Finding where they play"
-                        w.left > 1 && w.status != "COMPLETED" -> "${w.left} you haven't seen, ${Fmt.span(w.left * w.each * 60.0)}"
-                        w.left == 1 && w.status != "COMPLETED" -> "One you haven't seen"
+                        going -> "Finding episodes"
+                        w.left > 1 && w.status != "COMPLETED" -> "${w.left} left to watch, ${Fmt.span(w.left * w.each * 60.0)}"
+                        w.left == 1 && w.status != "COMPLETED" -> "1 left to watch"
                         w.aired > 0 -> Fmt.many(w.aired, "episode")
                         else -> "None are out yet"
                     }, Modifier.weight(1f), ink.ink2, style = Type.small,
@@ -293,7 +293,7 @@ private fun EpRow(m: Media, w: Where, ep: Ep?, n: Int, mine: Int, there: Boolean
         val still = ep?.still.orEmpty()
         Box(Modifier.width(if (wide) 118.dp else 66.dp).aspectRatio(if (wide) 16f / 9f else 1.35f)) {
             if (wide) Picture(still, Modifier.fillMaxSize(), Sleeve) else Box(Modifier.fillMaxSize().background(ink.sunken, Sleeve).border(1.dp, ink.rule, Sleeve), Alignment.Center) { Text("$n", color = if (n == w.next) ink.ink2 else ink.ink4, style = Type.figure) }
-            if (seen) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0xB3000000), CircleShape).padding(5.dp)) { Glyph(R.drawable.ic_check, 11.dp, Color(0xFFC9D3B6), label = "Seen") }
+            if (seen) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0xB3000000), CircleShape).padding(5.dp)) { Glyph(R.drawable.ic_check, 11.dp, Color(0xFFC9D3B6), label = "Watched") }
             if (p != null) Progress(p.part, Modifier.align(Alignment.BottomStart).padding(horizontal = 5.dp, vertical = 5.dp))
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
@@ -304,7 +304,7 @@ private fun EpRow(m: Media, w: Where, ep: Ep?, n: Int, mine: Int, there: Boolean
                 !aired && n == w.airs && w.airsAt > 0 -> "Airs ${Terms.airs(w.airsAt)}"
                 !aired -> "Not out yet"
                 p != null -> Fmt.left(p.duration - p.position)
-                !there -> "No source has it yet"
+                !there -> "No source yet"
                 else -> ""
             }
             if (note.isNotEmpty()) Text(note, color = ink.ink3, style = Type.tiny)
@@ -316,13 +316,13 @@ private fun EpRow(m: Media, w: Where, ep: Ep?, n: Int, mine: Int, there: Boolean
 private fun EpSheet(m: Media, w: Where, n: Int, away: () -> Unit) = Sheet(away) { close ->
     SheetTitle("Episode $n", m.title)
     val p = Places["anime:${m.id}:$n"]
-    if (p != null && p.part > 0.02f && !p.done) Line("Go on from ${Fmt.clockOf(p.position)}", R.drawable.ic_play) { close { Desk.play(m, n) } }
+    if (p != null && p.part > 0.02f && !p.done) Line("Resume from ${Fmt.clockOf(p.position)}", R.drawable.ic_play) { close { Desk.play(m, n) } }
     Line("Play from the start", R.drawable.ic_rotate_ccw) { close { Desk.play(m, n, 0.0) } }
     if (AniList.connected) {
-        if (n > w.watched) Line(if (n == w.watched + 1) "I've seen this one" else "I've seen up to here", R.drawable.ic_check_check) { close { Desk.change(m, "Seen up to episode $n", "progress" to n, "status" to if (n == m.episodes) "COMPLETED" else if (w.status.isEmpty() || w.status == "PLANNING") "CURRENT" else w.status) } }
-        else Line("I haven't seen this one", R.drawable.ic_undo_2, if (n < w.watched) "Nor those after it" else "") { close { Desk.change(m, "Back to episode $n", "progress" to n - 1, "status" to if (w.status == "COMPLETED") "CURRENT" else w.status) } }
+        if (n > w.watched) Line(if (n == w.watched + 1) "Mark as watched" else "Mark watched up to here", R.drawable.ic_check_check) { close { Desk.change(m, "Watched up to episode $n", "progress" to n, "status" to if (n == m.episodes) "COMPLETED" else if (w.status.isEmpty() || w.status == "PLANNING") "CURRENT" else w.status) } }
+        else Line("Mark as not watched", R.drawable.ic_undo_2, if (n < w.watched) "Also unmarks later episodes" else "") { close { Desk.change(m, "Back to episode $n", "progress" to n - 1, "status" to if (w.status == "COMPLETED") "CURRENT" else w.status) } }
     }
-    if (p != null) Line("Forget where I was in it", R.drawable.ic_x) { close { Places.drop(p.id) } }
+    if (p != null) Line("Clear my place in this episode", R.drawable.ic_x) { close { Places.drop(p.id) } }
 }
 
 // ── about ───────────────────────────────────────────────────────────────────
@@ -343,7 +343,7 @@ private fun LazyListScope.about(m: Media) {
     }
     val rel = m.raw.list("relations").objs().filter { it.obj("media").s("type") == "ANIME" && it.obj("media").s("format") != "MUSIC" && it.s("relation") !in setOf("ADAPTATION", "SOURCE", "OTHER") }
     if (rel.isNotEmpty()) {
-        item("relh") { Heading("Belongs with it") }
+        item("relh") { Heading("Related titles") }
         item("rel") {
             val order = listOf("PREQUEL", "SEQUEL", "PARENT", "SIDE_STORY", "SPIN_OFF")
             val words = rel.associate { it.obj("media").i("id") to Terms.relation(it.s("relation")) }
@@ -353,18 +353,18 @@ private fun LazyListScope.about(m: Media) {
     val read = m.raw.list("relations").objs().filter { it.obj("media").s("type") == "MANGA" && it.s("relation") in setOf("ADAPTATION", "SOURCE") }
     if (read.isNotEmpty() && Modules.has("read")) item("read") {
         Column {
-            Heading("What it was made from")
+            Heading("Source material")
             read.take(3).forEach { r -> val b = r.obj("media"); Line(b.s("title"), R.drawable.ic_book_open, "Read it in Tubcal") { Nav.open("book:anilist:${b.s("id")}") } }
         }
     }
     val like = m.raw.list("recommendations").objs().map { Media(it.obj("media")) }.filter { it.id > 0 }
     if (like.isNotEmpty()) {
-        item("likeh") { Heading("People who liked it liked") }
+        item("likeh") { Heading("Recommendations") }
         item("like") { Covers(like.take(20)) }
     }
     item("facts") {
         Column {
-            Heading("Its record")
+            Heading("Details")
             fun date(k: String) = m.raw.s(k)
             Fact("Format", Terms.format(m.format))
             Fact("Episodes", if (m.episodes > 0) "${m.episodes}" + (if (m.minutes > 0) ", ${m.minutes} min each" else "") else "")
@@ -378,15 +378,15 @@ private fun LazyListScope.about(m: Media) {
             Fact("Source", Terms.plain(m.raw.s("source")))
             Fact("Mean score", if (m.score > 0) "${m.score}%" else "")
             Fact("On lists", m.raw.i("popularity")?.takeIf { it > 0 }?.let(Fmt::grouped) ?: "")
-            Fact("Favourite of", m.raw.i("favourites")?.takeIf { it > 0 }?.let { Fmt.many(it, "person", "people") } ?: "")
+            Fact("Favourites", m.raw.i("favourites")?.takeIf { it > 0 }?.let(Fmt::grouped) ?: "")
             Fact("Romaji", m.raw.s("title_romaji").takeIf { it != m.title } ?: "")
             Fact("Original", m.raw.s("title_native"))
-            m.raw.list("rankings").objs().filter { it.b("allTime") }.take(2).forEach { r -> Fact(if (r.s("type") == "RATED") "Rated" else "Popular", "Number ${r.int("rank")} of all time") }
-            m.raw.list("streams").objs().take(4).forEachIndexed { i, s -> Fact(if (i == 0) "Officially on" else "", s.s("site")) { Window.web(s.s("url")) } }
+            m.raw.list("rankings").objs().filter { it.b("allTime") }.take(2).forEach { r -> Fact(if (r.s("type") == "RATED") "Rated" else "Popular", "#${r.int("rank")} of all time") }
+            m.raw.list("streams").objs().take(4).forEachIndexed { i, s -> Fact(if (i == 0) "Streaming on" else "", s.s("site")) { Window.web(s.s("url")) } }
             val trailer = m.raw.obj("trailer")
-            if (trailer.s("site") == "youtube" && trailer.s("id").isNotEmpty()) Fact("Trailer", "Watch it") {
+            if (trailer.s("site") == "youtube" && trailer.s("id").isNotEmpty()) Fact("Trailer", "Watch") {
                 val url = "https://www.youtube.com/watch?v=${trailer.s("id")}"
-                if (!Modules.openSaved(of("id" to "yt:${trailer.s("id")}", "platform" to "youtube", "title" to "${m.title}, the trailer", "url" to url))) Window.web(url)
+                if (!Modules.openSaved(of("id" to "yt:${trailer.s("id")}", "platform" to "youtube", "title" to "${m.title} (trailer)", "url" to url))) Window.web(url)
             }
             Fact("On AniList", "anilist.co/anime/${m.id}") { Window.web("https://anilist.co/anime/${m.id}") }
         }
@@ -407,10 +407,10 @@ internal fun Fact(label: String, value: String, does: (() -> Unit)? = null) {
 
 private fun LazyListScope.cast(m: Media) {
     val all = m.raw.list("characters").objs()
-    if (all.isEmpty()) return item("nocast") { if (m.whole) Text("AniList doesn't list anyone yet.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) else Breathing("", Modifier.padding(Gap.edge)) }
+    if (all.isEmpty()) return item("nocast") { if (m.whole) Text("No cast listed on AniList.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) else Breathing("", Modifier.padding(Gap.edge)) }
     val lang = if (Set.audioOf(m.id) == "dub") "English" else "Japanese"
     items(all.sortedBy { if (it.s("role") == "MAIN") 0 else 1 }.take(16), { "c${it.s("id")}" }) { c -> Role(c, lang) }
-    item("allcast") { Button("Everyone in it and behind it", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), kind = Kind.Line, small = true) { Nav.open("title-cast:${m.id}") } }
+    item("allcast") { Button("All cast and staff", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), kind = Kind.Line, small = true) { Nav.open("title-cast:${m.id}") } }
 }
 
 /** A character and whoever speaks for them, face to face. */
@@ -448,7 +448,7 @@ fun CastPage(e: Entry) {
             item { Title(m.title, Type.h2, modifier = Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp, bottom = 12.dp)) }
             if (langs.size > 1) item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) { langs.forEach { x -> Chip(x, x == lang) { lang = x } } } }
             items(m.raw.list("characters").objs()) { c -> Role(c, lang) }
-            item { Heading("Behind it") }
+            item { Heading("Staff") }
             if (crew.value == null) item { Await(crew, "") }
             items(crew.value.orEmpty()) { s ->
                 Row(Modifier.fillMaxWidth().press { Nav.open("person:${s.s("id")}") }.padding(horizontal = Gap.edge, vertical = 9.dp)) {
@@ -463,7 +463,7 @@ fun CastPage(e: Entry) {
 // ── the order to watch it in ────────────────────────────────────────────────
 
 private fun LazyListScope.order(s: Series, here: Long) {
-    if (s.titles.size == 1 && !s.busy) item("alone") { Text("AniList knows of nothing before or after it.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
+    if (s.titles.size == 1 && !s.busy) item("alone") { Text("No other titles in this series.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
     items(s.titles, { "o${it.id}" }) { m0 ->
         val m = Desk.media(m0.id) ?: m0
         val on = m.id == here
@@ -482,14 +482,14 @@ private fun LazyListScope.order(s: Series, here: Long) {
             Cover(m, Modifier.width(62.dp)) { Yours(m) }
             Column(Modifier.weight(1f).padding(top = 2.dp), Arrangement.spacedBy(4.dp)) {
                 val d = m.raw.s("start_date")
-                Kicker(if (m.raw.b("start_exact") && d.isNotEmpty()) Fmt.dayMonth(LocalDate.parse(d)) + " " + d.take(4) else m.whenOut.ifEmpty { "Date not known" }, color = if (on) ink.shu else ink.ink3)
+                Kicker(if (m.raw.b("start_exact") && d.isNotEmpty()) Fmt.dayMonth(LocalDate.parse(d)) + " " + d.take(4) else m.whenOut.ifEmpty { "Date unknown" }, color = if (on) ink.shu else ink.ink3)
                 Title(m.title, lines = 3)
                 Facts(*m.facts.toTypedArray(), lines = 2)
-                if (on) Text("You're here", color = ink.ink3, style = Type.tiny)
+                if (on) Text("This title", color = ink.ink3, style = Type.tiny)
             }
         }
     }
-    if (s.busy) item("ob") { Breathing("Following it both ways", Modifier.padding(Gap.edge)) }
+    if (s.busy) item("ob") { Breathing("Finding the rest of the series", Modifier.padding(Gap.edge)) }
     if (s.trouble != null) item("ot") { Trouble(s.trouble!!, Modifier.padding(Gap.edge), does = { s.go() }) }
 }
 
@@ -502,7 +502,7 @@ private fun LazyListScope.talk(p: Pages<Thread>, m: Media) {
         when {
             p.trouble != null -> Trouble(p.trouble!!, Modifier.padding(Gap.edge), does = p::more)
             p.busy -> Breathing("", Modifier.padding(Gap.edge))
-            p.items.isEmpty() -> Text("Nobody has started one yet.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small)
+            p.items.isEmpty() -> Text("No discussions yet.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small)
             !p.ended -> Button("More", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), kind = Kind.Line, small = true) { p.more() }
         }
     }
@@ -548,7 +548,7 @@ fun MarkPage(e: Entry) {
     BackHandler(now.isNotEmpty() && k != null) { leaving = true }
     Page(if (k == null) "Add to your list" else "Your list", actions = {
         Button("Save", Modifier.padding(end = 8.dp), on = now.isNotEmpty(), small = true, caps = false) {
-            Desk.change(m, if (k == null) "${m.title} is on your list" else "Saved", *now.toTypedArray())
+            Desk.change(m, if (k == null) "${m.title} added to your list" else "Saved", *now.toTypedArray())
             Nav.back()
         }
     }) {
@@ -563,7 +563,7 @@ fun MarkPage(e: Entry) {
                 }
             }
             item {
-                Heading("Shelf")
+                Heading("Status")
                 FlowRow(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     Terms.shelves.forEach { (s, name) ->
                         Chip(name, status == s) {
@@ -579,15 +579,15 @@ fun MarkPage(e: Entry) {
                 }
             }
             if (m.format != "MOVIE" || m.episodes != 1) item {
-                Heading("Episodes seen")
+                Heading("Episodes watched")
                 Count(progress, m.episodes.takeIf { it > 0 }) { progress = it }
             }
             item {
-                Heading("Your score", note = Terms.score(format, score).ifEmpty { "None yet" })
+                Heading("Your score", note = Terms.score(format, score).ifEmpty { "Not scored" })
                 Score(format, score) { score = it }
             }
             if (parts.isNotEmpty()) item {
-                Heading("Part by part", note = "AniList works your score out from these")
+                Heading("Advanced scores", note = "Used to calculate your score")
                 parts.forEachIndexed { i, p ->
                     Slide(p, marks.getOrElse(i) { 0.0 }.toFloat(), 0f..(if (format == "POINT_100") 100f else 10f), if (format == "POINT_10_DECIMAL") 0.1f else 1f, { if (it <= 0f) "None" else Terms.score(if (format == "POINT_10_DECIMAL") format else "POINT_100", it.toDouble()) }) { v ->
                         marks = marks.toMutableList().also { it[i] = Math.round(v * 10) / 10.0 }
@@ -597,34 +597,34 @@ fun MarkPage(e: Entry) {
                 }
             }
             item {
-                Heading("When")
+                Heading("Dates")
                 DateLine("Started", started) { started = it }
                 DateLine("Finished", ended) { ended = it }
                 Row(Modifier.padding(horizontal = Gap.edge, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Seen again", Modifier.weight(1f), style = Type.body)
+                    Text("Rewatches", Modifier.weight(1f), style = Type.body)
                     Steps(repeat, null) { repeat = it }
                 }
             }
             item {
                 Heading("Notes")
-                Field(notes, { notes = it }, Modifier.padding(horizontal = Gap.edge), hint = "Only as private as your list is", lines = 4)
+                Field(notes, { notes = it }, Modifier.padding(horizontal = Gap.edge), hint = "Visible to anyone who can see your list", lines = 4)
             }
             val custom = me?.all?.list("custom_lists")?.texts().orEmpty()
             if (custom.isNotEmpty()) item {
-                Heading("Your own lists")
+                Heading("Custom lists")
                 FlowRow(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { custom.forEach { c -> Chip(c, c in lists) { lists = if (c in lists) lists - c else lists + c } } }
             }
             item {
-                Group("Who sees it") {
-                    Switch("Private", "Nobody but you sees it on your list.", private) { private = it }
-                    Switch("Only on your own lists", "It isn't shown on the shelf it's on.", hidden) { hidden = it }
+                Group("Privacy") {
+                    Switch("Private", "Only you can see it on your list", private) { private = it }
+                    Switch("Hide from status lists", "Only shown on your custom lists", hidden) { hidden = it }
                 }
             }
-            if (k != null) item { Button("Take it off your list", Modifier.padding(horizontal = Gap.edge, vertical = 24.dp), kind = Kind.Danger, caps = false) { removing = true } }
+            if (k != null) item { Button("Remove from your list", Modifier.padding(horizontal = Gap.edge, vertical = 24.dp), kind = Kind.Danger, caps = false) { removing = true } }
         }
     }
-    if (leaving) Sure("Leave without saving?", "What you changed here goes back to how it was.", "Leave", { leaving = false }, danger = false) { Nav.back() }
-    if (removing) Sure("Take ${m.title} off your list?", "Your score, notes and dates for it go too.", "Take it off", { removing = false }) {
+    if (leaving) Sure("Discard changes?", "Your changes haven't been saved.", "Discard", { leaving = false }, danger = false) { Nav.back() }
+    if (removing) Sure("Remove ${m.title} from your list?", "This also deletes your score, notes and dates for it.", "Remove", { removing = false }) {
         Desk.remove(m)
         Nav.back()
     }
@@ -633,18 +633,18 @@ fun MarkPage(e: Entry) {
 /** A number with a step to each side. */
 @Composable
 private fun Steps(n: Int, most: Int?, change: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    RoundButton(R.drawable.ic_minus, "One less", on = n > 0) { change(n - 1) }
+    RoundButton(R.drawable.ic_minus, "Decrease", on = n > 0) { change(n - 1) }
     Text("$n", Modifier.widthIn(min = 34.dp), style = Type.h3, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    RoundButton(R.drawable.ic_plus, "One more", on = most == null || n < most) { change(n + 1) }
+    RoundButton(R.drawable.ic_plus, "Increase", on = most == null || n < most) { change(n + 1) }
 }
 
 @Composable
 private fun Count(n: Int, of: Int?, change: (Int) -> Unit) = Row(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    RoundButton(R.drawable.ic_minus, "One less", kind = Kind.Line, size = 48.dp, on = n > 0) { change(n - 1) }
+    RoundButton(R.drawable.ic_minus, "Decrease", kind = Kind.Line, size = 48.dp, on = n > 0) { change(n - 1) }
     Field("$n", { v -> change((v.filter(Char::isDigit).take(5).toIntOrNull() ?: 0).let { if (of != null) it.coerceAtMost(of) else it }) }, Modifier.width(96.dp), type = KeyboardType.Number)
     if (of != null) Text("of $of", color = ink.ink2, style = Type.body)
     Spacer(Modifier.weight(1f))
-    RoundButton(R.drawable.ic_plus, "One more", kind = Kind.Line, size = 48.dp, on = of == null || n < of) { change(n + 1) }
+    RoundButton(R.drawable.ic_plus, "Increase", kind = Kind.Line, size = 48.dp, on = of == null || n < of) { change(n + 1) }
 }
 
 /** Your score, the way your account writes it. */
@@ -668,7 +668,7 @@ private fun DateLine(name: String, d: String, change: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().press { open = true }.padding(start = Gap.edge, end = 8.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f), style = Type.body)
         Text(if (d.isEmpty()) "Not set" else Terms.date(d), color = if (d.isEmpty()) ink.ink3 else ink.ink, style = Type.body)
-        if (d.isNotEmpty()) RoundButton(R.drawable.ic_x, "No date", glyph = 15.dp) { change("") } else Spacer(Modifier.width(12.dp))
+        if (d.isNotEmpty()) RoundButton(R.drawable.ic_x, "Clear date", glyph = 15.dp) { change("") } else Spacer(Modifier.width(12.dp))
     }
     if (open) {
         val s = androidx.compose.material3.rememberDatePickerState((runCatching { LocalDate.parse(d) }.getOrNull() ?: LocalDate.now()).toEpochDay() * 86400_000)
@@ -677,7 +677,7 @@ private fun DateLine(name: String, d: String, change: (String) -> Unit) {
                 s.selectedDateMillis?.let { change(LocalDate.ofEpochDay(it / 86400_000).toString()) }
                 open = false
             }
-        }, dismissButton = { Button("Not now", kind = Kind.Quiet, small = true) { open = false } }) { androidx.compose.material3.DatePicker(s, title = null) }
+        }, dismissButton = { Button("Cancel", kind = Kind.Quiet, small = true) { open = false } }) { androidx.compose.material3.DatePicker(s, title = null) }
     }
 }
 
@@ -715,7 +715,7 @@ internal fun Beside(p: Episode) {
                 Text("${ep.n}", Modifier.width(34.dp), if (on) ink.shu else ink.ink3, style = Type.h3.copy(fontSize = 18.sp))
                 Title(if (veiled || ep.title.isEmpty()) "Episode ${ep.n}" else ep.title, Type.title.copy(fontSize = 15.5.sp, lineHeight = 20.sp), if (w.saw(ep.n) && !on) ink.ink3 else ink.ink, Modifier.weight(1f))
                 val pl = Places["anime:${m.id}:${ep.n}"]
-                if (on) Text("Playing", color = ink.shu, style = Type.tiny) else if (w.saw(ep.n)) Glyph(R.drawable.ic_check, 14.dp, ink.moss, label = "Seen") else if (pl != null && !pl.done) Text(Fmt.left(pl.duration - pl.position), color = ink.ink3, style = Type.tiny)
+                if (on) Text("Playing", color = ink.shu, style = Type.tiny) else if (w.saw(ep.n)) Glyph(R.drawable.ic_check, 14.dp, ink.moss, label = "Watched") else if (pl != null && !pl.done) Text(Fmt.left(pl.duration - pl.position), color = ink.ink3, style = Type.tiny)
             }
         }
     }

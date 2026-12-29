@@ -82,7 +82,7 @@ pub fn browse(list: &str) -> Result<Vec<Card>, String> {
     let v = net::cached(key, 2 * HOUR, || {
         let cards = cards_in(&page(&url)?);
         if cards.is_empty() {
-            return Err("WEBTOON's list came back empty.".into());
+            return Err("WEBTOON returned an empty list.".into());
         }
         serde_json::to_value(cards).map_err(|e| e.to_string())
     })?;
@@ -167,7 +167,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         };
         serde_json::to_value(&book).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 fn episodes(no: &str, canvas: bool) -> Result<Vec<Chapter>, String> {
@@ -227,11 +227,11 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
             pages.push(Page { url, w: w as u32, h: h as u32 });
         }
         if pages.is_empty() {
-            return Err("This episode has no pictures Tubcal can show (a motion comic, perhaps). It can be read on WEBTOON.".into());
+            return Err("Tubcal can't show this episode. You can read it on WEBTOON.".into());
         }
         serde_json::to_value(Content::Pages { pages }).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 #[cfg(test)]

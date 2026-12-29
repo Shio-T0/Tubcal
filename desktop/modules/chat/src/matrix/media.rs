@@ -80,7 +80,7 @@ const MOST: u64 = 512 * 1024 * 1024;
 
 /// What's behind one of our addresses, decrypted.
 pub async fn bytes(url: &str) -> Result<Vec<u8>, String> {
-    let (account, r) = known(url).ok_or("That file isn’t known here any more.")?;
+    let (account, r) = known(url).ok_or("That file is no longer here.")?;
     let live = engine::need(&account)?;
     let b = live.client.media().get_media_content(&r, true).await.map_err(|e| match &e {
         matrix_sdk::Error::Io(_) => "The file is damaged: it isn’t what was sent.".to_string(),

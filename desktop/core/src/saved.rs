@@ -1108,7 +1108,7 @@ pub(crate) fn open_item(item: &Value) {
     };
     match on_the_web {
         Some(u) => actions::open_web(&u),
-        None => toast::say("This one has no address to open."),
+        None => toast::say("There's no page to open."),
     }
 }
 
@@ -1122,9 +1122,9 @@ fn copy_link() {
     match chosen_item().and_then(|i| link_of(&i)) {
         Some(u) => {
             actions::copy(&u);
-            toast::say("The link is copied");
+            toast::say("Link copied");
         }
-        None => toast::say("This one has no link to copy."),
+        None => toast::say("There's no link to copy."),
     }
 }
 
@@ -1217,7 +1217,7 @@ fn remove() {
     pool::bg(
         move || api().delete(&path),
         move |res| match res {
-            Ok(_) => toast::offer("Taken off Saved", "Undo", move || put_back(item)),
+            Ok(_) => toast::offer("Removed from Saved", "Undo", move || put_back(item)),
             Err(e) => {
                 with(|d| d.items.push(item));
                 store::mark_saved(&id, true);

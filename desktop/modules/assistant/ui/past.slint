@@ -22,7 +22,7 @@ component PastLine inherits Tap {
     if Pasts.deleting == root.p.id: Button {
         x: parent.width - self.width;
         y: (parent.height - self.height) / 2;
-        text: "Press again to delete it";
+        text: "Press again to delete";
         small: true;
         kind: ButtonKind.danger;
         clicked => { Pasts.delete(root.p.id); }
@@ -40,7 +40,7 @@ export component PastPage inherits Page {
                 Text { text: "Conversations"; color: Theme.ink; font-family: Theme.display; font-size: Theme.t-h1; vertical-alignment: center; horizontal-stretch: 1; }
                 VerticalLayout { alignment: center; Button { text: "New conversation"; icon: Icons.square-pen; clicked => { Assist.fresh(); } } }
             }
-            if Pasts.count > 0 || !Pasts.find.is-empty: SearchBox { text <=> Pasts.find; placeholder: "Find a word in them"; edited(t) => { Pasts.search(t); } }
+            if Pasts.count > 0 || !Pasts.find.is-empty: SearchBox { text <=> Pasts.find; placeholder: "Search conversations"; edited(t) => { Pasts.search(t); } }
             if Pasts.found.length == 0: Text {
                 text: Pasts.find.is-empty ? "No conversations yet. They're only kept on this computer." : "None of them has that.";
                 color: Theme.ink-3;

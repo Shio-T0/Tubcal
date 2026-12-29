@@ -64,7 +64,7 @@ fn call(what: &str, a: Value) -> Answer {
             }
             let source = match s(p, "id") {
                 "" => PeerSource::Described(s(p, "at").to_string()),
-                id => PeerSource::Content(films.content_id(id).ok_or("That isn't a film's number.")?, p["file"].as_u64().map(|i| i as usize)),
+                id => PeerSource::Content(films.content_id(id).ok_or("That isn't a valid film ID.")?, p["file"].as_u64().map(|i| i as usize)),
             };
             let (hold, start) = films.open(b, source);
             // kept before it starts, so that leaving the page stops it even now

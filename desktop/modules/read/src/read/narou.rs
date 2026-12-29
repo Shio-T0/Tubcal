@@ -95,7 +95,7 @@ pub fn browse(list: &str) -> Result<Vec<Card>, String> {
     let v = net::cached(&format!("narou:list:{order}"), 2 * HOUR, || {
         let cards: Vec<Card> = api(&format!("order={order}&lim=40"))?.iter().filter_map(card_of).collect();
         if cards.is_empty() {
-            return Err("Syosetu's list came back empty.".into());
+            return Err("Syosetu returned an empty list.".into());
         }
         serde_json::to_value(cards).map_err(|e| e.to_string())
     })?;
@@ -213,7 +213,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         };
         serde_json::to_value(&book).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
@@ -226,7 +226,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
         let mut blocks = Vec::new();
         let texts = doc.select(".p-novel__body .js-novel-text");
         if texts.is_empty() {
-            return Err("Syosetu's page had no episode in it.".into());
+            return Err("Syosetu returned a page without the episode.".into());
         }
         for t in texts.nodes() {
             let class = t.attr("class").map(|s| s.to_string()).unwrap_or_default();
@@ -248,7 +248,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
         }
         serde_json::to_value(Content::Text { blocks }).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 #[cfg(test)]

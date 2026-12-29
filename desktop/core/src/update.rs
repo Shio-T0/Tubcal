@@ -85,7 +85,7 @@ pub fn look_now() {
         return;
     }
     if let Some(v) = READY.with(|r| r.borrow().as_ref().map(|p| p.Version.clone())) {
-        note(&format!("Tubcal {v} is downloaded. It goes in when you close Tubcal."), false);
+        note(&format!("Tubcal {v} is downloaded and installs when you close Tubcal."), false);
         return;
     }
     look_with(true);
@@ -123,9 +123,9 @@ fn look_with(report: bool) {
 /// limit of 60 questions an hour) waits for the next look.
 fn fetch() -> Result<Option<VelopackAsset>, String> {
     let um = manager().ok_or("This copy can't update itself.")?;
-    let check = um.check_for_updates().map_err(|_| "GitHub didn't answer. Tubcal looks again later.".to_string())?;
+    let check = um.check_for_updates().map_err(|_| "GitHub didn't answer. Tubcal will check again later.".to_string())?;
     let UpdateCheck::UpdateAvailable(info) = check else { return Ok(None) };
-    um.download_updates(&info, None).map_err(|_| "The new version didn't download. Tubcal tries again later.".to_string())?;
+    um.download_updates(&info, None).map_err(|_| "The new version couldn't be downloaded. Tubcal will try again later.".to_string())?;
     // the modules made for it, so it opens with everything there. Any that don't
     // come now come when it starts
     crate::modules::fetch_for(&info.TargetFullRelease.Version);
@@ -135,7 +135,7 @@ fn fetch() -> Result<Option<VelopackAsset>, String> {
 fn ready(package: VelopackAsset) {
     let version = package.Version.clone();
     READY.with(|r| *r.borrow_mut() = Some(package));
-    note(&format!("Tubcal {version} is downloaded. It goes in when you close Tubcal."), false);
+    note(&format!("Tubcal {version} is downloaded and installs when you close Tubcal."), false);
     toast::offer(&format!("Tubcal {version} is ready. It starts the next time you open Tubcal."), "Restart now", restart);
 }
 
@@ -148,7 +148,7 @@ fn restart() {
     // opens Tubcal again; this call ends the process, unless the updater won't start
     if um.apply_updates_and_restart(&package).is_err() {
         READY.with(|r| *r.borrow_mut() = Some(package));
-        toast::bad("The update didn't start. It goes in when Tubcal closes.");
+        toast::bad("The update couldn't start. It installs when you close Tubcal.");
     }
 }
 

@@ -67,7 +67,7 @@ pub fn search(src: &str, q: &str) -> Result<Vec<Card>, String> {
 
 /// A book's page; `ttl` how old a kept copy may be.
 pub fn book(key: &str, ttl: i64) -> Result<Book, String> {
-    let (src, id) = split(key).ok_or("Tubcal doesn't know where this book is from.")?;
+    let (src, id) = split(key).ok_or("Tubcal can't tell which site this book is from.")?;
     match src.id {
         "mplus" => mangaplus::book(id, ttl),
         "webtoon" => webtoon::book(id, ttl),
@@ -80,10 +80,10 @@ pub fn book(key: &str, ttl: i64) -> Result<Book, String> {
 }
 
 pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
-    let (src, _) = split(&book.key).ok_or("Tubcal doesn't know where this book is from.")?;
+    let (src, _) = split(&book.key).ok_or("Tubcal can't tell which site this book is from.")?;
     if book.chapter(id).is_some_and(|(_, c)| c.locked) {
         return Err(match src.id {
-            "mplus" => "MANGA Plus keeps this chapter for its paying members. Its first and latest chapters are free.".to_string(),
+            "mplus" => "This chapter needs a paid MANGA Plus membership. The first and latest chapters are free.".to_string(),
             _ => format!("{} doesn't make this chapter free to read.", src.name),
         });
     }

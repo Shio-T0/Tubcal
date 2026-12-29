@@ -54,7 +54,7 @@ impl Conn {
         let mut lines = Vec::new();
         loop {
             let l = self.line()?;
-            let code = l.get(..3).and_then(|c| c.parse::<u16>().ok()).ok_or_else(|| MailError::server(format!("The mail server said something odd: {}", super::imap::short(&l))))?;
+            let code = l.get(..3).and_then(|c| c.parse::<u16>().ok()).ok_or_else(|| MailError::server(format!("Unexpected answer from the mail server: {}", super::imap::short(&l))))?;
             let more = l.as_bytes().get(3) == Some(&b'-');
             lines.push(l.get(4..).unwrap_or("").to_string());
             if !more {
@@ -64,7 +64,7 @@ impl Conn {
     }
 
     fn send(&mut self, line: &str) -> Result<Reply, MailError> {
-        self.s.write_all(line.as_bytes()).and_then(|_| self.s.write_all(b"\r\n")).and_then(|_| self.s.flush()).map_err(|e| MailError::network(format!("The connection broke ({e}).")))?;
+        self.s.write_all(line.as_bytes()).and_then(|_| self.s.write_all(b"\r\n")).and_then(|_| self.s.flush()).map_err(|e| MailError::network(format!("The connection was lost ({e}).")))?;
         self.reply()
     }
 
@@ -81,7 +81,7 @@ impl Conn {
         if r.code != 250 {
             let h = self.send("HELO [127.0.0.1]")?;
             if h.code != 250 {
-                return Err(MailError::server(format!("The mail server wouldn't greet back: {}", h.text())));
+                return Err(MailError::server(format!("The mail server refused the connection: {}", h.text())));
             }
             self.ext.clear();
             return Ok(());
@@ -112,7 +112,7 @@ fn open(a: &Account) -> Result<Conn, MailError> {
         return Err(MailError::network(hello.text()));
     }
     if hello.code != 220 {
-        return Err(MailError::network(format!("The mail server won't take mail now: {}", hello.text())));
+        return Err(MailError::network(format!("The mail server isn't accepting mail right now: {}", hello.text())));
     }
     c.ehlo()?;
     if a.smtp.security == Security::Starttls {
@@ -133,10 +133,10 @@ fn sign_in(c: &mut Conn, a: &Account) -> Result<(), MailError> {
     let refused = |r: &Reply, a: &Account| -> MailError {
         let said = r.text();
         let words = match a.kind {
-            super::account::Kind::Gmail => format!("Gmail wouldn't let Tubcal send ({said}). It wants an app password, not your usual one."),
-            super::account::Kind::Outlook => format!("Outlook wouldn't let Tubcal send ({said}). Sign in again from Settings → Mail; if it goes on, SMTP sending may be off for this mailbox."),
-            super::account::Kind::Proton => format!("Bridge wouldn't let Tubcal send ({said}). Use the password Bridge shows."),
-            super::account::Kind::Imap => format!("The mail server turned the sign-in down ({said})."),
+            super::account::Kind::Gmail => format!("Gmail refused the sign-in ({said}). Use an app password, not your usual one."),
+            super::account::Kind::Outlook => format!("Outlook refused the sign-in ({said}). Sign in again in Settings → Mail. If it still fails, SMTP may be turned off for this mailbox."),
+            super::account::Kind::Proton => format!("Bridge refused the sign-in ({said}). Use the password Bridge shows."),
+            super::account::Kind::Imap => format!("The mail server refused the sign-in ({said})."),
         };
         MailError::new(Trouble::SignIn, words)
     };
@@ -234,10 +234,10 @@ pub fn send(a: &Account, from: &str, rcpt: &[String], raw: &[u8]) -> Result<(), 
     if !refused.is_empty() {
         let _ = c.send("RSET");
         let _ = c.send("QUIT");
-        return Err(MailError::server(format!("The server wouldn't take {}. Nothing was sent.", refused.join(", "))));
+        return Err(MailError::server(format!("The server refused {}. Nothing was sent.", refused.join(", "))));
     }
     c.expect("DATA", 354, "The server wouldn't take the mail")?;
-    c.s.write_all(&data_of(raw)).and_then(|_| c.s.flush()).map_err(|e| MailError::network(format!("The connection broke while sending ({e}).")))?;
+    c.s.write_all(&data_of(raw)).and_then(|_| c.s.flush()).map_err(|e| MailError::network(format!("The connection was lost while sending ({e}).")))?;
     let r = c.reply()?;
     if r.code != 250 {
         return Err(MailError::server(format!("The server didn't accept the mail: {}", r.text())));

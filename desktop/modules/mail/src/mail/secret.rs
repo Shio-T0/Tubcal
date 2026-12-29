@@ -235,7 +235,7 @@ mod creds {
             TargetAlias: std::ptr::null_mut(),
             UserName: user.as_mut_ptr(),
         };
-        if unsafe { CredWriteW(&c, 0) } == 0 { Err("Windows wouldn't keep the password.".into()) } else { Ok(()) }
+        if unsafe { CredWriteW(&c, 0) } == 0 { Err("Windows couldn't save the password.".into()) } else { Ok(()) }
     }
 
     pub fn forget(account: &str, what: &str) {

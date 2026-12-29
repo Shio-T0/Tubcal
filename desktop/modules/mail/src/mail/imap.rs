@@ -20,7 +20,7 @@ pub fn short(s: &str) -> String {
 
 fn fail(e: imap::Error) -> MailError {
     match e {
-        imap::Error::Io(e) => MailError::network(format!("The connection broke ({e}).")),
+        imap::Error::Io(e) => MailError::network(format!("The connection was lost ({e}).")),
         imap::Error::ConnectionLost => MailError::network("The connection was lost."),
         imap::Error::Bye(b) => MailError::network(format!("The server closed the connection: {}", short(&b.information))),
         imap::Error::No(n) => MailError::server(short(&n.information)),
@@ -57,10 +57,10 @@ pub struct Imap {
 fn sign_in_words(a: &Account, server_said: &str) -> String {
     let said = short(server_said);
     match a.kind {
-        Kind::Gmail => format!("Gmail turned the sign-in down ({said}). It wants an app password, made at myaccount.google.com/apppasswords, not your usual one."),
-        Kind::Proton => format!("Bridge turned the sign-in down ({said}). Use the password Bridge shows for this address, not your Proton password."),
-        Kind::Outlook => format!("Outlook turned the sign-in down ({said}). Sign in again from Settings → Mail."),
-        Kind::Imap => format!("The server turned the sign-in down ({said}). Check the user name and password."),
+        Kind::Gmail => format!("Gmail refused the sign-in ({said}). Use an app password from myaccount.google.com/apppasswords, not your usual one."),
+        Kind::Proton => format!("Bridge refused the sign-in ({said}). Use the password Bridge shows for this address, not your Proton password."),
+        Kind::Outlook => format!("Outlook refused the sign-in ({said}). Sign in again in Settings → Mail."),
+        Kind::Imap => format!("The server refused the sign-in ({said}). Check the user name and password."),
     }
 }
 
@@ -72,7 +72,7 @@ pub fn connect(a: &Account) -> Result<Imap, MailError> {
         let g = client.read_greeting().map_err(fail)?;
         let g = String::from_utf8_lossy(&g).to_string();
         if g.starts_with("* BYE") || g.starts_with("* NO") {
-            return Err(MailError::network(format!("The server won't take a connection now: {}", short(&g))));
+            return Err(MailError::network(format!("The server isn't accepting connections right now: {}", short(&g))));
         }
     }
     let user = a.login_name().to_string();
