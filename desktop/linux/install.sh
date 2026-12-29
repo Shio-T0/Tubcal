@@ -9,7 +9,7 @@
 #   desktop/linux/install.sh --no-build               installs what's built already
 #   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
-# Modules: videos, anime, films, p2p (film streams from other people's computers,
+# Modules: videos, anime, films, p2p (streams from other people's computers,
 # with films), read, podcasts, news, mail, chat, games, assistant. Only the ones you name are
 # compiled and installed. Run it again with another list to add some or take some off; without
 # --modules it keeps the ones you have.

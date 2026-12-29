@@ -176,6 +176,44 @@ pub fn video_api(s: &str, timeout: Duration) -> Result<Value> {
         .read_json()
         .map_err(error)
 }
+/// What a Stremio add-on answers. Its lists may be kept on another host, so
+/// redirects are followed, each one checked like the first address, and all of
+/// them within one time limit. Errors never name the address: it can hold a
+/// sign-in.
+pub fn addon_json(s: &str, timeout: Duration, max: u64) -> Result<Value> {
+    let until = Instant::now() + timeout;
+    let mut url = validate(s)?;
+    for _ in 0..4 {
+        let left = until.saturating_duration_since(Instant::now());
+        ensure!(!left.is_zero(), "It took too long to answer.");
+        let mut r = agent()
+            .get(url.as_str())
+            .header("Accept", "application/json")
+            .config()
+            .timeout_global(Some(left))
+            .timeout_resolve(Some(left))
+            .build()
+            .call()
+            .map_err(error)?;
+        if r.status().is_redirection() {
+            let to = r
+                .headers()
+                .get("location")
+                .and_then(|l| l.to_str().ok())
+                .ok_or_else(|| anyhow::anyhow!("Missing redirect."))?;
+            url = validate(url.join(to)?.as_str())?;
+            continue;
+        }
+        ensure!(r.status().is_success(), "Unexpected answer.");
+        return r
+            .body_mut()
+            .with_config()
+            .limit(max)
+            .read_json()
+            .map_err(error);
+    }
+    bail!("Too many redirects.")
+}
 pub fn text(s: &str, referer: &str) -> Result<String> {
     Ok(String::from_utf8(bytes(s, referer, 8 * 1024 * 1024)?)?)
 }

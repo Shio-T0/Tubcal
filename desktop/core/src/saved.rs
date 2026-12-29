@@ -71,9 +71,9 @@ fn with<T>(f: impl FnOnce(&mut Data) -> T) -> T {
 
 /// The kinds the web's Saved knows (saveable.js), and an anime episode, which
 /// the player here can keep.
-const KINDS: [&str; 28] = [
+const KINDS: [&str; 29] = [
     "video", "moment", "playlist", "ytchannel", "anime", "episode", "character", "staff", "studio", "thread", "story", "post", "subreddit", "repo",
-    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link", "film", "book",
+    "release", "pull", "issue", "commit", "ghuser", "event", "file", "article", "podcast", "doc", "page", "link", "film", "series", "book",
 ];
 
 fn kind_of(item: &Value) -> &'static str {
@@ -103,7 +103,7 @@ fn kind_of(item: &Value) -> &'static str {
 /// The three families the page sorts by: what plays, the anime, and the rest.
 fn family_of(kind: &str) -> &'static str {
     match kind {
-        "video" | "moment" | "playlist" | "ytchannel" | "film" => "videos",
+        "video" | "moment" | "playlist" | "ytchannel" | "film" | "series" => "videos",
         "anime" | "episode" | "character" | "staff" | "studio" | "thread" => "anime",
         _ => "elsewhere",
     }
@@ -138,6 +138,7 @@ fn one_of(kind: &str) -> &'static str {
         "doc" => "Manual",
         "page" => "Page",
         "film" => "Film",
+        "series" => "Series",
         "book" => "Book",
         _ => "Link",
     }
@@ -172,6 +173,7 @@ fn kicker_of(kind: &str) -> &'static str {
         "doc" => "A MANUAL",
         "page" => "A PAGE IN TUBCAL",
         "film" => "A FILM",
+        "series" => "A SERIES",
         "book" => "A BOOK",
         _ => "A LINK",
     }
@@ -208,7 +210,7 @@ fn shape_of(kind: &str, item: &Value) -> &'static str {
         return "letter";
     }
     match kind {
-        "anime" | "character" | "staff" | "film" | "book" => "poster",
+        "anime" | "character" | "staff" | "film" | "series" | "book" => "poster",
         "episode" => {
             if thumb == item.at("extra").s("cover") {
                 "poster"
@@ -941,8 +943,8 @@ fn entry(item: &Value) -> SavedEntry {
             }.to_string()));
             facts.push(fact("Site", extra.s("site").to_string()));
         }
-        "film" => {
-            open_label = "Open the film".into();
+        "film" | "series" => {
+            open_label = if kind == "film" { "Open the film" } else { "Open the series" }.into();
             open_icon = "open";
             facts.push(fact("Year", extra.s("year").to_string()));
         }

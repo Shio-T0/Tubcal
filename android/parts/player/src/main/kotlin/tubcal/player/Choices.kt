@@ -1,26 +1,38 @@
 package tubcal.player
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import tubcal.R
 import tubcal.core.Fmt
 import tubcal.core.Saved
 import tubcal.core.s
+import tubcal.ui.Button
 import tubcal.ui.Choose
+import tubcal.ui.Gap
 import tubcal.ui.Glyph
+import tubcal.ui.Kind
 import tubcal.ui.Line
 import tubcal.ui.Sheet
 import tubcal.ui.SheetTitle
 import tubcal.ui.Slide
+import tubcal.ui.Type
 import tubcal.ui.Window
 import tubcal.ui.ink
+import tubcal.ui.press
 
 /** When it stops by itself, for a room that draws its own page. */
 @Composable
@@ -41,7 +53,7 @@ internal fun PlayerSheet(p: Play, first: String, away: () -> Unit) = Sheet(away)
             val s = Engine.stream
             if (s?.live != true) go("Speed", R.drawable.ic_gauge, speeds.find { it.first == Set.speed }?.second ?: "", "speed")
             if (!p.sound && Engine.heights.isNotEmpty()) go("Quality", R.drawable.ic_sliders_horizontal, (if (Engine.asked == 0) "Auto" else "") + (if (Engine.height > 0) (if (Engine.asked == 0) ", " else "") + "${Engine.height}p" else ""), "height")
-            if (s?.words?.isNotEmpty() == true) go("Subtitles", R.drawable.ic_captions, Engine.wordsOn?.label ?: "Off", "words")
+            if (Engine.words.isNotEmpty()) go("Subtitles", R.drawable.ic_captions, Engine.wordsOn?.label ?: "Off", "words")
             if (p.voices.size > 1) go("Audio", R.drawable.ic_users, p.voices.find { it.first == p.voice }?.second ?: "", "voice")
             go("Sleep timer", R.drawable.ic_moon, if (Sleep.after) "When it ends" else if (Sleep.at > 0) "At ${Fmt.clock(Sleep.at / 1000)}" else "Off", "sleep")
             val id = p.item.s("id")
@@ -60,8 +72,7 @@ internal fun PlayerSheet(p: Play, first: String, away: () -> Unit) = Sheet(away)
         }
         "words" -> {
             SheetTitle("Subtitles")
-            Line("Off", chosen = Engine.wordsOn == null) { close { Engine.words(null) } }
-            Engine.stream?.words?.forEach { w -> Line(w.label, chosen = Engine.wordsOn?.url == w.url) { close { Engine.words(w) } } }
+            WordsList { close { Engine.words(it) } }
             Column(Modifier.padding(horizontal = 2.dp)) {
                 Slide("Size", Set.wordsSize, 0.7f..1.8f, 0.1f, { "${Math.round(it * 100)}%" }) { Set.wordsSize = it }
                 Choose("Subtitle background", "", backs, Set.wordsBack) { Set.wordsBack = it }
@@ -78,4 +89,40 @@ internal fun PlayerSheet(p: Play, first: String, away: () -> Unit) = Sheet(away)
             listOf(10, 20, 30, 45, 60, 90).forEach { n -> Line("In $n minutes") { close { Sleep.minutes(n) } } }
         }
     }
+}
+
+/** How many of one place's are shown before "Show more". */
+const val FEW = 8
+
+/** The subtitles there are. From several places, they're listed by place, one open at a time. */
+@Composable
+fun WordsList(pick: (Words?) -> Unit) {
+    val on = Engine.wordsOn
+    val from = Engine.words.groupBy { it.from.ifEmpty { "With the video" } }
+    var open by rememberSaveable(Engine.now?.id) { mutableStateOf<String?>(null) }
+    val shown = open ?: from.entries.find { (_, l) -> l.any { it.url == on?.url } }?.key ?: from.keys.firstOrNull()
+    Line("Off", chosen = on == null) { pick(null) }
+    from.forEach { (name, all) ->
+        val one = from.size == 1 && all[0].from.isEmpty()
+        if (!one) Place(name, all.size, name == shown) { open = if (name == shown) "" else name }
+        if (one || name == shown) Few(all, name, { it.url == on?.url }) { w -> Line(w.label, chosen = w.url == on?.url) { pick(w) } }
+    }
+}
+
+/** Where some of them come from. */
+@Composable
+fun Place(name: String, count: Int, open: Boolean, does: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 50.dp).press(label = if (open) "Close" else "Open", does = does).padding(horizontal = Gap.edge, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+) {
+    Text(name, Modifier.weight(1f), if (open) ink.ink else ink.ink2, style = Type.strong)
+    Text("$count", color = ink.ink3, style = Type.small)
+    Glyph(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, 16.dp, ink.ink3)
+}
+
+/** The first few of a long list, and the rest when they're asked for. */
+@Composable
+fun <T> Few(all: List<T>, key: Any?, on: (T) -> Boolean, line: @Composable (T) -> Unit) {
+    var whole by rememberSaveable(key) { mutableStateOf(all.indexOfFirst(on) >= FEW) }
+    (if (whole) all else all.take(FEW)).forEach { line(it) }
+    if (!whole && all.size > FEW) Button("Show ${all.size - FEW} more", Modifier.padding(horizontal = 6.dp), kind = Kind.Quiet, small = true) { whole = true }
 }

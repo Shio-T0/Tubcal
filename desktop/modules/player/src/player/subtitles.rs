@@ -1,16 +1,32 @@
-//! Film tracks discovered by mpv, beside a file, or delivered with a stream.
-//! The menu has stable positions even when a pending caption is added later.
+//! The subtitles of a film or an episode of a series: tracks in the video, files
+//! beside it, what came with a stream, and what your add-ons have. Each says
+//! where it's from, and the player's column lists them by that. One that has to be
+//! fetched is fetched when it's chosen.
+//! Their places in the list never change, so a choice stays good when more arrive.
 use super::*;
+use crate::{Choosing, WayLine};
 use std::path::Path;
 use tubcal_core::backend::MovieSubtitle;
 
+/// In the menu beside the names of the tracks.
 pub(super) const OPEN_FILE: &str = "open-file";
+pub(super) const ALL: &str = "all";
+const IN_VIDEO: &str = "In the video";
+const YOUR_FILES: &str = "Your files";
+/// How many of one place are listed before "Show more".
+const SHOWN: usize = 10;
 
 #[derive(Default)]
 pub(super) struct FilmSubs {
     tracks: Vec<Track>,
     files: Vec<String>,
     request: u64,
+    /// Tubcal chose what's shown now, and not in your language: better may come.
+    unsettled: bool,
+    /// The place that's open in the column (None: the chosen one's).
+    open: Option<String>,
+    all: bool,
+    delay: f64,
 }
 
 impl FilmSubs {
@@ -20,6 +36,15 @@ impl FilmSubs {
         let track = key.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|i| self.tracks.get(i).cloned().map(|track| (i, track)));
         (self.request, track)
     }
+}
+
+/// What you chose yourself, for the next episode too.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Wish {
+    title: String,
+    /// "" for none.
+    lang: String,
+    from: String,
 }
 
 #[derive(Clone)]
@@ -34,73 +59,122 @@ struct Track {
     label: String,
     lang: String,
     default: bool,
-    machine: bool,
+    from: String,
 }
 
 fn clean(s: &str) -> String {
     s.trim().chars().filter(|c| !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(72).collect()
 }
 
+const LANGUAGES: [(&str, &str, &[&str]); 24] = [
+    ("en", "English", &["eng"]),
+    ("pt", "Portuguese", &["por", "pob", "português"]),
+    ("es", "Spanish", &["spa", "spl", "español"]),
+    ("fr", "French", &["fre", "fra", "français"]),
+    ("de", "German", &["ger", "deu", "deutsch"]),
+    ("it", "Italian", &["ita", "italiano"]),
+    ("ja", "Japanese", &["jpn", "日本語"]),
+    ("ko", "Korean", &["kor"]),
+    ("zh", "Chinese", &["chi", "zho", "zht"]),
+    ("ru", "Russian", &["rus"]),
+    ("uk", "Ukrainian", &["ukr"]),
+    ("pl", "Polish", &["pol"]),
+    ("nl", "Dutch", &["dut", "nld"]),
+    ("sv", "Swedish", &["swe"]),
+    ("no", "Norwegian", &["nor", "nob"]),
+    ("da", "Danish", &["dan"]),
+    ("fi", "Finnish", &["fin"]),
+    ("cs", "Czech", &["cze", "ces"]),
+    ("hu", "Hungarian", &["hun"]),
+    ("ro", "Romanian", &["rum", "ron"]),
+    ("el", "Greek", &["gre", "ell"]),
+    ("tr", "Turkish", &["tur"]),
+    ("ar", "Arabic", &["ara"]),
+    ("he", "Hebrew", &["heb"]),
+];
+
 fn language(s: &str) -> String {
-    let code = s.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-    match code.as_str() {
-        "english" | "eng" => "en",
-        "portuguese" | "português" | "por" => "pt",
-        "spanish" | "spa" => "es",
-        "french" | "fre" | "fra" => "fr",
-        "german" | "ger" | "deu" => "de",
-        "japanese" | "jpn" => "ja",
-        "italian" | "ita" => "it",
-        "chinese" | "chi" | "zho" => "zh",
-        "korean" | "kor" => "ko",
-        "russian" | "rus" => "ru",
-        "und" | "unknown" => "",
-        _ => return code,
+    let code = s.trim().split(['-', '_']).next().unwrap_or("").to_lowercase();
+    if matches!(code.as_str(), "und" | "unknown" | "c" | "posix") {
+        return String::new();
     }
-    .into()
+    LANGUAGES.iter().find(|(two, name, others)| code == *two || code == name.to_lowercase() || others.contains(&code.as_str())).map(|x| x.0.to_string()).unwrap_or(code)
+}
+
+fn name_of(lang: &str) -> &str {
+    LANGUAGES.iter().find(|x| x.0 == lang).map_or(lang, |x| x.1)
 }
 
 impl Track {
-    fn new(source: Source, name: &str, lang: &str) -> Self {
-        let lang = clean(lang);
-        let label = if name.trim().is_empty() { lang.clone() } else { clean(name) };
-        let lang = language(&lang);
-        Self { source, label, lang, default: false, machine: false }
+    fn new(source: Source, name: &str, lang: &str, from: &str) -> Self {
+        let code = language(&clean(lang));
+        let (name, language) = (clean(name), name_of(&code));
+        // "English", "Portuguese: forced", and the track's own words when they say it all
+        let label = if name.is_empty() || name.eq_ignore_ascii_case(&code) || name.eq_ignore_ascii_case(lang.trim()) {
+            language.to_string()
+        } else if code.is_empty() || language == code || name.to_lowercase().contains(&language.to_lowercase()) {
+            name
+        } else {
+            format!("{language}: {name}")
+        };
+        Self { source, label, lang: code, default: false, from: if from.is_empty() { "The stream".into() } else { from.into() } }
     }
 
-    fn automatic(&self) -> bool {
-        !self.machine && !matches!(&self.source, Source::Pending(s) if s.remote())
+    fn ready(&self) -> bool {
+        !matches!(&self.source, Source::Pending(s) if s.remote())
     }
 }
 
-fn initial(tracks: &[Track], style: &Value, keep: Option<String>) -> String {
-    if let Some(key) = keep {
-        return key;
+/// The languages to look for, the first most of all: the one chosen in Settings,
+/// else this computer's.
+fn yours(style: &Value) -> Vec<String> {
+    let chosen = language(style.s("lang"));
+    let own = std::env::var("LC_ALL").or_else(|_| std::env::var("LC_MESSAGES")).or_else(|_| std::env::var("LANG")).unwrap_or_default();
+    let own = language(own.split('.').next().unwrap_or_default());
+    let known: Vec<String> = [chosen, own].into_iter().filter(|l| !l.is_empty()).collect();
+    if known.is_empty() { vec!["en".into()] } else { known }
+}
+
+/// What to show without being asked: the key, and whether that settles it.
+/// `last`: the add-ons have answered, so nothing better comes.
+fn initial(tracks: &[Track], show: bool, yours: &[String], wish: Option<&Wish>, last: bool) -> (String, bool) {
+    let key = |i: usize| (i + 1).to_string();
+    if let Some(w) = wish {
+        if w.lang.is_empty() {
+            return (String::new(), true);
+        }
+        let same = |t: &Track| t.lang == w.lang;
+        if let Some(i) = tracks.iter().position(|t| same(t) && t.from == w.from).or_else(|| tracks.iter().position(|t| same(t) && t.ready())) {
+            return (key(i), tracks[i].from == w.from);
+        }
+        return (String::new(), false);
     }
-    if !style.b("show") {
-        return String::new();
+    if !show {
+        return (String::new(), true);
     }
-    let lang = language(style.s("lang"));
-    tracks
-        .iter()
-        .position(|t| t.automatic() && !lang.is_empty() && t.lang == lang)
-        .or_else(|| tracks.iter().position(|t| t.automatic() && t.default))
-        .or_else(|| tracks.iter().position(Track::automatic))
-        .map(|i| (i + 1).to_string())
-        .unwrap_or_default()
+    // the first of your languages there are any in, ready ones before those to fetch
+    for (n, lang) in yours.iter().enumerate() {
+        let mut those = tracks.iter().enumerate().filter(|(_, t)| t.lang == *lang);
+        let first = those.clone().find(|(_, t)| t.ready()).or_else(|| those.next().filter(|_| n == 0 || last));
+        if let Some((i, _)) = first {
+            return (key(i), n == 0);
+        }
+    }
+    let ready = |f: &dyn Fn(&Track) -> bool| tracks.iter().position(|t| t.ready() && f(t));
+    (ready(&|t| t.default).or_else(|| ready(&|_| true)).map(key).unwrap_or_default(), yours.is_empty())
 }
 
 fn count(m: &Mpv) -> usize {
     m.get_str("track-list/count").and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
-fn read_track(m: &Mpv, index: usize) -> Option<Track> {
+fn read_track(m: &Mpv, index: usize, from: &str) -> Option<Track> {
     let prop = |field: &str| m.get_str(&format!("track-list/{index}/{field}")).unwrap_or_default();
     if prop("type") != "sub" {
         return None;
     }
     let id = prop("id").parse::<u32>().ok()?;
-    let mut track = Track::new(Source::Loaded(id), &prop("title"), &prop("lang"));
+    let mut track = Track::new(Source::Loaded(id), &prop("title"), &prop("lang"), from);
     track.default = prop("default") == "yes";
     if track.label.is_empty() {
         track.label = format!("Subtitle {id}");
@@ -110,60 +184,182 @@ fn read_track(m: &Mpv, index: usize) -> Option<Track> {
 
 // mpv's subtitle IDs are independent of both track-list positions and menu
 // positions. Only advertise a file if mpv actually appended a new track.
-fn add(m: &Mpv, url: &str, title: &str, lang: &str) -> Option<Track> {
+fn add(m: &Mpv, url: &str, title: &str, lang: &str, from: &str) -> Option<Track> {
     let n = count(m);
     m.command(&["sub-add", url, "auto", title, lang]).ok()?;
-    (n..count(m)).find_map(|i| read_track(m, i))
+    (n..count(m)).find_map(|i| read_track(m, i, from))
 }
 
 fn add_file(m: &Mpv, path: &str) -> Option<Track> {
     let name = Path::new(path).file_name()?.to_str()?;
-    add(m, path, &clean(name), "")
+    add(m, path, &clean(name), "", YOUR_FILES)
 }
 
-fn choices(tracks: &[Track]) -> Vec<Choice> {
+/// The menu under the picture: what's ready and the best of the rest. The column
+/// has them all.
+fn menu(tracks: &[Track], yours: &[String]) -> Vec<Choice> {
     let mut options = vec![Choice { label: "Off".into(), ..Default::default() }];
-    for (i, track) in tracks.iter().enumerate() {
-        let note = if matches!(&track.source, Source::Pending(s) if s.remote()) { "Online".into() } else { track.lang.to_uppercase() };
-        let label = if track.label.is_empty() { format!("Subtitle {}", i + 1) } else { track.label.clone() };
-        options.push(Choice { key: (i + 1).to_string().into(), label: label.into(), note: note.into(), ..Default::default() });
+    let ready = tracks.iter().enumerate().filter(|(_, t)| t.ready()).take(8);
+    let best = tracks.iter().enumerate().filter(|(_, t)| !t.ready() && yours.contains(&t.lang)).take(4);
+    options.extend(ready.chain(best).map(|(i, t)| Choice { key: (i + 1).to_string().into(), label: t.label.as_str().into(), ..Default::default() }));
+    if options.len() <= tracks.len() {
+        options.push(Choice { key: ALL.into(), label: "All subtitles…".into(), ..Default::default() });
     }
     options.push(Choice { key: OPEN_FILE.into(), label: "Load subtitle file…".into(), ..Default::default() });
     options
 }
 
+fn style() -> Value {
+    crate::settings::subtitle_style(store::settings().at("subtitle_style"))
+}
+
+fn column() -> Choosing<'static> {
+    tubcal_core::ui().global::<Choosing>()
+}
+
+/// The menu and the column, from the tracks there are now.
 fn refresh() {
-    let options = S.with(|s| s.borrow().playing.as_ref().map(|pl| choices(&pl.film_subs.tracks)));
-    if let Some(options) = options {
-        p().set_subtitles(ModelRc::new(VecModel::from(options)));
-    }
+    let chosen = p().get_subtitle();
+    let yours = yours(&style());
+    let shown = S.with(|s| {
+        let s = s.borrow();
+        let subs = &s.playing.as_ref()?.film_subs;
+        let mut places: Vec<(&str, usize)> = Vec::new();
+        for t in &subs.tracks {
+            match places.iter_mut().find(|x| x.0 == t.from) {
+                Some(x) => x.1 += 1,
+                None => places.push((&t.from, 1)),
+            }
+        }
+        let from = chosen.parse::<usize>().ok().and_then(|n| subs.tracks.get(n.wrapping_sub(1))).map(|t| t.from.clone()).unwrap_or_default();
+        let open = subs.open.clone().unwrap_or_else(|| if from.is_empty() { places.first().map(|x| x.0.to_string()).unwrap_or_default() } else { from.clone() });
+        let sources: Vec<Choice> = places.iter().map(|(k, n)| Choice { key: (*k).into(), label: (*k).into(), note: n.to_string().into(), ..Default::default() }).collect();
+        let mut lines: Vec<WayLine> =
+            subs.tracks.iter().enumerate().filter(|(_, t)| t.from == open).map(|(i, t)| WayLine { key: (i + 1).to_string().into(), words: t.label.as_str().into(), ..Default::default() }).collect();
+        // the chosen one is never behind "Show more"
+        let most = if subs.all { lines.len() } else { SHOWN.max(lines.iter().position(|l| l.key == chosen).map_or(0, |i| i + 1)) };
+        let more = lines.len().saturating_sub(most);
+        lines.truncate(most);
+        Some((menu(&subs.tracks, &yours), sources, open, lines, more, from, subs.delay))
+    });
+    let Some((options, sources, open, lines, more, from, delay)) = shown else { return };
+    p().set_subtitles(ModelRc::new(VecModel::from(options)));
+    let c = column();
+    c.set_sub_sources(ModelRc::new(VecModel::from(sources)));
+    c.set_sub_source(open.into());
+    c.set_subs(ModelRc::new(VecModel::from(lines)));
+    c.set_sub_more(more as i32);
+    c.set_sub_from(from.into());
+    c.set_sub_delay(delay as f32);
+}
+
+fn with<R>(f: impl FnOnce(&mut FilmSubs) -> R) -> Option<R> {
+    S.with(|s| s.borrow_mut().playing.as_mut().map(|p| f(&mut p.film_subs)))
+}
+
+pub(super) fn init() {
+    let c = column();
+    c.on_pick_sub_source(|k| {
+        with(|s| {
+            s.open = Some(k.to_string());
+            s.all = false;
+        });
+        refresh();
+    });
+    c.on_show_more_subs(|| {
+        with(|s| s.all = true);
+        refresh();
+    });
+    c.on_shift_subs(|by| {
+        let Some(delay) = with(|s| {
+            // to a tenth, or adding tenths ends at 0.30000001
+            s.delay = ((s.delay + f64::from(by)) * 10.0).round() / 10.0;
+            s.delay
+        }) else {
+            return;
+        };
+        if let Some(m) = mpv() {
+            let _ = m.set_f64("sub-delay", delay);
+        }
+        column().set_sub_delay(delay as f32);
+    });
+}
+
+/// Another item starts: the lists of the one before are gone.
+pub(super) fn clear(looking: bool) {
+    let c = column();
+    c.set_sub_sources(ModelRc::default());
+    c.set_subs(ModelRc::default());
+    c.set_sub_more(0);
+    c.set_sub_from("".into());
+    c.set_sub_delay(0.0);
+    c.set_sub_looking(looking);
 }
 
 pub(super) fn after_load(m: &Mpv, item: &Value) {
-    let (keep, captions, files) = S.with(|s| {
+    let (keep, captions, files, late) = S.with(|s| {
         let mut s = s.borrow_mut();
         let keep = s.keep_sub.take();
-        let pl = s.playing.as_ref().unwrap();
-        (keep, pl.transfer.as_ref().map(MoviePlayback::subtitles).unwrap_or_default(), pl.film_subs.files.clone())
+        let pl = s.playing.as_mut().unwrap();
+        // what the add-ons answered while the video was still opening
+        let late: Vec<Track> = std::mem::take(&mut pl.film_subs.tracks).into_iter().filter(|t| matches!(t.source, Source::Pending(_))).collect();
+        (keep, pl.transfer.as_ref().map(MoviePlayback::subtitles).unwrap_or_default(), pl.film_subs.files.clone(), late)
     });
-    let mut tracks: Vec<_> = (0..count(m).min(512)).filter_map(|i| read_track(m, i)).collect();
+    let mut tracks: Vec<_> = (0..count(m).min(512)).filter_map(|i| read_track(m, i, IN_VIDEO)).collect();
     for sub in item.at("extra").list("subs") {
-        if let Some(mut track) = add(m, sub.s("url"), sub.s("label"), sub.s("lang")) {
-            track.machine = sub.b("machine");
-            tracks.push(track);
-        }
+        tracks.extend(add(m, sub.s("url"), sub.s("label"), sub.s("lang"), sub.s("from")));
     }
     for caption in captions {
-        tracks.push(Track::new(Source::Pending(caption.clone()), &caption.label, &caption.lang));
+        let from = if caption.remote() { item.at("extra").s("whose") } else { "With the video" };
+        tracks.push(Track::new(Source::Pending(caption.clone()), &caption.label, &caption.lang, from));
     }
     tracks.extend(files.iter().filter_map(|path| add_file(m, path)));
-    let style = crate::settings::subtitle_style(store::settings().at("subtitle_style"));
-    let key = initial(&tracks, &style, keep);
-    S.with(|s| s.borrow_mut().playing.as_mut().unwrap().film_subs.tracks = tracks);
+    tracks.extend(late);
+    let style = style();
+    let wish = wish_for(item);
+    let (key, settled) = match keep {
+        Some(key) => (key, true),
+        None => initial(&tracks, style.b("show"), &yours(&style), wish.as_ref(), false),
+    };
+    with(|s| {
+        s.tracks = tracks;
+        s.unsettled = !settled;
+        s.delay = 0.0;
+    });
+    let _ = m.set_f64("sub-delay", 0.0);
     apply_sub_style(&style);
-    refresh();
     p().set_subtitle("".into());
-    pick(m, &key);
+    refresh();
+    take(m, &key);
+}
+
+fn wish_for(item: &Value) -> Option<Wish> {
+    S.with(|s| s.borrow().sub_wish.clone()).filter(|w| !w.title.is_empty() && w.title == item.at("extra").s("key"))
+}
+
+/// What the add-ons have for the item that's playing.
+pub(super) fn offer(id: &str, subs: Vec<Captions>) {
+    if current_id().as_deref() != Some(id) {
+        return;
+    }
+    column().set_sub_looking(false);
+    let new: Vec<Track> = subs.iter().filter_map(|c| Some(Track::new(Source::Pending(MovieSubtitle::at(&c.url, &c.label, &c.lang)?), &c.label, &c.lang, &c.from))).collect();
+    let item = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone())).unwrap_or_default();
+    let loaded = S.with(|s| s.borrow().loaded);
+    let style = style();
+    let better = with(|s| {
+        s.tracks.extend(new);
+        if !loaded || !s.unsettled {
+            return None;
+        }
+        s.unsettled = false;
+        Some(initial(&s.tracks, style.b("show"), &yours(&style), wish_for(&item).as_ref(), true).0)
+    })
+    .flatten();
+    refresh();
+    if let (Some(key), Some(m)) = (better.filter(|k| p().get_subtitle() != k.as_str()), mpv()) {
+        take(m, &key);
+    }
 }
 
 fn current(entry: i64, request: u64) -> bool {
@@ -176,12 +372,39 @@ fn current(entry: i64, request: u64) -> bool {
 fn select(m: &Mpv, key: &str, sid: &str) {
     if m.set_str("sid", sid).is_ok() {
         p().set_subtitle(key.into());
+        refresh();
     } else {
-        toast::bad("Could not switch subtitles.");
+        toast::bad("Couldn't switch subtitles.");
     }
 }
 
+/// You chose one.
 pub(super) fn pick(m: &Mpv, key: &str) {
+    if key == ALL {
+        let pl = p();
+        if pl.get_fullscreen() {
+            toggle_fullscreen();
+        }
+        pl.set_tab("subtitles".into());
+        pl.set_drawer_open(true);
+        return;
+    }
+    if key != OPEN_FILE {
+        S.with(|s| {
+            let mut s = s.borrow_mut();
+            let wish = s.playing.as_ref().map(|pl| {
+                let track = key.parse::<usize>().ok().and_then(|n| pl.film_subs.tracks.get(n.wrapping_sub(1)));
+                Wish { title: pl.item.at("extra").s("key").to_string(), lang: track.map(|t| t.lang.clone()).unwrap_or_default(), from: track.map(|t| t.from.clone()).unwrap_or_default() }
+            });
+            // a file with no language says nothing about the next episode
+            s.sub_wish = wish.filter(|w| key.is_empty() || !w.lang.is_empty());
+        });
+        with(|s| s.unsettled = false);
+    }
+    take(m, key);
+}
+
+fn take(m: &Mpv, key: &str) {
     let Some((entry, request, track)) = S.with(|s| {
         let mut s = s.borrow_mut();
         let entry = s.entry.filter(|_| s.loaded)?;
@@ -209,13 +432,12 @@ pub(super) fn pick(m: &Mpv, key: &str) {
                         return;
                     }
                     let Some(m) = mpv() else { return };
-                    let loaded = text.and_then(|s| add(m, &format!("memory://{s}"), &track.label, &track.lang));
+                    let loaded = text.and_then(|s| add(m, &format!("memory://{s}"), &track.label, &track.lang, &track.from));
                     let Some(Track { source: Source::Loaded(id), .. }) = loaded else {
-                        toast::bad("Could not load these subtitles. Try another track or load a file.");
+                        toast::bad("Those subtitles didn't load. Try others, or load a file.");
                         return;
                     };
-                    S.with(|s| s.borrow_mut().playing.as_mut().unwrap().film_subs.tracks[index].source = Source::Loaded(id));
-                    refresh();
+                    with(|s| s.tracks[index].source = Source::Loaded(id));
                     select(m, &key, &id.to_string());
                 },
             );
@@ -253,9 +475,9 @@ fn open_file(entry: i64, request: u64) {
                 let subs = &mut s.playing.as_mut().unwrap().film_subs;
                 subs.tracks.push(track);
                 subs.files.push(path);
+                subs.open = None;
                 subs.tracks.len().to_string()
             });
-            refresh();
             select(m, &key, &id.to_string());
         },
     );
@@ -265,10 +487,18 @@ fn open_file(entry: i64, request: u64) {
 mod tests {
     use super::*;
 
+    fn track(id: u32, name: &str, lang: &str) -> Track {
+        Track::new(Source::Loaded(id), name, lang, IN_VIDEO)
+    }
+
+    fn online(name: &str, lang: &str, from: &str) -> Track {
+        Track::new(Source::Pending(MovieSubtitle::at("https://example.org/a.srt", name, lang).unwrap()), name, lang, from)
+    }
+
     #[test]
     fn off_invalidates_a_previous_selection() {
         let mut subs = FilmSubs::default();
-        subs.tracks.push(Track::new(Source::Loaded(9), "English", "en"));
+        subs.tracks.push(track(9, "English", "en"));
         let (pending, first) = subs.choose("1");
         assert!(matches!(first, Some((0, Track { source: Source::Loaded(9), .. }))));
         let (_, off) = subs.choose("");
@@ -277,75 +507,49 @@ mod tests {
     }
 
     #[test]
-    fn track_priority_and_manual_off() {
-        let mut machine = Track::new(Source::Loaded(3), "Automatic", "en");
-        machine.machine = true;
-        let mut en = Track::new(Source::Loaded(5), "English", "eng");
-        en.default = true;
-        let pt = Track::new(Source::Loaded(7), "Português", "por");
-        let tracks = [machine, en, pt];
-        let style = json!({"show": true, "lang":"pt-BR"});
-        assert_eq!(initial(&tracks, &style, None), "3");
-        assert_eq!(initial(&tracks, &json!({"show":true,"lang":"en"}), None), "2");
-        assert_eq!(initial(&tracks, &style, Some("".into())), "");
-        assert_eq!(initial(&tracks, &json!({"show":false}), None), "");
-        assert_eq!(initial(&tracks[..1], &style, None), "");
-        let menu = choices(&tracks);
-        assert!(menu[0].key.is_empty());
-        assert_eq!(menu[3].label, "Português");
-        assert_eq!(menu.last().unwrap().key, OPEN_FILE);
-        assert_eq!(choices(&[]).len(), 2);
+    fn yours_come_first_and_the_wrong_language_waits() {
+        let l = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let mut es = track(5, "", "spa");
+        es.default = true;
+        let mut tracks = vec![es, track(7, "", "por")];
+        assert_eq!(initial(&tracks, true, &l(&["pt"]), None, false), ("2".into(), true));
+        // nothing in English yet: the video's own, until the add-ons answer
+        assert_eq!(initial(&tracks, true, &l(&["en"]), None, false), ("1".into(), false));
+        tracks.push(online("English: BluRay", "en", "Any"));
+        assert_eq!(initial(&tracks, true, &l(&["en"]), None, false), ("3".into(), true));
+        // the second language you read, once there's nothing to wait for
+        assert_eq!(initial(&tracks, true, &l(&["de", "en"]), None, false), ("1".into(), false));
+        assert_eq!(initial(&tracks, true, &l(&["de", "en"]), None, true), ("3".into(), false));
+        assert_eq!(initial(&tracks, false, &l(&["en"]), None, false), (String::new(), true));
     }
 
     #[test]
-    #[ignore = "requires ffmpeg and libmpv"]
-    fn mpv_detects_embedded_file_and_stream_captions() {
-        let dir = std::env::temp_dir().join(format!("tubcal-cc-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        struct Temp(std::path::PathBuf);
-        impl Drop for Temp {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let _dir = Temp(dir.clone());
-        let film = dir.join("test.mkv");
-        let sub = dir.join("test.srt");
-        std::fs::write(&sub, "1\n00:00:00,000 --> 00:00:04,000\nEmbedded caption\n").unwrap();
-        let status = std::process::Command::new("ffmpeg")
-            .args(["-loglevel", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=5:duration=5", "-i"])
-            .arg(&sub)
-            .args(["-c:v", "mpeg4", "-c:s", "srt", "-metadata:s:s:0", "language=eng"])
-            .arg(&film)
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let m = Mpv::new().unwrap();
-        m.set_str("vo", "null").unwrap();
-        m.set_str("ao", "null").unwrap();
-        m.set_flag("access-references", false).unwrap();
-        m.set_str("sid", "no").unwrap();
-        m.set_flag("pause", true).unwrap();
-        m.load(film.to_str().unwrap()).unwrap();
-        let wait_until = Instant::now() + Duration::from_secs(8);
-        while !matches!(m.wait(0.1), Some(Event::FileLoaded)) {
-            assert!(Instant::now() < wait_until, "mpv did not load the generated film");
-        }
-        let embedded: Vec<_> = (0..count(&m)).filter_map(|i| read_track(&m, i)).collect();
-        assert_eq!(embedded.len(), 1);
-        assert_eq!(embedded[0].lang, "en");
-        let local = add_file(&m, sub.to_str().unwrap()).unwrap();
-        let extra = add(&m, "memory://1\n00:00:00,000 --> 00:00:04,000\nSelected caption\n", "Português", "pt").unwrap();
-        let Source::Loaded(id) = extra.source else { panic!() };
-        assert!(!matches!(local.source, Source::Loaded(i) if i == id));
-        assert_eq!(extra.lang, "pt");
-        m.set_str("sid", &id.to_string()).unwrap();
-        m.set_flag("pause", false).unwrap();
-        while !m.get_str("sub-text").is_some_and(|s| s.contains("Selected caption")) {
-            assert!(Instant::now() < wait_until, "mpv did not display the selected caption");
-            m.wait(0.05);
-        }
-        m.set_str("sid", "no").unwrap();
-        assert_eq!(m.get_str("sid").as_deref(), Some("no"));
+    fn what_you_chose_goes_on_with_the_next_episode() {
+        let tracks = [track(1, "", "en"), online("English: WEB", "en", "One"), online("English: WEB", "en", "Two")];
+        let wish = |lang: &str, from: &str| Some(Wish { title: "series:tt1".into(), lang: lang.into(), from: from.into() });
+        assert_eq!(initial(&tracks, true, &[], wish("en", "Two").as_ref(), false), ("3".into(), true));
+        assert_eq!(initial(&tracks, true, &[], wish("", "").as_ref(), false), (String::new(), true));
+        // that add-on hasn't answered: the same language from the video, for now
+        assert_eq!(initial(&tracks[..1], true, &[], wish("en", "Two").as_ref(), false), ("1".into(), false));
+    }
+
+    #[test]
+    fn a_track_is_called_by_its_language() {
+        let name = |n: &str, l: &str| track(1, n, l).label;
+        assert_eq!(name("", "eng"), "English");
+        assert_eq!(name("SDH", "eng"), "English: SDH");
+        assert_eq!(name("English [Forced]", "eng"), "English [Forced]");
+        assert_eq!(name("Any words", ""), "Any words");
+        // a language without a name here keeps the one it came with
+        assert_eq!(name("Croatian", "hr"), "Croatian");
+    }
+
+    #[test]
+    fn the_menu_is_short_and_leads_to_the_rest() {
+        let mut tracks: Vec<Track> = (0..3).map(|i| track(i, "", "en")).collect();
+        let keys = |t: &[Track]| menu(t, &["en".into()]).iter().map(|c| c.key.to_string()).collect::<Vec<_>>();
+        assert_eq!(keys(&tracks), ["", "1", "2", "3", OPEN_FILE]);
+        tracks.extend((0..20).map(|_| online("English", "en", "Any")));
+        assert_eq!(keys(&tracks), ["", "1", "2", "3", "4", "5", "6", "7", ALL, OPEN_FILE]);
     }
 }

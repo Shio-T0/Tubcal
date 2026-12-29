@@ -147,7 +147,7 @@ impl Backend {
                     backend
                         .media()
                         .movie(&url, playlist, &links)
-                        .map_err(|_| "Could not open this film stream.".into())
+                        .map_err(|_| "Could not open this stream.".into())
                 });
                 (None, open)
             }
@@ -158,7 +158,7 @@ impl Backend {
                 }
                 None => (
                     None,
-                    Box::new(|| Err("P2P film streams aren't installed.".into())),
+                    Box::new(|| Err("P2P streams aren't installed.".into())),
                 ),
             },
         };

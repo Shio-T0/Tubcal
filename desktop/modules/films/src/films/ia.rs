@@ -174,17 +174,9 @@ pub struct Rung {
 }
 
 impl Rung {
-    /// "480p · 0.8 Mb/s".
+    /// "480p".
     pub fn label(&self) -> String {
         format!("{}p", self.height)
-    }
-    pub fn note(&self) -> String {
-        if self.seconds <= 0.0 || self.size == 0 {
-            return String::new();
-        }
-        let mbps = self.size as f64 * 8.0 / self.seconds / 1e6;
-        let gb = self.size as f64 / 1e9;
-        if gb >= 1.0 { format!("{mbps:.1} Mb/s · {gb:.1} GB") } else { format!("{mbps:.1} Mb/s · {} MB", (self.size as f64 / 1e6).round()) }
     }
 }
 
@@ -193,8 +185,6 @@ pub struct Sub {
     pub url: String,
     pub label: String,
     pub lang: String,
-    /// Made by the Archive's speech recognition: offered, never chosen for you.
-    pub machine: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -203,7 +193,6 @@ pub struct Item {
     pub licence: String,
     pub rungs: Vec<Rung>,
     pub subs: Vec<Sub>,
-    pub page: String,
 }
 
 fn download(id: &str, name: &str) -> String {
@@ -211,13 +200,12 @@ fn download(id: &str, name: &str) -> String {
     format!("https://archive.org/download/{}/{path}", crate::api::seg(id))
 }
 
-/// The files of an item, as the sizes to play it at (best first) and its
-/// subtitles.
 /// An item's metadata as the Archive sends it (kept by the caller).
 pub fn meta(id: &str) -> Result<Value, String> {
     get_json(&format!("https://archive.org/metadata/{}", crate::api::seg(id)))
 }
 
+/// The files of an item: the sizes to play it at, best first, and its subtitles.
 pub fn read_item(id: &str, v: &Value) -> Item {
     let m = v.at("metadata");
     let first = |k: &str| -> String {
@@ -276,14 +264,13 @@ pub fn read_item(id: &str, v: &Value) -> Item {
         .iter()
         .filter(|f| {
             let n = f.s("name").to_ascii_lowercase();
-            n.ends_with(".srt") || n.ends_with(".vtt")
+            // what the Archive's speech recognition heard is no subtitle
+            (n.ends_with(".srt") || n.ends_with(".vtt")) && !n.contains(".asr.") && !super::streams::by_machine(&n)
         })
         .map(|f| {
             let name = f.s("name");
-            let lower = name.to_ascii_lowercase();
-            let machine = lower.contains(".asr.");
-            let (label, lang) = if machine { ("English (auto-generated)".to_string(), "en".to_string()) } else { sub_language(&lower) };
-            Sub { url: download(id, name), label, lang, machine }
+            let (label, lang) = sub_language(&name.to_ascii_lowercase());
+            Sub { url: download(id, name), label, lang }
         })
         .collect();
     Item {
@@ -291,7 +278,6 @@ pub fn read_item(id: &str, v: &Value) -> Item {
         licence: first("licenseurl"),
         rungs,
         subs,
-        page: format!("https://archive.org/details/{id}"),
     }
 }
 
@@ -386,14 +372,13 @@ mod tests {
                 {"name": "N_512kb.mp4", "format": "512Kb MPEG4", "size": "406935466", "height": "240", "width": "320", "length": "5752.7"},
                 {"name": "Trailer.mp4", "format": "h.264", "size": "1000", "height": "480", "width": "640", "length": "120"},
                 {"name": "N.gif", "format": "Animated GIF", "size": "334640"},
-                {"name": "N.asr.srt", "format": "SubRip", "size": "54216"}
+                {"name": "N.asr.srt", "format": "SubRip", "size": "54216"},
+                {"name": "N.fr.srt", "format": "SubRip", "size": "50000"}
             ]
         });
         let it = read_item("night", &v);
         assert_eq!(it.rungs.iter().map(|r| r.height).collect::<Vec<_>>(), vec![1080, 480, 240]);
         assert!(it.rungs[0].url.ends_with("/N_PS3.mp4"));
-        assert_eq!(it.subs.len(), 1);
-        assert!(it.subs[0].machine, "the Archive's speech-to-text track is never chosen for you");
-        assert!(it.rungs[0].note().contains("GB"));
+        assert_eq!(it.subs.iter().map(|s| s.lang.as_str()).collect::<Vec<_>>(), ["fr"], "what the Archive's speech recognition heard isn't offered");
     }
 }

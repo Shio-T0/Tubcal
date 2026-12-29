@@ -2,7 +2,7 @@
 // it is underneath, and episodes, chapters and videos beside it.
 // Minimised, it's a strip along the bottom of the window that keeps playing.
 
-import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Player, Scroller, Segmented, Tap, Theme, Video, Watching } from "@TcCore";
+import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, Choosing, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Player, Scroller, Segmented, Tap, Theme, Video, Watching, Ways } from "@TcCore";
 
 export global Clock {
     // "1:02:03" or "2:03"
@@ -478,6 +478,7 @@ component SkipCue inherits Tap {
 export component Screen inherits Rectangle {
     in property <bool> controls: true;
     callback open-chapters();
+    callback open-streams();
     // the pointer is on the controls, or one of their menus is open: they stay up
     property <bool> hold: ctl.menu-open || (ta.has-hover && ta.mouse-y > ctl-area.y + ctl.y - 8px);
     changed hold => { Player.over-controls = self.hold; }
@@ -566,7 +567,7 @@ export component Screen inherits Rectangle {
             y: parent.height - self.height - (root.controls ? ctl.height + 22px : 28px);
         }
         // the next episode, after a breath
-        if Player.kind == "anime" && Player.ended && Watching.next-in > 0: Rectangle {
+        if Player.episodic && Player.ended && Watching.next-in > 0: Rectangle {
             background: #000000b8;
             TouchArea { }
             VerticalLayout {
@@ -656,7 +657,13 @@ export component Screen inherits Rectangle {
                     on-stage: true;
                     clicked => { Player.retry(); }
                 }
-                if Player.kind != "anime" && Player.kind != "film": Button {
+                if Player.screen: Button {
+                    text: "Other streams";
+                    kind: ButtonKind.quiet;
+                    on-stage: true;
+                    clicked => { root.open-streams(); }
+                }
+                if Player.kind != "anime" && !Player.screen: Button {
                     text: "Watch on YouTube";
                     icon: Icons.external-link;
                     kind: ButtonKind.quiet;
@@ -704,7 +711,7 @@ component NoteTab inherits Tap {
     property <bool> selected: Player.tab == root.key;
     height: 36px;
     horizontal-stretch: 1;
-    accessible-role: button;
+    accessible-role: tab;
     accessible-label: root.text;
     clicked => { Player.tab = root.key; }
     NoteHighlight { current: root.selected; hot: root.hovered; }
@@ -718,7 +725,7 @@ component NoteTab inherits Tap {
     HorizontalLayout {
         alignment: center;
         spacing: 7px;
-        VerticalLayout {
+        if root.icon.width > 0: VerticalLayout {
             alignment: center;
             Icon { source: root.icon; size: 15px; tint: root.selected ? Theme.stage-accent : Theme.stage-ink-2; }
         }
@@ -1091,7 +1098,7 @@ component Description inherits Rectangle {
                     spacing: 10px;
                     Enso { width: 26px; height: 26px; }
                     Text {
-                        text: root.anime ? "About the anime" : Player.kind == "film" ? "About the film" : "Description";
+                        text: root.anime ? "About the anime" : Player.kind == "film" ? "About the film" : Player.kind == "series" ? "About the episode" : "Description";
                         color: Theme.stage-ink;
                         font-family: Theme.serif;
                         font-size: Theme.t-h3;
@@ -1148,7 +1155,7 @@ component Description inherits Rectangle {
                 tag := Text {
                     x: 10px;
                     width: parent.width - 20px;
-                    text: root.anime ? t : "#" + t;
+                    text: root.anime || Player.screen ? t : "#" + t;
                     color: Theme.stage-accent;
                     font-size: Theme.t-tiny;
                     overflow: elide;
@@ -1159,12 +1166,181 @@ component Description inherits Rectangle {
     }
 }
 
+// The seasons of a series, over its episodes. They slide sideways when there are many.
+component SeasonLine inherits Rectangle {
+    height: 46px;
+    clip: true;
+    fl := Flickable {
+        x: 16px;
+        width: parent.width - 32px;
+        content-width: max(self.width, row.preferred-width);
+        row := HorizontalLayout {
+            alignment: start;
+            spacing: 18px;
+            for s in Watching.seasons: st := Tap {
+                property <bool> on: s.key == Watching.season;
+                width: sl.preferred-width;
+                accessible-role: button;
+                accessible-label: s.label;
+                clicked => { Watching.pick-season(s.key); }
+                sl := Text {
+                    text: s.label;
+                    color: st.on || st.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+                    font-size: Theme.t-small;
+                    font-weight: st.on ? 600 : 400;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: parent.height - 9px;
+                    height: 1px;
+                    background: st.on ? Theme.stage-ink : transparent;
+                }
+                FocusRing { shown: st.has-focus; radius: 4px; }
+            }
+        }
+    }
+}
+
+// Which stream plays, by the add-on that has it.
+component StreamNotes inherits VerticalLayout {
+    padding: 10px;
+    padding-bottom: 20px;
+    if Choosing.looking && Choosing.sources.length == 0: VerticalLayout {
+        padding-top: 24px;
+        Breathing { tint: Theme.stage-ink-2; label: "Asking your add-ons"; }
+    }
+    if Choosing.note != "": HorizontalLayout {
+        padding: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Text {
+            text: Choosing.note;
+            color: Theme.stage-ink-2;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+    }
+    Ways {
+        on-stage: true;
+        sources: Choosing.sources;
+        source: Choosing.source;
+        lines: Choosing.streams;
+        current: Choosing.stream;
+        current-source: Choosing.stream-source;
+        more: Choosing.more;
+        pick-source(k) => { Choosing.pick-source(k); }
+        picked(k) => { Choosing.pick-stream(k); }
+        show-more => { Choosing.show-more(); }
+    }
+    if !Choosing.looking: HorizontalLayout {
+        alignment: start;
+        padding-top: 12px;
+        padding-left: 4px;
+        Button {
+            text: "Look again";
+            small: true;
+            on-stage: true;
+            icon: Icons.refresh-cw;
+            clicked => { Choosing.look(true); }
+        }
+    }
+}
+
+// Which subtitles are shown, by where they're from, and when.
+component SubtitleNotes inherits VerticalLayout {
+    padding: 10px;
+    padding-bottom: 20px;
+    off := Tap {
+        height: 48px;
+        accessible-role: button;
+        accessible-label: "Off";
+        clicked => { Player.pick-subtitle(""); }
+        FocusRing { shown: off.has-focus; }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            Text {
+                text: "Off";
+                color: Player.subtitle == "" || off.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+                font-size: Theme.t-body;
+                font-weight: Player.subtitle == "" ? 600 : 400;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if Player.subtitle == "": VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.check; size: 15px; tint: Theme.stage-ink; }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.stage-rule; }
+    Ways {
+        on-stage: true;
+        sources: Choosing.sub-sources;
+        source: Choosing.sub-source;
+        lines: Choosing.subs;
+        current: Player.subtitle;
+        current-source: Choosing.sub-from;
+        more: Choosing.sub-more;
+        pick-source(k) => { Choosing.pick-sub-source(k); }
+        picked(k) => { Player.pick-subtitle(k); }
+        show-more => { Choosing.show-more-subs(); }
+    }
+    if Choosing.sub-looking: VerticalLayout {
+        padding: 14px;
+        Breathing { tint: Theme.stage-ink-2; label: "Asking your add-ons"; }
+    }
+    if Choosing.sub-sources.length > 0: Rectangle { height: 1px; background: Theme.stage-rule; }
+    if Player.subtitle != "": HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        height: 52px;
+        spacing: 2px;
+        Text {
+            text: "Timing";
+            color: Theme.stage-ink-2;
+            font-size: Theme.t-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout { alignment: center; StageButton { icon: Icons.minus; label: "Show them earlier"; clicked => { Choosing.shift-subs(-0.1); } } }
+        Text {
+            text: Choosing.sub-delay == 0 ? "On time" : Choosing.sub-delay > 0 ? "\{Choosing.sub-delay} s later" : "\{-Choosing.sub-delay} s earlier";
+            width: 84px;
+            color: Theme.stage-ink;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        VerticalLayout { alignment: center; StageButton { icon: Icons.plus; label: "Show them later"; clicked => { Choosing.shift-subs(0.1); } } }
+    }
+    HorizontalLayout {
+        alignment: start;
+        padding-top: 12px;
+        padding-left: 4px;
+        Button {
+            text: "Load a file";
+            small: true;
+            on-stage: true;
+            icon: Icons.folder;
+            clicked => { Player.pick-subtitle("open-file"); }
+        }
+    }
+}
+
 component Notes inherits Rectangle {
     callback return-to-video();
     // a YouTube video: Up next carries what YouTube shows beside it
     property <bool> videos: Player.kind == "youtube" || Player.kind == "live";
     property <bool> anime: Player.kind == "anime";
+    property <bool> screen: Player.screen;
     property <length> episode-step: 66px;
+    // add-ons are asked for streams when the list is in sight, not before
+    property <bool> on-streams: root.screen && Player.tab == "streams";
+    property <string> item: Player.item-id;
+    changed on-streams => { if (root.on-streams) { Choosing.look(false); } }
+    changed item => { if (root.on-streams) { Choosing.look(false); } }
+    init => { if (root.on-streams) { Choosing.look(false); } }
     TouchArea { scroll-event(e) => { accept } }
     background: Player.drawer-open ? Theme.stage-panel : Theme.stage-panel.with-alpha(0.95);
     border-radius: Theme.radius-l;
@@ -1178,17 +1354,22 @@ component Notes inherits Rectangle {
             spacing: 4px;
             height: 54px;
             if root.anime: NoteTab { key: "episodes"; text: "Episodes"; icon: Icons.layers; }
-            if Player.kind == "film": NoteTab { key: "about"; text: "About"; icon: Icons.info; }
+            if Player.kind == "series": NoteTab { key: "episodes"; text: "Episodes"; }
+            if Player.kind == "film": NoteTab { key: "about"; text: "About"; }
+            if root.screen: NoteTab { key: "streams"; text: "Streams"; }
+            if root.screen: NoteTab { key: "subtitles"; text: "Subtitles"; }
+            if Player.kind == "series": NoteTab { key: "about"; text: "About"; }
             if root.videos: NoteTab { key: "queue"; text: "Up next"; icon: Icons.list-video; }
             if Player.chapters.length > 0: NoteTab { key: "chapters"; text: "Chapters"; icon: Icons.list-ordered; }
             if root.videos && !Player.comments-off: NoteTab { key: "comments"; text: "Comments"; icon: Icons.message-square; }
-            if !root.videos: NoteTab { key: "queue"; text: "Up next"; icon: Icons.skip-forward; }
+            if root.anime: NoteTab { key: "queue"; text: "Up next"; icon: Icons.skip-forward; }
         }
         Rectangle { height: 1px; background: Theme.stage-rule; }
-        if Player.tab == "episodes" && root.anime: EpisodeSummary { }
+        if Player.tab == "episodes" && Player.episodic: EpisodeSummary { }
+        if Player.tab == "episodes" && Watching.seasons.length > 1: SeasonLine { }
         Rectangle {
             vertical-stretch: 1;
-            if Player.tab == "episodes" && root.anime: StageScroll {
+            if Player.tab == "episodes" && Player.episodic: StageScroll {
                 start-at: max(0, Watching.playing-index - 1) * root.episode-step;
                 VerticalLayout {
                     padding: 12px;
@@ -1203,9 +1384,11 @@ component Notes inherits Rectangle {
                     for e in Watching.episodes: EpisodeLine { e: e; height: root.episode-step - 4px; }
                 }
             }
-            if Player.tab == "about" && Player.kind == "film": StageScroll {
+            if Player.tab == "about" && root.screen: StageScroll {
                 VerticalLayout { padding: 20px; Description { } }
             }
+            if root.on-streams: StageScroll { StreamNotes { } }
+            if Player.tab == "subtitles" && root.screen: StageScroll { SubtitleNotes { } }
             if Player.tab == "chapters": StageScroll {
                 VerticalLayout {
                     padding: 10px;
@@ -1303,7 +1486,7 @@ component Notes inherits Rectangle {
                     padding: 14px;
                     spacing: 2px;
                     if Player.queue.length == 0 && !root.videos: Text {
-                        text: root.anime ? "No next episode is queued." : "No films are queued.";
+                        text: "No next episode is queued.";
                         color: Theme.stage-ink-2;
                         font-size: Theme.t-small;
                         horizontal-alignment: center;
@@ -1488,7 +1671,7 @@ component LedgerRule inherits Rectangle {
 // the chapter or episode, and what plays next.
 component Ledger inherits Rectangle {
     property <bool> live: Player.kind == "live";
-    property <bool> has-part: Player.kind == "anime" ? Watching.line != "" : Player.chapter != "";
+    property <bool> has-part: Player.episodic ? Watching.line != "" : Player.chapter != "";
     height: 50px;
     BrushMark {
         y: -2px;
@@ -1546,8 +1729,8 @@ component Ledger inherits Rectangle {
         if root.has-part: LedgerRule { }
         if root.has-part: LedgerCell {
             horizontal-stretch: 1;
-            label: Player.kind == "anime" ? "EPISODE" : "CHAPTER";
-            value: Player.kind == "anime" ? Watching.line : Player.chapter;
+            label: Player.episodic ? "EPISODE" : "CHAPTER";
+            value: Player.episodic ? Watching.line : Player.chapter;
             serif: true;
         }
         if !root.has-part: Rectangle { horizontal-stretch: 1; }
@@ -1692,6 +1875,7 @@ export component Theatre inherits Rectangle {
             }
             Text {
                 text: Player.kind == "anime" ? (Watching.show-title != "" ? Watching.show-title : "Anime")
+                    : Player.kind == "series" ? Watching.show-title
                     : Player.kind == "film" ? "Film"
                     : Player.kind == "live" ? "YouTube, live"
                     : "YouTube";
@@ -1747,7 +1931,7 @@ export component Theatre inherits Rectangle {
                 spacing: 8px;
                 VerticalLayout { alignment: center; Icon { source: Icons.list-video; tint: Theme.stage-ink; size: 16px; } }
                 Text {
-                    text: Player.drawer-open ? "Hide sidebar" : Player.kind == "anime" ? "Episodes" : Player.kind == "film" ? "About" : "Up next";
+                    text: Player.drawer-open ? "Hide sidebar" : Player.episodic ? "Episodes" : Player.kind == "film" ? "About" : "Up next";
                     font-size: Theme.t-small;
                     color: Theme.stage-ink;
                     vertical-alignment: center;
@@ -1780,6 +1964,10 @@ export component Theatre inherits Rectangle {
             screen := Screen {
                 open-chapters => {
                     Player.tab = "chapters";
+                    Player.drawer-open = !root.docked && !Player.fullscreen;
+                }
+                open-streams => {
+                    Player.tab = "streams";
                     Player.drawer-open = !root.docked && !Player.fullscreen;
                 }
                 width: area.box-w;
@@ -1821,7 +2009,7 @@ export component Theatre inherits Rectangle {
                     clicked => {
                         if (Player.kind == "anime") {
                             Watching.open-show();
-                        } else if (Player.kind == "film") {
+                        } else if (Player.screen) {
                             Player.open-place(Player.channel-id);
                         } else {
                             Player.minimize();
@@ -1830,15 +2018,15 @@ export component Theatre inherits Rectangle {
                     }
                     chl := HorizontalLayout {
                         spacing: 10px;
-                        if Player.kind == "anime" || Player.kind == "film": Rectangle {
+                        if Player.kind == "anime" || Player.screen: Rectangle {
                             width: 27px;
                             height: 38px;
-                            border-radius: Player.kind == "film" ? 2px : 4px;
+                            border-radius: Player.screen ? 2px : 4px;
                             clip: true;
                             background: Theme.stage-raised;
-                            Image { source: Player.kind == "film" ? Player.cover : Watching.cover; width: parent.width; height: parent.height; image-fit: cover; }
+                            Image { source: Player.screen ? Player.cover : Watching.cover; width: parent.width; height: parent.height; image-fit: cover; }
                         }
-                        if Player.kind != "anime" && Player.kind != "film": Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
+                        if Player.kind != "anime" && !Player.screen: Avatar { source: Player.channel-avatar; name: Player.channel; size: 34px; }
                         VerticalLayout {
                             alignment: center;
                             Text { text: Player.channel; color: ch.hovered ? Theme.stage-ink : Theme.stage-ink-2; font-size: Theme.t-body; font-weight: 500; overflow: elide; }
@@ -1855,7 +2043,7 @@ export component Theatre inherits Rectangle {
                         picked(k) => { Watching.set-audio(k); }
                     }
                 }
-                if Player.kind != "anime" && Player.kind != "film" && Player.channel-id != "": VerticalLayout {
+                if Player.kind != "anime" && !Player.screen && Player.channel-id != "": VerticalLayout {
                     alignment: center;
                     Button {
                         small: true;

@@ -11,6 +11,22 @@ use ladder::Want;
 use serde_json::Value;
 use std::cell::Cell;
 
+/// Subtitles somebody has for what's playing: whose they are, and where.
+#[derive(Clone, Debug)]
+pub struct Captions {
+    pub from: String,
+    pub url: String,
+    pub lang: String,
+    pub label: String,
+}
+
+/// The way a room found to play something (`Watcher::find`).
+pub struct Found {
+    pub item: Value,
+    pub start: f64,
+    pub movie: Option<MovieStream>,
+}
+
 /// What the player module does for the others.
 pub trait Service {
     fn play(&self, item: Value, start: Option<f64>);
@@ -32,6 +48,10 @@ pub trait Service {
     fn queued_first(&self) -> Option<Value>;
     /// What follows by itself, when nothing's queued before it.
     fn line_up(&self, item: Value);
+    /// The answer to `Watcher::find`, for the item with this id.
+    fn found(&self, id: &str, found: Result<Found, String>);
+    /// More subtitles for the item with this id. They're read when they're chosen.
+    fn offer_subtitles(&self, id: &str, subs: Vec<Captions>);
     /// Each queued entry, for a room to change its own.
     fn requeue(&self, change: &dyn Fn(&mut Value));
     fn set_chapters(&self, chapters: Vec<(f64, String)>);
@@ -49,6 +69,11 @@ pub trait Watcher {
     fn started(&self, _item: &Value) {}
     /// Something else plays, or the player closed.
     fn stopped(&self) {}
+    /// It has to be found out how to play it. True: the room looks, and answers
+    /// with `found`.
+    fn find(&self, _item: &Value) -> bool {
+        false
+    }
     /// What the source said about an episode's stream.
     fn stream(&self, _data: &Value) {}
     /// Ten times a second while it plays.
@@ -77,6 +102,13 @@ thread_local! {
 
 pub fn set(player: &'static dyn Service) {
     PLAYER.with(|p| p.set(Some(player)));
+}
+
+/// Take the buttons in the player's column, which the Anime and the Films share. An
+/// episode often starts from one of them, and Slint panics when a handler is replaced
+/// while it runs, so they're taken once the press is over.
+pub fn take_column(answer: fn()) {
+    slint::Timer::single_shot(std::time::Duration::ZERO, answer);
 }
 
 pub fn watch(watcher: &'static dyn Watcher) {
@@ -198,6 +230,8 @@ passed_on! {
     close_p2p();
     seek_to(t: f64);
     line_up(item: Value);
+    found(id: &str, found: Result<Found, String>);
+    offer_subtitles(id: &str, subs: Vec<Captions>);
     set_chapters(chapters: Vec<(f64, String)>);
     set_description(text: &str);
     set_episode_quality(want: Want);

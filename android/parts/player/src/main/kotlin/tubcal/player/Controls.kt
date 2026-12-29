@@ -285,14 +285,15 @@ private fun Top(p: Play, whole: Boolean, modifier: Modifier, open: (String) -> U
         p.voices.find { it.first == p.voice }?.second ?: "", Modifier.padding(end = 4.dp).height(34.dp).border(1.dp, white.copy(alpha = 0.35f), CircleShape).press(CircleShape) { open("voice") }.padding(horizontal = 13.dp, vertical = 7.dp),
         white, style = Type.small.copy(fontWeight = FontWeight.W600),
     )
-    if (Engine.stream?.words?.isNotEmpty() == true) On(R.drawable.ic_captions, "Subtitles") { open("words") }
+    if (Engine.words.isNotEmpty()) On(R.drawable.ic_captions, "Subtitles") { open("words") }
     On(R.drawable.ic_settings, "Playback options") { open("all") }
 }
 
 @Composable
 private fun BoxScope.Middle(p: Play, whole: Boolean, touch: () -> Unit) = Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(if (whole) 34.dp else 18.dp), Alignment.CenterVertically) {
-    val before = remember(p) { p.before() }
-    val next = Engine.queue.firstOrNull() ?: remember(p) { p.next() }
+    // some know their neighbours only once they've begun
+    val before = remember(p, Engine.stream) { p.before() }
+    val next = Engine.queue.firstOrNull() ?: remember(p, Engine.stream) { p.next() }
     if (before != null || next != null) On(R.drawable.ic_skip_back, "Previous", on = before != null) { before?.let { Engine.play(it, show = false) } }
     Box(Modifier.size(64.dp).background(Color(0x59000000), CircleShape).press(CircleShape, label = Engine.does) { Engine.toggle(); touch() }, Alignment.Center) {
         if (Engine.waiting) Turning(30.dp, white)

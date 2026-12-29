@@ -1,0 +1,145 @@
+// Streams or subtitles by where they come from: a line for each place, and
+// what the open one has under it. A title's page has it, and the player's column.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Choice, WayLine } from "data.slint";
+import { FocusRing, Icon, Tap } from "widgets.slint";
+
+component Line inherits Tap {
+    in property <WayLine> w;
+    in property <bool> on;
+    in property <bool> on-stage;
+    height: 52px;
+    accessible-role: button;
+    accessible-label: (root.w.quality.is-empty ? "" : root.w.quality + ", ") + root.w.words;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.on ? (root.on-stage ? #ffffff14 : Theme.accent-soft) : root.hovered ? (root.on-stage ? #ffffff0a : Theme.hover) : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    FocusRing { shown: root.has-focus; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 14px;
+        if !root.w.quality.is-empty: Text {
+            width: 50px;
+            text: root.w.quality;
+            color: root.on-stage ? Theme.stage-ink : Theme.ink;
+            font-family: Theme.display;
+            font-size: 15px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.w.words;
+                color: root.on-stage ? (root.on || root.hovered ? Theme.stage-ink : #cbc6bc) : Theme.ink;
+                font-size: Theme.t-small;
+                overflow: elide;
+            }
+            if !root.w.facts.is-empty || root.w.p2p: Text {
+                text: root.w.p2p ? (root.w.facts.is-empty ? "P2P" : "P2P, " + root.w.facts) : root.w.facts;
+                color: root.on-stage ? Theme.stage-ink-3 : Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.on ? Icons.check : Icons.play;
+                size: 15px;
+                opacity: root.on || root.hovered ? 1 : 0;
+                tint: root.on-stage ? Theme.stage-ink : Theme.ink-2;
+            }
+        }
+    }
+}
+
+export component Ways inherits VerticalLayout {
+    in property <[Choice]> sources;      // `note`: how many it has
+    in property <string> source;         // the open one, "" when all are closed
+    in property <[WayLine]> lines;       // what the open one has
+    in property <string> current;        // the chosen line
+    in property <string> current-source;
+    in property <int> more;
+    in property <bool> on-stage;
+    callback pick-source(string);
+    callback picked(string);
+    callback show-more();
+    for s[i] in root.sources: VerticalLayout {
+        property <bool> open: s.key == root.source;
+        if i > 0: Rectangle { height: 1px; background: root.on-stage ? Theme.stage-rule : Theme.rule; }
+        head := Tap {
+            height: 48px;
+            accessible-role: button;
+            accessible-label: s.label;
+            accessible-expandable: true;
+            accessible-expanded: parent.open;
+            clicked => { root.pick-source(parent.open ? "" : s.key); }
+            FocusRing { shown: head.has-focus; }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                Text {
+                    text: s.label;
+                    color: root.on-stage ? (open || head.hovered ? Theme.stage-ink : Theme.stage-ink-2) : open || head.hovered ? Theme.ink : Theme.ink-2;
+                    font-size: Theme.t-body;
+                    font-weight: open ? 600 : 400;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if s.key == root.current-source && !open: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; size: 14px; tint: root.on-stage ? Theme.stage-ink-2 : Theme.ink-3; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: s.note;
+                    color: root.on-stage ? Theme.stage-ink-3 : Theme.ink-3;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.chevron-down;
+                        size: 14px;
+                        tint: root.on-stage ? Theme.stage-ink-3 : Theme.ink-3;
+                        transform-rotation: open ? 180deg : 0deg;
+                        animate transform-rotation { duration: Theme.calm; easing: ease-out; }
+                    }
+                }
+            }
+        }
+        if open: VerticalLayout {
+            padding-bottom: 10px;
+            for w in root.lines: Line {
+                w: w;
+                on: w.key == root.current && s.key == root.current-source;
+                on-stage: root.on-stage;
+                clicked => { root.picked(w.key); }
+            }
+            if root.more > 0: all := Tap {
+                height: 40px;
+                accessible-role: button;
+                accessible-label: "Show \{root.more} more";
+                clicked => { root.show-more(); }
+                FocusRing { shown: all.has-focus; }
+                Text {
+                    x: 14px;
+                    height: parent.height;
+                    text: "Show \{root.more} more";
+                    color: root.on-stage ? (all.hovered ? Theme.stage-ink : Theme.stage-ink-2) : all.hovered ? Theme.ink : Theme.ink-2;
+                    font-size: Theme.t-small;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

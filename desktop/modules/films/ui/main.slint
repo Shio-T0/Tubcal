@@ -1,4 +1,4 @@
-// The Films module: the room, its settings and its corner of the sidebar.
+// The Films & Series module: the room, its settings and its corner of the sidebar.
 
 import { Scroller, SideHead, Tap, Theme } from "@TcCore";
 import { FilmPrefs, Films } from "data.slint";
@@ -13,7 +13,7 @@ export component Host inherits Window {
     out property <string> note: "";
     out property <bool> side: Films.side.length > 0;
     out property <bool> strip: false;
-    out property <string> state: (Films.catalogue-ready ? "Movie catalogue" : "From Wikipedia") + (FilmPrefs.folders.length > 0 ? " · \{FilmPrefs.folders.length} folders" : "");
+    out property <string> state: FilmPrefs.state;
     out property <string> state-2: "";
     callback told();
     changed side => { root.told(); }
@@ -27,7 +27,7 @@ export component PageView inherits Window {
     FilmsRoom { x: 0px; }
 }
 
-// Where you left off, or your watchlist.
+// What you go on with, then your list to watch.
 export component SideView inherits Window {
     background: transparent;
     default-font-family: Theme.sans;
@@ -36,7 +36,7 @@ export component SideView inherits Window {
         padding-top: 22px;
         spacing: 2px;
         vertical-stretch: 1;
-        SideHead { text: Films.side-title; count: Films.side.length; }
+        SideHead { text: "UP NEXT"; count: Films.side.length; }
         Rectangle {
             vertical-stretch: 1;
             Scroller {
@@ -46,7 +46,9 @@ export component SideView inherits Window {
                     alignment: start;
                     for f in Films.side: fl := Tap {
                         height: 44px;
-                        clicked => { Films.open(f.id); }
+                        accessible-role: button;
+                        accessible-label: f.title;
+                        clicked => { Films.open(f.key); }
                         Rectangle {
                             border-radius: Theme.radius;
                             background: fl.hovered ? Theme.hover : transparent;

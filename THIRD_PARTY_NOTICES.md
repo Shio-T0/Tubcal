@@ -31,7 +31,7 @@ bundles two pieces of artwork:
 
 Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` and
 `desktop/Cargo.lock` list them all). Some are only in the module that uses them,
-so only on a computer that has it: librqbit and Tokio in P2P film streams,
+so only on a computer that has it: librqbit and Tokio in P2P streams,
 dom_smoothie in News, the mail libraries in Mail, the Matrix ones in Chat,
 shakmaty and iroh in Minigames, and sonora in the Assistant.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
@@ -115,43 +115,13 @@ shakmaty and iroh in Minigames, and sonora in the Assistant.
 - On Windows also: windows-sys (MIT or Apache-2.0); and, to build it,
   embed-resource (MIT).
 
-### Popcorn API
-
-The Films catalogue reader and on-demand lookup in
-`desktop/modules/films/src/films/movie_api.rs` implement the movie format and YTS provider
-from [Popcorn API](https://github.com/popcorn-official/popcorn-api) in Rust.
-
-```
-MIT License
-
-Copyright (c) 2017 - popcorn-api - Released under the [MIT license](LICENSE.txt).
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ### Tubcal for Windows, macOS and Linux
 
 A release is made by `desktop/bundle.py`, which pins each of these by version and
 SHA-256. The installers carry the program, its core and Rust's standard library
 (MIT or Apache-2.0); [LICENSE](LICENSE) and this file are in the install folder.
 Tubcal as a whole is GPL-3.0. What follows comes only with the modules that use it:
-libmpv with Videos, Anime, Films and Podcasts, Node.js and yt-dlp with Videos, and
+libmpv with Videos, Anime, Films & Series and Podcasts, Node.js and yt-dlp with Videos, and
 sherpa-onnx with the Assistant.
 - Windows also has Microsoft's C runtime (`vcruntime140.dll`) in the install folder,
   which the Visual Studio licence allows a program to bring along.
@@ -241,22 +211,19 @@ the notes for libmpv, yt-dlp, Node.js, sherpa-onnx, Slint and Velopack don't app
 
 - Episode streams come from hianime.at and its ZokoAnime embed. Tubcal includes no
   code or content from them.
-- The desktop app's Films room reads its films, people and dates from
-  [Wikidata](https://www.wikidata.org) (CC0) and its words from
-  [English Wikipedia](https://en.wikipedia.org), whose text is under the
-  [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-  licence. Posters and stills come from Wikipedia and
-  [Wikimedia Commons](https://commons.wikimedia.org), each under its own licence. The
-  week's ten come from Wikimedia's page-view counts. Each film's page links its
-  Wikipedia article; Settings → Films says where everything comes from. Tubcal
-  copies none of it into its files; it is read when the room asks for it. The room's
-  "Look it up on JustWatch" button only opens [JustWatch](https://www.justwatch.com)'s
-  search in the browser.
+- Films & Series speaks the protocol of [Stremio](https://www.stremio.com)'s add-ons,
+  written from their [SDK's documentation](https://github.com/Stremio/stremio-addon-sdk).
+  Titles, pictures, streams and subtitles come from the add-ons a person has: Stremio's
+  Cinemeta, OpenSubtitles, WatchHub and Public Domain Movies to begin with. The list of
+  other people's add-ons is Stremio's too. Tubcal has no code or content from any of
+  them, and isn't made by Stremio or connected with them. "JustWatch" only opens
+  [JustWatch](https://www.justwatch.com)'s search in the browser.
 - The Podcasts room looks shows up in [Apple's podcast directory](https://podcasts.apple.com)
   through its public search. Episodes, pictures, notes and transcripts come from
   each show's own feed and belong to the show. Tubcal includes none of them.
-- Free films in the Films room play from the [Internet Archive](https://archive.org):
-  only films Wikidata records as in the public domain or under a Creative Commons
+- Free films in Films & Series play from the [Internet Archive](https://archive.org):
+  only films [Wikidata](https://www.wikidata.org) (CC0) records as in the public
+  domain or under a Creative Commons
   licence, or released 96 or more years ago (in the public domain in the United
   States), and then only Archive items that mark themselves public domain or
   Creative Commons too. Tubcal includes none of them; it plays them from archive.org.

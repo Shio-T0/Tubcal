@@ -67,6 +67,12 @@ impl player::Watcher for Watch {
 }
 
 pub fn init() {
+    answer();
+}
+
+/// The buttons beside an episode are this room's from here on. Films & Series has
+/// the same column, so they're taken again each time an episode starts.
+fn answer() {
     let g = w();
     g.on_set_audio(|a| set_audio(&a));
     g.on_skip_now(skip_now);
@@ -91,6 +97,8 @@ pub fn init() {
 /// An episode starts playing (also another one of the same show).
 pub fn started(item: &Value) {
     stop_countdown();
+    player::take_column(answer);
+    w().set_seasons(ModelRc::default());
     let x = item.at("extra");
     let show = x.i("anilist_id").unwrap_or(0);
     let episode = x.i("episode").unwrap_or(0);

@@ -170,7 +170,7 @@ impl Films {
             let _ = slot.set(transfer);
             app.media()
                 .add(Arc::new(Stream(Arc::downgrade(&slot))), &ext)
-                .map_err(|_| "Could not connect the film to the player.".into())
+                .map_err(|_| "Could not connect the stream to the player.".into())
         };
         (hold, Box::new(open))
     }

@@ -1,0 +1,157 @@
+// Your Stremio add-ons, and Stremio's list of other people's.
+
+import { Breathing, Button, ButtonKind, Field, FocusRing, IconButton, Icons, Page, Rule, SearchBox, Switch, Theme, Trouble } from "@TcCore";
+import { FilmAddon, FilmAddons, FilmOffer } from "data.slint";
+
+component Heading inherits Text {
+    color: Theme.ink;
+    font-family: Theme.display;
+    font-size: Theme.t-h3;
+    vertical-alignment: center;
+}
+
+component Mine inherits Rectangle {
+    in property <FilmAddon> a;
+    in property <bool> first;
+    in property <bool> last;
+    height: lay.preferred-height;
+    ta := TouchArea { }
+    if !root.first: Rule { y: 0; }
+    lay := HorizontalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Text { text: root.a.name; color: root.a.on ? Theme.ink : Theme.ink-3; font-size: Theme.t-lead; overflow: elide; }
+            Text { text: root.a.went.is-empty ? root.a.what : root.a.what + ". " + root.a.went; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; }
+        }
+        if root.a.page: VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.settings; label: "Set up " + root.a.name; icon-size: 16px; clicked => { FilmAddons.open-page(root.a.key); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.chevron-up; label: "Move " + root.a.name + " up"; icon-size: 16px; active: !root.first; opacity: self.active ? 1 : 0.25; clicked => { FilmAddons.move(root.a.key, -1); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.chevron-down; label: "Move " + root.a.name + " down"; icon-size: 16px; active: !root.last; opacity: self.active ? 1 : 0.25; clicked => { FilmAddons.move(root.a.key, 1); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 34px;
+            if !root.a.own: IconButton { icon: Icons.x; label: "Remove " + root.a.name; icon-size: 16px; clicked => { FilmAddons.remove(root.a.key); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-left: 8px;
+            Switch { accessible-label: root.a.name; on: root.a.on; toggled(v) => { FilmAddons.switch(root.a.key, v); } }
+        }
+    }
+}
+
+component Offer inherits Rectangle {
+    in property <FilmOffer> o;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rule { y: 0; }
+    lay := HorizontalLayout {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 24px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 12px;
+                Text { text: root.o.name; color: Theme.ink; font-size: Theme.t-lead; }
+                Text { text: root.o.what; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+            }
+            Text { text: root.o.words; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; max-lines: 2; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.o.setup ? "Set up" : "Add";
+                icon: root.o.setup ? Icons.external-link : Icons.plus;
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { FilmAddons.add-offer(root.o.url); }
+            }
+        }
+    }
+}
+
+export component AddonsPage inherits Page {
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(820px, root.width - 96px);
+            spacing: 44px;
+            VerticalLayout {
+                spacing: 12px;
+                Heading { text: "Your add-ons"; }
+                Text {
+                    text: FilmAddons.fixed ? "The add-on is set by TUBCAL_STREMIO_ADDON_URL." : "Every add-on that’s on can see what you look up.";
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    for a[i] in FilmAddons.mine: Mine { a: a; first: i == 0; last: i == FilmAddons.mine.length - 1; }
+                }
+                if !FilmAddons.fixed: HorizontalLayout {
+                    spacing: 10px;
+                    padding-top: 8px;
+                    Field {
+                        horizontal-stretch: 1;
+                        text <=> FilmAddons.link;
+                        placeholder: "Paste an add-on’s link";
+                        secret: true;
+                        accepted(t) => { FilmAddons.add(t); }
+                    }
+                    Button {
+                        text: FilmAddons.adding ? "Checking…" : "Add";
+                        icon: Icons.plus;
+                        busy: FilmAddons.adding;
+                        kind: ButtonKind.outline;
+                        clicked => { FilmAddons.add(FilmAddons.link); }
+                    }
+                }
+            }
+            if !FilmAddons.fixed: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    Heading { text: "From Stremio’s list"; horizontal-stretch: 1; }
+                    SearchBox {
+                        width: 220px;
+                        placeholder: "Filter";
+                        text <=> FilmAddons.filter;
+                        edited(t) => { FilmAddons.filtered(t); }
+                    }
+                }
+                Text {
+                    text: "Other people make and run these. Tubcal hasn’t checked them.";
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                    wrap: word-wrap;
+                }
+                if FilmAddons.offers-loading: VerticalLayout { padding: 24px; Breathing { label: "Reading the list"; } }
+                if !FilmAddons.offers-error.is-empty: Trouble { message: FilmAddons.offers-error; }
+                VerticalLayout {
+                    for o[i] in FilmAddons.offers: Offer { o: o; first: i == 0; }
+                }
+                if !FilmAddons.offers-loading && FilmAddons.offers-error.is-empty && FilmAddons.offers.length == 0 && !FilmAddons.filter.is-empty: Text {
+                    text: "No add-on by that name.";
+                    color: Theme.ink-3;
+                    font-size: Theme.t-body;
+                }
+            }
+        }
+    }
+}

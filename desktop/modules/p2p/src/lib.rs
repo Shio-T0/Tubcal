@@ -1,4 +1,4 @@
-//! P2P film streams: films shared between computers with BitTorrent. The Films
+//! P2P streams: films and series shared between computers with BitTorrent. The Films
 //! room finds them; without this module they aren't offered, and nothing on this
 //! computer can connect to a swarm.
 use tubcal_core::*;

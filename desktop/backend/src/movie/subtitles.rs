@@ -72,6 +72,17 @@ impl MovieSubtitle {
         }
     }
 
+    /// A caption at an address of its own, read when it's chosen. Only over
+    /// public HTTPS.
+    pub fn at(url: &str, label: &str, lang: &str) -> Option<Self> {
+        net::validate(url).ok()?;
+        Some(Self {
+            label: label.chars().take(80).collect(),
+            lang: lang.chars().take(16).collect(),
+            location: Location::Remote(url.into()),
+        })
+    }
+
     pub fn remote(&self) -> bool {
         matches!(self.location, Location::Remote(_))
     }
@@ -137,6 +148,7 @@ mod tests {
             "https://user:pass@example.org/cc",
         ] {
             source.add_subtitle(url, "Invalid", "en");
+            assert!(MovieSubtitle::at(url, "Invalid", "en").is_none());
         }
         assert!(source.1.is_empty());
         source.add_subtitle("https://example.org/file.vtt", "English", "en");

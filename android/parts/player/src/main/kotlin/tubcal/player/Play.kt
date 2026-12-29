@@ -3,8 +3,18 @@ package tubcal.player
 import androidx.compose.runtime.Composable
 import kotlinx.serialization.json.JsonObject
 
-/** Subtitles, or another sound track, at an address of their own. */
-class Words(val url: String, val label: String, val lang: String, val mime: String)
+/**
+ * Subtitles. `from`: whose they are, when there's more than one place they can come
+ * from. `fetch` brings them when they're chosen, as a file's address: `url` only
+ * tells them apart then.
+ */
+class Words(val url: String, val label: String, val lang: String, val mime: String, val from: String = "", val fetch: (suspend () -> String)? = null) {
+    /** Where they are now. */
+    internal var at = if (fetch == null) url else ""
+
+    /** Their place in the video itself. */
+    internal var inside: androidx.media3.common.TrackGroup? = null
+}
 
 /** One size it comes in, when each has an address of its own. */
 class Rung(val label: String, val height: Int, val url: String)

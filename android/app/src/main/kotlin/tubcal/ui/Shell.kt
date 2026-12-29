@@ -213,9 +213,9 @@ private fun Bar(more: () -> Unit) {
             Box(Modifier.offset(x = x).size(22.dp, 2.5.dp).background(c.ink, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
             Row(Modifier.fillMaxSize()) {
                 Slot("Today", hourIcon(), at == 0, "", Modifier.weight(1f)) { Nav.go(Nav.TODAY) }
-                bar.forEachIndexed { i, r -> Slot(r.name, r.icon, at == i + 1, Modules.find(r.id)?.note.orEmpty(), Modifier.weight(1f)) { Nav.go(r.id) } }
+                bar.forEachIndexed { i, r -> Slot(r.short, r.icon, at == i + 1, Modules.find(r.id)?.note.orEmpty(), Modifier.weight(1f)) { Nav.go(r.id) } }
                 val waits = Modules.rooms.any { r -> bar.none { it.id == r.id } && r.id != guest?.id && Modules.find(r.id)?.note?.isNotEmpty() == true }
-                Slot(guest?.name ?: "Rooms", guest?.icon ?: R.drawable.ic_layout_grid, guest != null, if (guest != null) Modules.find(guest.id)?.note ?: "" else if (waits) "·" else "", Modifier.weight(1f), more)
+                Slot(guest?.short ?: "Rooms", guest?.icon ?: R.drawable.ic_layout_grid, guest != null, if (guest != null) Modules.find(guest.id)?.note ?: "" else if (waits) "·" else "", Modifier.weight(1f), more)
             }
         }
     }

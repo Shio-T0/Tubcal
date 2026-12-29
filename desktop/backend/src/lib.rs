@@ -11,7 +11,7 @@ pub mod movie;
 pub use share::Records;
 pub use movie::{MoviePlayback, MovieStream, MovieSubtitle};
 pub mod net;
-pub use net::{public as public_ip, public_https_agent, video_api as public_video_api};
+pub use net::{addon_json, public as public_ip, public_https_agent, video_api as public_video_api};
 /// Preflight validation for artwork. The HTTP client also checks DNS results
 /// and each redirect before connecting.
 pub fn public_media_url(address: &str) -> Option<url::Url> {

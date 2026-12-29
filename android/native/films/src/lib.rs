@@ -1,25 +1,26 @@
-//! Films on Android: the desktop room's catalogue (Wikidata, Wikipedia, the
-//! Internet Archive), its lists and its diary, and the calls Kotlin makes to
-//! them (rooms/films).
+//! Films & Series on Android: the desktop room's add-ons, lists and streams, and the
+//! calls Kotlin makes to them (rooms/films). An add-on's link can hold a sign-in, so
+//! none leaves this library but to that add-on, or to the browser when its own page
+//! is asked for.
 #![allow(dead_code)]
 
 use tubcal_core::*;
 
 #[path = "../../../../desktop/modules/films/src/films"]
 mod films {
+    pub mod addons;
+    pub mod free;
     pub mod gather;
     pub mod ia;
+    pub mod kept;
     pub mod library;
-    pub mod lookup;
-    pub mod movie_api;
+    pub mod meta;
     pub mod shape;
     pub mod share;
     pub mod store;
+    pub mod streams;
+    pub mod ways;
     pub mod wiki;
-
-    pub fn known_or_brief(id: i64) -> shape::Film {
-        crate::film(id)
-    }
 }
 
 /// JSON, read by name (the desktop's `api.rs`).
@@ -28,43 +29,56 @@ mod api {
 }
 
 use bridge::{Answer, n, s, yes};
-use chrono::{Datelike, Duration, Local, NaiveDate};
-use films::shape::{Details, Facts, Film as F, Person};
-use films::{gather, ia, library, lookup, movie_api, shape, share, store, wiki};
+use films::addons::{self, Shelf};
+use films::gather::{self, Going, Saved};
+use films::meta::{self, Episode, Kind, Title};
+use films::ways::{self, Look, Way, Ways};
+use films::{free, library, shape, share, store};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, OnceLock};
-use tubcal_core::backend::{Backend, MoviePlayback, movie};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use tubcal_core::backend::{Backend, MoviePlayback, MovieSubtitle, movie};
 
 phone!("tubcal/films/Lib", open, call);
 
-/// What's been seen of films while Tubcal runs.
-#[derive(Default)]
-struct Data {
-    known: HashMap<i64, F>,
-    facts: HashMap<i64, Facts>,
-    /// What plays here: a film's Archive item ("" = looked, none).
-    archive: HashMap<i64, String>,
-    details: HashMap<i64, Details>,
-    streams: HashMap<i64, Vec<movie_api::Stream>>,
-    free: Vec<F>,
-    lately: Vec<F>,
-    lately_here: bool,
-    chart: Vec<(F, i64)>,
-    leads: HashMap<i64, Vec<String>>,
-    intros: HashMap<i64, String>,
+/// How long what was found to play is good for: some addresses don't last longer.
+const KEPT: i64 = 600;
+/// The view that keeps the titles you chose a P2P stream for (the desktop's too).
+const KNOWN: &str = "peers";
+const DAY: i64 = 86400;
+
+static BACKEND: OnceLock<Backend> = OnceLock::new();
+/// The add-on removed last, for its Undo.
+static GONE: Mutex<Option<(usize, store::Addon)>> = Mutex::new(None);
+/// The stream that plays: dropped, its local address stops answering.
+static PLAYING: Mutex<Option<MoviePlayback>> = Mutex::new(None);
+/// What there is to play, by what plays.
+static WAYS: Mutex<Option<HashMap<String, (i64, Arc<Ways>)>>> = Mutex::new(None);
+/// How each title played last, for the next episode to be of the same kind.
+static LAST: Mutex<Option<HashMap<String, Way>>> = Mutex::new(None);
+/// The subtitles found last, and for what. Kotlin knows each by its place.
+static WORDS: Mutex<(String, Vec<films::streams::Subtitle>)> = Mutex::new((String::new(), Vec::new()));
+/// The titles the lists have shown, as far as a list describes them.
+static SEEN: Mutex<Option<HashMap<String, Title>>> = Mutex::new(None);
+static SHELVES: Mutex<Vec<Shelf>> = Mutex::new(Vec::new());
+
+fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-static D: OnceLock<Mutex<Data>> = OnceLock::new();
-static BACKEND: OnceLock<Backend> = OnceLock::new();
-/// The film stream that plays: dropped, its local address stops answering.
-static PLAYING: Mutex<Option<MoviePlayback>> = Mutex::new(None);
-
-fn data() -> MutexGuard<'static, Data> {
-    D.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+/// A debug build can be given made-up add-ons to try the room with, as the desktop's
+/// can: `https://stand-in.example/…` is then asked of this address.
+#[cfg(debug_assertions)]
+fn stand_in() {
+    if let Ok(at) = std::fs::read_to_string(local::state_dir().join("addon-at")) {
+        // SAFETY: nothing here has asked for it yet
+        unsafe { std::env::set_var("TUBCAL_ADDON_AT", at.trim()) };
+    }
 }
 
 fn open() -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    stand_in();
     let b = Backend::open(&local::state_dir(), local::private())?;
     let _ = BACKEND.set(b);
     Ok(())
@@ -77,7 +91,7 @@ struct Elsewhere;
 struct Nothing;
 
 impl movie::Transfer for Nothing {
-    fn captions(&self) -> Vec<tubcal_core::backend::MovieSubtitle> {
+    fn captions(&self) -> Vec<MovieSubtitle> {
         Vec::new()
     }
     fn close(&self) {}
@@ -87,138 +101,57 @@ impl movie::Peers for Elsewhere {
     fn content_id(&self, hash: &str) -> Option<String> {
         (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) || hash.len() == 32).then(|| hash.to_ascii_lowercase())
     }
-    fn open(&self, _: &Backend, source: movie::PeerSource) -> (std::sync::Arc<dyn movie::Transfer>, movie::Opener) {
+    fn open(&self, _: &Backend, source: movie::PeerSource) -> (Arc<dyn movie::Transfer>, movie::Opener) {
         let words = match source {
             movie::PeerSource::Content(id, file) => json!({ "id": id, "file": file }),
             movie::PeerSource::Described(url) => json!({ "at": url }),
         };
-        (std::sync::Arc::new(Nothing), Box::new(move || Ok(format!("p2p:{words}"))))
+        (Arc::new(Nothing), Box::new(move || Ok(format!("p2p:{words}"))))
     }
     fn set_off(&self, _: bool) {}
 }
 
-// ── what a film is on a list ────────────────────────────────────────────────
+// ── what a title is on a list ───────────────────────────────────────────────
 
-fn remember(films: &[F]) {
-    let mut d = data();
-    for f in films.iter().filter(|f| f.id != 0) {
-        let e = d.known.entry(f.id).or_default();
-        let old = std::mem::replace(e, f.clone());
-        // what one list leaves out, another knew
-        let keep = |new: &mut String, old: String| {
-            if new.is_empty() {
-                *new = old
-            }
-        };
-        keep(&mut e.poster, old.poster);
-        keep(&mut e.still, old.still);
-        keep(&mut e.year, old.year);
-        keep(&mut e.wiki, old.wiki);
-        keep(&mut e.maker, old.maker);
-        keep(&mut e.overview, old.overview);
-        if e.minutes == 0 {
-            e.minutes = old.minutes;
-        }
-        if e.genres.is_empty() {
-            e.genres = old.genres;
-        }
+fn card(t: &Title) -> Value {
+    json!({ "key": t.key(), "saved": gather::saved_id(&t.key()), "title": t.name, "year": t.year, "poster": t.poster, "still": gather::wide(&t.still, &t.poster), "series": t.kind == Kind::Series })
+}
+
+fn cards(all: &[Title]) -> Vec<Value> {
+    let mut seen = lock(&SEEN);
+    let seen = seen.get_or_insert_default();
+    if seen.len() > 2000 {
+        seen.clear();
     }
-}
-
-fn film(id: i64) -> F {
-    if let Some(f) = data().known.get(&id) {
-        return f.clone();
+    for t in all {
+        seen.insert(t.key(), t.clone());
     }
-    let b = store::brief(id).unwrap_or_default();
-    F { id, title: b.title, year: b.year, poster: b.poster, still: b.still, wiki: b.wiki, maker: b.director, minutes: b.runtime, genres: b.genres, ..Default::default() }
+    all.iter().map(card).collect()
 }
 
-fn minutes_of(d: &Data, f: &F) -> i64 {
-    [d.facts.get(&f.id).map(|x| x.minutes), d.known.get(&f.id).map(|x| x.minutes), Some(f.minutes), store::brief(f.id).map(|b| b.runtime)].into_iter().flatten().find(|m| *m > 0).unwrap_or(0)
+/// What's known of a title: from its page, your lists, or a list it was just seen on.
+fn known(key: &str) -> Option<Title> {
+    gather::known(key).filter(|t| !t.name.is_empty()).or_else(|| lock(&SEEN).as_ref()?.get(key).cloned())
 }
 
-fn maker_of(d: &Data, f: &F) -> String {
-    let named = d.facts.get(&f.id).map(|x| shape::names(&x.directors.iter().take(2).cloned().collect::<Vec<_>>()));
-    [named, Some(f.maker.clone()), d.known.get(&f.id).map(|x| x.maker.clone()), store::brief(f.id).map(|b| b.director)].into_iter().flatten().find(|m| !m.is_empty()).unwrap_or_default()
+/// The titles of keys, as far as they're known here.
+fn titles(keys: &[String]) -> Vec<Title> {
+    keys.iter().filter_map(|k| gather::known(k)).filter(|t| !t.name.is_empty()).collect()
 }
 
-fn year_of(d: &Data, f: &F) -> String {
-    [Some(f.year.clone()), d.facts.get(&f.id).map(|x| x.year.clone()), store::brief(f.id).map(|b| b.year)].into_iter().flatten().find(|y| !y.is_empty()).unwrap_or_default()
-}
-
-fn brief_of(id: i64) -> store::Brief {
-    let f = film(id);
-    let d = data();
-    store::Brief {
-        title: f.title.clone(),
-        year: year_of(&d, &f),
-        poster: f.poster.clone(),
-        still: f.still.clone(),
-        runtime: minutes_of(&d, &f),
-        director: maker_of(&d, &f),
-        genres: if f.genres.is_empty() { d.facts.get(&id).map(|x| x.genres.clone()).unwrap_or_default() } else { f.genres.clone() },
-        wiki: f.wiki,
+fn going_on(g: &Going) -> Option<Value> {
+    let t = gather::known(&g.key).filter(|t| !t.name.is_empty())?;
+    let mut c = card(&t);
+    // an episode's own still, where it has one
+    let id = g.plays.split_once(' ').map(|x| x.1).unwrap_or_default();
+    if let Some(e) = t.episodes.iter().find(|e| e.id == id && !e.still.is_empty()) {
+        c["still"] = json!(e.still);
     }
-}
-
-/// A film you've done something with is remembered in a few words.
-fn touched(id: i64) {
-    store::remember(id, brief_of(id));
-}
-
-fn row(f: &F, note: String) -> Value {
-    let d = data();
-    let minutes = minutes_of(&d, f);
-    let maker = maker_of(&d, f);
-    let genres = if f.genres.is_empty() { d.facts.get(&f.id).map(|x| x.genres.clone()).unwrap_or_default() } else { f.genres.clone() };
-    let mut line: Vec<String> = vec![if maker.is_empty() { gather::kinds(&genres, 1) } else { maker }];
-    if minutes > 0 {
-        line.push(shape::runtime(minutes));
-    }
-    line.retain(|x| !x.is_empty());
-    let place = store::place(f.id).filter(|p| p.dur > 0.0 && p.pos / p.dur < gather::FINISHED_AT);
-    json!({
-        "id": f.id, "title": f.title, "year": year_of(&d, f), "line": line.join(" · "), "note": note, "poster": f.poster, "still": f.still, "stars": if f.mine > 0.0 { f.mine } else { store::rating(f.id) },
-        "watched": store::watched(f.id), "listed": store::listed(f.id), "plays": d.archive.get(&f.id).is_some_and(|x| !x.is_empty()) || !library::files_for(f.id).is_empty(),
-        "part": place.map(|p| p.pos / p.dur).unwrap_or(0.0), "left": place.map(|p| p.dur - p.pos).unwrap_or(0.0), "minutes": minutes,
-    })
-}
-
-fn rows(films: &[F]) -> Vec<Value> {
-    films.iter().map(|f| row(f, String::new())).collect()
-}
-
-/// The facts of these, fetched when they aren't known.
-fn learn(ids: Vec<i64>) {
-    let mut want: Vec<i64> = {
-        let d = data();
-        ids.into_iter().filter(|id| *id > 0 && !d.facts.contains_key(id)).collect()
-    };
-    want.sort_unstable();
-    want.dedup();
-    if want.is_empty() {
-        return;
-    }
-    let got = lookup::facts(&want);
-    let mut d = data();
-    for (id, f) in got {
-        if let Some(k) = d.known.get_mut(&id) {
-            if k.year.is_empty() {
-                k.year = f.year.clone();
-            }
-            if k.wiki.is_empty() {
-                k.wiki = f.wiki.clone();
-            }
-        }
-        d.facts.insert(id, f);
-    }
-}
-
-/// Films for a page: known from now on, with their facts.
-fn told(films: &[F]) -> Vec<Value> {
-    remember(films);
-    learn(films.iter().map(|f| f.id).collect());
-    rows(films)
+    c["plays"] = json!(g.plays);
+    c["label"] = json!(g.label);
+    c["left"] = json!(g.left);
+    c["at"] = json!(g.at);
+    Some(c)
 }
 
 fn region(a: &Value) -> String {
@@ -226,708 +159,571 @@ fn region(a: &Value) -> String {
     if own.is_empty() { s(a, "country").to_ascii_uppercase() } else { own }
 }
 
-fn on_list(marks: impl Fn(&store::Data) -> &Vec<store::Mark>) -> Vec<F> {
-    let marks: Vec<store::Mark> = store::read(|d| marks(d).clone());
-    marks.into_iter().map(|m| F { mine: m.value, ..film(m.id) }).filter(|f| !f.title.is_empty()).collect()
+fn country(a: &Value) -> i64 {
+    regions::region_item(&region(a)).unwrap_or(0)
 }
 
-fn going() -> Vec<F> {
-    let mut places: Vec<(i64, store::Place)> = store::read(|d| d.places.iter().map(|(k, v)| (*k, *v)).collect());
-    places.retain(|(_, p)| p.dur > 0.0 && p.pos / p.dur < gather::FINISHED_AT);
-    places.sort_by_key(|x| std::cmp::Reverse(x.1.at));
-    places.into_iter().take(12).map(|(id, _)| film(id)).filter(|f| !f.title.is_empty()).collect()
-}
+// ── home ────────────────────────────────────────────────────────────────────
 
-// ── tonight ─────────────────────────────────────────────────────────────────
-
-/// The first page from what's known now; `fetch` brings a part of it.
-fn tonight(a: &Value) -> Value {
+/// The first page, from what's kept here: what you go on with, your list, and the
+/// one it opens with. `first`: the keys of the first catalogue, for when there's
+/// nothing of yours yet.
+fn home(a: &Value) -> Value {
     let now = fmt::now();
-    let this = gather::this_year();
-    let listed: Vec<F> = on_list(|d| &d.watchlist).into_iter().filter(|x| !store::watched(x.id)).collect();
-    let (free, chart, lately, here) = {
-        let d = data();
-        (d.free.clone(), d.chart.clone(), d.lately.clone(), d.lately_here)
+    let going: Vec<Going> = gather::going(now).into_iter().filter(|g| gather::known(&g.key).is_some_and(|t| !t.name.is_empty())).collect();
+    let listed = titles(&keys_of("watchlist", None).into_iter().take(24).collect::<Vec<_>>());
+    let pick = |titles: &[Title]| -> Option<Title> {
+        let some: Vec<&Title> = titles.iter().filter(|t| !t.still.is_empty() && !gather::seen(&t.key())).take(12).collect();
+        (!some.is_empty()).then(|| some[(now / DAY) as usize % some.len()].clone())
     };
-    // tonight's films: from your watchlist when there is one, then what's free here,
-    // then the week's most read
-    let fit = |f: &&F| !store::watched(f.id) && !f.poster.is_empty();
-    let mut pick: Vec<F> = listed.iter().filter(fit).cloned().collect();
-    let own = !pick.is_empty();
-    if pick.is_empty() {
-        pick = free.iter().filter(fit).cloned().collect();
-    }
-    if pick.is_empty() {
-        pick = chart.iter().map(|x| &x.0).filter(fit).take(10).cloned().collect();
-    }
-    pick.sort_by_key(|x| gather::day_hash(x.id));
-    pick.truncate(5);
-    let features: Vec<Value> = pick
+    let lead = match going.first() {
+        Some(g) => gather::known(&g.key).map(|t| (t, Some(g))),
+        None => {
+            let first: Vec<Title> = a["first"].as_array().into_iter().flatten().filter_map(|c| {
+                // one that's only been on a list isn't kept: the list says enough of it
+                let key = s(c, "key");
+                let (kind, id) = meta::parts(key)?;
+                Some(addons::known(key).unwrap_or_else(|| Title { kind, id: id.into(), name: s(c, "title").into(), year: s(c, "year").into(), poster: s(c, "poster").into(), still: s(c, "still").into(), ..Default::default() }))
+            }).filter(|t| !t.still.starts_with("wide:")).collect();
+            pick(&listed).or_else(|| pick(&first)).map(|t| (t, None))
+        }
+    };
+    let lead = lead.map(|(t, g)| {
+        let mut c = card(&t);
+        let plays = g.map(|g| g.plays.clone()).unwrap_or_else(|| gather::play_next(&t));
+        let id = plays.split_once(' ').map(|x| x.1).unwrap_or_default();
+        let of = t.episodes.iter().find(|e| e.id == id).map(|e| e.overview.clone()).filter(|o| !o.is_empty() && g.is_some());
+        let left = g.map_or(0.0, |g| g.left);
+        c["label"] = json!(g.map(|g| g.label.clone()).unwrap_or_default());
+        c["left"] = json!(left);
+        c["when"] = json!(gather::when_words(&t, left, now));
+        c["words"] = json!(of.unwrap_or_else(|| t.overview.clone()));
+        c["band"] = json!(gather::band(&t));
+        c["plays"] = json!(plays);
+        c
+    });
+    json!({ "lead": lead, "going": going.iter().take(24).filter_map(going_on).collect::<Vec<_>>(), "listed": cards(&listed) })
+}
+
+/// The first few catalogues, and what's free to share.
+fn rows(a: &Value) -> Answer {
+    let here = country(a);
+    let shelves = shelves(false);
+    let shelves: Vec<Shelf> = shelves.into_iter().filter(|s| !s.catalog.needs_genre).take(4).collect();
+    let archive = store::read(|d| d.archive);
+    let (got, free) = std::thread::scope(|s| {
+        let free = s.spawn(move || if archive { free::shelf(here).unwrap_or_default() } else { Vec::new() });
+        let asked: Vec<_> = shelves.iter().map(|x| s.spawn(move || addons::catalogue(x, "", 0))).collect();
+        let got: Vec<_> = asked.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("It didn’t answer.".into()))).collect();
+        (got, free.join().unwrap_or_default())
+    });
+    let trouble = got.iter().all(Result::is_err).then(|| got.iter().find_map(|x| x.clone().err())).flatten().unwrap_or_default();
+    let mut rows: Vec<Value> = shelves
         .iter()
-        .map(|f| {
-            let mut r = row(f, String::new());
-            let left = if r["left"].as_f64().unwrap_or(0.0) > 0.0 { r["left"].as_f64().unwrap_or(0.0) / 60.0 } else { r["minutes"].as_f64().unwrap_or(0.0) };
-            let d = data();
-            let intro = d.intros.get(&f.id).unwrap_or(&f.overview);
-            r["ends"] = json!(shape::ends_at(left, now));
-            r["words"] = json!(gather::first_paragraphs(intro, 1));
-            r["with"] = json!(shape::names(d.leads.get(&f.id).map(Vec::as_slice).unwrap_or(&[])));
-            r
+        .zip(got)
+        .filter_map(|(s, page)| {
+            let some: Vec<Title> = page.ok()?.titles.into_iter().filter(|t| !t.poster.is_empty()).take(24).collect();
+            (!some.is_empty()).then(|| json!({ "key": s.key, "title": s.title, "items": cards(&some) }))
         })
         .collect();
-    let seen: HashSet<i64> = store::read(|d| d.files.iter().filter(|x| x.id > 0).map(|x| x.id).collect());
-    let place = regions::region_name(&region(a));
+    if !free.is_empty() {
+        rows.push(json!({ "key": "", "title": "Free on the Internet Archive", "items": cards(&free) }));
+    }
+    Ok(json!({ "rows": rows, "trouble": trouble }))
+}
+
+/// Your lists' titles that aren't known here yet are asked for. How many came.
+fn fill(keys: &[String]) -> usize {
+    let want: Vec<String> = keys.iter().filter(|k| store::brief(k).is_none_or(|b| b.poster.is_empty() || b.title.is_empty())).take(60).cloned().collect();
+    if want.is_empty() {
+        return 0;
+    }
+    let got = addons::titles_of(&want);
+    // only what's new to the lists counts, or they'd be laid out again for ever
+    let new = got.iter().filter(|t| !t.poster.is_empty() || store::brief(&t.key()).is_none()).count();
+    got.iter().for_each(ways::remember);
+    new
+}
+
+fn keys_of(which: &str, kind: Option<Kind>) -> Vec<String> {
+    gather::shelf(which, kind).into_iter().map(|k| k.key).collect()
+}
+
+// ── discover and search ─────────────────────────────────────────────────────
+
+/// Every catalogue that can be looked through. `again`: ask the add-ons what they have.
+fn shelves(again: bool) -> Vec<Shelf> {
+    let known = lock(&SHELVES).clone();
+    if !again && !known.is_empty() {
+        return known;
+    }
+    addons::learn();
+    let all = addons::shelves();
+    lock(&SHELVES).clone_from(&all);
+    all
+}
+
+fn catalogue(a: &Value) -> Answer {
+    let shelf = shelves(false).into_iter().find(|x| x.key == s(a, "shelf")).ok_or("This catalogue isn’t there any more.")?;
+    let page = addons::catalogue(&shelf, s(a, "genre"), n(a, "from").max(0) as usize)?;
+    Ok(json!({ "items": cards(&page.titles), "next": page.next }))
+}
+
+// ── a title ─────────────────────────────────────────────────────────────────
+
+fn page(t: &Title, a: &Value) -> Value {
+    let mut c = card(t);
+    c["band"] = json!(gather::band(t));
+    c["words"] = json!(t.overview);
+    c["trailer"] = json!(t.trailer);
+    c["facts"] = json!(gather::facts(t).iter().map(|f| json!({ "label": f.label, "values": f.values, "search": f.search })).collect::<Vec<_>>());
+    c["justwatch"] = json!(gather::justwatch(&t.name, &region(a)));
+    c["seasons"] = json!(t.seasons());
+    c["minutes"] = json!(t.minutes);
+    c
+}
+
+/// What's yours about it, and what Play plays.
+fn you(key: &str) -> Value {
+    let now = fmt::now();
+    let t = gather::known(key).unwrap_or_default();
+    let plays = if t.id.is_empty() { key.to_string() } else { gather::play_next(&t) };
+    let id = plays.split_once(' ').map(|x| x.1).unwrap_or_default();
+    let e = t.episodes.iter().find(|e| e.id == id);
+    let left = gather::left_of(&plays);
     json!({
-        "features": features, "own": own, "going": rows(&going()), "listed": rows(&listed.into_iter().take(20).collect::<Vec<_>>()), "free": rows(&free),
-        "yours": rows(&seen.into_iter().take(20).map(film).collect::<Vec<_>>()), "lately_title": if here { format!("New in {place}") } else { "New releases".into() },
-        "lately": lately.iter().map(|x| row(x, if x.date.is_empty() { String::new() } else { shape::day(&x.date, this) })).collect::<Vec<_>>(),
-        "chart": chart.iter().take(10).map(|(x, n)| row(x, format!("{} views", fmt::count(*n)))).collect::<Vec<_>>(),
+        "plays": plays, "left": left, "when": gather::when_words(&t, left, now), "season": e.map(|e| e.season), "episode": e.map(|e| e.number), "place": e.map(meta::place).unwrap_or_default(),
+        "listed": store::listed(key), "favourite": store::favourite(key), "rating": store::rating(key), "times": store::read(|d| d.watched.get(key).cloned().unwrap_or_default()),
+        "seen": gather::seen(key), "next": meta::coming(&t.episodes, now).map(|e| format!("{} {}", gather::episode_words(e), when(e, now))),
     })
 }
 
-fn fetch(a: &Value) -> Answer {
-    let country = regions::region_item(&region(a));
-    match s(a, "part") {
-        "chart" => {
-            let chart = lookup::most_read()?;
-            let films: Vec<F> = chart.iter().map(|x| x.0.clone()).collect();
-            remember(&films);
-            data().chart = chart;
-            learn(films.iter().map(|f| f.id).collect());
+/// "comes out Friday 2 January".
+fn when(e: &Episode, now: i64) -> String {
+    let day = gather::day_words(e.released, now);
+    if day.is_empty() { String::new() } else { format!("comes out {}", if matches!(day.as_str(), "Today" | "Tomorrow") { day.to_lowercase() } else { day }) }
+}
+
+fn episodes(key: &str, season: i64) -> Vec<Value> {
+    let now = fmt::now();
+    let t = gather::known(key).unwrap_or_default();
+    let next = store::read(|d| gather::up_next(d, key, &t.episodes, now).map(|e| e.id.clone()));
+    t.episodes
+        .iter()
+        .filter(|e| e.season == season)
+        .map(|e| {
+            let plays = store::episode_key(key, &e.id);
+            let out = meta::out(e, now);
+            json!({
+                "plays": plays, "n": e.number, "place": ways::place_words(e.season, e.number), "name": e.name, "words": e.overview, "still": e.still, "out": out, "next": next.as_deref() == Some(&e.id),
+                "when": if out { gather::date_words(e.released) } else { gather::day_words(e.released, now) }, "watched": store::watched(&plays), "part": gather::share_of(&plays),
+            })
+        })
+        .collect()
+}
+
+fn whole(key: &str) -> Result<Title, String> {
+    // a film's page may be a list's few words: the add-on says the rest
+    addons::title(key).or_else(|e| known(key).ok_or(e))
+}
+
+// ── what there is to play ───────────────────────────────────────────────────
+
+fn known_ways(plays: &str) -> Option<Arc<Ways>> {
+    let now = fmt::now();
+    let mut all = lock(&WAYS);
+    let all = all.get_or_insert_default();
+    all.retain(|_, x| now - x.0 < KEPT);
+    all.get(plays).map(|x| x.1.clone())
+}
+
+fn find_ways(plays: &str, a: &Value) -> Arc<Ways> {
+    if let Some(w) = known_ways(plays).filter(|_| !yes(a, "again")) {
+        return w;
+    }
+    let title = whole(store::title_of(plays)).ok();
+    let (archive, off) = store::read(|d| (d.archive, d.disable_p2p));
+    let how = Look { cap: n(a, "cap"), peers: !off && movie::peers().is_some(), country: country(a), archive };
+    let found = Arc::new(ways::look(plays, title.as_ref(), &how));
+    lock(&WAYS).get_or_insert_default().insert(plays.into(), (fmt::now(), found.clone()));
+    found
+}
+
+fn forget_ways() {
+    *lock(&WAYS) = None;
+}
+
+fn whose(w: &Way) -> String {
+    if matches!(w, Way::File(_)) { "This phone".into() } else { w.whose().into() }
+}
+
+/// Every way there is, by where it comes from.
+fn told_ways(found: &Ways) -> Value {
+    let sources: Vec<Value> = found
+        .sources()
+        .iter()
+        .map(|x| {
+            let lines: Vec<Value> = found.lines(&x.key).iter().map(|l| json!({ "key": l.key, "quality": l.quality, "words": l.words, "facts": l.facts, "p2p": l.p2p })).collect();
+            json!({ "key": x.key, "name": found.way(lines[0]["key"].as_str().unwrap_or_default()).map(|w| whose(&w)).unwrap_or_else(|| x.name.clone()), "lines": lines })
+        })
+        .collect();
+    json!({ "sources": sources, "why": if found.is_empty() { found.why() } else { String::new() }, "elsewhere": found.streams.elsewhere.iter().map(|e| json!({ "name": e.name, "url": e.url })).collect::<Vec<_>>() })
+}
+
+fn last_of(key: &str) -> Option<Way> {
+    lock(&LAST).get_or_insert_default().get(key).cloned()
+}
+
+fn peers_known(key: &str) -> bool {
+    store::view(KNOWN).split(' ').any(|k| k == key)
+}
+
+/// Which way starts by itself: the one most like what this title played last. A
+/// P2P stream only when you've chosen one for this title before.
+fn pick(plays: &str, a: &Value) -> Answer {
+    let key = store::title_of(plays);
+    let found = find_ways(plays, a);
+    let was = last_of(key);
+    match found.follows(was.as_ref()).or_else(|| found.best(None).filter(|_| peers_known(key) || yes(a, "said"))) {
+        Some(w) => Ok(json!({ "way": w.key(), "p2p": w.p2p(), "whose": whose(&w) })),
+        None if found.is_empty() => Err(found.why()),
+        None => Ok(json!({ "peers": true })),
+    }
+}
+
+/// What the player needs to play one of them.
+fn stream(plays: &str, a: &Value) -> Answer {
+    let way = find_ways(plays, a).way(s(a, "way")).ok_or("This stream isn’t there any more. Look again for others.")?;
+    let key = store::title_of(plays);
+    if way.p2p() {
+        if store::p2p_disabled() {
+            return Err("P2P is turned off in Settings.".into());
         }
-        "lately" => {
-            let (films, here) = gather::lately(country);
-            remember(&films);
-            {
-                let mut d = data();
-                d.lately = films.clone();
-                d.lately_here = here;
-            }
-            learn(films.iter().map(|f| f.id).collect());
-        }
-        "again" => {
-            wiki::expire("");
-        }
-        "free" => {
-            if store::read(|d| d.archive) && data().free.is_empty() {
-                let got = gather::free_films(country.unwrap_or(0), gather::this_year());
-                let films: Vec<F> = got.iter().map(|x| x.0.clone()).collect();
-                remember(&films);
-                {
-                    let mut d = data();
-                    d.archive.extend(got.into_iter().map(|(f, item)| (f.id, item)));
-                    d.free = films.clone();
-                }
-                learn(films.iter().map(|f| f.id).collect());
-            }
-        }
-        // who they star, how their articles start, and what's missing of your own
-        _ => {
-            let ids: Vec<i64> = a["ids"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-            let mine: Vec<i64> = store::read(|d| d.watchlist.iter().map(|m| m.id).chain(d.places.keys().copied()).take(80).collect());
-            learn(ids.iter().copied().chain(mine).collect());
-            let want: Vec<F> = ids.into_iter().filter(|id| *id > 0 && !data().leads.contains_key(id)).map(film).collect();
-            let got = gather::in_full(&want);
-            let mut d = data();
-            for (id, leads, intro) in got {
-                d.leads.insert(id, leads);
-                if !intro.is_empty() {
-                    d.intros.insert(id, intro);
-                }
-            }
+        if !peers_known(key) && !local::private() {
+            let kept = store::view(KNOWN);
+            let list: Vec<&str> = std::iter::once(key).chain(kept.split(' ').filter(|k| !k.is_empty())).take(100).collect();
+            store::set_view(KNOWN, &list.join(" "));
         }
     }
-    Ok(Value::Null)
-}
-
-// ── a film ──────────────────────────────────────────────────────────────────
-
-fn person(p: &Person) -> Value {
-    json!({ "id": p.id, "name": p.name, "role": p.role, "wiki": p.wiki, "face": p.face })
-}
-
-fn pairs(v: &[(i64, String)]) -> Vec<Value> {
-    v.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect()
-}
-
-fn fact(f: &gather::Fact) -> Value {
-    json!({ "label": f.label, "value": f.value, "link": f.link })
-}
-
-/// The Wikidata number of a film the computer knows by its IMDb number.
-fn real(id: i64) -> Result<i64, String> {
-    let Some(imdb) = movie_api::imdb(id) else { return Ok(id) };
-    let (found, _) = lookup::search(&format!("haswbstatement:P345={imdb}"), "relevance", 0, 1, "", wiki::MONTH)?;
-    found.first().map(|f| f.id).ok_or_else(|| "Wikipedia doesn’t have this film.".into())
-}
-
-/// Its page: the record, its article, and what they come to.
-fn page(yours: i64, a: &Value) -> Answer {
-    let id = real(yours)?;
-    let reg = region(a);
-    let country = regions::region_item(&reg);
-    let this = gather::this_year();
-    let e = lookup::record(id)?;
-    let names = lookup::labels(&shape::names_needed(&e));
-    let mut d = shape::details(id, &e, &names);
-    d.free = shape::free_words(&e, &names, country.unwrap_or(0), this).unwrap_or_default();
-    let art = if d.film.wiki.is_empty() { None } else { lookup::article(&d.film.wiki).ok() };
-    if let Some(x) = &art {
-        d.film.poster = x.picture.clone();
-    }
-    d.film.overview = match &art {
-        Some(x) => x.parts.first().map(|p| p.1.clone()).unwrap_or_default(),
-        None => e["descriptions"]["en"]["value"].as_str().unwrap_or("").to_string(),
+    lock(&LAST).get_or_insert_default().insert(key.into(), way.clone());
+    let line = way.line();
+    let mut out = json!({ "whose": whose(&way), "quality": line.quality, "words": line.words, "p2p": way.p2p() });
+    let more = match &way {
+        Way::File(f) => json!({ "file": f.path }),
+        Way::Archive(c) => {
+            let rungs: Vec<Value> = c.item.rungs.iter().map(|r| json!({ "height": r.height, "url": r.url })).collect();
+            let subs: Vec<Value> = c.item.subs.iter().map(|x| json!({ "url": x.url, "label": x.label, "lang": x.lang, "from": "Internet Archive" })).collect();
+            json!({ "rungs": rungs, "subs": subs })
+        }
+        Way::Stream(x) => {
+            let b = BACKEND.get().ok_or("This room isn’t open.")?;
+            let (guard, open) = b.prepare_movie(x.source.clone());
+            let subs = bridge::captions(guard.subtitles(), s(a, "lang"));
+            let at = open().map_err(|e| e.to_string())?;
+            *lock(&PLAYING) = Some(guard);
+            match at.strip_prefix("p2p:").and_then(|w| serde_json::from_str::<Value>(w).ok()) {
+                Some(peer) => json!({ "peer": peer, "subs": subs }),
+                None => json!({ "url": at, "subs": subs }),
+            }
+        }
     };
-    remember(std::slice::from_ref(&d.film));
-    {
-        let mut x = data();
-        let f = x.facts.entry(id).or_default();
-        if d.film.minutes > 0 {
-            f.minutes = d.film.minutes;
-        }
-        let makers: Vec<String> = d.crew.iter().find(|c| c.0 == "Directed by").map(|c| c.1.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
-        if !makers.is_empty() {
-            f.directors = makers;
-        }
-        f.year = d.film.year.clone();
-        f.genres = d.film.genres.clone();
+    if let (Some(o), Value::Object(m)) = (out.as_object_mut(), more) {
+        o.extend(m);
     }
-    if yours != id {
-        let f = F { id: yours, ..d.film.clone() };
-        remember(&[f]);
-    }
-    let known = id;
-    let id = yours;
-    if store::listed(id) || store::watched(id) || store::place(id).is_some() || store::favourite(id) || store::rating(id) > 0.0 {
-        touched(id);
-    }
-    let f = &d.film;
-    let mut cast = d.cast.clone();
-    shape::by_mention(&mut cast, &f.overview, |p| p.name.as_str());
-    let parts = art.map(|x| x.parts).unwrap_or_default();
-    let section = |names: &[&str], words: &[&str]| shape::section(&parts, names, words).unwrap_or("").to_string();
-    let kicker: Vec<String> = [f.year.clone(), gather::kinds(&gather::kinds_named(f), 3), gather::certificate(&d, country)].into_iter().filter(|x| !x.is_empty()).collect();
-    let out = json!({
-        "real": known, "film": row(&F { id, ..f.clone() }, String::new()), "kicker": kicker.join(" · "), "original": d.original, "overview": gather::first_paragraphs(&f.overview, 2), "wide": gather::still_of(f),
-        "directed": f.maker, "with": shape::names(&cast.iter().take(4).map(|p| p.name.clone()).collect::<Vec<_>>()),
-        "cast": cast.iter().take(40).map(person).collect::<Vec<_>>(), "crew": d.crew.iter().map(|(role, p)| json!({ "role": role, "people": p.iter().map(person).collect::<Vec<_>>() })).collect::<Vec<_>>(),
-        "story": section(&["Plot", "Synopsis", "Plot summary", "Premise", "Summary", "Story"], &["plot"]),
-        "reception": section(&["Reception", "Critical reception", "Critical response", "Release and reception"], &["reception", "critical"]),
-        "scores": d.scores.iter().map(|(site, score)| json!({ "label": site, "value": score })).collect::<Vec<_>>(),
-        "facts": gather::facts(&d, &reg, this).iter().map(fact).collect::<Vec<_>>(), "links": gather::links(&d).iter().map(fact).collect::<Vec<_>>(),
-        "releases": gather::releases(&d, this).into_iter().map(|(place, day)| json!({ "label": place, "value": day })).collect::<Vec<_>>(),
-        "subjects": d.subjects.iter().map(|(k, x)| json!({ "id": k, "name": gather::capital(x) })).collect::<Vec<_>>(), "series": pairs(&d.series),
-        "article": if f.wiki.is_empty() { String::new() } else { shape::article_url(&f.wiki) }, "wiki": f.wiki, "elsewhere": gather::justwatch(&f.title, &reg),
-        "trailer": d.trailer, "free": d.free, "imdb": !d.imdb.is_empty(),
-    });
-    data().details.insert(id, d);
     Ok(out)
 }
 
-/// The faces and the pictures, which take longer.
-fn pictures(id: i64) -> Answer {
-    let Some(d) = data().details.get(&id).cloned() else { return Ok(json!({ "faces": {}, "stills": [] })) };
-    let mut people: Vec<String> = d.cast.iter().take(40).chain(d.crew.iter().flat_map(|c| c.1.iter())).map(|p| p.wiki.clone()).filter(|t| !t.is_empty()).collect();
-    people.sort();
-    people.dedup();
-    let faces = lookup::faces(&people);
-    let stills = if d.film.wiki.is_empty() { Vec::new() } else { lookup::stills(&d.film.wiki, &d.film.poster) };
-    if let Some(first) = stills.first() {
-        if let Some(k) = data().known.get_mut(&id) {
-            k.still = first.clone();
-        }
-    }
-    Ok(json!({ "faces": faces, "stills": stills.into_iter().take(24).collect::<Vec<_>>() }))
+/// Your add-ons' subtitles for it: those made for this very file first. Their
+/// addresses stay here; Kotlin names one by its place.
+fn subtitles(plays: &str, a: &Value) -> Answer {
+    let file = known_ways(plays).and_then(|w| w.way(s(a, "way"))).map(|w| w.file()).unwrap_or_default();
+    let all = addons::subtitles(plays, &file, &ways::yours(s(a, "lang"), s(a, "locale")));
+    let told = all.iter().enumerate().map(|(i, x)| json!({ "at": i, "from": x.addon, "label": x.label, "lang": x.lang })).collect();
+    *lock(&WORDS) = (plays.into(), all);
+    Ok(told)
 }
 
-/// Films like it, and the others of its series.
-fn like(id: i64) -> Answer {
-    let films = lookup::films_titled(&lookup::like_it(id), false, wiki::MONTH).unwrap_or_default();
-    let films: Vec<F> = films.into_iter().filter(|f| f.id != id).take(18).collect();
-    Ok(json!(told(&films)))
-}
-
-fn series(id: i64) -> Answer {
-    let films = gather::series(id)?;
-    remember(&films);
-    learn(films.iter().map(|f| f.id).collect());
-    Ok(json!({ "films": films.iter().map(|f| row(f, gather::date_note(f))).collect::<Vec<_>>(), "span": gather::span_of(&films) }))
-}
-
-/// Everything of yours about a film.
-fn you(id: i64) -> Value {
-    let now = fmt::now();
-    let f = film(id);
-    let minutes = minutes_of(&data(), &f) as f64;
-    let place = store::place(id).filter(|p| p.dur > 0.0 && p.pos / p.dur < gather::FINISHED_AT);
-    let left = place.map(|p| (p.dur - p.pos) / 60.0).unwrap_or(minutes);
-    json!({
-        "listed": store::listed(id), "favourite": store::favourite(id), "rating": store::rating(id), "times": store::times_watched(id), "pos": place.map(|p| p.pos).unwrap_or(0.0),
-        "dur": place.map(|p| p.dur).unwrap_or(0.0), "stopped": place.map(|p| p.at).unwrap_or(0), "ends": shape::ends_at(left, now), "start": gather::start_at(id),
-        "files": library::files_for(id).iter().map(|x| json!({ "path": x.path, "size": x.size, "words": library::file_words(x) })).collect::<Vec<_>>(),
-    })
-}
-
-/// The Internet Archive's copy, for a film that may be shown freely.
-fn free_copy(id: i64) -> Answer {
-    let Some(d) = data().details.get(&id).cloned() else { return Ok(Value::Null) };
-    if d.free.is_empty() || !store::read(|x| x.archive) {
-        return Ok(Value::Null);
-    }
-    let item = gather::free_copy(d.film.id, &d.archive, &d.film.title, &d.original, d.film.year.parse().unwrap_or(0), d.film.minutes as f64);
-    data().archive.insert(id, item.as_ref().map(|x| x.id.clone()).unwrap_or_default());
-    Ok(item.map(|x| copy(&x)).unwrap_or(Value::Null))
-}
-
-fn copy(x: &ia::Item) -> Value {
-    json!({
-        "page": x.page, "subs": x.subs.iter().map(|u| json!({ "url": u.url, "label": u.label, "lang": u.lang, "machine": u.machine })).collect::<Vec<_>>(),
-        "rungs": x.rungs.iter().map(|r| json!({ "height": r.height, "url": r.url, "size": r.size, "seconds": r.seconds, "note": r.note() })).collect::<Vec<_>>(),
-    })
-}
-
-/// What your Stremio add-on has for it. Asked only when you want to watch it.
-/// Films from YTS aren't looked for here.
-fn streams(id: i64) -> Answer {
-    let imdb = {
-        let d = data();
-        d.details.get(&id).map(|x| x.imdb.clone()).unwrap_or_default()
+/// One of them, as a file the player reads.
+fn subtitle(plays: &str, at: i64) -> Answer {
+    let one = {
+        let kept = lock(&WORDS);
+        kept.1.get(at.max(0) as usize).filter(|_| kept.0 == plays).cloned()
     };
-    let Some(key) = movie_api::film_id(&imdb) else { return Err("This film has no IMDb number, which the add-on needs.".into()) };
-    let mut found = movie_api::provider_streams(key, false)?;
-    if store::p2p_disabled() && !found.is_empty() {
-        found.retain(|x| !x.source.is_p2p());
-        if found.is_empty() {
-            return Err("The add-on only has peer-to-peer streams, and those are turned off.".into());
-        }
-    }
-    let out = found.iter().map(|x| json!({ "title": x.title, "choice": x.choice, "note": x.note, "height": x.height, "p2p": x.source.is_p2p() })).collect();
-    data().streams.insert(id, found);
-    Ok(Value::Array(out))
+    let one = one.ok_or("These subtitles aren’t there any more.")?;
+    let text = MovieSubtitle::at(&one.url, &one.label, &one.lang).ok_or("These subtitles can’t be read.")?.text().map_err(|_| "These subtitles didn’t load. Try others.")?;
+    let kind = if text.trim_start_matches('\u{feff}').trim_start().starts_with("WEBVTT") { "vtt" } else { "srt" };
+    let path = local::cache_dir().join("subtitles").join(format!("addon-{at}.{kind}"));
+    local::write_private(&path, text.as_bytes(), false).map_err(|_| "There’s no room on the phone for the subtitles.")?;
+    Ok(json!(path.to_string_lossy()))
 }
 
-/// One of `streams`, ready to play: an address on this phone, or what P2P has to fetch.
-fn stream(id: i64, i: i64, lang: &str) -> Answer {
-    let x = data().streams.get(&id).and_then(|v| v.get(i as usize)).cloned().ok_or("Search for its streams again.")?;
-    let b = BACKEND.get().ok_or("Films hasn't opened.")?;
-    let (guard, open) = b.prepare_movie(x.source);
-    let subs: Vec<_> = guard.subtitles();
-    let at = open()?;
-    let subs = bridge::captions(subs, lang);
-    *PLAYING.lock().unwrap_or_else(|e| e.into_inner()) = Some(guard);
-    match at.strip_prefix("p2p:").and_then(|w| serde_json::from_str::<Value>(w).ok()) {
-        Some(peer) => Ok(json!({ "peer": peer, "subs": subs })),
-        None => Ok(json!({ "url": at, "subs": subs })),
-    }
-}
-
-/// The player's progress. Says when the film went in the diary.
-fn progress(id: i64, a: &Value) -> Value {
-    let num = |k: &str| a[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
-    let (pos, dur) = (num("position"), num("duration"));
-    if local::private() || id == 0 || dur <= 0.0 {
-        return json!({});
-    }
-    let now = fmt::now();
-    store::change(|d| {
-        if pos / dur >= gather::FINISHED_AT {
-            d.places.remove(&id);
-        } else if pos > 30.0 {
-            d.places.insert(id, store::Place { pos, dur, at: now });
-        }
+/// What plays, as the player's item, with the titles' own words.
+fn item(plays: &str) -> Answer {
+    let t = whole(store::title_of(plays))?;
+    let mut i = ways::item(&t, plays);
+    // it plays under a name of its own; what's kept in Saved is the title
+    i["plays"] = json!(plays);
+    i["saved"] = gather::saved_item(&t.key(), &gather::brief_of(&t));
+    i["poster"] = json!(t.poster);
+    i["show"] = json!(t.name);
+    i["year"] = json!(t.year);
+    i["season"] = i["extra"]["season"].clone();
+    i["label"] = i["extra"]["label"].clone();
+    i["words"] = i["extra"]["description"].clone();
+    i["place"] = json!(match (i["extra"]["season"].as_i64(), i["extra"]["episode"].as_i64()) {
+        (Some(s), Some(e)) => ways::place_words(s, e),
+        _ => String::new(),
     });
-    if store::brief(id).is_none_or(|b| b.title.is_empty()) {
-        touched(id);
+    i["minutes"] = json!(t.minutes);
+    i["start"] = json!(gather::start_at(plays));
+    if !local::private() {
+        ways::remember(&t);
     }
-    if pos / dur < gather::WATCHED_AT || store::watched_since(id, now - 6 * 3600) || !store::mark_watched(id, now) {
+    let id = plays.split_once(' ').map(|x| x.1).unwrap_or_default();
+    let (now, key) = (fmt::now(), t.key());
+    // the ones beside it, by name, for the player's buttons
+    let near = |e: &Episode| json!({ "plays": store::episode_key(&key, &e.id), "title": if e.name.is_empty() { format!("Episode {}", e.number) } else { e.name.clone() }, "still": e.still });
+    i["after"] = json!(meta::after(&t.episodes, id, now).map(near));
+    let at = t.episodes.iter().position(|e| e.id == id);
+    i["before"] = json!(at.and_then(|i| t.episodes[..i].last()).filter(|e| e.season > 0).map(near));
+    i["goes_on"] = json!(store::read(|d| d.follow_on));
+    Ok(i)
+}
+
+// ── what's yours ────────────────────────────────────────────────────────────
+
+/// The player's progress. Says when it counted as watched.
+fn progress(plays: &str, a: &Value) -> Value {
+    let num = |k: &str| a[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
+    if local::private() || !gather::progress(plays, num("position"), num("duration"), s(a, "label"), fmt::now()) {
         return json!({});
     }
-    let off = store::read(|d| d.off_watchlist) && store::listed(id);
+    let off = !plays.contains(' ') && store::read(|d| d.off_watchlist) && store::listed(plays);
     if off {
-        store::set_listed("watchlist", id, false, now);
+        store::set_listed("watchlist", plays, false, fmt::now());
     }
     json!({ "watched": true, "off": off })
 }
 
-fn mark(id: i64, a: &Value) {
+fn mark(a: &Value) {
     let now = fmt::now();
     let on = yes(a, "on");
+    let key = s(a, "key");
+    let at = a["at"].as_i64().filter(|t| *t > 0);
     match s(a, "what") {
-        "watchlist" => store::set_listed("watchlist", id, on, now),
-        "favourite" => store::set_listed("favourites", id, on, now),
-        "rating" => store::rate(id, a["value"].as_f64().unwrap_or(0.0).clamp(0.0, 10.0), now),
-        "watched" if on => {
-            store::mark_watched(id, a["at"].as_i64().filter(|t| *t > 0).unwrap_or(now));
-        }
-        // one time of them
-        "watched" => match a["at"].as_i64().filter(|t| *t > 0) {
-            Some(at) => store::change(|d| {
-                if let Some(v) = d.watched.get_mut(&id) {
-                    v.retain(|t| *t != at);
-                    if v.is_empty() {
-                        d.watched.remove(&id);
-                    }
+        "watchlist" => store::set_listed("watchlist", key, on, now),
+        "favourite" => store::set_listed("favourites", key, on, now),
+        "rating" => store::rate(key, a["value"].as_f64().unwrap_or(0.0).clamp(0.0, 10.0), now),
+        // an episode, a season's worth of them, or a film
+        "watched" => {
+            let all: Vec<String> = a["plays"].as_array().map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec![key.to_string()]);
+            for plays in &all {
+                match (on, at) {
+                    (true, _) if store::watched(plays) && all.len() > 1 => {}
+                    (true, _) => _ = store::mark_watched(plays, at.unwrap_or(now)),
+                    // one time of them
+                    (false, Some(at)) => store::change(|d| {
+                        if let Some(v) = d.watched.get_mut(plays) {
+                            v.retain(|t| *t != at);
+                            if v.is_empty() {
+                                d.watched.remove(plays);
+                            }
+                        }
+                    }),
+                    (false, None) => store::unmark_watched(plays, true),
                 }
-            }),
-            None => store::unmark_watched(id, false),
-        },
+            }
+        }
         "place" => store::change(|d| {
-            d.places.remove(&id);
+            d.places.remove(key);
         }),
         _ => {}
     }
-    touched(id);
-}
-
-// ── lists ───────────────────────────────────────────────────────────────────
-
-/// Two weeks of days films come out.
-fn calendar(a: &Value) -> Answer {
-    let reg = region(a);
-    let today = Local::now().date_naive();
-    let from = today - Duration::days(today.weekday().num_days_from_monday() as i64) + Duration::weeks(n(a, "offset") * 2);
-    let to = from + Duration::days(13);
-    let country = regions::region_item(&reg).filter(|_| !yes(a, "anywhere"));
-    let found = lookup::coming(from, to, country)?;
-    let films: Vec<F> = found.iter().map(|x| x.1.clone()).collect();
-    remember(&films);
-    learn(films.iter().map(|f| f.id).collect());
-    let mut days: Vec<(NaiveDate, Vec<F>)> = Vec::new();
-    for (d, f) in found {
-        let Ok(d) = NaiveDate::parse_from_str(&d, "%Y-%m-%d") else { continue };
-        match days.iter_mut().find(|x| x.0 == d) {
-            Some(x) => x.1.push(f),
-            None => days.push((d, vec![f])),
-        }
-    }
-    days.sort_by_key(|x| x.0);
-    let days: Vec<Value> = days
-        .into_iter()
-        .map(|(d, mut films)| {
-            films.sort_by_key(|f| std::cmp::Reverse(f.fame));
-            json!({ "day": d.day(), "weekday": d.format("%A").to_string(), "month": d.format("%B").to_string(), "today": d == today, "past": d < today, "films": rows(&films) })
-        })
-        .collect();
-    let span = if from.month() == to.month() { format!("{} – {}", from.day(), to.format("%-d %B")) } else { format!("{} – {}", from.format("%-d %B"), to.format("%-d %B")) };
-    Ok(json!({ "span": span, "place": regions::region_name(&reg), "days": days }))
-}
-
-fn paged(films: Vec<F>, next: Option<i64>) -> Value {
-    json!({ "items": told(&films), "next": next.filter(|x| *x < 10_000) })
-}
-
-/// The films of a year or a decade.
-fn years(a: &Value) -> Answer {
-    let (decade, year, from) = (n(a, "decade") as i32, n(a, "year") as i32, n(a, "from"));
-    let (one, last) = if year > 0 { (year, year) } else { (decade, (decade + 9).min(gather::this_year() + 1)) };
-    let (cats, asked) = lookup::year_categories(one..=last);
-    let how = match s(a, "sort") {
-        "az" => "title_natural_asc",
-        "random" => "random",
-        _ => "incoming_links_desc",
-    };
-    let (films, next) = lookup::search(&format!("incategory:{cats}"), how, from, 40, &asked, if how == "random" { 1 } else { wiki::DAY })?;
-    Ok(paged(films, if how == "random" { Some(from + 40) } else { next }))
-}
-
-fn find(a: &Value) -> Answer {
-    let (q, from) = (s(a, "words").trim().to_string(), n(a, "from"));
-    match s(a, "kind") {
-        "people" => {
-            let (people, next) = lookup::people_named(&q, from)?;
-            let items: Vec<Value> = people.iter().map(|p| json!({ "id": p.id, "name": p.title, "role": gather::capital(&p.overview), "face": p.poster })).collect();
-            Ok(json!({ "items": items, "next": next }))
-        }
-        "series" => {
-            let sets = lookup::series_named(&q)?;
-            let titles: Vec<String> = sets.iter().map(|x| x.2.clone()).filter(|t| !t.is_empty()).collect();
-            let pics = lookup::films_titled(&titles, false, wiki::WEEK).unwrap_or_default();
-            let items: Vec<Value> = sets
-                .iter()
-                .map(|(id, name, article)| {
-                    let pic = pics.iter().find(|p| p.wiki == *article || p.id == *id).cloned().unwrap_or_default();
-                    json!({ "id": id, "name": name, "role": if pic.overview.is_empty() { "A series of films".into() } else { gather::capital(&pic.overview) }, "face": pic.poster })
-                })
-                .collect();
-            Ok(json!({ "items": items, "next": null }))
-        }
-        _ if !q.is_empty() => lookup::films_named(&q, from).map(|(films, next)| paged(films, next)),
-        // looking through: kinds, within a decade when one is chosen
-        _ => {
-            let mut terms: Vec<String> = a["genres"].as_array().into_iter().flatten().filter_map(|g| shape::GENRES.iter().find(|x| g == x.0)).map(|x| format!("\"{}\"", x.2)).collect();
-            let mut asked = String::new();
-            match n(a, "decade") as i32 {
-                0 => terms.insert(0, "hastemplate:\"Infobox film\"".into()),
-                d => {
-                    let (cats, x) = lookup::year_categories(d..=(d + 9).min(gather::this_year() + 1));
-                    terms.insert(0, format!("incategory:{cats}"));
-                    asked = x;
-                }
-            }
-            let random = s(a, "sort") == "random";
-            let (films, next) = lookup::search(&terms.join(" "), if random { "random" } else { "incoming_links_desc" }, from, 40, &asked, if random { 1 } else { wiki::DAY })?;
-            Ok(paged(films, if random { Some(from + 40) } else { next }))
-        }
+    // it's yours in some way now: what it is stays known when its add-on is away
+    if let Some(t) = known(store::title_of(key)) {
+        ways::remember(&t);
     }
 }
 
-/// One of your lists.
-fn list(a: &Value) -> Value {
-    match s(a, "which") {
-        "favourites" => json!(rows(&on_list(|d| &d.favourites))),
-        "rated" => json!(rows(&on_list(|d| &d.ratings))),
-        "diary" => {
-            let mut all: Vec<(i64, i64)> = store::read(|d| d.watched.iter().flat_map(|(id, v)| v.iter().map(|t| (*id, *t))).collect());
-            all.sort_by_key(|x| std::cmp::Reverse(x.1));
-            let mut before: HashMap<i64, usize> = HashMap::new();
-            for (id, _) in &all {
-                *before.entry(*id).or_default() += 1;
-            }
-            let lines: Vec<Value> = all
-                .into_iter()
-                .take(2000)
-                .map(|(id, at)| {
-                    let left = before.entry(id).or_default();
-                    *left -= 1;
-                    json!({ "at": at, "again": *left > 0, "film": row(&film(id), String::new()) })
-                })
-                .collect();
-            json!(lines)
-        }
-        "files" => store::read(|d| d.files.clone())
-            .iter()
-            .map(|x| json!({ "path": x.path, "words": library::file_words(x), "title": x.title, "film": if x.id != 0 { row(&film(x.id), String::new()) } else { Value::Null } }))
-            .collect(),
-        _ => json!(rows(&on_list(|d| &d.watchlist))),
-    }
-}
-
-/// Your diary, counted.
-fn numbers() -> Value {
-    let all: Vec<(i64, i64)> = store::read(|d| d.watched.iter().flat_map(|(id, v)| v.iter().map(|t| (*id, *t))).collect());
-    let unique: HashSet<i64> = all.iter().map(|x| x.0).collect();
-    let ratings: Vec<store::Mark> = store::read(|d| d.ratings.clone());
-    let (mut decades, mut genres, mut makers) = (HashMap::<i32, usize>::new(), HashMap::<String, usize>::new(), HashMap::<String, usize>::new());
-    let mut minutes = HashMap::new();
-    {
-        let films: Vec<F> = unique.iter().map(|id| film(*id)).collect();
-        let d = data();
-        for f in &films {
-            minutes.insert(f.id, minutes_of(&d, f));
-            if let Ok(y) = year_of(&d, f).parse::<i32>() {
-                *decades.entry(y / 10 * 10).or_default() += 1;
-            }
-            let mut names: Vec<String> = (if f.genres.is_empty() { d.facts.get(&f.id).map(|x| x.genres.clone()).unwrap_or_default() } else { f.genres.clone() }).iter().map(|g| shape::genre_word(g)).filter(|g| !g.is_empty()).collect();
-            names.sort();
-            names.dedup();
-            names.into_iter().for_each(|g| *genres.entry(g).or_default() += 1);
-            let maker = maker_of(&d, f);
-            if !maker.is_empty() {
-                *makers.entry(maker).or_default() += 1;
-            }
-        }
-    }
-    let bars = |mut v: Vec<(String, usize)>, most: usize, sort: bool| -> Vec<Value> {
-        if sort {
-            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        }
-        v.truncate(most);
-        v.into_iter().map(|(name, n)| json!({ "name": name, "n": n })).collect()
-    };
-    let mut by_decade: Vec<(i32, usize)> = decades.into_iter().collect();
-    by_decade.sort_unstable();
-    let mut stars = vec![0usize; 11];
-    ratings.iter().for_each(|m| stars[m.value.round().clamp(0.0, 10.0) as usize] += 1);
-    let today = Local::now().date_naive();
-    let months: Vec<(String, usize)> = (0..12)
-        .rev()
-        .map(|back| {
-            let of = today.with_day(1).unwrap_or(today) - chrono::Months::new(back);
-            let n = all.iter().filter(|(_, t)| chrono::DateTime::from_timestamp(*t, 0).is_some_and(|t| { let t = t.with_timezone(&Local); t.year() == of.year() && t.month() == of.month() })).count();
-            (of.format("%b").to_string(), n)
-        })
-        .collect();
-    json!({
-        "films": unique.len(), "again": all.len() - unique.len(), "hours": all.iter().map(|(id, _)| minutes.get(id).copied().unwrap_or(0)).sum::<i64>() / 60,
-        "average": if ratings.is_empty() { 0.0 } else { ratings.iter().map(|m| m.value).sum::<f64>() / ratings.len() as f64 },
-        "decades": bars(by_decade.into_iter().map(|(d, n)| (format!("{d}s"), n)).collect(), 20, false), "kinds": bars(genres.into_iter().collect(), 8, true),
-        "makers": bars(makers.into_iter().filter(|x| x.1 > 1).collect(), 8, true), "months": bars(months, 12, false),
-        "ratings": (1..=10).map(|r| json!({ "name": r.to_string(), "n": stars[r] })).collect::<Vec<_>>(),
-    })
-}
-
-// ── people and sets ─────────────────────────────────────────────────────────
-
-fn who(id: i64) -> Answer {
-    let x = gather::someone(id)?;
-    let e = &x.record;
-    let at = |a: &str, b: &str, c: &str| e[a][b][c].as_str().unwrap_or("").to_string();
-    let parts = gather::parts(&x);
-    let films: Vec<F> = parts.iter().map(|p| p.1.clone()).collect();
-    remember(&films);
-    learn(films.iter().map(|f| f.id).collect());
-    let mut depts: Vec<(String, HashSet<i64>)> = Vec::new();
-    for (dept, f, _) in &parts {
-        match depts.iter_mut().find(|d| d.0 == *dept) {
-            Some(d) => _ = d.1.insert(f.id),
-            None => depts.push((dept.clone(), HashSet::from([f.id]))),
-        }
-    }
-    depts.sort_by_key(|d| std::cmp::Reverse(d.1.len()));
-    // one line a film: a director who also wrote it has both parts on it
-    let work: Vec<Value> = depts
-        .iter()
-        .map(|(dept, _)| {
-            let mut lines: Vec<(F, String)> = Vec::new();
-            for (_, f, role) in parts.iter().filter(|p| p.0 == *dept) {
-                match lines.iter_mut().find(|l| l.0.id == f.id) {
-                    Some(l) if !role.is_empty() && !l.1.contains(role.as_str()) => l.1 = format!("{}, {role}", l.1).trim_start_matches(", ").into(),
-                    Some(_) => {}
-                    None => lines.push((f.clone(), role.clone())),
-                }
-            }
-            lines.sort_by(|a, b| b.0.date.is_empty().cmp(&a.0.date.is_empty()).then(b.0.date.cmp(&a.0.date)));
-            json!({ "name": dept, "films": lines.into_iter().map(|(f, role)| row(&f, role)).collect::<Vec<_>>() })
-        })
-        .collect();
-    let mut uniq: Vec<F> = Vec::new();
-    films.iter().for_each(|f| {
-        if !uniq.iter().any(|u| u.id == f.id) {
-            uniq.push(f.clone())
-        }
+/// What of yours the lists show on every title.
+fn mine() -> Value {
+    let (listed, favourites, stars, watched, places) = store::read(|d| {
+        let marks = |l: &[store::Mark]| -> Vec<String> { l.iter().map(|m| m.key.clone()).collect() };
+        let stars: Map<String, Value> = d.ratings.iter().map(|m| (m.key.clone(), json!(m.value))).collect();
+        let watched: Vec<String> = d.watched.iter().filter(|x| !x.1.is_empty()).map(|x| x.0.clone()).collect();
+        let places: Vec<String> = d.places.keys().cloned().collect();
+        (marks(&d.watchlist), marks(&d.favourites), stars, watched, places)
     });
-    let (count, seen) = (uniq.len(), uniq.iter().filter(|f| store::watched(f.id)).count());
-    uniq.retain(|f| !f.poster.is_empty());
-    uniq.sort_by_key(|f| std::cmp::Reverse(f.fame));
-    uniq.truncate(12);
-    let wiki = at("sitelinks", "enwiki", "title");
-    let label = at("labels", "en", "value");
-    let jobs: Vec<String> = shape::items(e, "P106").into_iter().filter_map(|i| x.names.get(&i)).map(|l| l.name.clone()).filter(|x| !x.is_empty()).take(3).collect();
-    Ok(json!({
-        "name": if label.is_empty() { shape::plain_title(&wiki) } else { label }, "face": x.face, "life": gather::life(&x), "jobs": gather::capital(&shape::names(&jobs)),
-        "bio": if x.bio.is_empty() { gather::capital(&at("descriptions", "en", "value")) } else { x.bio.clone() }, "article": if wiki.is_empty() { String::new() } else { shape::article_url(&wiki) },
-        "films": count, "seen": seen, "known": rows(&uniq), "work": work,
-    }))
+    let mut series: Vec<String> = watched.iter().filter(|k| k.contains(' ')).map(|k| store::title_of(k).to_string()).collect();
+    series.sort_unstable();
+    series.dedup();
+    let mut seen: Vec<String> = watched.iter().filter(|k| !k.contains(' ')).cloned().collect();
+    seen.extend(series.into_iter().filter(|k| gather::seen(k)));
+    let places: Map<String, Value> = places.into_iter().map(|p| (p.clone(), json!(gather::share_of(&p)))).filter(|x| x.1.as_f64().unwrap_or(0.0) > 0.0).collect();
+    json!({ "listed": listed, "favourites": favourites, "stars": stars, "seen": seen, "places": places })
 }
 
-fn set(a: &Value) -> Answer {
-    let (kind, id) = (s(a, "kind"), n(a, "id"));
-    let h = gather::set_head(kind, id)?;
-    Ok(json!({ "name": h.name, "line": h.line, "words": h.overview, "logo": h.logo }))
+fn list(a: &Value) -> Value {
+    let asked = s(a, "which");
+    let which = gather::SHELVES.iter().map(|x| x.0).find(|k| *k == asked).unwrap_or("watchlist");
+    // a shelf with nothing on it stays out of the way, but for the first
+    let shelves: Vec<Value> = gather::SHELVES
+        .iter()
+        .filter(|(k, _)| *k == which || *k == "watchlist" || !gather::shelf(k, None).is_empty())
+        .map(|(k, name)| json!({ "key": k, "name": if *k == "files" { "On this phone" } else { name } }))
+        .collect();
+    let keys = keys_of(which, Kind::of(s(a, "kind")));
+    json!({ "shelves": shelves, "items": cards(&titles(&keys)) })
+}
+
+fn calendar() -> Value {
+    let (now, start) = (fmt::now(), fmt::day_start(0));
+    let mut days: Vec<(String, Vec<Value>)> = Vec::new();
+    for c in gather::coming(&addons::titles_of(&gather::followed()), start - 7 * DAY, start + 120 * DAY) {
+        let day = gather::day_words(c.at, now);
+        let line = json!({ "key": c.key, "plays": c.plays, "title": c.name, "label": c.label, "still": c.still });
+        match days.last_mut() {
+            Some(d) if d.0 == day => d.1.push(line),
+            _ => days.push((day, vec![line])),
+        }
+    }
+    days.into_iter().map(|(day, items)| json!({ "day": day, "items": items })).collect()
+}
+
+fn addon_lines() -> Value {
+    addons::lines().iter().map(|l| json!({ "key": l.key, "name": l.name, "what": l.what, "words": l.words, "went": l.went, "on": l.on, "own": l.own, "page": l.page })).collect()
+}
+
+/// What's on the list of add-ons changed: what they said before doesn't count.
+fn addons_changed() {
+    lock(&SHELVES).clear();
+    forget_ways();
 }
 
 // ── the calls ───────────────────────────────────────────────────────────────
 
 fn call(what: &str, a: Value) -> Answer {
-    let id = n(&a, "id");
+    let (key, plays) = (s(&a, "key"), s(&a, "plays"));
     Ok(match what {
         "private" => Value::Null,
         // whether the P2P module is on this phone
         "peers" => {
-            movie::set_peers(yes(&a, "on").then(|| std::sync::Arc::new(Elsewhere) as _));
+            movie::set_peers(yes(&a, "on").then(|| Arc::new(Elsewhere) as _));
+            forget_ways();
             Value::Null
         }
-        "tonight" => tonight(&a),
-        "fetch" => return fetch(&a),
-        "film" => {
-            let f = film(id);
-            json!({ "film": row(&f, String::new()), "wide": gather::still_of(&f), "words": f.overview })
-        }
-        "page" => return page(id, &a),
-        "pictures" => return pictures(id),
-        "like" => return like(id),
-        "series" => return series(id),
-        "you" => you(id),
-        "free_copy" => return free_copy(id),
-        "copy_of" => {
-            let item = data().archive.get(&id).cloned().filter(|x| !x.is_empty());
-            match item {
-                Some(x) => copy(&gather::archive_item(&x)?),
-                None => Value::Null,
+        // films an older version knew by Wikidata's number
+        "settle" => {
+            let old = store::unsettled();
+            if !old.is_empty() {
+                store::settle(&free::numbers(&old)?);
             }
+            json!(old.len())
         }
-        "streams" => return streams(id),
-        "stream" => return stream(id, n(&a, "at"), s(&a, "lang")),
+        "home" => home(&a),
+        "rows" => return rows(&a),
+        "fill" => {
+            let mut keys = keys_of(s(&a, "which"), None);
+            keys.extend(gather::going(fmt::now()).into_iter().map(|g| g.key));
+            json!(fill(&keys))
+        }
+        "shelves" => shelves(yes(&a, "again")).iter().map(|x| json!({ "key": x.key, "kind": x.catalog.kind().word(), "title": x.title, "addon": x.addon, "genres": x.catalog.genres, "needs_genre": x.catalog.needs_genre })).collect(),
+        "catalogue" => return catalogue(&a),
+        "search" => json!(cards(&addons::search(s(&a, "words"))?)),
+        // from what's kept, at once; `title` asks
+        "known" => known(key).map_or(Value::Null, |t| page(&t, &a)),
+        "title" => page(&whole(key)?, &a),
+        "you" => you(key),
+        "episodes" => json!(episodes(key, n(&a, "season"))),
+        "ways" => told_ways(&find_ways(plays, &a)),
+        "pick" => return pick(plays, &a),
+        "stream" => return stream(plays, &a),
+        "subtitles" => return subtitles(plays, &a),
+        "subtitle" => return subtitle(plays, n(&a, "at")),
+        "item" => return item(plays),
         "stop" => {
-            *PLAYING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *lock(&PLAYING) = None;
             Value::Null
         }
-        "progress" => progress(id, &a),
+        "progress" => progress(plays, &a),
         "mark" => {
-            mark(id, &a);
+            mark(&a);
             Value::Null
         }
-        // what of yours the lists show on every film
-        "mine" => store::read(|d| {
-            let marks = |l: &[store::Mark]| -> Vec<i64> { l.iter().map(|m| m.id).collect() };
-            json!({
-                "listed": marks(&d.watchlist), "favourites": marks(&d.favourites), "stars": d.ratings.iter().map(|m| (m.id.to_string(), json!(m.value))).collect::<Map<_, _>>(),
-                "watched": d.watched.iter().filter(|x| !x.1.is_empty()).map(|x| *x.0).collect::<Vec<_>>(),
-                "places": d.places.iter().filter(|x| x.1.dur > 0.0 && x.1.pos / x.1.dur < gather::FINISHED_AT).map(|(id, p)| (id.to_string(), json!(p.pos / p.dur))).collect::<Map<_, _>>(),
-            })
-        }),
-        "going" => json!(going().iter().map(|f| {
-            let p = store::place(f.id);
-            let mut r = row(f, String::new());
-            r["at"] = json!(p.map(|p| p.at).unwrap_or(0));
-            r
-        }).collect::<Vec<_>>()),
-        "calendar" => return calendar(&a),
-        "years" => return years(&a),
-        "find" => return find(&a),
-        "genres" => shape::GENRES.iter().map(|g| json!([g.0, g.1])).collect(),
+        "mine" => mine(),
+        "going" => gather::going(fmt::now()).iter().filter_map(going_on).collect(),
         "list" => list(&a),
-        "numbers" => numbers(),
-        "who" => return who(id),
-        "set" => return set(&a),
-        "set_films" => {
-            let random = s(&a, "sort") == "random";
-            let from = n(&a, "from");
-            let (films, next, total) = gather::set_films(s(&a, "kind"), id, s(&a, "sort"), from)?;
-            let mut out = paged(films, if random { Some(from + 40) } else { next.filter(|x| *x < total) });
-            out["whole"] = json!(total);
-            out
-        }
+        "calendar" => calendar(),
         // your own files, as Kotlin found them in the folders you gave
         "files" => {
             let seen = a["files"].as_array().into_iter().flatten().filter(|x| shape::is_film_file(s(x, "name"))).map(|x| library::Seen { path: s(x, "path").into(), name: s(x, "name").into(), folder: s(x, "folder").into(), size: n(x, "size") as u64, mtime: n(x, "mtime") }).collect();
             let (all, unknown) = library::settle(seen);
+            forget_ways();
             json!({ "all": all, "unknown": unknown })
         }
         "saved" => {
-            let f = film(id);
-            let d = data();
-            let (maker, year) = (maker_of(&d, &f), year_of(&d, &f));
-            let mut source = vec![year.clone(), maker];
-            source.retain(|x| !x.is_empty());
-            json!({
-                "id": gather::saved_id(id), "platform": if id < 0 { "imdb" } else { "wikidata" }, "title": f.title, "url": gather::film_url(&f),
-                "thumbnail": f.poster, "source": source.join(" · "), "published_at": 0,
-                "extra": { "kind": "film", "film_id": id, "wiki": f.wiki, "year": year, "description": f.overview, "still": f.still },
-            })
+            let t = whole(key)?;
+            gather::saved_item(&t.key(), &gather::brief_of(&t))
         }
+        "saved_id" => json!(gather::saved_id(key)),
+        // which title something in Saved is
+        "of_saved" => match gather::of_saved(&a["item"]) {
+            Some(Saved::Key(k)) => json!(k),
+            Some(Saved::Tmdb(id)) => json!(free::of_tmdb(id)),
+            None => Value::Null,
+        },
         "regions" => regions::REGIONS.iter().map(|r| json!([r.0, regions::region_name(r.0)])).collect(),
-        "choices" => store::read(|d| json!({ "region": d.region, "archive": d.archive, "off_watchlist": d.off_watchlist, "p2p_off": d.disable_p2p, "addon": d.view.get("stremio").cloned().unwrap_or_default() })),
+        "choices" => store::read(|d| json!({ "region": d.region, "archive": d.archive, "off_watchlist": d.off_watchlist, "p2p_off": d.disable_p2p, "follow_on": d.follow_on })),
         "choose" => {
             let v = &a["value"];
             let on = v.as_bool().unwrap_or(false);
-            match s(&a, "key") {
-                "addon" => {
-                    let at = v.as_str().unwrap_or("").trim();
-                    movie_api::stremio::check(at)?;
-                    store::set_view("stremio", at);
-                }
-                k => store::change(|d| match k {
-                    "region" => d.region = v.as_str().unwrap_or("").into(),
-                    "archive" => d.archive = on,
-                    "off_watchlist" => d.off_watchlist = on,
-                    "p2p_off" => d.disable_p2p = on,
-                    _ => {}
-                }),
-            }
+            store::change(|d| match key {
+                "region" => d.region = v.as_str().unwrap_or("").into(),
+                "archive" => d.archive = on,
+                "off_watchlist" => d.off_watchlist = on,
+                "p2p_off" => d.disable_p2p = on,
+                "follow_on" => d.follow_on = on,
+                _ => {}
+            });
+            forget_ways();
             Value::Null
         }
+        "addons" => addon_lines(),
+        "addons_learn" => {
+            addons::learn();
+            addon_lines()
+        }
+        "addon_add" => {
+            let name = addons::add(s(&a, "link"))?;
+            addons_changed();
+            json!(name)
+        }
+        "addon_on" => {
+            addons::switch(key, yes(&a, "on"));
+            addons_changed();
+            Value::Null
+        }
+        "addon_drop" => {
+            *lock(&GONE) = addons::remove(key);
+            addons_changed();
+            Value::Null
+        }
+        "addon_back" => {
+            let gone = lock(&GONE).take();
+            if let Some(gone) = gone {
+                addons::restore(gone);
+            }
+            addons_changed();
+            Value::Null
+        }
+        "addon_move" => {
+            addons::move_by(key, n(&a, "by") as i32);
+            addons_changed();
+            Value::Null
+        }
+        // its own page can hold what you set up there: only for the browser, when asked
+        "addon_page" => json!(addons::page_of(key)),
+        "offers" => json!(addons::community()?.iter().map(|o| json!({ "url": o.url, "name": o.name, "what": o.what, "words": o.words, "setup": o.setup })).collect::<Vec<_>>()),
         "shares" => Value::Object(share::shares(s(&a, "kind"))),
         "take" => {
             share::take(s(&a, "kind"), a["changes"].as_object().unwrap_or(&Map::new()));

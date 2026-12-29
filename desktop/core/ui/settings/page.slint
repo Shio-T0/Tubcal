@@ -615,23 +615,23 @@ component KeysPage inherits Column {
         }
     }
     if AppState.has-films: Group {
-        title: "IN THE FILMS";
+        title: "IN FILMS & SERIES";
         pad: 8px;
         Keys {
             a: ["1", "5"]; a-join: "–"; a-text: "The room's five pages";
-            b: ["/"]; b-text: "Search films";
+            b: ["/"]; b-text: "Search";
         }
         Keys {
-            a: ["h", "l"]; a-join: "/"; a-text: "Tonight's films, weeks, years";
+            a: ["p"]; a-text: "Play";
+            b: ["T"]; b-text: "Trailer";
+        }
+        Keys {
+            a: ["w"]; a-text: "Add to To watch, or remove";
+            b: ["m"]; b-text: "Mark a film as watched";
+        }
+        Keys {
+            a: ["s"]; a-text: "Save it";
             b: ["r"]; b-text: "Reload";
-        }
-        Keys {
-            a: ["p"]; a-text: "On a film's page, play it";
-            b: ["T"]; b-text: "Its trailer";
-        }
-        Keys {
-            a: ["w"]; a-text: "On your watchlist, or off it";
-            b: ["m"]; b-text: "Watched, in the diary";
         }
     }
     if AppState.has-read: Group {

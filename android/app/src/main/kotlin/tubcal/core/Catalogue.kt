@@ -19,6 +19,8 @@ class Choice(
     val keeps: String = "",
     /** It has a page of its own. */
     val room: Boolean = true,
+    /** Its name on the bar at the bottom, where there's little room. */
+    val short: String = name,
 )
 
 object Catalogue {
@@ -32,11 +34,11 @@ object Catalogue {
             parts = listOf("player", "anilist"), keeps = "Your place in episodes and this module's settings. Your list stays on AniList.",
         ),
         Choice(
-            "films", "Films", "A film catalogue, a watchlist and diary, and free films.", R.drawable.ic_film,
-            parts = listOf("player"), keeps = "Your watchlist, diary, ratings and places.",
+            "films", "Films & Series", "Films and series from Stremio add-ons, free films and your own files.", R.drawable.ic_film,
+            parts = listOf("player"), keeps = "Your lists, ratings, places and add-ons. Files in your folders are never touched.", short = "Films",
         ),
         Choice(
-            "p2p", "P2P film streams", "Plays films from other people's computers (BitTorrent). They can see your IP address while a film plays.",
+            "p2p", "P2P streams", "Plays films and series from other people's computers (BitTorrent). They can see your IP address while one plays.",
             R.drawable.ic_layers, needs = listOf("films"), room = false,
         ),
         Choice(

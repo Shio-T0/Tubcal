@@ -282,7 +282,9 @@ export global Player {
     in property <image> frame;           // the picture, as mpv drew it
     in property <bool> has-frame;
     in property <float> aspect: 1.7778;
-    in property <string> kind;           // youtube | live | anime | film
+    in property <string> kind;           // youtube | live | anime | film | series
+    out property <bool> episodic: kind == "anime" || kind == "series";
+    out property <bool> screen: kind == "film" || kind == "series";     // from the Films & Series room
     in property <image> cover;           // a film's poster, beside its title
     in property <string> item-id;
     in property <string> title;
@@ -332,7 +334,7 @@ export global Player {
 
     // The details under the picture and the tabs beside it.
     in-out property <bool> drawer-open; // sidebar overlay in a narrow window
-    in-out property <string> tab: "queue";  // episodes | chapters | comments | queue | about (films)
+    in-out property <string> tab: "queue";  // episodes | chapters | comments | queue | about, streams, subtitles (films and series)
     in property <[styled-text]> description;
     in property <string> stats;
     in property <string> published;
@@ -414,7 +416,44 @@ export struct Episode {
     playing: bool,          // on screen now
 }
 
-// The anime side of the player: the show around the episode on screen.
+// A row of the lists a stream or a subtitle is chosen from.
+export struct WayLine {
+    key: string,
+    quality: string,        // "1080p", or ""
+    words: string,          // the release, as whoever has it calls it
+    facts: string,          // "8.4 GB, 120 peers"
+    p2p: bool,
+}
+
+// What the player's column has to choose from for a film or a series: which
+// stream, and which subtitles, each by the add-on it comes from.
+export global Choosing {
+    in property <[Choice]> sources;       // this computer, the Internet Archive, each add-on
+    in property <string> source;          // the open one
+    in property <[WayLine]> streams;
+    in property <string> stream;          // the one playing
+    in property <string> stream-source;   // where that one is from
+    in property <int> more;               // how many aren't shown yet
+    in property <bool> looking;
+    in property <string> note;            // why there are none
+    callback look(bool);                  // the list came in sight; true: ask again
+    callback pick-source(string);
+    callback pick-stream(string);
+    callback show-more();
+
+    in property <[Choice]> sub-sources;   // in the video, each add-on, your files
+    in property <string> sub-source;
+    in property <[WayLine]> subs;
+    in property <int> sub-more;
+    in property <string> sub-from;        // where the chosen one is from
+    in property <bool> sub-looking;
+    in property <float> sub-delay;        // seconds later than the picture
+    callback pick-sub-source(string);
+    callback show-more-subs();
+    callback shift-subs(float);
+}
+
+// The episodes around the one on screen, in the Anime and in a series.
 export global Watching {
     in property <int> show;
     in property <string> show-title;
@@ -424,6 +463,9 @@ export global Watching {
     in property <bool> episodes-loading;
     in property <int> playing-index;
     in property <int> watched;
+    in property <[Choice]> seasons;       // a series' seasons; the anime has none
+    in property <string> season;
+    callback pick-season(string);
     in property <[Choice]> audios;        // the languages a source has it in
     in property <string> audio;
     in property <string> skip;            // "Skip the opening", "Skip the ending", ""

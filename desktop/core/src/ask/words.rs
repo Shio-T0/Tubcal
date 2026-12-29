@@ -159,18 +159,29 @@ pub fn same(a: &str, b: &str) -> bool {
     !a.is_empty() && bare(a) == bare(b)
 }
 
+/// "Twin Peaks (1990–1991)" without its years, which only tell it from another of that name.
+fn undated(title: &str) -> &str {
+    let years = |s: &str| s.len() >= 4 && s.as_bytes()[..4].iter().all(u8::is_ascii_digit) && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '–'));
+    match title.trim_end().strip_suffix(')').and_then(|t| t.rsplit_once(" (")) {
+        Some((name, inside)) if !name.is_empty() && years(inside) => name,
+        _ => title,
+    }
+}
+
 /// How surely something of this title is what a name means: 4 it's its name, 3.5 up
 /// to the colon, 2.3 it's in it word for word, 2 every word is in it, under 1 it only came up. "Nine Lana" is
 /// 9Lana's name too.
 pub fn called(title: &str, name: &str) -> f32 {
-    if same(title, name) || sound::alike(title, name) == 1.0 {
+    let dated = title;
+    let title = undated(title);
+    if same(title, name) || same(dated, name) || sound::alike(title, name) == 1.0 {
         4.0
     } else if title.split_once(':').is_some_and(|(a, _)| same(a, name)) {
         3.5
-    } else if named(name, title) {
+    } else if named(name, dated) {
         // word for word in it, or here and there
         let bare = |s: &str| format!(" {} ", fold(s).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
-        if bare(title).contains(&bare(name)) { 2.3 } else { 2.0 }
+        if bare(dated).contains(&bare(name)) { 2.3 } else { 2.0 }
     } else {
         0.5
     }

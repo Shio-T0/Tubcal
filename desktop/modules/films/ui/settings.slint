@@ -1,4 +1,4 @@
-// Settings: the Films room.
+// Settings: Films & Series.
 
 import { Button, ButtonKind, Column, Field, Group, Head, IconButton, Icons, Nav, Row, Select, Shell, Switch, Theme, Wide } from "@TcCore";
 import { FilmPrefs } from "data.slint";
@@ -6,41 +6,14 @@ import { FilmPrefs } from "data.slint";
 export component FilmsPage inherits Column {
     Head {
         number: Shell.section-number;
-        title: "Films";
+        title: "Films & Series";
     }
     Group {
-        title: "MOVIE CATALOGUE";
-        Wide {
-            first: true;
-            label: "Movie API address or export file";
-            hint: FilmPrefs.catalogue-override
-                ? "The catalogue is set by TUBCAL_MOVIE_API_URL or TUBCAL_MOVIES_FILE."
-                : "";
-            about: "An HTTPS address, a local server or the full path to movies.json. Leave it blank to find one automatically.";
-            if !FilmPrefs.catalogue-override: HorizontalLayout {
-                spacing: 10px;
-                Field {
-                    width: 360px;
-                    text <=> FilmPrefs.catalogue;
-                    placeholder: "http://127.0.0.1:5000";
-                    accepted(t) => { FilmPrefs.save-catalogue(t); }
-                }
-                Button {
-                    text: FilmPrefs.checking-catalogue ? "Checking…" : "Save";
-                    busy: FilmPrefs.checking-catalogue;
-                    kind: ButtonKind.outline;
-                    clicked => { FilmPrefs.save-catalogue(FilmPrefs.catalogue); }
-                }
-            }
-        }
-    }
-    Group {
-        title: "STREAMS";
+        title: "PLAYING";
         if !FilmPrefs.p2p-here: Row {
             first: true;
-            label: "P2P film streams";
-            hint: "A separate module. Other peers can see your IP address.";
-            about: "Adds films streamed over BitTorrent.";
+            label: "P2P streams";
+            hint: "Needs the P2P module. P2P shares your IP with peers.";
             Button {
                 text: "Modules";
                 kind: ButtonKind.outline;
@@ -50,62 +23,56 @@ export component FilmsPage inherits Column {
         }
         if FilmPrefs.p2p-here: Row {
             first: true;
-            label: "Disable P2P";
-            about: "Stops active transfers and hides torrent sources. Direct streams, local files and Internet Archive films still play.";
+            label: "P2P streams";
+            hint: "P2P shares your IP with peers.";
+            about: "Add-ons that only list torrents need this. Turning it off stops what’s streaming that way.";
             Switch {
-                on: FilmPrefs.disable-p2p;
-                toggled(v) => { FilmPrefs.set-disable-p2p(v); }
+                accessible-label: "P2P streams";
+                on: FilmPrefs.p2p-on;
+                toggled(v) => { FilmPrefs.set-p2p(v); }
             }
         }
-        Wide {
-            label: "Stremio movie add-on";
-            hint: FilmPrefs.stremio-override
-                ? "The add-on is set by TUBCAL_STREMIO_ADDON_URL."
-                : "";
-            about: "Watch checks this add-on first. Leave it blank for Public Domain Movies. A custom URL is saved on this computer in plain text.";
-            if !FilmPrefs.stremio-override: HorizontalLayout {
-                spacing: 10px;
-                Field {
-                    width: 360px;
-                    text <=> FilmPrefs.stremio-addon;
-                    placeholder: "https://example.org/manifest.json";
-                    secret: true;
-                    accepted(t) => { FilmPrefs.save-stremio(t); }
-                }
-                Button {
-                    text: FilmPrefs.checking-stremio ? "Checking…" : "Save";
-                    busy: FilmPrefs.checking-stremio;
-                    kind: ButtonKind.outline;
-                    clicked => { FilmPrefs.save-stremio(FilmPrefs.stremio-addon); }
-                }
-            }
-        }
-    }
-    Group {
-        title: "YOUR LISTS";
         Row {
-            first: true;
-            label: "Remove watched films from the watchlist";
+            label: "Play the next episode";
             Switch {
-                on: FilmPrefs.off-watchlist;
-                toggled(v) => { FilmPrefs.set-off-watchlist(v); }
+                accessible-label: "Play the next episode";
+                on: FilmPrefs.follow-on;
+                toggled(v) => { FilmPrefs.set-follow-on(v); }
             }
         }
-    }
-    Group {
-        title: "SOURCES";
         Row {
-            first: true;
             label: "Internet Archive";
-            about: "Plays public-domain and openly licensed films from archive.org.";
+            about: "Plays films that are free to share from archive.org.";
             Switch {
+                accessible-label: "Internet Archive";
                 on: FilmPrefs.archive;
                 toggled(v) => { FilmPrefs.set-archive(v); }
             }
         }
+        Row {
+            label: "Add-ons";
+            Button {
+                text: "Open";
+                kind: ButtonKind.outline;
+                small: true;
+                clicked => { Nav.go("films-addons"); }
+            }
+        }
+    }
+    Group {
+        title: "LIBRARY";
+        Row {
+            first: true;
+            label: "Remove watched films from To watch";
+            Switch {
+                accessible-label: "Remove watched films from To watch";
+                on: FilmPrefs.off-list;
+                toggled(v) => { FilmPrefs.set-off-list(v); }
+            }
+        }
         Wide {
             label: "Your folders";
-            about: "Files are matched by the title and year in their name, like \"Detour (1945).mkv\".";
+            about: "Files are matched by name, like “Detour (1945).mkv” or “Twin Peaks S01E02.mkv”.";
             HorizontalLayout {
                 spacing: 10px;
                 Field {
@@ -134,10 +101,9 @@ export component FilmsPage inherits Column {
             }
         }
         if FilmPrefs.folders.length > 0: Row {
-            label: "Scan folders again";
-            about: "Tubcal also scans when it starts.";
+            label: "Look through them again";
             Button {
-                text: FilmPrefs.scanning ? "Scanning…" : "Scan";
+                text: FilmPrefs.scanning ? "Looking…" : "Look";
                 icon: Icons.refresh-cw;
                 small: true;
                 busy: FilmPrefs.scanning;
@@ -145,13 +111,9 @@ export component FilmsPage inherits Column {
                 clicked => { FilmPrefs.scan(); }
             }
         }
-    }
-    Group {
-        title: "REGION";
         Row {
-            first: true;
             label: "Country";
-            about: "Used for release dates, certificates and JustWatch.";
+            about: "Used for JustWatch and for which old films are free where you live.";
             Select {
                 options: FilmPrefs.regions;
                 current: FilmPrefs.region;
@@ -160,11 +122,5 @@ export component FilmsPage inherits Column {
                 picked(k) => { FilmPrefs.set-region(k); }
             }
         }
-    }
-    Text {
-        text: "Data from Wikidata (CC0), English Wikipedia (CC BY-SA 4.0) and your movie catalogue. Pictures from Wikimedia have their own licences.";
-        color: Theme.ink-4;
-        font-size: Theme.t-tiny;
-        wrap: word-wrap;
     }
 }

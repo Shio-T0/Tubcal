@@ -435,6 +435,9 @@ mod tests {
         assert!(!named("Frieren season 9", "Frieren: Beyond Journey's End"));
         assert!(same("The Godfather", "Godfather") && same("Steins Gate", "Steins;Gate") && !same("", ""));
         assert!(!same("Naruto", "Naruto: Shippuden"));
+        // the years are no part of a name, but they can say which is meant
+        assert!(called("Twin Peaks (1990–1991)", "Twin Peaks") == 4.0 && called("The Simpsons (1989–)", "simpsons") == 4.0 && called("Suspiria (2018)", "Suspiria 2018") == 4.0);
+        assert!(called("Stranger Things (2016–2025)", "stranger things") > called("Stranger Things: The First Shadow", "stranger things") && called("Heat (Remastered)", "heat") < 3.0);
         assert!(called("Naruto", "naruto") > called("Naruto: Shippuden", "naruto") && called("Boruto", "naruto") < 1.0);
     }
 

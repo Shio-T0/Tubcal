@@ -898,73 +898,47 @@ Python server for news. The server is used only for what every room shares: pict
 - Tests: `cargo test --bin tubcal-desktop news::` (the live one: `news::live --
   --ignored`).
 
-## The desktop app's Films room (`desktop/src/films/`)
+## The desktop app's Films & Series room (`desktop/modules/films/`)
 
-Every film on Wikidata and English Wikipedia, your own lists, and the films that play
-here. No key and no account (TMDB was dropped on 2026-12-16: its key needs a form with
-personal details the user declined to give). It works like the Anime room (shelves, a
-title page, a person's page, play and resume, a diary) but looks like a film
-programme: stills in dark square frames, Gilda Display titles, small-caps captions,
-posters as sleeves, a ticket card on each film. Like News, its backend is Rust inside
-the app; the Python server is used only for Saved (kind `film`, platform `wikidata`,
-ids `wikidata:film:Q<n>`; an old `tmdb:movie:<id>` is mapped by
-`lookup::item_for_tmdb`, Wikidata's P4947) and trailers (the YouTube player).
-- **Only legal sources.** Nothing is scraped from streaming sites (the user asked for
-  a scraper frontend; that was declined). What plays:
-  - Internet Archive copies of films that Wikidata records as public domain (P6216,
-    with no country or the viewer's), under a Creative Commons licence (P275), or
-    out 96+ years by Wikidata's date (`shape::free_words`). The Archive is asked only
-    for those, and its item must mark itself free too (`ia::free`, with the film's
-    year). An upload's own "public domain" mark proves nothing: the Archive has
-    Alien marked so.
-  - the user's own files (`library.rs`: the folders in Settings → Films, matched by
-    the title and year in the name, `lookup::place`);
-  - trailers (Wikidata's P1651).
-  For everything else the Watch tab has a "Look it up on JustWatch" button (a search
-  in the browser; no JustWatch data).
-- `wiki.rs` handles Wikimedia lookups and pictures. Requests identify
-  Tubcal and its repository. A provider error applies to the individual
-  request. There is no client-side pacing or service-wide cooldown.
-  Answers are cached in `cache/films/` with offline fallback and refresh.
-- `lookup.rs` asks the questions: Wikipedia's search (CirrusSearch: `incategory:`,
-  `haswbstatement:`, `hastemplate:"Infobox film"`) finds items, then a `VALUES`
-  SPARQL or `wbgetentities` (50 ids a call) fills in their facts. WDQS times out on
-  scans, so never ask it "all films with X" without a VALUES list or a selective
-  triple. Film types include anime films (Q20650540) and film projects, or Studio
-  Ghibli has 8 films. A series is its P179 members, else P8345 (franchise) with
-  enwiki articles. `shape.rs` turns records into `Film`/`Details` (pure, tested);
-  `shape::by_mention` orders the cast as the article's lead bills them.
-- Pages:
-  - `mod.rs`: Tonight (a feature with "start now, it ends at", where you left off,
-    free to watch, your watchlist, out lately here, the week's ten by Wikipedia
-    page views). A film with no still gets `wide:<poster>`: images.rs sets the
-    poster on a blurred copy of itself in a 16:9 frame;
-  - `lists.rs`: the calendar (two weeks, release dates Wikidata has, in your
-    country or anywhere: thin, as Wikidata is), the decades (best known = most
-    linked-to articles, A–Z, lucky dip), your films (watchlist, diary by month,
-    rated, favourites, numbers) and search (films, people, series);
-  - `title.rs`: a film's page (tabs Watch, Story, Credits, Like it, Details,
-    Pictures, Reception); the words are the article's (CC BY-SA, credited under it);
-  - `people.rs`: a person's page, and the set pages (`film-set:<series|company|
-    genre|about>:<Wikidata number>`);
-  - `prefs.rs`: Settings → Films (07).
-  - UI: `ui/pages/films.slint`, `ui/pages/film.slint`, `ui/films/{data,parts}.slint`.
-- `store.rs`: `state/films.json` holds your lists (watchlist, favourites, ratings:
-  local only), the diary, resume places, folder matches and the room's choices. It
-  names films, so it never goes to the server. A file from 1.8.0 (TMDB ids) loses
-  its diary, places and matches once (`ids` marker).
-- `watch.rs`: a film plays in the app's mpv (`player::Kind::Film`). The Archive's
-  sizes become quality rungs, each called by its usual tier (`tier_of`: a 304-line
-  file is "360p"). Its machine-made `.asr.srt` subtitles are offered, never chosen.
-  Past 80% the film goes in the diary and, by choice, off your watchlist. A private
-  session (`TUBCAL_PRIVATE`) keeps nothing.
-- Models are built with `model()`/`model_rc()`, which watch for pictures and are
-  re-noted by `relines()` as details arrive. A model of another row type that holds
-  a `Film` (the diary's `DiaryLine`) needs its own `images::watch_model`.
-- Keys: 1–5 the pages, `/`, `r`, h/l (tonight's films, two weeks, a year); on a
-  film: `p` play, `T` trailer (`t` stays the colours), `w` watchlist, `m` watched.
-- Tests: `cargo test --bin tubcal-desktop films::` (`shape.rs`, `ia.rs`, `wiki.rs`);
-  the live ones (`lookup::live`, `lookup::live_calendar`) with `-- --ignored`.
+Films and series through Stremio add-ons (rebuilt 2026-12-29; the module's id is still
+`films`). No key and no account. Still pages in dark frames, a band of paper beside the
+large one with 映画 or 番組 at its foot, Gilda Display titles, posters as sleeves. The
+header of each file in `src/films/` says what it does; what isn't obvious:
+- **Keys.** `movie:tt…` or `series:tt…` names a title. What *plays* is a film's key or
+  `"series:tt0098936 tt0098936:1:2"` for an episode. Lists, places, streams and what's
+  synced with the phone all go by these. Old Wikidata ids (`movie:Q…`) are turned into
+  them as they're met (`settle`).
+- **Where things come from.** `addons.rs`: Cinemeta, OpenSubtitles, WatchHub and Public
+  Domain Movies come with Tubcal, the rest are the user's. `ways.rs` lists what there is to
+  play by where it's from: files in the user's folders, the Internet Archive, each add-on.
+- **Only legal sources are built in.** The Archive is asked only for films Wikidata calls free
+  where the user is (`free.rs`; `shape::free_words`), and its item must mark itself free too
+  (`ia::free`). An upload's own "public domain" mark proves nothing: the Archive has Alien marked
+  so. No add-on for unlicensed streams is suggested; Stremio's own list is shown as other people's.
+- **An add-on's link can hold a sign-in.** It's never shown, logged, synced, sent to the Assistant or
+  handed to Kotlin. Only its host and name are. Everything an add-on says is cleaned
+  (`meta.rs`, `streams.rs`): addresses must be public HTTPS, and its headers, trackers and launch
+  links are dropped.
+- **P2P** is a module of its own (`p2p`). Without it, or with "P2P streams" off, torrents aren't
+  listed and `Outcome::Peers` says why nothing plays. An add-on that only lists torrents (Torrentio)
+  needs it. A torrent never starts by itself for a title the user hasn't chosen one for.
+- **Subtitles** come from the file, the stream's add-on and the subtitle add-ons, by the release
+  that fits what's playing (`streams::subtitles`). Machine-made ones (the Archive's `.asr.srt`, "AI
+  translated") are never offered.
+- `player::take_column` sets the player's column handlers after the press is over: Slint panics
+  when a callback's handler is replaced while it runs. `core/ui/ways.slint` draws streams and
+  subtitles by where they're from, on a title's page and in the player.
+- `gather.rs` is what the pages are made of with no window in it: the phone's bridge uses it too.
+- `store.rs`: `state/films.json`. A private session keeps nothing. `kept.rs` keeps answers in
+  `cache/films` under a hash of their key; streams are never kept on disk.
+- Keys: 1–5 the pages, `/`, `r`, `p` play, `T` trailer, `w` To watch, `m` watched.
+- Tests: `cargo test --workspace --no-run`, then the `tubcal_films` binary it names; the live ones with
+  `--ignored`. Try the room with stand-in add-ons: a debug build with
+  `TUBCAL_ADDON_AT=http://127.0.0.1:<port>` asks that address for links to
+  `https://stand-in.example/…`. On the phone the address is read from `files/rooms/films/addon-at`.
+- The phone's room (`android/rooms/films`): `Films.kt` has the bridge's shapes and the player's
+  `Showing`, `Title.kt` the title page and what's under the picture (`Under`), `Pieces.kt` the lists of
+  streams and episodes. `tubcal.player.WordsList` is the list of subtitles for every room.
 
 ## The desktop app's Read room (`desktop/src/read/`)
 

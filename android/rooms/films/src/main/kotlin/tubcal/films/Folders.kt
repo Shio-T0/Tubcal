@@ -17,9 +17,10 @@ import tubcal.core.texts
 import tubcal.player.Words
 import tubcal.ui.Window
 
-/** Your own films, in the folders you gave Tubcal: Android lets it see those and no others. */
+/** Your own films and episodes, in the folders you gave Tubcal: Android lets it see those and no others. */
 object Folders {
-    private const val SMALLEST = 150L * 1024 * 1024
+    private const val MB = 1024L * 1024
+    private val episode = Regex("s\\d{1,2}[ ._-]?e\\d{1,3}|\\b\\d{1,2}x\\d{2}\\b", RegexOption.IGNORE_CASE)
     private val words = setOf("srt", "vtt", "ass", "ssa")
     private val aside = setOf("sample", "extras", "featurettes")
 
@@ -30,9 +31,8 @@ object Folders {
         Core.app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         Set.folders = json((Set.folders.texts() + uri.toString()).distinct()) as kotlinx.serialization.json.JsonArray
         Core.scope.launch {
-            Say.it("Scanning ${name(uri.toString())}")
             val (all, unknown) = look() ?: return@launch
-            Say.it(if (all == 0) "No film files in this folder" else Fmt.many(all, "film") + if (unknown > 0) ", $unknown not recognised" else "")
+            Say.it(if (all == 0) "No films or episodes in this folder" else Fmt.many(all, "file") + if (unknown > 0) ", $unknown not recognised" else "")
         }
     }
 
@@ -55,7 +55,8 @@ object Folders {
             }
         }
         val r = Lib.ask("files", "files" to found)
-        Tonight.lay()
+        Streams.forget()
+        Mine.lay()
         return r.int("all") to r.int("unknown")
     }
 
@@ -63,7 +64,7 @@ object Folders {
         when {
             t.name.startsWith(".") -> emptyList()
             t.folder -> if (deep > 0 && t.name.lowercase() !in aside) walk(tree, t.at, t.name, deep - 1) else emptyList()
-            t.size < SMALLEST || "sample" in t.name.lowercase() -> emptyList()
+            t.size < (if (episode.containsMatchIn(t.name)) 40 else 150) * MB || "sample" in t.name.lowercase() -> emptyList()
             else -> listOf(of("path" to t.at.toString(), "name" to t.name, "folder" to name, "size" to t.size, "mtime" to t.time / 1000))
         }
     }
@@ -78,7 +79,7 @@ object Folders {
         return out
     }
 
-    /** Subtitles beside a film: "Film.srt", "Film.en.srt", and anything in "Subs". */
+    /** Subtitles beside a file: "Film.srt", "Film.en.srt", and anything in "Subs". */
     suspend fun beside(path: String): List<Words> = io {
         runCatching {
             val uri = Uri.parse(path)
@@ -95,7 +96,7 @@ object Folders {
                 val tag = (if (own) bare.drop(stem.length) else bare).trim('.', '_', '-', ' ')
                 val lang = tag.split('.', '_', '-', ' ').lastOrNull()?.lowercase().orEmpty()
                 val known = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.UK).takeIf { lang.length in 2..3 && it.lowercase() != lang }
-                return Words(t.at.toString(), known ?: tag.ifEmpty { "Subtitle file" }, if (known != null) lang else "", mime(t.name))
+                return Words(t.at.toString(), known ?: tag.ifEmpty { "Subtitle file" }, if (known != null) lang else "", mime(t.name), "Beside the file")
             }
             near.mapNotNull { words(it, true) } + near.filter { it.folder && it.name.lowercase() in setOf("subs", "subtitles") }.flatMap { inside(tree, it.at) }.mapNotNull { words(it, false) }
         }.getOrDefault(emptyList())

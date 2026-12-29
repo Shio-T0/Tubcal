@@ -1,6 +1,6 @@
 # Tubcal
 
-Tubcal is an app for YouTube, anime, films, podcasts, reading, news and mail, on
+Tubcal is an app for YouTube, anime, films and series, podcasts, reading, news and mail, on
 Windows, macOS, Linux and Android. Each of these is a module: you pick the ones you
 want, and only those are on your computer or phone.
 The desktop app is written in Rust, with Slint for the interface, libmpv for playback
@@ -24,8 +24,8 @@ ones you want and it downloads those.
 | --- | --- | --- |
 | Videos | The YouTube channels you follow, search, live streams | the player, libmpv, yt-dlp and Node.js |
 | Anime | What's airing, your AniList, episodes | the player, libmpv, the AniList account |
-| Films | A catalogue, your watchlist and diary, free films, your own files | the player, libmpv |
-| P2P film streams | Films from other people's computers (BitTorrent) | Films |
+| Films & Series | Films and series from Stremio add-ons, free films, your own files | the player, libmpv |
+| P2P streams | Films and series from other people's computers (BitTorrent) | Films & Series |
 | Read | Manga, webtoons and web novels | the AniList account |
 | Podcasts | The shows you follow, marks, episodes kept offline | libmpv |
 | News | Feeds laid out as a paper, with a reader | |
@@ -40,7 +40,7 @@ ones you want and it downloads those.
   nothing else uses. It asks whether to delete what the module kept (your
   watchlist, your place in books and so on) or leave it for later.
 - Without Videos, YouTube links and trailers in other rooms open in your browser.
-- Without P2P film streams there is no BitTorrent code on the computer. Direct
+- Without P2P streams there is no BitTorrent code on the computer. Direct
   streams, Internet Archive films and your own files still play.
 - An update brings the new version of the modules you have. Coming from version
   1.16 or earlier, which had everything, Tubcal asks once and ticks the rooms you
@@ -86,7 +86,6 @@ These differ from the computer:
   and play in Android's own player, so there's no yt-dlp and no libmpv.
 - The Assistant runs on your computer. The phone sends it what you type or say. Anything it
   opens or plays for you opens on the phone.
-- Films can't use a catalogue server and doesn't search YTS.
 - Proton Mail works only through Proton Mail Bridge on a linked computer.
 
 ### Link the phone and the computer
@@ -95,7 +94,7 @@ On the computer, add the **Phone** module, open **Settings → Phone** and press
 **Show code**. On the phone, add the **Computer** module, open **Settings → Computer** and
 scan the code or type it.
 
-- Linking syncs what you follow and save, and your place in videos, films, episodes and
+- Linking syncs what you follow and save, and your place in videos, films, series, anime and
   books. It happens whenever Tubcal is open on both. Mail and Chat sign-ins are never
   copied.
 - The two talk directly where they can, at home or over the internet, and otherwise
@@ -157,7 +156,7 @@ signed with.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
   `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `phone` links a phone;
-  `p2p` adds to Films; `player` and
+  `p2p` adds to Films & Series; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
   (`core/src/player.rs`, `shell::all()`).
@@ -329,13 +328,13 @@ used until it has arrived. The one you don't use stays on the computer until you
 "show me the anime of winter 2026", "open the mail settings", "play episode 3 of Cowboy
 Bebop", "open the newest Veritasium video". It also looks things up that aren't on your
 computer: AniList for anime ("romance from 2023", "who voices Spike Spiegel in English",
-"like Mushishi"), Wikipedia for films ("Swedish drama films", "films by Akira Kurosawa from
-the 1950s", "free films with Buster Keaton"), YouTube, Apple's podcast directory, and the
+"like Mushishi"), your Stremio add-ons for films and series ("popular horror films", "series
+from 2019", "films by Akira Kurosawa"), YouTube, Apple's podcast directory, and the
 sites Read has. It can't change your anime list or scores.
 
 It controls what's playing ("pause", "jump to 0:38", "go back ten seconds", "minimize the
 video", "close it") and reads your own lists aloud or in writing: the channels you follow,
-your anime by shelf, your film watchlist, your podcasts, what you watched. "The next episode
+your anime by shelf, the films and series you want to watch, your podcasts, what you watched. "The next episode
 of One Piece" is the next one you haven't seen. "Open that story" or "open the second one"
 means something it just told you about. A name that was heard wrong is compared with the
 names in your own rooms, so "nine lana" finds 9Lana. If it still gets a name wrong, say
@@ -355,146 +354,90 @@ source under the answer.
 Speech recognition in Japanese, Korean, Arabic and Vietnamese is powered by Moonshine AI,
 whose licence covers personal use; a business has to register with them.
 
-## Films catalogue
+## Films & Series
 
-Open a film in **Films → Search**. **Watch** starts or resumes an available
-Stremio stream in one click. Tubcal prefers direct video, then picks the
-best resolution within your film quality setting. If only **P2P** streams
-are available and you have the P2P film streams module, Watch can start a
-transfer that reveals your IP address to peers. Without that module Tubcal
-plays only direct video. Only stream films you have permission to watch.
+Everything in the room comes from [Stremio](https://www.stremio.com) add-ons, the
+[Internet Archive](https://archive.org) and your own files. You don't need Stremio or an
+account with them.
 
-Use the **arrow beside Watch** to compare qualities, languages, codecs and
-sizes before starting a stream. Closing the menu during a lookup cancels
-automatic playback. Trailers, local files and Archive copies have their
-own controls.
+- **Home** has what you're in the middle of, your list and what's popular.
+- **Discover** goes through your add-ons' catalogues, by kind and genre.
+- **Library** has the titles on your list, watched, rated, favourite or in your folders.
+- **Calendar** has the coming episodes and films of the titles in your library.
+- **Add-ons** is where you add them, switch them on and off, and remove them.
 
-Tubcal checks your catalogue by IMDb ID even for films opened from
-Wikipedia. Watch uses a Stremio result already on the page or sends the
-film's IMDb ID to your selected add-on. If the add-on offers no supported
-stream, fails or takes longer than six seconds, Tubcal shows existing
-choices or asks Tubcal's built-in Rust YTS provider for qualities.
-YTS playback always requires a selection. Clicking Watch again retries
-Stremio. Both lookups run in Rust without Node.js, MongoDB or a running
-Stremio app.
+A title's page lists its streams by add-on. **Play** starts the best direct one within
+your quality setting, and goes on from where you stopped. When an episode ends the next one
+starts after eight seconds, with the same kind of stream. You can turn that off in
+**Settings → Films & Series**. Only stream what you have permission to watch.
 
-### Disable peer-to-peer playback
+### In the player
 
-To have no peer-to-peer code at all, leave the P2P film streams module out or
-remove it in **Settings → Modules**. To keep the module and pause it, turn on **Settings → Films → Streams → Disable P2P** to stop active
-peer transfers, hide torrent choices and skip YTS. The setting persists
-across restarts. It starts off so existing profiles keep their current
-playback options. Turning it off again restores peer choices the next
-time you open a film.
+The column on the right has four tabs for a series and three for a film:
 
-With P2P disabled, Watch can still start a direct Stremio stream. The
-arrow lets you select direct video from the catalogue. Local files,
-Internet Archive films and subtitles remain available. Your selected
-add-on still receives the film's IMDb ID during a lookup, and a direct
-video host can see your IP address.
+- **Episodes**, by season.
+- **Streams**, by add-on. Choosing another one keeps your place.
+- **Subtitles**, by where they come from: the video itself, or an add-on. You can shift
+  their timing, or load an SRT, VTT, ASS or SSA file of up to 8 MiB.
+- **About**.
 
-### Choose the Stremio add-on
+Subtitles in your language come first, and among those the ones made for the release
+you're playing. Subtitles marked as machine-made aren't offered. **Settings → Subtitles**
+sets the language and how they look.
 
-The default is **Public Domain Movies** from the
-[official Stremio add-ons](https://github.com/Stremio/stremio-official-addons/blob/master/index.json).
-To change it, open **Settings → Films → Streams**, paste a trusted HTTPS
-or `stremio://` manifest link ending in `/manifest.json` and click **Save**.
-Clear the field and save to restore the default. Tubcal checks that the
-manifest offers movie streams by IMDb ID. It uses this one add-on without
-signing into your Stremio account.
+### Add-ons
 
-Custom links are masked on screen and stored in plain text in the local
-`films.json`. To keep a private configuration link out of that file, set
-`TUBCAL_STREMIO_ADDON_URL` in the environment. It overrides the setting.
-Use public HTTPS endpoints without redirects, URL credentials, query
-strings or fragments.
+Four of Stremio's own come with Tubcal, and you can switch each off:
 
-The player supports [Stremio stream entries](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md)
-with public HTTPS media URLs or torrent info hashes. It respects an
-explicit video file index and attached subtitles. Browser links, archives
-and streams requiring custom proxy headers are skipped.
+| Add-on | What it has |
+| --- | --- |
+| Cinemeta | Catalogues, and what a title is |
+| OpenSubtitles | Subtitles |
+| WatchHub | Links to the services that have a title |
+| Public Domain Movies | Old films, all of them P2P |
 
-### Film subtitles
+To add another, paste its `https://` or `stremio://` link, or pick one from the list
+under **From Stremio's list**. The manifest link, the add-on's own page and its
+`/configure` page all work. An add-on that needs an account is set up on its own page,
+which gives you the link to paste.
 
-Open **Subtitles** in the player to choose an embedded track, select
-**Off**, or **Load subtitle file…** to attach an SRT, VTT, ASS or SSA file
-up to 8 MiB. **Settings → Subtitles** controls the preferred language,
-visibility and appearance. Track availability varies by stream.
+An add-on's link can hold a sign-in, so Tubcal shows only its name and host, and doesn't
+send it to a linked phone. The links are in plain text in `films.json`. To keep one
+out of that file, set `TUBCAL_STREMIO_ADDON_URL` in the environment; it's then used in
+place of the ones you added.
 
-Tubcal can also read SRT and WebVTT subtitles included in peer transfers.
-It selects up to 16 files, each up to 2 MiB, with a combined budget of
-64 MiB including extra pieces. They share the video's temporary storage.
+Tubcal plays public HTTPS video, HLS and torrent info hashes. It leaves out
+streams that need headers of their own, archives, and add-ons for adults.
 
-Catalogue records and individual streams can include a `subtitles` array
-of objects with `url`, `lang` and `label` fields. These tracks are marked
-**Online** and fetched only when selected. The subtitle host can see your
-IP address. Use public HTTPS URLs serving UTF-8 SRT or WebVTT up to 2 MiB.
+### P2P
 
-### Connect a catalogue
+Many add-ons list only torrents. Those need the **P2P streams** module and the **P2P
+streams** switch in **Settings → Films & Series**. While one plays, everyone sharing
+it can see your IP address. Tubcal starts one only if you choose it, or go on with a
+title you already chose one for.
 
-Open **Settings → Films → Movie catalogue** and save either a full path to
-a Popcorn API `movies.json` export or a running `movie_api` server's base
-address. Tubcal checks the source before saving it. The Rust desktop app
-can search, filter and sort an export directly without Node.js or MongoDB.
-It accepts a JSON array or one movie per line, up to 128 MiB and 250,000
-distinct films. Each record
-needs a title and an IMDb title ID in `imdb_id` or `_id`.
+- Tubcal finds others through the public DHT, ignores the trackers a stream names, and
+  doesn't upload.
+- It needs room for the video and 128 MiB more. The file is temporary and goes when you
+  close the player or play something else.
+- Private torrents don't play.
 
-With the field empty, Tubcal checks for `movies.json` in its state directory
-(the parent of the default database directory), then `movie_api/tmp/movies.json`
-in debug builds, then `http://127.0.0.1:5000`. Use a different port if you
-also need the AniList sign-in callback on port 5000. Remote servers require
-HTTPS. `TUBCAL_MOVIE_API_URL` or `TUBCAL_MOVIES_FILE` overrides the saved
-setting, with the URL taking priority.
+### Free films and your files
 
-The catalogue feeds **Films → Tonight → Trending now** and **Search**.
-Server mode sends searches and filters to `/movies/{page}` and reads details
-from `/movie/{imdb_id}`. Wikipedia search stays available separately.
-Catalogue entries use IMDb IDs for lists and progress, so a Wikipedia entry
-for the same film can have different marks. Tubcal also matches local files
-by title and year.
+Tubcal looks for a film in the Internet Archive when Wikidata says it's in the public
+domain or under a Creative Commons licence, or it came out 96 or more years ago. The
+Archive's copy has to be marked as free too.
 
-Use the **arrow beside Watch** to play a stream from your catalogue.
-Peer counts reported by the API can be stale. The player remembers your
-position across sources.
+Files in the folders you add in **Settings → Films & Series** are matched by name, such as
+`Detour (1945).mkv` or `Twin Peaks S01E02.mkv`.
 
-- Tubcal reads the API's `torrents[language][quality].url` entries. It also
-  accepts a `streams` array of objects with `url`, `quality`, `language` and
-  optional `provider` fields. Direct video and HLS (`.m3u8`) URLs must use
-  public HTTPS. The catalogue itself can still run on localhost.
-- For v1 magnets and HTTPS torrent files, Tubcal uses public DHT peer
-  discovery. It ignores supplied tracker addresses and disables uploads.
-  Private torrents and sources without reachable peers won't play.
-  Starting a P2P stream reveals your IP address to other peers, including
-  when Watch selects the stream automatically.
-- Tubcal streams the requested video in a torrent, or the largest supported
-  video if the source specifies no index. It checks for
-  enough free space for the video, subtitles and their boundary pieces
-  plus 128 MiB.
-  The player writes to an anonymous temporary file. Closing the player or
-  switching films cancels the transfer and releases the temporary data.
-  Browsing the catalogue never starts a peer transfer.
+### What others can see
 
-### Films security and privacy
-
-Choose a catalogue you trust. A server receives your searches, filters
-and requested IMDb IDs. Automatic discovery can select a local service on
-port 5000. Set a specific address or export path to pin the source. A local
-export keeps catalogue queries on your computer. Artwork and streams still
-contact their hosts, which can see your IP address even in private mode.
-
-Tubcal checks media destinations and rewrites HLS resource URLs for its
-loopback relay. Relay links for a film expire with the playback session.
-Direct video and torrent files open with mpv's external references disabled.
-P2P metadata and video connections filter private network addresses.
-Public DHT discovery still sends network traffic and exposes the requested
-content identifier. Keep mpv and its decoders updated. A valid stream address
-doesn't establish the origin or safety of the media.
-
-The [Popcorn API server](https://github.com/popcorn-official/popcorn-api)
-is an optional, separate project. Tubcal ships the Rust provider and works
-without a server checkout. If you run a catalogue server, restrict access
-to its logs and exports. Keep credentials and private links out of exports.
+- Your add-ons get what you search for and the IMDb number of what you open. Subtitles
+  and streams come from hosts they name, which see your IP address, in a private session
+  too.
+- Tubcal fetches only from public addresses, and checks the addresses inside HLS
+  playlists as well.
 
 ## Optional YouTube sign-in
 

@@ -227,6 +227,7 @@ object Engine {
         }
 
         override fun onTracksChanged(t: Tracks) {
+            within(t)
             heights = stream?.rungs?.map { it.height }?.ifEmpty { null }
                 ?: t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g.getTrackFormat(it).height } }.filter { it != Format.NO_VALUE }.distinct().sortedDescending()
         }
@@ -273,6 +274,11 @@ object Engine {
         over = false
         tries = 0
         stream = null
+        found = emptyList()
+        inside = emptyList()
+        wordsOn = null
+        chosen = false
+        reading?.cancel()
         cues = emptyList()
         heights = emptyList()
         asked = 0
@@ -316,7 +322,11 @@ object Engine {
             Voice.even(p.even)
             session.setMediaButtonPreferences(buttons(p.back, p.ahead))
             exo.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (p.sound) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            wordsOn = if (Set.words) s.words.find { it.lang.startsWith(Set.lang) } else null
+            // asked for afresh, it keeps the ones you've picked
+            val w = if (chosen) wordsOn else if (Set.words) yours(s.words + found) else null
+            if (w != null && w.at.isEmpty()) w.at = w.fetch?.let { f -> kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { f() }.getOrNull() } }.orEmpty()
+            if (now !== p) return
+            wordsOn = w?.takeIf { it.at.isNotEmpty() || it.inside != null }
             choose(if (tubcal.core.Releases.metered()) Set.heightMobile else Set.height)
             exo.setMediaSource(source(p, s), if (s.live && at <= 0) C.TIME_UNSET else (at * 1000).toLong())
             exo.prepare()
@@ -340,10 +350,10 @@ object Engine {
             DashMediaSource.Factory(web).createMediaSource(m, item)
         } else DefaultMediaSourceFactory(anywhere, readers).createMediaSource(item)
         // the subtitles you've picked go along; another choice loads them anew
-        val w = wordsOn ?: return main
-        val format = Format.Builder().setSampleMimeType(w.mime).setLanguage(w.lang).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        val w = wordsOn?.takeIf { it.inside == null } ?: return main
+        val format = Format.Builder().setSampleMimeType(if (w.at.endsWith(".vtt")) "text/vtt" else w.mime).setLabel(OURS).setLanguage(w.lang).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
         val read = ExtractorsFactory { arrayOf(SubtitleExtractor(DefaultSubtitleParserFactory().create(format), format)) }
-        return MergingMediaSource(main, ProgressiveMediaSource.Factory(anywhere, read).setLoadErrorHandlingPolicy(Forgiving).createMediaSource(MediaItem.fromUri(w.url)))
+        return MergingMediaSource(main, ProgressiveMediaSource.Factory(anywhere, read).setLoadErrorHandlingPolicy(Forgiving).createMediaSource(MediaItem.fromUri(w.at)))
     }
 
     /** Subtitles that don't come don't stop the picture. */
@@ -467,11 +477,88 @@ object Engine {
         exo.trackSelectionParameters = params.build()
     }
 
+    // ── subtitles ───────────────────────────────────────────────────────────
+
+    /** The ones there are: in the video itself, with the stream, and what its room has found since. */
+    val words get() = inside + stream?.words.orEmpty() + found
+    private var inside by mutableStateOf<List<Words>>(emptyList())
+    private var found by mutableStateOf<List<Words>>(emptyList())
+    private var reading: Job? = null
+
+    /** You picked them, or picked none. */
+    private var chosen = false
+    private const val OURS = "tubcal"
+
+    private fun yours(all: List<Words>) = all.find { it.lang.isNotEmpty() && it.lang.startsWith(Set.lang) }
+
     fun words(w: Words?) {
         Set.words = w != null
-        if (w != null) Set.lang = w.lang.substringBefore('-')
-        wordsOn = w
-        afresh()
+        if (w != null && w.lang.isNotEmpty()) Set.lang = w.lang.substringBefore('-')
+        chosen = true
+        put(w)
+    }
+
+    /** Its room found more while it plays. */
+    fun offer(p: Play, all: List<Words>) {
+        if (now !== p) return
+        found = all
+        if (stream != null && Set.words && !chosen && wordsOn == null) yours(all)?.let(::put)
+    }
+
+    private fun put(w: Words?) {
+        reading?.cancel()
+        val p = now
+        // from one in the video to another, or to none, nothing has to be read again
+        val near = w?.inside != null || w == null
+        if (near || w?.at?.isNotEmpty() == true) {
+            wordsOn = w
+            return if (near) steer() else afresh()
+        }
+        reading = Core.scope.launch {
+            try {
+                w!!.at = w.fetch!!()
+                if (now !== p) return@launch
+                wordsOn = w
+                afresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (chosen) tubcal.core.Say.bad(e.words())
+            }
+        }
+    }
+
+    /** What the video itself has. Its own fit it best, so they come before others' in your language. */
+    private fun within(t: Tracks) {
+        // between two loads there are none
+        if (t.isEmpty) return
+        val own = t.groups.filter { g -> g.type == C.TRACK_TYPE_TEXT && g.length > 0 && g.isTrackSupported(0) }.map { it.mediaTrackGroup }.filter { g ->
+            val f = g.getFormat(0)
+            // pictures of words can't be drawn here
+            f.label != OURS && listOf(f.sampleMimeType, f.codecs).none { m -> m != null && listOf("cea-", "pgs", "vobsub", "dvbsub").any { it in m } }
+        }
+        if (own != inside.mapNotNull { it.inside }) {
+            inside = own.mapIndexed { i, g ->
+                val f = g.getFormat(0)
+                val lang = f.language.orEmpty()
+                val name = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.UK).takeIf { lang.isNotEmpty() && it != lang }.orEmpty()
+                Words("in:$i", listOf(name, f.label.orEmpty().takeIf { !it.equals(name, true) }.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "Subtitles ${i + 1}" }, lang, "", "In the video").apply { inside = g }
+            }
+            val was = wordsOn?.takeIf { it.inside != null }?.url
+            if (was != null) wordsOn = inside.find { it.url == was }
+            if (Set.words && !chosen) yours(inside)?.let { wordsOn = it }
+        }
+        steer()
+    }
+
+    /** Only the ones you picked are shown, whatever the video would put on by itself. */
+    private fun steer() {
+        val on = wordsOn
+        val group = on?.inside ?: exo.currentTracks.groups.map { it.mediaTrackGroup }.find { it.type == C.TRACK_TYPE_TEXT && it.getFormat(0).label == OURS }
+        val new = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, on == null)
+        if (on != null && group != null) new.addOverride(TrackSelectionOverride(group, 0))
+        if (on == null) cues = emptyList()
+        new.build().let { if (it != exo.trackSelectionParameters) exo.trackSelectionParameters = it }
     }
 
     /** The same streams, put together another way, where it is. */

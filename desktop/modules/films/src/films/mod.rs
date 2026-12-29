@@ -1,75 +1,54 @@
-//! Films reads a movie catalogue (`movie_api`), Wikipedia and Wikidata
-//! (`wiki`, `lookup`), the Internet Archive (`ia`) and your folders (`library`).
-//! Watch history and lists are kept on this computer (`store`).
+//! Films & Series: titles, catalogues, streams and subtitles come from your
+//! Stremio add-ons (`addons`), films that are free to share from the Internet
+//! Archive (`free`), and the rest from your folders (`library`). Your lists and
+//! places stay on this computer (`store`).
 //!
-//! Positive ids are Wikidata items. Catalogue titles use negative IMDb numbers.
+//! A title's key is its kind and its add-on's id ("movie:tt0047478"); an episode
+//! adds its own ("series:tt0098936 tt0098936:1:2"). That's what plays (`plays`).
 //!
-//! Routes: `films` (tonight), `films-calendar`, `films-years`, `films-list`
-//! (`films-list:<shelf>`), `films-search`, `film:<id>`, `film-person:<id>`,
-//! `film-set:<series|company|genre|about>:<id>`.
+//! Routes: `films` (home), `films-discover[:<catalogue>]`, `films-list[:<shelf>]`,
+//! `films-calendar`, `films-search`, `films-addons`, `film:<key>`.
 
+pub mod addons;
+mod browse;
+mod find;
+pub mod free;
 pub mod gather;
-pub mod knows;
+mod home;
 pub mod ia;
+mod kept;
+pub mod knows;
 pub mod library;
-mod lists;
-pub mod lookup;
-mod movie_api;
-mod people;
+mod list;
+pub mod meta;
+mod mine;
 pub mod prefs;
 pub mod shape;
 pub mod share;
 pub mod store;
-mod title;
+pub mod streams;
+pub mod title;
 pub mod watch;
-pub mod wiki;
+pub mod ways;
+mod wiki;
 
 use crate::api::Get;
 use crate::images::{self, Size};
 use crate::{Films, fmt, nav, pool, toast, ui};
-use serde_json::{Value, json};
-use shape::{Facts, Film as F};
-pub use gather::still_of;
-pub(crate) use gather::{film_url, first_paragraphs, saved_id, this_year};
-use gather::day_hash;
+use gather::Going;
+use meta::{Kind, Title};
+use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
-#[derive(Default)]
-pub(crate) struct Data {
-    pub ready: bool,
-    /// Every film seen in any list, by id.
-    pub known: HashMap<i64, F>,
-    /// A film's few facts (its length, who directed it, its kinds).
-    pub facts: HashMap<i64, Facts>,
-    /// What plays here: a film's Archive item ("" = looked, none).
-    pub archive: HashMap<i64, String>,
-    // tonight
-    pub features: Vec<F>,
-    pub trending: Vec<F>,
-    pub tonight_token: u64,
-    pub free: Vec<F>,
-    pub free_asked: bool,
-    pub lately: Vec<F>,
-    pub lately_here: bool,
-    pub chart: Vec<(F, i64)>,
-    pub tonight_at: i64,
-    /// Who it stars, and the start of its article, for tonight's films.
-    pub leads: HashMap<i64, Vec<String>>,
-    pub intros: HashMap<i64, String>,
-}
-
 thread_local! {
-    pub(crate) static D: RefCell<Data> = RefCell::new(Data::default());
-    // every list of films on screen, so a change (watched, on your watchlist)
-    // shows everywhere at once
+    // every list of titles on screen, so a change (seen, on your list) shows
+    // everywhere at once
     static MODELS: RefCell<Vec<Weak<VecModel<crate::Film>>>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(crate) fn with<R>(f: impl FnOnce(&mut Data) -> R) -> R {
-    D.with(|d| f(&mut d.borrow_mut()))
+    /// Titles asked for by `fill`: once a run, whatever came of it.
+    static FILLED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
 pub(crate) fn fl() -> Films<'static> {
@@ -78,111 +57,59 @@ pub(crate) fn fl() -> Films<'static> {
 
 pub(crate) fn region() -> String {
     let r = store::read(|d| d.region.clone());
-    if !r.is_empty() {
-        return r;
-    }
-    crate::regions::of_locale()
+    if r.is_empty() { crate::regions::of_locale() } else { r }
 }
 
-/// Where you are, as a Wikidata item (0: a country not listed).
+/// Where you are, as Wikidata's number (0: a country not listed).
 pub(crate) fn region_item() -> i64 {
     crate::regions::region_item(&region()).unwrap_or(0)
 }
 
 // ── rows ────────────────────────────────────────────────────────────────────
 
-/// "One film", "12 films".
-pub(crate) fn films_word(n: usize) -> String {
-    if n == 1 { "One film".into() } else { format!("{n} films") }
+fn progress_of(plays: &str) -> f32 {
+    gather::share_of(plays) as f32
 }
 
-/// Whether a film plays here: a file of yours, or an Archive item.
-pub(crate) fn plays(id: i64) -> bool {
-    with(|d| d.archive.get(&id).is_some_and(|s| !s.is_empty())) || !library::files_for(id).is_empty()
-}
-
-pub(crate) fn listed(id: i64) -> bool {
-    store::listed(id)
-}
-
-pub(crate) fn my_rating(id: i64) -> f64 {
-    store::rating(id)
-}
-
-pub(crate) fn minutes_of(id: i64) -> i64 {
-    with(|d| d.facts.get(&id).map(|f| f.minutes).filter(|m| *m > 0).or_else(|| d.known.get(&id).map(|f| f.minutes).filter(|m| *m > 0)))
-        .or_else(|| store::brief(id).map(|b| b.runtime).filter(|m| *m > 0))
-        .unwrap_or(0)
-}
-
-/// Who directed it, as far as is known yet.
-pub(crate) fn maker_of(id: i64) -> String {
-    with(|d| {
-        d.facts
-            .get(&id)
-            .map(|f| shape::names(&f.directors.iter().take(2).cloned().collect::<Vec<_>>()))
-            .filter(|m| !m.is_empty())
-            .or_else(|| d.known.get(&id).map(|f| f.maker.clone()).filter(|m| !m.is_empty()))
-    })
-    .or_else(|| store::brief(id).map(|b| b.director).filter(|s| !s.is_empty()))
-    .unwrap_or_default()
-}
-
-pub(crate) fn year_of(f: &F) -> String {
-    if !f.year.is_empty() {
-        return f.year.clone();
-    }
-    with(|d| d.facts.get(&f.id).map(|x| x.year.clone())).filter(|y| !y.is_empty()).or_else(|| store::brief(f.id).map(|b| b.year)).unwrap_or_default()
-}
-
-pub(crate) fn progress_of(id: i64) -> f64 {
-    match store::place(id) {
-        Some(p) if p.dur > 0.0 && p.pos / p.dur < 0.95 => (p.pos / p.dur).clamp(0.0, 1.0),
-        _ => 0.0,
-    }
-}
-
-/// Its kinds in words: "Comedy, Drama".
-pub(crate) fn genre_words(id: i64, own: &[String], most: usize) -> String {
-    let g: Vec<String> = if own.is_empty() { with(|d| d.facts.get(&id).map(|f| f.genres.clone()).unwrap_or_default()) } else { own.to_vec() };
-    gather::kinds(&g, most)
-}
-
-/// A film as the pages draw it. `note` is the third line.
-pub(crate) fn row(f: &F, note: String) -> crate::Film {
-    let id = f.id;
-    let minutes = minutes_of(id);
-    let maker = maker_of(id);
-    let line = match (maker.is_empty(), minutes) {
-        (false, mm) if mm > 0 => format!("{maker} · {}", shape::runtime(mm)),
-        (false, _) => maker,
-        (true, mm) if mm > 0 => format!("{} · {}", genre_words(id, &f.genres, 1), shape::runtime(mm)).trim_start_matches(" · ").to_string(),
-        _ => genre_words(id, &f.genres, 2),
-    };
-    let poster = f.poster.clone();
-    let still = still_of(f);
+/// A title as the pages draw it.
+pub(crate) fn row(t: &Title) -> crate::Film {
+    let key = t.key();
+    let still = gather::wide(&t.still, &t.poster);
     crate::Film {
-        id: id as i32,
-        title: f.title.clone().into(),
-        year: year_of(f).into(),
-        line: line.into(),
-        note: note.into(),
-        poster: images::get(&poster, Size::Thumb),
-        poster_url: poster.into(),
+        title: t.name.as_str().into(),
+        line: t.year.as_str().into(),
+        poster: images::get(&t.poster, Size::Thumb),
+        poster_url: t.poster.as_str().into(),
+        still_url: still.into(),
+        series: t.kind == Kind::Series,
+        watched: gather::seen(&key),
+        listed: store::listed(&key),
+        progress: progress_of(&key),
+        plays: key.as_str().into(),
+        key: key.into(),
+        ..Default::default()
+    }
+}
+
+/// Something to go on with, as a still.
+pub(crate) fn row_going(g: &Going) -> crate::Film {
+    let t = gather::known(&g.key).unwrap_or_default();
+    let id = g.plays.split_once(' ').map_or("", |x| x.1);
+    let still = t.episodes.iter().find(|e| e.id == id).map(|e| e.still.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| gather::wide(&t.still, &t.poster));
+    crate::Film {
+        key: g.key.as_str().into(),
+        plays: g.plays.as_str().into(),
+        line: if g.label.is_empty() { t.year.as_str().into() } else { g.label.as_str().into() },
+        note: if g.left > 0.0 { fmt::left(g.left).into() } else { Default::default() },
         still: images::get(&still, Size::Large),
         still_url: still.into(),
-        stars: shape::stars(if f.mine > 0.0 { f.mine } else { my_rating(id) }).into(),
-        watched: store::watched(id),
-        listed: listed(id),
-        plays: plays(id),
-        progress: progress_of(id) as f32,
-        rank: 0,
-        minutes: minutes as i32,
-        route: Default::default(),
+        progress: g.share as f32,
+        watched: false,
+        ..row(&t)
     }
 }
 
-pub(crate) fn apply_picture(row: &mut crate::Film, url: &str, img: &Image) -> bool {
+fn apply_picture(row: &mut crate::Film, url: &str, img: &Image) -> bool {
     let mut hit = false;
     if row.poster_url == url {
         row.poster = img.clone();
@@ -195,13 +122,12 @@ pub(crate) fn apply_picture(row: &mut crate::Film, url: &str, img: &Image) -> bo
     hit
 }
 
-/// A list of films for a page, kept up to date as pictures arrive and as
-/// your marks change.
+/// Titles for a page, kept up to date as pictures arrive and your marks change.
 pub(crate) fn model(rows: Vec<crate::Film>) -> ModelRc<crate::Film> {
     ModelRc::from(model_rc(rows))
 }
 
-/// The same, kept by the caller to add more to (a list that loads as you scroll).
+/// The same, kept by the caller to add more to.
 pub(crate) fn model_rc(rows: Vec<crate::Film>) -> Rc<VecModel<crate::Film>> {
     let m = Rc::new(VecModel::from(rows));
     images::watch_model(&m, apply_picture);
@@ -213,110 +139,55 @@ pub(crate) fn model_rc(rows: Vec<crate::Film>) -> Rc<VecModel<crate::Film>> {
     m
 }
 
-/// Films as rows, with a note each.
-pub(crate) fn rows_of(films: &[F], note: impl Fn(&F) -> String) -> Vec<crate::Film> {
-    films.iter().map(|f| row(f, note(f))).collect()
-}
-
-/// Facts came in: every film on screen gets its maker, length and year.
-pub(crate) fn relines() {
-    MODELS.with(|ms| {
-        for w in ms.borrow().iter() {
-            let Some(m) = w.upgrade() else { continue };
-            for i in 0..m.row_count() {
-                let Some(mut r) = m.row_data(i) else { continue };
-                let id = r.id as i64;
-                if id <= 0 || !r.route.is_empty() {
-                    continue;
-                }
-                let Some(x) = with(|d| d.known.get(&id).cloned()) else { continue };
-                let fresh = row(&x, String::new());
-                if r.line != fresh.line || r.minutes != fresh.minutes || (r.year.is_empty() && !fresh.year.is_empty()) {
-                    r.line = fresh.line;
-                    r.minutes = fresh.minutes;
-                    if r.year.is_empty() {
-                        r.year = fresh.year;
-                    }
-                    m.set_row_data(i, r);
-                }
-            }
-        }
-    });
-}
-
-/// Something about you changed (watched, a rating, your watchlist, a file):
-/// every list on screen shows it.
+/// Something about you changed (seen, your list, your place): every list on
+/// screen shows it.
 pub(crate) fn marks_changed() {
-    MODELS.with(|ms| {
-        for w in ms.borrow().iter() {
-            let Some(m) = w.upgrade() else { continue };
-            for i in 0..m.row_count() {
-                let Some(mut r) = m.row_data(i) else { continue };
-                let id = r.id as i64;
-                if !r.route.is_empty() {
-                    continue;
-                }
-                let (watched, listed, plays, progress) = (store::watched(id), listed(id), plays(id), progress_of(id) as f32);
-                let stars: slint::SharedString = shape::stars(my_rating(id)).into();
-                if r.watched != watched || r.listed != listed || r.plays != plays || (r.progress - progress).abs() > 0.001 || r.stars != stars {
-                    r.watched = watched;
-                    r.listed = listed;
-                    r.plays = plays;
-                    r.progress = progress;
-                    r.stars = stars;
-                    m.set_row_data(i, r);
-                }
+    let models: Vec<_> = MODELS.with(|ms| ms.borrow().iter().filter_map(Weak::upgrade).collect());
+    for m in models {
+        for i in 0..m.row_count() {
+            let Some(mut r) = m.row_data(i) else { continue };
+            let episode = r.plays != r.key;
+            let watched = if episode { store::watched(&r.plays) } else { gather::seen(&r.key) };
+            let (listed, progress) = (store::listed(&r.key), progress_of(&r.plays));
+            if r.watched != watched || r.listed != listed || (r.progress - progress).abs() > 0.001 {
+                r.watched = watched;
+                r.listed = listed;
+                r.progress = progress;
+                m.set_row_data(i, r);
             }
         }
-    });
-    side();
-}
-
-/// Films seen in a list, kept to draw them elsewhere (what's known of each
-/// is merged: a list without posters doesn't take one away).
-pub(crate) fn remember_films(films: &[F]) {
-    with(|d| {
-        for f in films {
-            if f.id < 0 {
-                // A catalogue page provides a complete snapshot, including
-                // corrected titles, runtimes and artwork after a refresh.
-                d.known.insert(f.id, f.clone());
-                continue;
-            }
-            match d.known.get_mut(&f.id) {
-                Some(k) => {
-                    for (mine, theirs) in [(&mut k.poster, &f.poster), (&mut k.still, &f.still), (&mut k.year, &f.year), (&mut k.wiki, &f.wiki), (&mut k.maker, &f.maker), (&mut k.date, &f.date)] {
-                        if mine.is_empty() && !theirs.is_empty() {
-                            *mine = theirs.clone();
-                        }
-                    }
-                    if k.overview.len() < f.overview.len() {
-                        k.overview = f.overview.clone();
-                    }
-                    if k.minutes == 0 {
-                        k.minutes = f.minutes;
-                    }
-                }
-                None => {
-                    d.known.insert(f.id, f.clone());
-                }
-            }
-        }
-    });
-}
-
-/// What's kept about a film for the diary and the lists, from what's known.
-pub(crate) fn brief_of(f: &F) -> store::Brief {
-    store::Brief {
-        title: f.title.clone(),
-        year: year_of(f),
-        poster: f.poster.clone(),
-        still: f.still.clone(),
-        runtime: minutes_of(f.id),
-        director: maker_of(f.id),
-        genres: f.genres.clone(),
-        wiki: f.wiki.clone(),
     }
+    side();
+    title::marks_changed();
+}
+
+/// Titles of your lists that aren't known here yet (another device put them there,
+/// or an older version did) are asked for; then `done`, if there were any.
+pub(crate) fn fill(keys: &[String], done: impl FnOnce() + 'static) {
+    let want: Vec<String> = keys
+        .iter()
+        .filter(|k| gather::known(k).is_none_or(|t| t.poster.is_empty() || t.name.is_empty()))
+        .filter(|k| FILLED.with(|f| f.borrow_mut().insert(k.to_string())))
+        .take(60)
+        .cloned()
+        .collect();
+    if want.is_empty() {
+        return;
+    }
+    pool::bg(
+        move || addons::titles_of(&want),
+        move |got| {
+            got.iter().for_each(ways::remember);
+            if !got.is_empty() {
+                done();
+            }
+        },
+    );
+}
+
+/// The titles of keys, as far as they're known here.
+pub(crate) fn titles(keys: impl IntoIterator<Item = String>) -> Vec<Title> {
+    keys.into_iter().filter_map(|k| gather::known(&k)).filter(|t| !t.name.is_empty()).collect()
 }
 
 // ── starting ────────────────────────────────────────────────────────────────
@@ -324,529 +195,183 @@ pub(crate) fn brief_of(f: &F) -> store::Brief {
 pub fn init() {
     let f = fl();
     f.on_refresh(refresh);
-    f.on_open(|id| nav::go(&format!("film:{id}")));
-    f.on_play(|id| title::play_best(id as i64));
-    f.on_toggle_list(|id| toggle_watchlist(id as i64, None));
-    f.on_search(|q| lists::search(&q));
-    f.on_go_to(|r| go_to(&r));
-    f.on_setup(|| nav::go("settings:films"));
-    f.on_step_feature(|by| {
-        let f = fl();
-        let n = f.get_features().row_count() as i32;
-        if n > 0 {
-            f.set_feature_at((f.get_feature_at() + by).rem_euclid(n));
-            feature_words();
-        }
-    });
-    lists::init();
+    f.on_open(|key| go_to(&format!("film:{key}")));
+    f.on_play(|key, plays| play(&key, &plays));
+    f.on_toggle_list(|key| toggle_list(&key, None));
+    f.on_go(|r| go_to(&r));
+    home::init();
+    browse::init();
+    list::init();
     title::init();
-    people::init();
+    mine::init();
     prefs::init();
-    let f = fl();
-    f.set_clock(chrono::Local::now().format("%H:%M").to_string().into());
-    f.set_state("ready".into());
+    watch::init();
 }
 
-/// Somewhere in the room; the player goes to its corner.
-fn go_to(route: &str) {
+/// A page, with the player in its corner.
+pub(crate) fn go_to(route: &str) {
     if crate::player::is_active() {
         crate::player::minimize();
     }
-    if let Some(shelf) = route.strip_prefix("films-list:") {
-        lists::set_shelf(shelf);
-        nav::go("films-list");
-    } else {
-        nav::go(route);
-    }
+    nav::go(route);
 }
 
-/// The server answers: read your folders.
 pub fn start() {
-    with(|d| d.ready = true);
     prefs::p2p_here();
     side();
-    let any_folders = store::read(|d| !d.folders.is_empty());
-    if any_folders {
+    if store::read(|d| !d.folders.is_empty()) {
         scan_folders(false);
+    }
+    // names the add-ons go by, for the lists of streams
+    pool::spawn(addons::learn);
+    // films an older version knew by Wikidata's number
+    let old = store::unsettled();
+    if !old.is_empty() {
+        pool::bg(
+            move || free::numbers(&old),
+            |found| {
+                if let Ok(found) = found {
+                    store::settle(&found);
+                    marks_changed();
+                    if nav::current() == "films" {
+                        home::show(false);
+                    }
+                }
+            },
+        );
     }
 }
 
-/// Once a minute: the clock, and the times things would end.
+/// Once a minute: when things would end.
 pub fn minute() {
-    let f = fl();
-    f.set_clock(chrono::Local::now().format("%H:%M").to_string().into());
-    if crate::ui().global::<crate::Nav>().get_section() == "films" && crate::ui().global::<crate::Nav>().get_page() == "films" {
-        feature_words();
+    match nav::current().split(':').next() {
+        Some("films") => home::clock(),
+        Some("film") => title::clock(),
+        _ => {}
     }
 }
 
 pub fn show(route: &str, again: bool) {
-    fl().set_state("ready".into());
     let (page, rest) = route.split_once(':').unwrap_or((route, ""));
     match page {
-        "films" => tonight(again),
-        "films-calendar" => lists::calendar(again),
-        "films-years" => lists::decades(again),
-        "films-list" => {
-            if !rest.is_empty() {
-                lists::set_shelf(rest);
-            } else {
-                lists::shelf(again);
-            }
-        }
-        "films-search" => lists::find_page(again),
-        "film" => title::show(rest.parse().unwrap_or(0), again),
-        "film-person" => people::person(rest.parse().unwrap_or(0), again),
-        "film-set" => people::set(rest, again),
-        _ => tonight(again),
+        "films-discover" => browse::show(rest, again),
+        "films-list" => list::show(rest),
+        "films-calendar" => list::calendar(again),
+        "films-search" => browse::show_search(),
+        "films-addons" => mine::show(),
+        "film" => title::show(rest, again),
+        _ => home::show(again),
     }
 }
 
 pub fn refresh() {
-    wiki::expire("");
-    with(|d| {
-        d.tonight_at = 0;
-        d.free_asked = false;
-    });
-    fl().set_refreshing(true);
-    let any = store::read(|d| !d.folders.is_empty());
-    if any {
+    kept::expire("");
+    find::forget();
+    if store::read(|d| !d.folders.is_empty()) {
         scan_folders(false);
     }
-    let route = nav::current();
-    show(&route, true);
-    slint::Timer::single_shot(std::time::Duration::from_millis(1500), || fl().set_refreshing(false));
+    show(&nav::current(), true);
+}
+
+/// The add-ons changed: what they said before says nothing any more.
+pub(crate) fn addons_changed() {
+    kept::expire("");
+    find::forget();
+    home::forget();
+    browse::forget();
+    title::ways_changed();
+    watch::ways_changed();
+}
+
+// ── playing ─────────────────────────────────────────────────────────────────
+
+/// Play from a list: where you are, by the best way there is.
+fn play(key: &str, plays: &str) {
+    title::play(key, if plays.is_empty() { key } else { plays }, false);
 }
 
 // ── your lists ──────────────────────────────────────────────────────────────
 
-/// On or off your watchlist. `on`: None flips it.
-pub(crate) fn toggle_watchlist(id: i64, on: Option<bool>) {
-    let was = listed(id);
+/// On or off your list to watch. `on`: None turns it over, and can be undone.
+pub(crate) fn toggle_list(key: &str, on: Option<bool>) {
+    let was = store::listed(key);
     let now = on.unwrap_or(!was);
-    if was == now || id == 0 {
+    if was == now || meta::parts(key).is_none() {
         return;
     }
-    let f = known_or_brief(id);
-    store::remember(id, brief_of(&f));
-    store::set_listed("watchlist", id, now, fmt::now());
-    marks_changed();
-    title::marks_changed(id);
-    lists::lists_changed();
+    let set = |key: &str, on: bool| {
+        store::set_listed("watchlist", key, on, fmt::now());
+        marks_changed();
+        list::changed();
+    };
+    set(key, now);
     if on.is_none() {
-        let undo = move || {
-            store::set_listed("watchlist", id, was, fmt::now());
-            marks_changed();
-            title::marks_changed(id);
-            lists::lists_changed();
-        };
-        toast::offer(if now { "On your watchlist" } else { "Off your watchlist" }, "Undo", undo);
+        let key = key.to_string();
+        toast::offer(if now { "Added to To watch" } else { "Removed from To watch" }, "Undo", move || set(&key, was));
     }
 }
 
-// ── your folders ────────────────────────────────────────────────────────────
+/// A film that's been seen leaves your list, if that's what you want.
+pub(crate) fn seen_now(plays: &str) {
+    if !plays.contains(' ') && store::read(|d| d.off_watchlist) {
+        toggle_list(plays, Some(false));
+    }
+    marks_changed();
+}
 
 pub(crate) fn scan_folders(say: bool) {
     prefs::scanning(true);
-    pool::bg(library::scan, move |(n, unknown)| {
+    pool::bg(library::scan, move |(found, unknown)| {
         prefs::scanning(false);
         prefs::folders_shown();
-        // the films found need their facts, for their lengths
-        let ids: Vec<i64> = store::read(|d| {
-            let mut v: Vec<i64> = d.files.iter().map(|f| f.id).filter(|id| *id > 0).collect();
-            v.sort_unstable();
-            v.dedup();
-            v
-        });
-        details_for(ids, || {
-            marks_changed();
-            lists::folder_changed();
-        });
-        marks_changed();
-        lists::folder_changed();
+        find::forget();
+        list::changed();
         if say {
-            toast::say(&match (n, unknown) {
-                (0, _) => "No films in those folders".to_string(),
-                (n, 0) => format!("{} found", films_word(n)),
-                (n, u) => format!("{n} films found; Wikipedia couldn't place {u}"),
+            toast::say(&match (found, unknown) {
+                (0, 0) => "No films or episodes in your folders".to_string(),
+                (n, 0) => format!("Found {}", fmt::plural_of(n, "file", "files")),
+                (n, u) => format!("Found {}, {u} not recognised", fmt::plural_of(n + u, "file", "files")),
             });
         }
     });
 }
 
-// ── the sidebar ─────────────────────────────────────────────────────────────
-
-/// What you left half-watched, then the top of your watchlist.
+/// The sidebar: what you go on with, then your list.
 pub(crate) fn side() {
-    let going = lists::going_films();
-    let mut rows: Vec<crate::Film> = going
-        .iter()
-        .take(5)
-        .map(|f| {
-            let left = store::place(f.id).map(|p| (p.dur - p.pos).max(0.0)).unwrap_or(0.0);
-            row(f, if left > 0.0 { fmt::span_short(left) } else { String::new() })
-        })
-        .collect();
-    let title = if rows.is_empty() { "YOUR WATCHLIST" } else { "UP NEXT" };
-    let w: Vec<F> = lists::watchlist_films().into_iter().filter(|f| !store::watched(f.id)).take(12).collect();
-    for f in &w {
-        if !rows.iter().any(|r| r.id as i64 == f.id) {
-            rows.push(row(f, String::new()));
+    let going = gather::going(fmt::now());
+    let mut rows: Vec<crate::Film> = going.iter().take(5).map(row_going).collect();
+    let listed = gather::shelf("watchlist", None).into_iter().map(|k| k.key).filter(|k| !going.iter().any(|g| g.key == *k)).take(12);
+    rows.extend(titles(listed).iter().map(row).filter(|r| !r.watched));
+    rows.iter_mut().for_each(|r| {
+        if r.plays == r.key && r.progress == 0.0 {
+            r.note = Default::default();
         }
-    }
-    let f = fl();
-    f.set_side_title(title.into());
-    f.set_side(model(rows));
-}
-
-// ── tonight ─────────────────────────────────────────────────────────────────
-
-fn tonight(again: bool) {
-    let f = fl();
-    let fresh = with(|d| d.tonight_at > 0 && fmt::now() - d.tonight_at < 600);
-    if fresh && !again {
-        feature_words();
-        side();
-        return;
-    }
-    let token = with(|d| {
-        d.tonight_at = fmt::now();
-        d.tonight_token += 1;
-        d.tonight_token
     });
-    if f.get_features().row_count() == 0 {
-        f.set_tonight_loading(true);
-    }
-    f.set_error("".into());
-    f.set_catalogue_error("".into());
-    lay_tonight();
-    // Catalogue results can be shown while Wikimedia is still loading.
-    pool::bg(
-        movie_api::trending,
-        move |result| {
-            if with(|d| d.tonight_token) != token {
-                return;
-            }
-            match result {
-                Ok(mut films) => {
-                    films.truncate(14);
-                    remember_films(&films);
-                    if !films.is_empty() {
-                        lists::catalogue_ready();
-                        fl().set_tonight_loading(false);
-                        fl().set_error("".into());
-                    }
-                    with(|d| d.trending = films);
-                    lay_tonight();
-                }
-                Err(e) => fl().set_catalogue_error(e.into()),
-            }
-        },
-    );
-    let country = crate::regions::region_item(&region());
-    pool::bg(
-        move || gather::week(country),
-        move |res| {
-            if with(|d| d.tonight_token) != token {
-                return;
-            }
-            let f = fl();
-            f.set_tonight_loading(false);
-            match res {
-                Ok((chart, lately, here)) => {
-                    remember_films(&chart.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
-                    remember_films(&lately);
-                    with(|d| {
-                        d.chart = chart;
-                        d.lately = lately;
-                        d.lately_here = here;
-                    });
-                    lay_tonight();
-                }
-                Err(e) => {
-                    if with(|d| d.trending.is_empty()) {
-                        f.set_error(e.into());
-                    }
-                    lay_tonight();
-                }
-            }
-        },
-    );
-    free_films();
-}
-
-/// Tonight's page from what's known: the films for tonight, then the parts.
-pub(crate) fn lay_tonight() {
-    let f = fl();
-    // tonight's film: from your watchlist when there is one (not seen yet),
-    // then the catalogue, what's free here and the week's most read
-    let watchlist = lists::watchlist_films();
-    let mut pool_of: Vec<F> = watchlist.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect();
-    let from_list = !pool_of.is_empty();
-    let trending = with(|d| d.trending.clone());
-    f.set_trending(model(rows_of(&trending, |_| String::new())));
-    if pool_of.is_empty() {
-        pool_of = trending.iter().filter(|x| !store::watched(x.id) && (!x.poster.is_empty() || !x.still.is_empty())).cloned().collect();
-    }
-    if pool_of.is_empty() {
-        pool_of = with(|d| d.free.iter().filter(|x| !store::watched(x.id) && !x.poster.is_empty()).cloned().collect());
-    }
-    if pool_of.is_empty() {
-        pool_of = with(|d| d.chart.iter().map(|x| x.0.clone()).filter(|x| !x.poster.is_empty()).take(10).collect());
-    }
-    pool_of.sort_by_key(|x| day_hash(x.id));
-    pool_of.truncate(5);
-    let same = with(|d| d.features == pool_of) && f.get_features().row_count() == pool_of.len();
-    if !same {
-        with(|d| d.features = pool_of.clone());
-        f.set_features(model(rows_of(&pool_of, |_| String::new())));
-        if f.get_feature_at() as usize >= pool_of.len() {
-            f.set_feature_at(0);
-        }
-    }
-    f.set_feature_why(if from_list { "From your watchlist" } else { "" }.into());
-    feature_words();
-    // tonight's films in full: who's in them, the start of their articles
-    features_in_full(pool_of);
-
-    // where you left off
-    let going = lists::going_films();
-    f.set_going(model(
-        going
-            .iter()
-            .map(|x| {
-                let p = store::place(x.id).unwrap_or_default();
-                let left = (p.dur - p.pos).max(0.0);
-                let ends = shape::ends_at(left / 60.0, fmt::now());
-                row(x, format!("{} left · ends at {ends} · stopped {}", fmt::span(left), fmt::ago(p.at)))
-            })
-            .collect(),
-    ));
-    let free = with(|d| d.free.clone());
-    f.set_free(model(rows_of(&free, |_| String::new())));
-    let listed: Vec<F> = watchlist.iter().filter(|x| !store::watched(x.id)).take(14).cloned().collect();
-    f.set_listed(model(rows_of(&listed, |_| String::new())));
-    let mut seen = HashSet::new();
-    let folder: Vec<F> = store::read(|d| d.files.iter().filter(|x| x.id > 0 && seen.insert(x.id)).map(|x| x.id).take(14).collect::<Vec<_>>())
-        .into_iter()
-        .map(known_or_brief)
-        .collect();
-    f.set_folder(model(rows_of(&folder, |_| "On this computer".into())));
-    let this = this_year();
-    let (lately, here) = with(|d| (d.lately.clone(), d.lately_here));
-    f.set_lately_title(if here { format!("New in {}", crate::regions::region_name(&region())) } else { "New releases".to_string() }.into());
-    f.set_lately(model(rows_of(&lately, |x| if x.date.is_empty() { String::new() } else { format!("Out {}", shape::day(&x.date, this)) })));
-    let chart: Vec<(F, i64)> = with(|d| d.chart.iter().take(10).cloned().collect());
-    let mut chart_rows: Vec<crate::Film> = chart.iter().map(|(x, n)| row(x, format!("{} readings", fmt::count(*n)))).collect();
-    for (i, r) in chart_rows.iter_mut().enumerate() {
-        r.rank = i as i32 + 1;
-    }
-    let more = chart_rows.split_off(chart_rows.len().min(5));
-    f.set_chart(model(chart_rows));
-    f.set_chart_more(model(more));
-    side();
-    // and the facts of the rest, for the lines under them
-    let mut rest: Vec<i64> = going.iter().chain(&free).chain(&listed).chain(&lately).chain(chart.iter().map(|x| &x.0)).chain(&folder).map(|x| x.id).collect();
-    rest.sort_unstable();
-    rest.dedup();
-    details_for(rest, relines);
-}
-
-/// Who tonight's films star and how their articles start (a record and an
-/// intro each, kept a day).
-fn features_in_full(films: Vec<F>) {
-    let want: Vec<F> = films.into_iter().filter(|x| x.id > 0 && with(|d| !d.leads.contains_key(&x.id))).collect();
-    if want.is_empty() {
-        return;
-    }
-    pool::bg(
-        move || gather::in_full(&want),
-        |got| {
-            with(|d| {
-                for (id, leads, intro) in got {
-                    d.leads.insert(id, leads);
-                    if !intro.is_empty() {
-                        d.intros.insert(id, intro);
-                    }
-                }
-            });
-            feature_words();
-        },
-    );
-}
-
-/// The words beside tonight's film, and the line over it.
-fn feature_words() {
-    let f = fl();
-    let m = f.get_features();
-    let n = m.row_count();
-    let now = fmt::now();
-    let clock = chrono::Local::now().format("%H:%M").to_string();
-    let day = chrono::Local::now().format("%A %-d %B").to_string();
-    // how many on your watchlist end before midnight
-    let midnight = {
-        let t = chrono::Local::now().date_naive().and_hms_opt(23, 59, 59).unwrap();
-        chrono::TimeZone::from_local_datetime(&chrono::Local, &t).single().map(|x| x.timestamp()).unwrap_or(now)
-    };
-    let fits = lists::watchlist_films()
-        .into_iter()
-        .filter(|x| !store::watched(x.id))
-        .filter(|x| {
-            let m = minutes_of(x.id);
-            m > 0 && now + m * 60 <= midnight
-        })
-        .count();
-    let tail = match fits {
-        0 => String::new(),
-        1 => " · one film on your watchlist ends before midnight".to_string(),
-        n => format!(" · {n} films on your watchlist end before midnight"),
-    };
-    f.set_tonight_line(format!("Tonight · {day} · {clock}{tail}").into());
-    if n == 0 {
-        return;
-    }
-    let at = (f.get_feature_at().max(0) as usize) % n;
-    let Some(mut r) = m.row_data(at) else { return };
-    let id = r.id as i64;
-    let minutes = minutes_of(id) as f64;
-    let left = match store::place(id) {
-        Some(p) if p.dur > 0.0 && p.pos / p.dur < 0.95 => (p.dur - p.pos) / 60.0,
-        _ => minutes,
-    };
-    let ends = shape::ends_at(left, now);
-    let x = with(|d| d.features.get(at).cloned()).unwrap_or_default();
-    let fresh = row(&x, String::new());
-    if r.note != ends.as_str() || r.minutes != fresh.minutes || r.line != fresh.line {
-        r.note = ends.into();
-        r.minutes = fresh.minutes;
-        r.line = fresh.line;
-        m.set_row_data(at, r);
-    }
-    let intro = with(|d| d.intros.get(&id).cloned()).unwrap_or_else(|| x.overview.clone());
-    f.set_feature_overview(first_paragraphs(&intro, 1).into());
-    // the caps line names who made it; this one, who's in it
-    let leads = with(|d| d.leads.get(&id).cloned()).unwrap_or_default();
-    f.set_feature_credit(match leads.as_slice() {
-        [] => String::new(),
-        [a] => format!("With {a}"),
-        [a, b] => format!("With {a} and {b}"),
-        [a, b, c, ..] => format!("With {a}, {b} and {c}"),
-    }.into());
-    let where_ = if !library::files_for(id).is_empty() {
-        "It's in your folders.".to_string()
-    } else if with(|d| d.archive.get(&id).is_some_and(|s| !s.is_empty())) {
-        "Free to watch, from the Internet Archive.".to_string()
-    } else {
-        "Open it to see where it might be streaming.".to_string()
-    };
-    f.set_feature_where(where_.into());
-}
-
-/// Fetch films' facts (a week's copy is fine) for their lengths, directors
-/// and years, then `done`.
-pub(crate) fn details_for(ids: Vec<i64>, done: impl FnOnce() + 'static) {
-    let want: Vec<i64> = ids.into_iter().filter(|id| *id > 0 && with(|d| !d.facts.contains_key(id))).collect();
-    if want.is_empty() {
-        done();
-        return;
-    }
-    pool::bg(
-        move || lookup::facts(&want),
-        move |got| {
-            with(|x| {
-                for (id, f) in got {
-                    if let Some(k) = x.known.get_mut(&id) {
-                        if k.year.is_empty() {
-                            k.year = f.year.clone();
-                        }
-                        if k.wiki.is_empty() {
-                            k.wiki = f.wiki.clone();
-                        }
-                    }
-                    x.facts.insert(id, f);
-                }
-            });
-            // what's kept of the films you've touched, for the diary
-            let touched: Vec<i64> = store::read(|d| d.watched.keys().chain(d.places.keys()).copied().chain(d.watchlist.iter().map(|m| m.id)).collect());
-            for id in touched {
-                if let Some(f) = with(|d| d.known.get(&id).cloned()) {
-                    store::remember(id, brief_of(&f));
-                }
-            }
-            done();
-        },
-    );
-}
-
-pub(crate) fn known_or_brief(id: i64) -> F {
-    if let Some(f) = with(|d| d.known.get(&id).cloned()) {
-        return f;
-    }
-    let b = store::brief(id).unwrap_or_default();
-    F { id, title: b.title, year: b.year, poster: b.poster, still: b.still, wiki: b.wiki, maker: b.director, minutes: b.runtime, genres: b.genres, ..Default::default() }
-}
-
-/// What's free to watch here: the Archive's most watched free films, each
-/// matched to its film (by Wikidata's link to the item, else by its title
-/// and year). Asked once a run (each match is kept a month).
-fn free_films() {
-    if with(|d| d.free_asked) || !store::read(|d| d.archive) {
-        return;
-    }
-    with(|d| d.free_asked = true);
-    fl().set_free_loading(true);
-    let this = this_year();
-    let country = region_item();
-    pool::bg(
-        move || gather::free_films(country, this),
-        |got| {
-            fl().set_free_loading(false);
-            let films: Vec<F> = got.iter().map(|(f, _)| f.clone()).collect();
-            remember_films(&films);
-            with(|d| {
-                for (f, item) in &got {
-                    d.archive.insert(f.id, item.clone());
-                }
-                d.free = films;
-            });
-            let ids: Vec<i64> = got.iter().map(|(f, _)| f.id).collect();
-            lay_tonight();
-            details_for(ids, marks_changed);
-        },
-    );
+    rows.retain(|r| !r.title.is_empty());
+    fl().set_side(model(rows));
 }
 
 // ── keys ────────────────────────────────────────────────────────────────────
 
 pub fn key(text: &str) -> bool {
-    let page = ui().global::<crate::Nav>().get_page();
+    let page = nav::current();
+    let page = page.split(':').next().unwrap_or_default();
+    let tab = |n: &str| match n {
+        "1" => Some("films"),
+        "2" => Some("films-discover"),
+        "3" => Some("films-list"),
+        "4" => Some("films-calendar"),
+        "5" => Some("films-addons"),
+        _ => None,
+    };
+    if let Some(route) = tab(text) {
+        nav::go(route);
+        return true;
+    }
     match text {
         "/" => {
             let f = fl();
-            if page != "films-search" {
-                nav::go("films-search");
-            }
             f.set_focus_search(f.get_focus_search() + 1);
-            true
-        }
-        "1" => {
-            nav::go("films");
-            true
-        }
-        "2" => {
-            nav::go("films-calendar");
-            true
-        }
-        "3" => {
-            nav::go("films-years");
-            true
-        }
-        "4" => {
-            nav::go("films-list");
-            true
-        }
-        "5" => {
-            nav::go("films-search");
             true
         }
         "r" => {
@@ -854,76 +379,34 @@ pub fn key(text: &str) -> bool {
             true
         }
         _ if page == "film" => title::key(text),
-        "h" | "l" if page == "films-years" => {
-            lists::step_year(if text == "h" { -1 } else { 1 });
-            true
-        }
-        "h" | "l" if page == "films-calendar" => {
-            lists::cal_step(if text == "h" { -1 } else { 1 });
-            true
-        }
-        "h" | "l" if page == "films" => {
-            let by = if text == "h" { -1 } else { 1 };
-            fl().invoke_step_feature(by);
-            true
-        }
+        "p" if page == "films" => home::play(),
         _ => false,
     }
 }
 
-// ── Saved ───────────────────────────────────────────────────────────────────
+// ── Saved, and the phone ────────────────────────────────────────────────────
 
-/// A film as Saved keeps it.
-pub(crate) fn saved_item(f: &F) -> Value {
-    // "1968 · George A. Romero" under its title
-    let maker = maker_of(f.id);
-    let year = year_of(f);
-    let source = match (maker.is_empty(), year.is_empty()) {
-        (false, false) => format!("{year} · {maker}"),
-        (false, true) => maker,
-        _ => year.clone(),
-    };
-    json!({
-        "id": saved_id(f.id),
-        "platform": if f.id < 0 { "imdb" } else { "wikidata" },
-        "title": f.title,
-        "url": film_url(f),
-        "thumbnail": f.poster,
-        "source": source,
-        "published_at": 0,
-        "extra": { "kind": "film", "film_id": f.id, "wiki": f.wiki, "year": year, "description": f.overview, "still": f.still }
-    })
-}
-
-pub fn saved_changed(id: &str) {
-    title::saved_changed(id);
-}
-
-/// Saved opens a film here (one saved when the room read TMDB is looked up
-/// by its TMDB number).
 pub fn open_saved(item: &Value) -> bool {
-    let extra = item.at("extra");
-    if let Some(id) = item.s("id").strip_prefix("imdb:film:").and_then(movie_api::film_id) {
-        nav::go(&format!("film:{id}"));
-        return true;
-    }
-    if let Some(id) = extra.i("film_id").filter(|i| *i > 0).or_else(|| item.s("id").strip_prefix("wikidata:film:").map(shape::qid).filter(|i| *i > 0)) {
-        nav::go(&format!("film:{id}"));
-        return true;
-    }
-    let tmdb = extra.i("tmdb_id").or_else(|| item.s("id").strip_prefix("tmdb:movie:").and_then(|n| n.parse().ok()));
-    match tmdb {
-        Some(t) if t > 0 => {
+    match gather::of_saved(item) {
+        Some(gather::Saved::Key(key)) => {
+            nav::go(&format!("film:{key}"));
+            true
+        }
+        // saved when the room read TMDB
+        Some(gather::Saved::Tmdb(n)) => {
             pool::bg(
-                move || lookup::item_for_tmdb(t),
-                |res| match res {
-                    Some(id) => nav::go(&format!("film:{id}")),
-                    None => toast::bad("Wikidata doesn't know which film that is."),
+                move || free::of_tmdb(n),
+                |id| match id {
+                    Some(id) => nav::go(&format!("film:{}", meta::key(Kind::Movie, &id))),
+                    None => toast::bad("Couldn’t find that film."),
                 },
             );
             true
         }
-        _ => false,
+        None => item.at("extra").s("key").split_once(':').is_some_and(|_| {
+            nav::go(&format!("film:{}", item.at("extra").s("key")));
+            true
+        }),
     }
 }
 
@@ -937,13 +420,9 @@ pub static SHARED: crate::share::Shared = crate::share::Shared {
     },
     taken: |_| {
         marks_changed();
-        match nav::current().split(':').next() {
-            Some("films-list") => lists::lay_shelf(),
-            Some("films") => lay_tonight(),
-            _ => {}
+        list::changed();
+        if nav::current() == "films" {
+            home::show(false);
         }
     },
 };
-
-#[cfg(test)]
-mod catalogue_test;

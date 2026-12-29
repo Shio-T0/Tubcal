@@ -17,7 +17,7 @@ use crate::images::{self, Size};
 use crate::{Chapter, Choice, Comment, Player, fmt, pool, rich, store, toast, ui};
 use tubcal_core::player::ladder::{self, Rung, Want};
 use tubcal_core::shell::{self, Control};
-use tubcal_core::player::{GetProc, Painter, Service, Watcher, watchers};
+use tubcal_core::player::{Captions, Found, GetProc, Painter, Service, Watcher, watchers};
 use tubcal_mpv::render::{self, GlRender};
 use tubcal_mpv::{EndReason, Event, Mpv, Prop, PropFormat};
 use steady::{Look, Steady, Verdict};
@@ -78,8 +78,8 @@ enum Kind {
     Youtube,
     Live,
     Anime,
-    /// A film from the Films room: an Internet Archive file or one of yours,
-    /// opened straight from where it is.
+    /// A film or an episode from the Films & Series room: a stream, an Internet
+    /// Archive file or one of yours.
     Film,
 }
 
@@ -110,6 +110,10 @@ impl Queues {
             x.i("anilist_id").is_some_and(|id| y.i("anilist_id") == Some(id))
                 && x.i("episode").and_then(|n| n.checked_add(1)).is_some_and(|n| y.i("episode") == Some(n))
         });
+        // A series lines its next episode up again once this one has started.
+        if !x.s("plays").is_empty() {
+            self.films.clear();
+        }
     }
 }
 
@@ -229,6 +233,10 @@ struct State {
     auto_cap: Option<(i64, Instant)>,
     /// The subtitle to keep when the same episode opens again (a new size).
     keep_sub: Option<String>,
+    /// The subtitles you chose for what's playing.
+    sub_wish: Option<subtitles::Wish>,
+    /// Its room is finding out how to play it; where it starts once it does.
+    finding: Option<f64>,
     warm: Option<Warm>,
     warmed_for: String,
     /// Where the pointer last was over the picture, in the window.
@@ -294,6 +302,8 @@ thread_local! {
         steady: Steady::new(Instant::now()),
         auto_cap: None,
         keep_sub: None,
+        sub_wish: None,
+        finding: None,
         warm: None,
         warmed_for: String::new(),
         pointer: None,
@@ -380,8 +390,8 @@ pub fn init() {
     });
     pl.on_toggle_subscribe(toggle_subscribe);
     pl.on_toggle_save(|| {
-        if let Some(id) = current_id() {
-            crate::actions::toggle_save(&id);
+        if let Some(item) = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.clone())) {
+            crate::actions::toggle_save(saves(&item));
         }
     });
     pl.on_play_queued(|i| {
@@ -431,6 +441,7 @@ pub fn init() {
         }
     });
     pl.set_comments(ModelRc::from(S.with(|s| s.borrow().comments.clone())));
+    subtitles::init();
 
     TICK.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(100), tick));
 }
@@ -542,6 +553,12 @@ impl Service for It {
     }
     fn line_up(&self, item: Value) {
         line_up(item);
+    }
+    fn found(&self, id: &str, found: Result<Found, String>) {
+        self::found(id, found);
+    }
+    fn offer_subtitles(&self, id: &str, subs: Vec<Captions>) {
+        subtitles::offer(id, subs);
     }
     fn requeue(&self, change: &dyn Fn(&mut Value)) {
         requeue(change);
@@ -716,7 +733,7 @@ fn on_event(entry: i64, ev: Event) {
                             eprintln!("tubcal: playback failed: {error}");
                         }
                         let film = S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Film));
-                        pl.set_error(if film { "The film stopped. Try again from here." } else { "The stream stopped. Try again, or watch it on YouTube." }.into());
+                        pl.set_error(if film { "The stream stopped. Try again, or choose another under Streams." } else { "The stream stopped. Try again, or watch it on YouTube." }.into());
                     }
                 }
                 _ => {}
@@ -870,7 +887,7 @@ fn tick() {
 
 fn kind_of(item: &Value) -> Kind {
     let extra = item.at("extra");
-    if extra.s("kind") == "film" && (!extra.s("play_url").is_empty() || extra.s("from") == "movie_api") {
+    if !extra.s("plays").is_empty() {
         Kind::Film
     } else if !item.at("extra").s("stream_key").is_empty() || item.s("platform") == "anime" {
         Kind::Anime
@@ -879,6 +896,12 @@ fn kind_of(item: &Value) -> Kind {
     } else {
         Kind::Youtube
     }
+}
+
+/// What Saved keeps of an item: a film as it is, an episode as its series.
+fn saves(item: &Value) -> &str {
+    let id = item.at("extra").s("saves");
+    if id.is_empty() { item.s("id") } else { id }
 }
 
 pub fn current_id() -> Option<String> {
@@ -905,6 +928,8 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     store::remember(&item);
     let kind = kind_of(&item);
     let vid = store::video_id(&item);
+    // another stream of what's on: what you had open stays open
+    let same = kind == Kind::Film && current_id().is_some_and(|id| id == item.s("id"));
     let (token, replacing) = S.with(|s| {
         let mut s = s.borrow_mut();
         let replacing = s.entry.take().is_some();
@@ -921,6 +946,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
         s.related_next = None;
         s.related_busy = false;
         s.keep_sub = None;
+        s.finding = None;
         s.steady.reset(Instant::now());
         s.playing = Some(Playing {
             item: item.clone(),
@@ -949,12 +975,15 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     let channel = if item.s("source").is_empty() { item.s("author") } else { item.s("source") };
     pl.set_active(true);
     pl.set_expanded(true);
-    pl.set_drawer_open(false);
+    if !same {
+        pl.set_drawer_open(false);
+    }
     pl.set_item_id(item.s("id").into());
     pl.set_kind(match kind {
         Kind::Youtube => "youtube",
         Kind::Live => "live",
         Kind::Anime => "anime",
+        Kind::Film if extra.s("kind") == "episode" => "series",
         Kind::Film => "film",
     }
     .into());
@@ -968,7 +997,6 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     pl.set_error("".into());
     pl.set_stage(match kind {
         Kind::Anime => "Finding the episode",
-        Kind::Film => "Opening the film",
         _ => "Finding a stream",
     }
     .into());
@@ -997,7 +1025,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     pl.set_related_loading(false);
     pl.set_related_more(false);
     pl.set_related_note("".into());
-    pl.set_saved(store::is_saved(item.s("id")));
+    pl.set_saved(store::is_saved(saves(&item)));
     pl.set_subscribed(store::sub_for(extra.s("channel_id")).is_some());
     pl.set_channel_note("".into());
     pl.set_channel_avatar(Default::default());
@@ -1013,13 +1041,17 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     pl.set_glow_b(Default::default());
     let tab = match kind {
         Kind::Anime => "episodes",
+        Kind::Film if extra.s("kind") == "episode" => "episodes",
         Kind::Film => "about",
         Kind::Youtube | Kind::Live => "queue",
     };
-    pl.set_tab(tab.into());
+    if !same {
+        pl.set_tab(tab.into());
+    }
     if kind == Kind::Film {
-        // the line under the title leads back to the film's page
-        pl.set_channel_id(format!("film:{}", extra.i("film_id").unwrap_or(0)).into());
+        subtitles::clear(!item.at("extra").s("from").is_empty() || movie.is_some());
+        // the line under the title leads back to its page
+        pl.set_channel_id(format!("film:{}", extra.s("key")).into());
         pl.set_cover(Default::default());
         images::when(item.s("thumbnail"), Size::Thumb, move |img| {
             if current_token() == token {
@@ -1264,9 +1296,45 @@ fn start_episode(data: Value, rungs: Vec<Rung>, start: f64) {
     }
 }
 
-/// Catalogue streams open on a worker. Archive and local files are ready.
+/// The room's answer to how the item that's waiting can be played.
+fn found(id: &str, found: Result<Found, String>) {
+    let waiting = S.with(|s| s.borrow().finding);
+    if waiting.is_none() || current_id().as_deref() != Some(id) {
+        return;
+    }
+    match found {
+        Err(e) => fail(&e),
+        Ok(f) => {
+            let token = S.with(|s| {
+                let mut s = s.borrow_mut();
+                s.finding = None;
+                if let Some(pl) = s.playing.as_mut() {
+                    pl.item = f.item.clone();
+                    pl.movie = f.movie.clone();
+                }
+                s.token
+            });
+            subtitles::clear(true);
+            if let Some(w) = watcher_of(&f.item) {
+                w.started(&f.item);
+            }
+            start_film(&f.item, waiting.filter(|at| *at > 0.0).unwrap_or(f.start), f.movie, token);
+        }
+    }
+}
+
+/// Streams open on a worker. Archive and local files are ready.
 fn start_film(item: &Value, start: f64, movie: Option<MovieStream>, token: u64) {
     let extra = item.at("extra");
+    // another stream goes on from here, also when this one won't open
+    p().set_position(start as f32);
+    if movie.is_none() && extra.s("from").is_empty() {
+        S.with(|s| s.borrow_mut().finding = Some(start));
+        if !watcher_of(item).is_some_and(|w| w.find(item)) {
+            fail("There's nothing to play here.");
+        }
+        return;
+    }
     let rungs: Vec<Rung> = extra
         .list("rungs")
         .iter()
@@ -1302,7 +1370,7 @@ fn start_film(item: &Value, start: f64, movie: Option<MovieStream>, token: u64) 
             }
             match result {
                 Ok(url) => {
-                    p().set_stage("Buffering the film".into());
+                    p().set_stage("Buffering".into());
                     load(&url, start);
                 }
                 Err(message) => {
@@ -1312,7 +1380,7 @@ fn start_film(item: &Value, start: f64, movie: Option<MovieStream>, token: u64) 
             }
         });
     } else if url.is_empty() {
-        fail("Choose a stream on the film’s Watch tab.");
+        fail("That stream can't play. Choose another under Streams.");
     } else {
         load(&url, start);
     }
@@ -1543,7 +1611,7 @@ fn load_with(url: &str, start: f64, hls_bitrate: Option<i64>) {
     let references = !catalogue || url.ends_with(".m3u8");
     if m.set_flag("access-references", references).is_err() && catalogue {
         release_movie();
-        fail("This version of mpv cannot safely open the film.");
+        fail("This version of mpv can't open the stream safely.");
         return;
     }
     let _ = m.set_str("hls-bitrate", &hls_bitrate.map(|b| b.to_string()).unwrap_or_else(|| "max".into()));
@@ -1747,7 +1815,7 @@ pub fn enqueue(item: Value) {
         queue.push(item);
         queue.len()
     });
-    if matches!(kind, Kind::Youtube | Kind::Live) && matches!(p().get_kind().as_str(), "anime" | "film") {
+    if matches!(kind, Kind::Youtube | Kind::Live) && matches!(p().get_kind().as_str(), "anime" | "film" | "series") {
         toast::say("Added to the YouTube queue");
         return;
     }
@@ -1782,7 +1850,20 @@ fn show_queue() {
 }
 
 fn queue_row(item: &Value) -> crate::Video {
+    // an episode by its own still: its series' poster is on every one
+    let mut item = item.clone();
+    let still = item.at("extra").s("still").to_string();
+    if kind_of(&item) == Kind::Film && !still.is_empty() {
+        item["thumbnail"] = still.into();
+    }
+    let item = &item;
     let mut row = store::video(item, None);
+    if kind_of(item) == Kind::Film {
+        let extra = item.at("extra");
+        if extra.s("kind") == "episode" && !extra.s("label").is_empty() {
+            row.title = extra.s("label").into();
+        }
+    }
     if kind_of(item) == Kind::Anime {
         // The series name is already in the channel line. Keep future titles veiled.
         let extra = item.at("extra");
@@ -1796,10 +1877,10 @@ fn queue_row(item: &Value) -> crate::Video {
     row
 }
 
-/// Line `item` up next, quietly (the anime's next episode).
+/// Line `item` up next, quietly (the next episode).
 pub fn line_up(item: Value) {
     store::remember(&item);
-    S.with(|s| s.borrow_mut().queues.episodes.insert(0, item));
+    S.with(|s| s.borrow_mut().queues.for_kind(kind_of(&item)).insert(0, item));
     show_queue();
 }
 
@@ -1994,7 +2075,7 @@ fn pick_subtitle(key: &str) {
 
 pub fn cycle_subtitle() {
     let pl = p();
-    let subs: Vec<_> = pl.get_subtitles().iter().filter(|s| s.key != subtitles::OPEN_FILE).collect();
+    let subs: Vec<_> = pl.get_subtitles().iter().filter(|s| s.key != subtitles::OPEN_FILE && s.key != subtitles::ALL).collect();
     if subs.len() < 2 {
         return;
     }
@@ -2834,6 +2915,10 @@ pub fn shutdown() {
     release_movie();
     let Some((id, kind)) = S.with(|s| s.borrow().playing.as_ref().map(|p| (p.item.s("id").to_string(), p.kind))) else { return };
     if kind == Kind::Live {
+        return;
+    }
+    if kind == Kind::Film {
+        post_progress(false);
         return;
     }
     if let Some((pos, dur)) = store::progress(&id) {

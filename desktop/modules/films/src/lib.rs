@@ -1,21 +1,21 @@
-//! Films: a catalogue, your lists, and what plays here (`films`).
+//! Films & Series: what your Stremio add-ons have, your own files, and your lists
+//! (`films`).
 
 slint::include_modules!();
 use tubcal_core::*;
 
 mod films;
 
+use shell::{Glance, Info, Module};
 use slint::ComponentFactory;
-
-use shell::{Info, Module, Glance};
 
 tubcal_core::host!("films");
 
 static INFO: Info = Info {
     id: "films",
-    pages: &["films", "films-calendar", "films-years", "films-list", "films-search", "film", "film-person", "film-set"],
-    tabs: &["films", "films-calendar", "films-years", "films-list", "films-search"],
-    letters: &[("f", "films", "Films")],
+    pages: &["films", "films-discover", "films-list", "films-calendar", "films-search", "films-addons", "film"],
+    tabs: &["films", "films-discover", "films-list", "films-calendar", "films-search", "films-addons"],
+    letters: &[("f", "films", "Films & Series")],
     settings: &["films"],
 };
 
@@ -61,7 +61,7 @@ impl Module for It {
         films::key(text)
     }
     fn saved_changed(&self, id: &str) {
-        films::saved_changed(id);
+        films::title::saved_changed(id);
     }
     fn open_saved(&self, item: &serde_json::Value) -> bool {
         films::open_saved(item)
@@ -71,9 +71,6 @@ impl Module for It {
     }
     fn arranged(&self) {
         films::prefs::p2p_here();
-    }
-    fn pictures(&self) -> Option<images::Source> {
-        Some(images::Source { is_mine: films::wiki::is_picture_host, fetch: |url| films::wiki::picture(url).ok(), local: false })
     }
 }
 

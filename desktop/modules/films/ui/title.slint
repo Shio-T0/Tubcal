@@ -1,0 +1,337 @@
+// The page of a film or a series: the still with its band, what it is, Play, and
+// every stream there is by where it's from. A series has its episodes there, and
+// an episode opens to its own streams.
+
+import { Breathing, Button, ButtonKind, CircleButton, FocusRing, Ghost, Icon, IconButton, Icons, Page, Progress, Select, Tap, Theme, Trouble, Ways } from "@TcCore";
+import { FilmEpisode, FilmFact, Films, FilmTitle } from "data.slint";
+import { Frame, Stars, Still } from "parts.slint";
+
+component Heading inherits Text {
+    color: Theme.ink;
+    font-family: Theme.display;
+    font-size: Theme.t-h3;
+    vertical-alignment: center;
+}
+
+component Fact inherits VerticalLayout {
+    in property <FilmFact> fact;
+    alignment: start;
+    spacing: 5px;
+    Text { text: root.fact.label; color: Theme.ink-3; font-size: Theme.t-small; }
+    if !root.fact.search: VerticalLayout {
+        spacing: 5px;
+        for v in root.fact.values: Text { text: v; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+    }
+    if root.fact.search: VerticalLayout {
+        spacing: 5px;
+        for v in root.fact.values: one := Tap {
+            height: words.preferred-height;
+            accessible-role: button;
+            accessible-label: v;
+            clicked => { Films.search(v); }
+            words := Text {
+                width: parent.width;
+                text: v;
+                color: one.hovered ? Theme.ink : Theme.ink-2;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+            }
+            FocusRing { shown: one.has-focus; radius: 4px; }
+        }
+    }
+}
+
+// The streams of what's open, or why there are none.
+component Streams inherits VerticalLayout {
+    spacing: 14px;
+    if FilmTitle.looking && FilmTitle.sources.length == 0: HorizontalLayout {
+        alignment: start;
+        height: 48px;
+        Breathing { label: "Asking your add-ons"; }
+    }
+    if !FilmTitle.why.is-empty: Text {
+        text: FilmTitle.why;
+        color: Theme.ink-2;
+        font-size: Theme.t-body;
+        wrap: word-wrap;
+    }
+    if FilmTitle.sources.length > 0: Ways {
+        sources: FilmTitle.sources;
+        source: FilmTitle.source;
+        lines: FilmTitle.ways;
+        more: FilmTitle.more;
+        pick-source(k) => { FilmTitle.pick-source(k); }
+        picked(k) => { FilmTitle.pick-way(k); }
+        show-more => { FilmTitle.show-more(); }
+    }
+    if !FilmTitle.looking: FlexboxLayout {
+        spacing-horizontal: 8px;
+        spacing-vertical: 6px;
+        if !FilmTitle.why-action.is-empty: Button {
+            text: FilmTitle.why-action;
+            kind: ButtonKind.outline;
+            small: true;
+            clicked => { FilmTitle.fix(); }
+        }
+        Button {
+            text: "Look again";
+            icon: Icons.refresh-cw;
+            small: true;
+            clicked => { FilmTitle.look-again(); }
+        }
+        for e in FilmTitle.elsewhere: Button {
+            text: e.label;
+            icon: Icons.external-link;
+            small: true;
+            clicked => { FilmTitle.open-link(e.key); }
+        }
+    }
+}
+
+component EpisodeRow inherits VerticalLayout {
+    in property <FilmEpisode> e;
+    property <bool> open: FilmTitle.episode == root.e.id;
+    head := Tap {
+        height: 92px;
+        accessible-role: button;
+        accessible-label: root.e.number + ", " + root.e.title;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        clicked => { FilmTitle.open-episode(root.open ? "" : root.e.id); }
+        Rectangle {
+            border-radius: Theme.radius;
+            background: head.hovered && !root.open ? Theme.hover : transparent;
+            animate background { duration: Theme.quick; }
+        }
+        FocusRing { shown: head.has-focus; }
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 18px;
+            play := Tap {
+                width: 135px;
+                active: root.e.out;
+                accessible-role: button;
+                accessible-label: "Play " + root.e.number;
+                clicked => { FilmTitle.play-episode(root.e.id); }
+                Frame {
+                    source: root.e.still;
+                    hovered: play.hovered;
+                    dim: root.e.watched || !root.e.out;
+                    if root.e.progress > 0 && !root.e.watched: Progress { y: parent.height - 3px; value: root.e.progress; }
+                    if (play.hovered || head.hovered) && root.e.out: Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: #000000a8;
+                        Icon { x: 12px; source: Icons.play-fill; size: 14px; tint: #ffffff; }
+                    }
+                }
+                FocusRing { shown: play.has-focus; radius: 3px; }
+            }
+            Text {
+                width: 26px;
+                text: root.e.number;
+                color: root.e.next ? Theme.ink : Theme.ink-3;
+                font-family: Theme.display;
+                font-size: 19px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 5px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.e.title;
+                    color: root.e.out && !root.e.watched ? Theme.ink : Theme.ink-2;
+                    font-size: Theme.t-lead;
+                    font-weight: root.e.next ? 600 : 400;
+                    overflow: elide;
+                }
+                Text { text: root.e.when; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; }
+            }
+            if root.e.out: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.check;
+                    label: root.e.watched ? "Mark as not watched" : "Mark as watched";
+                    icon-size: 16px;
+                    tint: root.e.watched ? Theme.moss : Theme.ink-4;
+                    clicked => { FilmTitle.toggle-episode(root.e.id); }
+                }
+            }
+        }
+    }
+    if root.open: VerticalLayout {
+        padding-left: 161px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 26px;
+        spacing: 16px;
+        if !root.e.overview.is-empty: Text {
+            max-width: 640px;
+            text: root.e.overview;
+            color: Theme.ink-2;
+            font-size: Theme.t-body;
+            wrap: word-wrap;
+        }
+        if root.e.out: Streams { }
+    }
+}
+
+component Actions inherits VerticalLayout {
+    spacing: 12px;
+    FlexboxLayout {
+        spacing: 10px;
+        cross-axis-alignment: center;
+        if FilmTitle.can-play: Button {
+            text: FilmTitle.play-label;
+            icon: Icons.play-fill;
+            kind: ButtonKind.primary;
+            big: true;
+            busy: FilmTitle.looking && FilmTitle.sources.length == 0 && !FilmTitle.series;
+            clicked => { FilmTitle.play(); }
+        }
+        Button {
+            text: "To watch";
+            icon: FilmTitle.listed ? Icons.check : Icons.plus;
+            on: FilmTitle.listed;
+            kind: ButtonKind.soft;
+            big: true;
+            clicked => { FilmTitle.toggle-list(); }
+        }
+        if FilmTitle.trailer: Button {
+            text: "Trailer";
+            big: true;
+            clicked => { FilmTitle.play-trailer(); }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            IconButton {
+                icon: FilmTitle.favourite ? Icons.heart-fill : Icons.heart;
+                label: FilmTitle.favourite ? "Remove from favourites" : "Add to favourites";
+                tint: FilmTitle.favourite ? Theme.shu : Theme.ink-2;
+                size: 38px;
+                clicked => { FilmTitle.toggle-favourite(); }
+            }
+            IconButton {
+                icon: FilmTitle.saved ? Icons.bookmark-fill : Icons.bookmark;
+                label: FilmTitle.saved ? "Remove from Saved" : "Save";
+                size: 38px;
+                clicked => { FilmTitle.toggle-saved(); }
+            }
+            if !FilmTitle.series: IconButton {
+                icon: Icons.check;
+                label: FilmTitle.watched ? "Mark as not watched" : "Mark as watched";
+                tint: FilmTitle.watched ? Theme.moss : Theme.ink-2;
+                on: FilmTitle.watched;
+                size: 38px;
+                clicked => { FilmTitle.toggle-watched(); }
+            }
+        }
+    }
+    if !FilmTitle.play-note.is-empty: Text { text: FilmTitle.play-note; color: Theme.ink-3; font-size: Theme.t-small; }
+    if !FilmTitle.warning.is-empty: Text { text: FilmTitle.warning; color: Theme.ink-2; font-size: Theme.t-small; }
+}
+
+component Rating inherits VerticalLayout {
+    spacing: 8px;
+    Text { text: "Your rating"; color: Theme.ink-3; font-size: Theme.t-small; }
+    HorizontalLayout {
+        alignment: start;
+        Stars { value: FilmTitle.rating; rated(v) => { FilmTitle.rate(v); } }
+    }
+}
+
+export component TitlePage inherits Page {
+    // room for the facts beside the rest; else they go under it
+    property <bool> roomy: root.width >= 880px;
+    if !FilmTitle.error.is-empty: Trouble {
+        message: FilmTitle.error;
+        action: "Try again";
+        act => { Films.refresh(); }
+    }
+    if FilmTitle.loading: Ghost { height: clamp(root.width * 0.35, 260px, 480px); radius: 3px; }
+    if !FilmTitle.name.is-empty: Still {
+        source: FilmTitle.still;
+        name: FilmTitle.name;
+        band: FilmTitle.band;
+        series: FilmTitle.series;
+    }
+    if !FilmTitle.name.is-empty: HorizontalLayout {
+        spacing: 64px;
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+            spacing: 26px;
+            VerticalLayout {
+                spacing: 12px;
+                Text {
+                    text: FilmTitle.name;
+                    color: Theme.ink;
+                    font-family: Theme.display;
+                    font-size: Theme.t-h1;
+                    wrap: word-wrap;
+                }
+                if !FilmTitle.overview.is-empty: Text {
+                    max-width: 680px;
+                    text: FilmTitle.overview;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-lead;
+                    wrap: word-wrap;
+                }
+            }
+            Actions { }
+            if !FilmTitle.series: VerticalLayout {
+                padding-top: 14px;
+                spacing: 8px;
+                Heading { text: "Streams"; }
+                Streams { }
+            }
+            if FilmTitle.series: VerticalLayout {
+                padding-top: 14px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Heading { text: "Episodes"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if FilmTitle.episodes.length > 0: Button {
+                        text: FilmTitle.season-watched ? "Mark season as not watched" : "Mark season as watched";
+                        small: true;
+                        clicked => { FilmTitle.toggle-season(); }
+                    }
+                    if FilmTitle.seasons.length > 1: Select {
+                        options: FilmTitle.seasons;
+                        current: FilmTitle.season;
+                        text: FilmTitle.season-label;
+                        heading: "SEASON";
+                        picked(k) => { FilmTitle.pick-season(k); }
+                    }
+                }
+                VerticalLayout {
+                    for e in FilmTitle.episodes: EpisodeRow { e: e; }
+                }
+                if FilmTitle.episodes.length == 0 && !FilmTitle.loading: Text {
+                    text: "Your add-ons list no episodes for this series.";
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                }
+            }
+        }
+        if root.roomy: VerticalLayout {
+            width: 220px;
+            alignment: start;
+            spacing: 20px;
+            padding-top: 10px;
+            Rating { }
+            for f in FilmTitle.facts: Fact { fact: f; }
+        }
+    }
+    if !root.roomy && !FilmTitle.name.is-empty: FlexboxLayout {
+        spacing-horizontal: 32px;
+        spacing-vertical: 24px;
+        cross-axis-alignment: start;
+        Rating { width: 190px; }
+        for f in FilmTitle.facts: Fact { width: 190px; fact: f; }
+    }
+}
