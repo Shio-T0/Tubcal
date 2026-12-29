@@ -387,6 +387,8 @@ jobs:
 
       - name: Check them
         working-directory: android
+        env:
+          TUBCAL_KEYSTORE_PASSWORD: ${{ secrets.TUBCAL_ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew --no-daemon -q :app:lintRelease -Ptubcal.release=true -Ptubcal.abis=arm64-v8a
           python3 tools/bundle.py release ../build/publish
