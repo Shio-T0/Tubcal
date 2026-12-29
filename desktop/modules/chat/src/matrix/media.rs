@@ -116,6 +116,8 @@ pub struct Parcel {
     pub mime: String,
     pub w: u32,
     pub h: u32,
+    /// How long it plays, when that's known.
+    pub secs: f64,
     /// A smaller JPEG, for lists and slow connections.
     pub small: Option<(Vec<u8>, u32, u32)>,
     /// What's known about whoever made it was taken out.
@@ -183,7 +185,7 @@ pub fn kind(b: &[u8], name: &str) -> String {
 /// Gets a file ready. `keep`: leave in what it says about you.
 pub fn prepare(bytes: Vec<u8>, name: &str, keep: bool) -> Parcel {
     let mime = kind(&bytes, name);
-    let mut p = Parcel { bytes: Arc::new(vec![]), name: super::rooms::clean(name), mime, w: 0, h: 0, small: None, stripped: false, telling: false };
+    let mut p = Parcel { bytes: Arc::new(vec![]), name: super::rooms::clean(name), mime, w: 0, h: 0, secs: 0.0, small: None, stripped: false, telling: false };
     let mut bytes = bytes;
     if !keep {
         match strip(&bytes, &p.mime) {

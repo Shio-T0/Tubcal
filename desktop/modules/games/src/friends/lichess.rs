@@ -92,9 +92,31 @@ pub fn linking() -> bool {
     LINKING.with(|l| l.borrow().is_some())
 }
 
+/// The sign-in as it's written down: on the phone sealed with a key of its keystore.
+#[cfg(not(phone))]
+fn write_account(a: &Account) {
+    if let Ok(b) = serde_json::to_vec(a) {
+        let _ = local::write_private(&path(), &b, true);
+    }
+}
+#[cfg(not(phone))]
+fn read_account() -> Option<Account> {
+    serde_json::from_slice(&std::fs::read(path()).ok()?).ok()
+}
+#[cfg(phone)]
+fn write_account(a: &Account) {
+    if let Some(s) = serde_json::to_string(a).ok().and_then(|s| tubcal_core::bridge::seal(&s).ok()) {
+        let _ = local::write_private(&path(), s.as_bytes(), true);
+    }
+}
+#[cfg(phone)]
+fn read_account() -> Option<Account> {
+    let sealed = std::fs::read_to_string(path()).ok()?;
+    serde_json::from_str(&tubcal_core::bridge::unseal(&sealed)?).ok()
+}
+
 pub fn init() {
-    if let Ok(b) = std::fs::read(path())
-        && let Ok(a) = serde_json::from_slice::<Account>(&b)
+    if let Some(a) = read_account()
         && let Ok(mut x) = ACCOUNT.lock()
     {
         *x = Some(a);
@@ -118,6 +140,14 @@ fn show_account() {
 pub fn start() {
     if account().is_some() {
         hold(EVENTS, listen);
+    }
+}
+
+/// The phone goes to sleep: nothing is held open. `start` listens again.
+#[cfg(phone)]
+pub fn rest() {
+    if let Ok(mut t) = TASKS.lock() {
+        t.drain().for_each(|(_, t)| t.abort());
     }
 }
 
@@ -242,9 +272,7 @@ pub fn link() {
             LINKING.with(|l| l.borrow_mut().take());
             match r {
                 Ok(a) => {
-                    if let Ok(b) = serde_json::to_vec(&a) {
-                        let _ = local::write_private(&path(), &b, true);
-                    }
+                    write_account(&a);
                     toast::say(&format!("Linked as {}.", a.name));
                     if let Ok(mut x) = ACCOUNT.lock() {
                         *x = Some(a);
@@ -356,7 +384,7 @@ async fn answer_browser(mut sock: tokio::net::TcpStream, port: u16, state: &str)
         Some(Err(_)) => "Nothing was linked. You can close this tab.",
         None => "",
     };
-    let page = format!("<!DOCTYPE html><html lang=en><meta charset=utf-8><title>Tubcal</title><style>body{{font:16px/1.6 sans-serif;background:#1d1e20;color:#d9d4ca;display:grid;place-items:center;height:90vh;margin:0}}</style><p>{words}</p></html>");
+    let page = format!("<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Tubcal</title><style>body{{font:16px/1.6 sans-serif;padding:0 24px;background:#1d1e20;color:#d9d4ca;display:grid;place-items:center;height:90vh;margin:0}}</style><p>{words}</p></html>");
     let status = if got.is_some() { "200 OK" } else { "404 Not Found" };
     let out = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
@@ -499,15 +527,16 @@ fn declined(game: &str) {
 
 fn started(game: &str) {
     let id = ours(game);
+    // yours to tell about only when they answered you, not when you answered them
     let fresh = keep::edit(&id, |g| {
-        g.asked = false;
-        !std::mem::replace(&mut g.tie.joined, true)
+        let mine = !std::mem::take(&mut g.asked);
+        !std::mem::replace(&mut g.tie.joined, true) && mine
     });
     let_go(&format!("challenge {game}"));
     follow(game);
+    table::changed(&id, false);
     if fresh == Some(true) {
         let g = keep::game(&id);
-        table::changed(&id, false);
         if let Some(g) = g {
             tell(&id, &format!("{} sat down at the board", words::they(&g)), if g.your_turn() { "It’s your move." } else { "" });
         }

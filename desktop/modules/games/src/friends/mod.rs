@@ -36,6 +36,18 @@ pub fn shutdown() {
     net::shutdown();
 }
 
+/// The phone goes to sleep, and is awake again: lines cost it its battery.
+#[cfg(phone)]
+pub fn rest() {
+    code::rest();
+    lichess::rest();
+}
+#[cfg(phone)]
+pub fn wake() {
+    code::settle();
+    lichess::start();
+}
+
 /// The module is taken off this computer, with what it kept.
 pub fn forget() {
     lichess::unlink(true);
@@ -305,7 +317,10 @@ fn tell(id: &str, title: &str, body: &str) {
         let id = id.to_string();
         toast::offer(title, "Open", move || nav::go(&format!("chess:{id}")));
     } else if ui().global::<GameSet>().get_notices() {
+        #[cfg(not(phone))]
         desk::notice("applications-games", title, body);
+        #[cfg(phone)]
+        desk::notice_at(&format!("chess:{id}"), title, body);
     }
 }
 

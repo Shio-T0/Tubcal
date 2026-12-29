@@ -198,6 +198,17 @@ pub const ROOMS: &[Choice] = &[
         keeps: "Your conversations with it, and the models Tubcal downloaded for it. Models in an Ollama of your own stay there.",
         kept: Kept { state: &["assistant"], data: &[], cache: &["assistant"], choices: &["assistant"], sql: &[] },
     },
+    Choice {
+        id: "phone",
+        name: "Phone",
+        words: "Links Tubcal for Android to this computer: your things stay the same on both, and the phone can ask the Assistant here.",
+        icon: |i| i.get_smartphone(),
+        home: "",
+        needs: &[],
+        parts: &[],
+        keeps: "The phones you've linked. They have to be linked again afterwards.",
+        kept: Kept { state: &["phone"], data: &[], cache: &[], choices: &[], sql: &[] },
+    },
 ];
 
 /// The parts rooms share, before the rooms: a room can use them as it starts.
@@ -214,7 +225,7 @@ pub fn choice(id: &str) -> Option<&'static Choice> {
 /// over the window covers the rest.
 pub fn place(id: &str) -> usize {
     // what's laid over what: a sheet of the mail under Videos', and so on
-    const ORDER: [&str; 13] = ["anilist", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant"];
+    const ORDER: [&str; 14] = ["anilist", "phone", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant"];
     ORDER.iter().position(|x| *x == id).unwrap_or(ORDER.len())
 }
 
@@ -274,6 +285,7 @@ pub const SECTIONS: &[SectionOf] = &[
     section("chat", "Chat", |i| i.get_message_square()),
     section("games", "Minigames", |i| i.get_origami()),
     section("assistant", "Assistant", |i| i.get_enso()),
+    section("phone", "Phone", |i| i.get_smartphone()),
     SectionOf { key: "modules", name: "Modules", icon: |i| i.get_layers(), own: true, apart: true },
     SectionOf { key: "keys", name: "Keys", icon: |i| i.get_keyboard(), own: true, apart: false },
     SectionOf { key: "about", name: "About", icon: |i| i.get_info(), own: true, apart: false },
@@ -301,9 +313,9 @@ mod tests {
     #[test]
     fn every_choice_is_known_to_the_rest() {
         for c in ROOMS {
-            assert!(place(c.id) < 13, "{} has a place", c.id);
+            assert!(place(c.id) < 14, "{} has a place", c.id);
             assert!(c.needs.iter().all(|n| choice(n).is_some()));
-            assert_eq!(c.home.is_empty(), !SECTIONS.iter().any(|s| s.key == c.id), "{}'s settings", c.id);
+            assert!(c.home.is_empty() || SECTIONS.iter().any(|s| s.key == c.id), "{}'s settings", c.id);
         }
         for (i, s) in SECTIONS.iter().enumerate() {
             assert!(SECTIONS[i + 1..].iter().all(|t| t.key != s.key));

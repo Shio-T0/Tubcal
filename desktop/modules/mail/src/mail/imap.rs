@@ -50,6 +50,7 @@ pub struct Imap {
     pub uidplus: bool,
     pub idle: bool,
     pub special_use: bool,
+    line: Option<std::net::TcpStream>,
     selected: Option<String>,
 }
 
@@ -65,6 +66,7 @@ fn sign_in_words(a: &Account, server_said: &str) -> String {
 
 pub fn connect(a: &Account) -> Result<Imap, MailError> {
     let (stream, greeted) = net::imap_stream(&a.imap, &a.pin_imap)?;
+    let line = stream.line();
     let mut client = imap::Client::new(stream);
     if !greeted {
         let g = client.read_greeting().map_err(fail)?;
@@ -89,7 +91,7 @@ pub fn connect(a: &Account) -> Result<Imap, MailError> {
             e => fail(e),
         })?
     };
-    let mut me = Imap { s: session, moves: false, uidplus: false, idle: false, special_use: false, selected: None };
+    let mut me = Imap { s: session, moves: false, uidplus: false, idle: false, special_use: false, line, selected: None };
     if let Ok(caps) = me.s.capabilities() {
         me.moves = caps.has_str("MOVE");
         me.uidplus = caps.has_str("UIDPLUS");
@@ -100,6 +102,11 @@ pub fn connect(a: &Account) -> Result<Imap, MailError> {
 }
 
 impl Imap {
+    /// The connection under it, to hang up on a wait from another thread.
+    pub fn line(&self) -> Option<std::net::TcpStream> {
+        self.line.as_ref()?.try_clone().ok()
+    }
+
     pub fn logout(mut self) {
         let _ = self.s.logout();
     }

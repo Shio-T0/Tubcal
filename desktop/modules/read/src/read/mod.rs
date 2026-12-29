@@ -15,7 +15,9 @@
 pub mod knows;
 pub mod anilist;
 pub mod ao3;
+pub mod gather;
 pub mod kakuyomu;
+pub mod kept_pages;
 pub mod mangaplus;
 pub mod model;
 pub mod narou;
@@ -23,6 +25,7 @@ pub mod net;
 pub mod pages;
 pub mod proto;
 pub mod royalroad;
+pub mod share;
 pub mod source;
 pub mod store;
 pub mod text;
@@ -30,6 +33,7 @@ pub mod webtoon;
 
 use crate::images::{self, Size};
 use crate::{Choice, ReadBlock, ReadBook, ReadChapter, ReadPage, ReadPrefs, ReadShelf, ReadSource, actions, fmt, local, nav, pool, toast, ui};
+use gather::*;
 use model::{Block, Book, Card, Chapter, Content, Kind};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
@@ -201,37 +205,6 @@ fn hue_of(key: &str) -> i32 {
     (key.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)) % 6) as i32
 }
 
-fn chapter_word(kind: Kind) -> &'static str {
-    if kind == Kind::Webtoon { "Episode" } else { "Chapter" }
-}
-
-fn number_text(n: f64) -> String {
-    if n <= 0.0 {
-        String::new()
-    } else if n.fract() == 0.0 {
-        format!("{}", n as i64)
-    } else {
-        format!("{n}")
-    }
-}
-
-/// "Chapter 12", or the chapter's own title when it has no number.
-fn chapter_name(kind: Kind, number: f64, title: &str) -> String {
-    let t = title.trim();
-    let lower = t.to_lowercase();
-    // a title that names itself ("Chapter 12", "[Season 1] Ep. 0", "第一話",
-    // "1. Good Morning Brother") stays as it is
-    let says_so = ["chapter", "episode", "ep.", "ch."].iter().any(|w| lower.contains(w)) || t.starts_with('#') || t.starts_with('第');
-    if says_so || (number > 0.0 && model::number_in(t) == number) {
-        return t.to_string();
-    }
-    match number_text(number) {
-        n if n.is_empty() => t.to_string(),
-        n if t.is_empty() => format!("{} {n}", chapter_word(kind)),
-        n => format!("{} {n}: {t}", chapter_word(kind)),
-    }
-}
-
 fn site_of(key: &str) -> (&'static str, &'static str) {
     match source::split(key) {
         Some((s, _)) => (s.seal, s.name),
@@ -254,24 +227,6 @@ fn base_row(key: &str, title: &str, native: &str, author: &str, cover: &str, kin
         source: ss(name),
         hue: hue_of(key),
         ..Default::default()
-    }
-}
-
-fn place_note(k: &store::Kept) -> String {
-    let Some(p) = &k.place else {
-        return if k.fresh > 0 { String::new() } else { "Not started".into() };
-    };
-    let name = chapter_name(k.kind, p.number, if p.number > 0.0 { "" } else { &p.title });
-    if k.read.contains(&p.chapter) {
-        format!("{name} · finished")
-    } else if p.pages > 0 {
-        format!("{name} · page {} of {}", p.page + 1, p.pages)
-    } else if p.fraction >= 0.98 {
-        format!("{name} · finished")
-    } else if p.fraction > 0.02 {
-        format!("{name} · {}% through", (p.fraction * 100.0).round() as i32)
-    } else {
-        name
     }
 }
 
@@ -329,31 +284,6 @@ fn media_row(m: &anilist::Media) -> ReadBook {
         b.fresh = k.fresh as i32;
     }
     b
-}
-
-/// The book a title on AniList is: a site's (by AniList's links, or as
-/// matched before), else the title itself.
-fn book_key_for(m: &anilist::Media) -> String {
-    store::read(|s| s.book_for(m.id)).or_else(|| m.book_key()).unwrap_or_else(|| format!("anilist:{}", m.id))
-}
-
-/// AniList's descriptions carry a little HTML (`<br>`, `<i>`).
-fn clean_description(s: &str) -> String {
-    let s = s.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n");
-    let mut out = String::with_capacity(s.len());
-    let mut tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => tag = true,
-            '>' if tag => tag = false,
-            c if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    let out = out.replace("&quot;", "\"").replace("&amp;", "&").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">");
-    let mut lines: Vec<&str> = out.lines().map(str::trim).collect();
-    lines.dedup_by(|a, b| a.is_empty() && b.is_empty());
-    lines.join("\n").trim().to_string()
 }
 
 fn set_cover(b: &mut ReadBook, url: &str, img: &Image) -> bool {
@@ -694,8 +624,6 @@ fn load_lists(force: bool) {
         refresh_room();
     });
 }
-
-const SHELVES: [(&str, &str); 6] = [("CURRENT", "Reading"), ("PLANNING", "Planning"), ("COMPLETED", "Finished"), ("PAUSED", "Paused"), ("DROPPED", "Dropped"), ("REPEATING", "Rereading")];
 
 fn build_list() {
     let p = prefs();
@@ -1120,81 +1048,6 @@ fn build_book_head() {
     g.set_locked_note(ss(locked_note));
 }
 
-/// A summary up to the first line that's only a row of `*`, `-`, `=` or `~`:
-/// what follows is usually the author's notices (a store link, a schedule).
-fn story_part(s: &str) -> &str {
-    let mut at = 0;
-    for line in s.split_inclusive('\n') {
-        let t = line.trim();
-        let rule = t.chars().count() >= 5 && t.chars().all(|c| matches!(c, '*' | '-' | '=' | '~' | '_' | '＊' | '―' | '－' | '◇' | '◆'));
-        if rule && at >= 200 {
-            return s[..at].trim_end();
-        }
-        at += line.len();
-    }
-    s
-}
-
-/// What can't be read here, in a sentence. MANGA Plus lists only the
-/// chapters it has free (and a few locked ones), so what's missing is the gap
-/// in the numbers.
-fn locked_words(b: &Book) -> String {
-    let locked = b.chapters.iter().filter(|c| c.locked).count();
-    if b.key.starts_with("mplus:") {
-        let mut open: Vec<i64> = b.open_chapters().map(|c| c.number.floor() as i64).filter(|n| *n > 0).collect();
-        open.sort_unstable();
-        open.dedup();
-        let gap = open.windows(2).map(|w| (w[0], w[1])).max_by_key(|(a, b)| b - a).filter(|(a, b)| b - a > 1);
-        return match gap {
-            Some((a, b)) if b - a == 2 => format!("Chapter {} isn't free on MANGA Plus. It keeps the first chapters and the latest three free to read; the rest need its paid membership.", a + 1),
-            Some((a, b)) => format!("Chapters {} to {} aren't free on MANGA Plus. It keeps the first chapters and the latest three free to read; the rest need its paid membership.", a + 1, b - 1),
-            None if locked > 0 => format!("{} aren't free on MANGA Plus. They need its paid membership.", fmt::plural_of(locked, "chapter", "chapters")),
-            None => String::new(),
-        };
-    }
-    match locked {
-        0 => String::new(),
-        n => format!("{} {} kept for the author's supporters for now.", fmt::plural_of(n, "chapter", "chapters"), if n == 1 { "is" } else { "are" }),
-    }
-}
-
-/// At most `n` characters, cut at a word.
-fn clip_words(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        return s.to_string();
-    }
-    let cut: String = s.chars().take(n).collect();
-    let at = cut.rfind(char::is_whitespace).filter(|i| *i > n / 2).unwrap_or(cut.len());
-    format!("{}…", cut[..at].trim_end_matches(|c: char| c.is_whitespace() || c == ',' || c == ';'))
-}
-
-fn short(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n - 1).collect::<String>().trim_end()) }
-}
-
-/// Where reading a book starts: the chapter you stopped in (if you hadn't
-/// finished it), else the first unread one after it, else the first. `true`
-/// when everything's been read.
-fn start_point<'a>(b: &'a Book, kept: Option<&store::Kept>) -> Option<(&'a Chapter, bool)> {
-    let open: Vec<&Chapter> = b.open_chapters().collect();
-    let first = *open.first()?;
-    let Some(k) = kept else { return Some((first, false)) };
-    if let Some(p) = &k.place {
-        if let Some(i) = open.iter().position(|c| c.id == p.chapter) {
-            if !k.read.contains(&p.chapter) {
-                return Some((open[i], false));
-            }
-            if let Some(c) = open[i + 1..].iter().find(|c| !k.read.contains(&c.id)) {
-                return Some((c, false));
-            }
-        }
-    }
-    match open.iter().find(|c| !k.read.contains(&c.id)) {
-        Some(c) => Some((c, false)),
-        None => Some((first, true)),
-    }
-}
-
 fn build_contents() {
     let Some(b) = with(|d| d.book.clone()) else { return };
     let kept = store::read(|s| s.get(&b.key).cloned());
@@ -1317,8 +1170,7 @@ fn fill_anilist_title(m: &anilist::Media) {
     }
     g.set_book_stats(ss(stats.join(" · ")));
     g.set_book_tags(vm(m.genres.iter().map(ss).collect()));
-    let official: Vec<String> = m.links.iter().filter(|l| !l.site.is_empty()).map(|l| l.site.clone()).collect();
-    g.set_book_note(ss(if official.is_empty() { String::new() } else { format!("AniList lists it on {}.", official.join(", ")) }));
+    g.set_book_note(ss(gather::sold(m)));
     g.set_book_url(ss(""));
     g.set_can_start(false);
     g.set_start_note(ss(""));
@@ -1334,46 +1186,13 @@ fn fill_anilist_title(m: &anilist::Media) {
 fn look_elsewhere() {
     let Some(m) = with(|d| d.page_media.clone()) else { return };
     let p = prefs();
-    let jp = anilist::japanese_title(&m);
-    let novel = m.kind() == Kind::Novel;
-    let mut asks: Vec<(&'static str, String)> = Vec::new();
-    if novel {
-        if let Some(t) = &jp {
-            asks.push(("narou", t.clone()));
-            asks.push(("kakuyomu", t.clone()));
-        }
-        asks.push(("rr", m.title.clone()));
-    } else {
-        asks.push(("mplus", m.title.clone()));
-        asks.push(("webtoon", m.title.clone()));
-    }
+    let mut asks = gather::asks(&m);
     asks.retain(|(s, _)| on(&p, s));
-    let names: Vec<String> = m.names().iter().map(|n| anilist::squash(n)).collect();
-    let direct = m.book_key();
     r().set_elsewhere_busy(true);
     r().set_elsewhere(books_model(Vec::new()));
     let token = current_token();
     pool::bg(
-        move || {
-            let mut out: Vec<Card> = Vec::new();
-            if let Some(k) = &direct {
-                if let Ok(b) = source::book(k, 6 * 3600) {
-                    out.push(Card::from(&b));
-                }
-            }
-            for (src, q) in asks {
-                if let Ok(cards) = source::search(src, &q) {
-                    for c in cards {
-                        let t = anilist::squash(&c.title);
-                        let close = names.iter().any(|n| !n.is_empty() && (*n == t || (t.len() > 6 && n.starts_with(&t)) || (n.len() > 6 && t.starts_with(n.as_str()))));
-                        if close && !out.iter().any(|x| x.key == c.key) {
-                            out.push(c);
-                        }
-                    }
-                }
-            }
-            out
-        },
+        move || gather::elsewhere(&m, asks),
         move |cards| {
             if current_token() != token {
                 return;
@@ -1528,20 +1347,7 @@ pub fn look(force: bool) {
     pool::bg(
         move || keys.iter().map(|k| (k.clone(), source::book(k, ttl))).collect::<Vec<_>>(),
         |res| {
-            let now = fmt::now();
-            let mut newly = 0;
-            store::change(|s| {
-                for (key, b) in res {
-                    if let (Ok(b), Some(k)) = (b, s.get_mut(&key)) {
-                        let before = k.fresh;
-                        k.refresh(&b);
-                        k.looked = now;
-                        if k.fresh > before {
-                            newly += k.fresh - before;
-                        }
-                    }
-                }
-            });
+            let newly = gather::take(res);
             with(|d| d.checking = false);
             r().set_busy(false);
             if newly > 0 {
@@ -1819,24 +1625,6 @@ fn use_spread(p: &Prefs, pages: &[model::Page]) -> bool {
             portrait && window_width() > window_height() * 1.25
         }
     }
-}
-
-/// Pages shown together: the first alone (the cover), then two by two; a
-/// wide page (a spread printed as one) alone.
-fn group_pages(pages: &[model::Page], spread: bool) -> Vec<(usize, Option<usize>)> {
-    let wide = |i: usize| pages.get(i).is_some_and(|p| p.w > p.h && p.w > 0);
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < pages.len() {
-        if !spread || i == 0 || wide(i) || i + 1 >= pages.len() || wide(i + 1) {
-            out.push((i, None));
-            i += 1;
-        } else {
-            out.push((i, Some(i + 1)));
-            i += 2;
-        }
-    }
-    out
 }
 
 fn relayout_pages() {
@@ -2416,58 +2204,13 @@ pub fn settings_shown() {
     }));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pg(w: u32, h: u32) -> model::Page {
-        model::Page { url: String::new(), w, h }
-    }
-
-    #[test]
-    fn spreads_keep_the_cover_and_wide_pages_alone() {
-        let pages = vec![pg(800, 1200), pg(800, 1200), pg(800, 1200), pg(1600, 1200), pg(800, 1200), pg(800, 1200)];
-        assert_eq!(group_pages(&pages, true), vec![(0, None), (1, Some(2)), (3, None), (4, Some(5))]);
-        assert_eq!(group_pages(&pages, false).len(), 6);
-    }
-
-    #[test]
-    fn chapter_names() {
-        assert_eq!(chapter_name(Kind::Manga, 1201.0, "Chapter 1201: Shuri"), "Chapter 1201: Shuri");
-        assert_eq!(chapter_name(Kind::WebNovel, 3.0, "Disconnected."), "Chapter 3: Disconnected.");
-        assert_eq!(chapter_name(Kind::Webtoon, 12.0, ""), "Episode 12");
-        assert_eq!(chapter_name(Kind::WebNovel, 0.0, "Prologue"), "Prologue");
-        assert_eq!(chapter_name(Kind::WebNovel, 1.0, "1. Good Morning Brother"), "1. Good Morning Brother");
-        assert_eq!(chapter_name(Kind::Webtoon, 1.0, "[Season 1] Ep. 0"), "[Season 1] Ep. 0");
-        let blurb = format!("{}\n\n*************\n\nOn sale now.", "A story. ".repeat(30));
-        assert!(story_part(&blurb).ends_with("A story."));
-        assert_eq!(story_part("Short.\n*****\nMore."), "Short.\n*****\nMore.");
-        assert_eq!(clean_description("A <i>story</i>.<br><br><br>Two &amp; three"), "A story.\n\nTwo & three");
-    }
-
-    #[test]
-    fn what_manga_plus_keeps() {
-        let ch = |n: f64, locked: bool| Chapter { id: n.to_string(), number: n, locked, ..Default::default() };
-        let b = Book { key: "mplus:100020".into(), chapters: vec![ch(1.0, false), ch(2.0, false), ch(3.0, false), ch(4.0, true), ch(1198.0, true), ch(1199.0, false), ch(1200.0, false), ch(1201.0, false)], ..Default::default() };
-        assert!(locked_words(&b).starts_with("Chapters 4 to 1198 aren't free"));
-        let rr = Book { key: "rr:1".into(), chapters: vec![ch(1.0, false), ch(2.0, true)], ..Default::default() };
-        assert_eq!(locked_words(&rr), "1 chapter is kept for the author's supporters for now.");
-    }
-
-    #[test]
-    fn where_reading_starts() {
-        let b = Book {
-            key: "rr:1".into(),
-            chapters: (1..=4).map(|i| Chapter { id: i.to_string(), number: i as f64, locked: i == 2, ..Default::default() }).collect(),
-            ..Default::default()
-        };
-        assert_eq!(start_point(&b, None).map(|(c, _)| c.id.as_str()), Some("1"));
-        let mut k = store::Kept::of(&b);
-        k.read.insert("1".into());
-        k.place = Some(store::Place { chapter: "1".into(), ..Default::default() });
-        // 2 is locked: on to 3
-        assert_eq!(start_point(&b, Some(&k)).map(|(c, _)| c.id.as_str()), Some("3"));
-        k.read.extend(["3".to_string(), "4".to_string()]);
-        assert_eq!(start_point(&b, Some(&k)).map(|(c, again)| (c.id.as_str(), again)), Some(("1", true)));
-    }
-}
+/// What a phone is kept in step with.
+pub static SHARED: crate::share::Shared = crate::share::Shared {
+    kinds: &["read.books", "read.places"],
+    all: |kind| Ok(store::read(|s| if kind == "read.books" { share::books(s) } else { share::places(s) })),
+    take: |kind, changes| {
+        store::change(|s| if kind == "read.books" { share::take_books(s, changes) } else { share::take_places(s, changes) });
+        Ok(())
+    },
+    taken: |_| refresh_room(),
+};

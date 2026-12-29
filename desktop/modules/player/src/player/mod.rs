@@ -3058,9 +3058,9 @@ mod tests {
         let navigated = Rc::new(Cell::new(false));
         let flag = navigated.clone();
         app.global::<crate::Nav>().on_go(move |_| flag.set(true));
-        // Inside the sidebar's first button (Saved, with no rooms here) and just
-        // left of the theatre's 24 px inset.
-        let sidebar = slint::LogicalPosition::new(20.0, 133.0);
+        // On Settings at the sidebar's foot (the rooms above it are laid out by the
+        // host, which isn't here), just left of the theatre's 24 px inset.
+        let sidebar = slint::LogicalPosition::new(20.0, 838.0);
         click(app, sidebar);
         assert!(!navigated.get());
         app.global::<Player>().set_active(false);

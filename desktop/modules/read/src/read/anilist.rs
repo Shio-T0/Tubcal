@@ -81,7 +81,9 @@ impl Media {
         if fmt == "NOVEL" {
             return Kind::Novel;
         }
-        let webtoon_link = self.links.iter().any(|l| l.site.eq_ignore_ascii_case("WEBTOON") || l.site.contains("Tapas") || l.site.contains("Naver"));
+        // Tapas and Naver sell translations of Japanese manga too
+        let japanese = self.country.as_deref() == Some("JP");
+        let webtoon_link = self.links.iter().any(|l| l.site.eq_ignore_ascii_case("WEBTOON") || !japanese && (l.site.contains("Tapas") || l.site.contains("Naver")));
         if webtoon_link || matches!(self.country.as_deref(), Some("KR") | Some("CN")) {
             Kind::Webtoon
         } else {
@@ -170,7 +172,19 @@ pub fn search(q: &str, format: Option<&str>) -> Result<Vec<Media>, String> {
 
 /// A title squashed for comparing: lower case, letters and digits only.
 pub fn squash(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars().map(|c| if c == '×' { 'x' } else { c }).filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Two names of one book: the same letters, or one is the other without its
+/// subtitle ("Frieren" and "Frieren: Beyond Journey's End"). A name that only
+/// begins alike ("Berserk Bassoonist") is another book.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let head = |s: &str| -> Vec<String> {
+        let marks = [":", "：", "(", "（", "[", "【", "~", "〜", "～", " - ", " – ", " — "];
+        marks.iter().filter_map(|m| s.find(m)).map(|i| squash(&s[..i])).filter(|h| h.chars().count() >= 4).collect()
+    };
+    let (x, y) = (squash(a), squash(b));
+    !x.is_empty() && !y.is_empty() && (x == y || head(a).contains(&y) || head(b).contains(&x))
 }
 
 /// The AniList entry a book is, by its title: one whose name is the book's,
@@ -274,5 +288,20 @@ mod tests {
         assert_eq!(x.kind(), Kind::Webtoon);
         assert_eq!(x.book_key().as_deref(), Some("webtoon:95"));
         assert_eq!(m(2, "x", "y", "NOVEL").kind(), Kind::Novel);
+        // a Japanese manga that's sold on a Korean site stays a manga
+        let mut b = m(3, "Berserk", "ベルセルク", "MANGA");
+        b.country = Some("JP".into());
+        b.links = vec![Link { site: "Naver Series".into(), url: String::new() }];
+        assert_eq!(b.kind(), Kind::Manga);
+    }
+
+    #[test]
+    fn names_of_one_book() {
+        for (a, b) in [("SPY×FAMILY", "Spy x Family"), ("Frieren: Beyond Journey's End", "Frieren"), ("Lore", "LORE"), ("Tower of God (Official)", "Tower of God"), ("無職転生 - 異世界行ったら本気だす -", "無職転生")] {
+            assert!(same_name(a, b), "{a} / {b}");
+        }
+        for (a, b) in [("Berserk", "Berserk Bassoonist"), ("Berserk", "BERSERK/KENTARO MIURA TRIBUTE"), ("Berserk", "Berserker"), ("Re:Zero", "Re"), ("", "")] {
+            assert!(!same_name(a, b), "{a} / {b}");
+        }
     }
 }

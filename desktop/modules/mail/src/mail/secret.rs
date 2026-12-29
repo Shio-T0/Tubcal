@@ -6,6 +6,8 @@
 //! - Otherwise a file only your account can read, `state/mail/secrets.json`
 //!   (no keyring is running on many plain window-manager desktops). Settings
 //!   says which one holds them.
+//! - On a phone the same file, each secret sealed with a key the phone's own
+//!   keystore holds and never gives out.
 //!
 //! `what` is `password`, `refresh` (an OAuth refresh token) or `access`.
 
@@ -35,6 +37,9 @@ static LOCK: Mutex<()> = Mutex::new(());
 pub fn place() -> Place {
     if cfg!(windows) {
         return Place::Credentials;
+    }
+    if cfg!(phone) {
+        return Place::File;
     }
     static P: OnceLock<Place> = OnceLock::new();
     *P.get_or_init(|| if keyring::works() { Place::Keyring } else { Place::File })
@@ -90,7 +95,10 @@ fn file_read(path: &std::path::Path) -> Result<Map<String, Value>, String> {
 }
 
 fn file_get(account: &str, what: &str) -> Option<String> {
-    file_read(&file()).ok()?.get(&format!("{account}/{what}")).and_then(Value::as_str).map(str::to_string)
+    let s = file_read(&file()).ok()?.get(&format!("{account}/{what}")).and_then(Value::as_str).map(str::to_string)?;
+    #[cfg(phone)]
+    let s = crate::bridge::unseal(&s)?;
+    Some(s)
 }
 
 fn file_set(account: &str, what: &str, secret: Option<&str>) -> Result<(), String> {
@@ -98,6 +106,8 @@ fn file_set(account: &str, what: &str, secret: Option<&str>) -> Result<(), Strin
     let key = format!("{account}/{what}");
     match secret {
         Some(s) => {
+            #[cfg(phone)]
+            let s = &crate::bridge::seal(s)?;
             m.insert(key, Value::String(s.to_string()));
         }
         None => {

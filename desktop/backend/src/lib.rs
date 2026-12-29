@@ -5,8 +5,10 @@
 //! service comes with its module, as a `Service` added at the start.
 pub mod cache;
 mod db;
+mod share;
 pub mod media;
 pub mod movie;
+pub use share::Records;
 pub use movie::{MoviePlayback, MovieStream, MovieSubtitle};
 pub mod net;
 pub use net::{public as public_ip, public_https_agent, video_api as public_video_api};

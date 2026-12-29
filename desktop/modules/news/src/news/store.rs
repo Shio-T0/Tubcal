@@ -114,6 +114,8 @@ pub struct Store {
     pub feeds: Vec<Feed>,
     pub read: HashMap<String, i64>,
     pub stories: Vec<Story>,
+    /// Read in a private session: marked while it lasts, and never written down.
+    quiet: HashSet<String>,
 }
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
@@ -136,7 +138,7 @@ fn store() -> &'static Mutex<Store> {
         let cached: Cached = std::fs::read(cached_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let ids: HashSet<&str> = kept.feeds.iter().map(|f| f.id.as_str()).collect();
         let stories = cached.stories.into_iter().filter(|s| ids.contains(s.feed.as_str())).collect();
-        Mutex::new(Store { feeds: kept.feeds, read: kept.read, stories })
+        Mutex::new(Store { feeds: kept.feeds, read: kept.read, stories, quiet: HashSet::new() })
     })
 }
 
@@ -149,7 +151,8 @@ pub fn lock() -> MutexGuard<'static, Store> {
 pub fn save_kept() {
     let bytes = {
         let s = lock();
-        serde_json::to_vec_pretty(&serde_json::json!({ "feeds": s.feeds, "read": s.read })).unwrap_or_default()
+        let read: HashMap<_, _> = s.read.iter().filter(|(id, _)| !s.is_quiet(id)).collect();
+        serde_json::to_vec_pretty(&serde_json::json!({ "feeds": s.feeds, "read": read })).unwrap_or_default()
     };
     write(kept_path(), bytes);
 }
@@ -306,9 +309,11 @@ impl Store {
         for s in self.stories.iter_mut().filter(|s| s.feed == feed && !here.contains(&s.id)) {
             s.current = false;
         }
-        // read marks only for stories still kept
+        // read marks only for stories still kept, or read lately: a mark can come from your
+        // phone before the feed that has the story was looked at here
         let ids: HashSet<&str> = self.stories.iter().map(|s| s.id.as_str()).collect();
-        self.read.retain(|k, _| ids.contains(k.as_str()));
+        let lately = crate::fmt::now() - 3 * 86_400;
+        self.read.retain(|k, at| ids.contains(k.as_str()) || *at > lately);
         new
     }
 
@@ -318,10 +323,27 @@ impl Store {
                 return false;
             }
             self.read.insert(id.to_string(), crate::fmt::now());
+            if crate::local::private() {
+                self.quiet.insert(id.to_string());
+            }
         } else if self.read.remove(id).is_none() {
             return false;
+        } else {
+            self.quiet.remove(id);
         }
         true
+    }
+
+    /// Read in this private session.
+    pub fn is_quiet(&self, id: &str) -> bool {
+        self.quiet.contains(id)
+    }
+
+    /// The private session is over: what was read in it is forgotten.
+    pub fn forget_quiet(&mut self) {
+        for id in std::mem::take(&mut self.quiet) {
+            self.read.remove(&id);
+        }
     }
 }
 
@@ -347,11 +369,24 @@ mod tests {
         assert_eq!(s.stories.len(), 3);
         assert!(!s.story("b").unwrap().current);
         assert_eq!(s.story("c").unwrap().rank, 0);
-        // gone and old: dropped, with its read mark
+        // gone and old: dropped, with its read mark, which stays a few days for a story
+        // that's still to come
+        s.read.insert("b".into(), now);
+        s.read.insert("a".into(), now - 40 * 86400);
         s.stories.iter_mut().for_each(|x| x.seen = now - 40 * 86400);
         s.take(&f, "X", "", vec![fresh("c", now)], 30);
         assert_eq!(s.stories.len(), 1);
-        assert!(!s.read.contains_key("a"));
+        assert!(!s.read.contains_key("a") && s.read.contains_key("b"));
+    }
+
+    #[test]
+    fn what_a_private_session_read_is_forgotten() {
+        let mut s = Store::default();
+        s.set_read("before", true);
+        s.set_read("in it", true);
+        s.quiet.insert("in it".into());
+        s.forget_quiet();
+        assert!(s.is_read("before") && !s.is_read("in it") && s.quiet.is_empty());
     }
 
     #[test]

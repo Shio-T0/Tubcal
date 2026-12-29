@@ -265,7 +265,7 @@ component AccountForm inherits VerticalLayout {
                 if !MailPrefs.fingerprint.is-empty: VerticalLayout {
                     spacing: 8px;
                     Text {
-                        text: "Certificate fingerprint (Bridge shows the same one in its settings):\n" + MailPrefs.fingerprint;
+                        text: "Certificate fingerprint. Compare it with the one Bridge exports in its advanced settings:\n" + MailPrefs.fingerprint;
                         color: Theme.ink-3;
                         font-size: Theme.t-tiny;
                         wrap: word-wrap;

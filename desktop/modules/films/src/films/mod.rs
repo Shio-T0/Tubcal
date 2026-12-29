@@ -8,6 +8,7 @@
 //! (`films-list:<shelf>`), `films-search`, `film:<id>`, `film-person:<id>`,
 //! `film-set:<series|company|genre|about>:<id>`.
 
+pub mod gather;
 pub mod knows;
 pub mod ia;
 pub mod library;
@@ -17,6 +18,7 @@ mod movie_api;
 mod people;
 pub mod prefs;
 pub mod shape;
+pub mod share;
 pub mod store;
 mod title;
 pub mod watch;
@@ -25,25 +27,15 @@ pub mod wiki;
 use crate::api::Get;
 use crate::images::{self, Size};
 use crate::{Films, fmt, nav, pool, toast, ui};
-use chrono::Datelike;
 use serde_json::{Value, json};
 use shape::{Facts, Film as F};
+pub use gather::still_of;
+pub(crate) use gather::{film_url, first_paragraphs, saved_id, this_year};
+use gather::day_hash;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
-
-/// The picture a film shows wide: a still of it, or its poster set on a
-/// blur of itself (`images` makes that from the address).
-pub fn still_of(f: &F) -> String {
-    if !f.still.is_empty() {
-        f.still.clone()
-    } else if !f.poster.is_empty() {
-        format!("wide:{}", f.poster)
-    } else {
-        String::new()
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct Data {
@@ -82,10 +74,6 @@ pub(crate) fn with<R>(f: impl FnOnce(&mut Data) -> R) -> R {
 
 pub(crate) fn fl() -> Films<'static> {
     ui().global::<Films>()
-}
-
-pub(crate) fn this_year() -> i32 {
-    chrono::Local::now().year()
 }
 
 pub(crate) fn region() -> String {
@@ -157,14 +145,7 @@ pub(crate) fn progress_of(id: i64) -> f64 {
 /// Its kinds in words: "Comedy, Drama".
 pub(crate) fn genre_words(id: i64, own: &[String], most: usize) -> String {
     let g: Vec<String> = if own.is_empty() { with(|d| d.facts.get(&id).map(|f| f.genres.clone()).unwrap_or_default()) } else { own.to_vec() };
-    let mut out: Vec<String> = Vec::new();
-    for x in g.iter().map(|x| shape::genre_word(x)).filter(|x| !x.is_empty()) {
-        if !out.contains(&x) {
-            out.push(x);
-        }
-    }
-    out.truncate(most);
-    out.join(", ")
+    gather::kinds(&g, most)
 }
 
 /// A film as the pages draw it. `note` is the third line.
@@ -520,15 +501,6 @@ pub(crate) fn side() {
 
 // ── tonight ─────────────────────────────────────────────────────────────────
 
-/// A number that's the same all day for a film, so tonight's choice doesn't
-/// change each time you look.
-fn day_hash(id: i64) -> u64 {
-    let day = chrono::Local::now().num_days_from_ce() as u64;
-    let mut x = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ day.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
-    x ^= x >> 31;
-    x.wrapping_mul(0x94D0_49BB_1331_11EB)
-}
-
 fn tonight(again: bool) {
     let f = fl();
     let fresh = with(|d| d.tonight_at > 0 && fmt::now() - d.tonight_at < 600);
@@ -573,25 +545,7 @@ fn tonight(again: bool) {
     );
     let country = crate::regions::region_item(&region());
     pool::bg(
-        move || -> Result<(Vec<(F, i64)>, Vec<F>, bool), String> {
-            let chart = lookup::most_read()?;
-            // what came out these four weeks: here, else anywhere
-            let today = chrono::Local::now().date_naive();
-            let from = today - chrono::Duration::days(28);
-            let mut here = country.is_some();
-            let mut lately = match country {
-                Some(c) => lookup::coming(from, today, Some(c)).unwrap_or_default(),
-                None => Vec::new(),
-            };
-            if lately.len() < 4 {
-                here = false;
-                lately = lookup::coming(from, today, None).unwrap_or_default();
-            }
-            let mut lately: Vec<F> = lately.into_iter().map(|(_, f)| f).filter(|f| !f.poster.is_empty()).collect();
-            lately.sort_by(|a, b| b.fame.cmp(&a.fame));
-            lately.truncate(14);
-            Ok((chart, lately, here))
-        },
+        move || gather::week(country),
         move |res| {
             if with(|d| d.tonight_token) != token {
                 return;
@@ -706,28 +660,7 @@ fn features_in_full(films: Vec<F>) {
         return;
     }
     pool::bg(
-        move || {
-            let titles: Vec<String> = want.iter().map(|f| f.wiki.clone()).filter(|t| !t.is_empty()).collect();
-            let intros = lookup::intros(&titles);
-            let mut out = Vec::new();
-            for f in &want {
-                let intro = intros.get(&f.wiki).cloned().unwrap_or_default();
-                let leads: Vec<String> = match lookup::record(f.id) {
-                    Ok(e) => {
-                        let ids: Vec<i64> = shape::items(&e, "P161").into_iter().take(16).collect();
-                        let names = lookup::labels(&ids);
-                        let mut cast: Vec<String> = ids.iter().filter_map(|i| names.get(i)).map(|l| l.name.clone()).filter(|n| !n.is_empty()).collect();
-                        // as its article bills them
-                        shape::by_mention(&mut cast, &intro, |n| n.as_str());
-                        cast.truncate(3);
-                        cast
-                    }
-                    Err(_) => Vec::new(),
-                };
-                out.push((f.id, leads, intro));
-            }
-            out
-        },
+        move || gather::in_full(&want),
         |got| {
             with(|d| {
                 for (id, leads, intro) in got {
@@ -809,11 +742,6 @@ fn feature_words() {
     f.set_feature_where(where_.into());
 }
 
-/// The first `n` paragraphs of a text.
-pub(crate) fn first_paragraphs(text: &str, n: usize) -> String {
-    text.split("\n").map(str::trim).filter(|p| !p.is_empty()).take(n).collect::<Vec<_>>().join("\n\n")
-}
-
 /// Fetch films' facts (a week's copy is fine) for their lengths, directors
 /// and years, then `done`.
 pub(crate) fn details_for(ids: Vec<i64>, done: impl FnOnce() + 'static) {
@@ -870,67 +798,7 @@ fn free_films() {
     let this = this_year();
     let country = region_item();
     pool::bg(
-        move || -> Vec<(F, String)> {
-            let mut out = Vec::new();
-            let Ok(docs) = wiki::cached("ia:popular:1", wiki::WEEK, || {
-                ia::popular(1).map(|d| Value::Array(d.into_iter().map(|x| json!({"id": x.id, "title": x.title, "year": x.year, "minutes": x.minutes, "licence": x.licence})).collect()))
-            }) else {
-                return out;
-            };
-            let docs: Vec<Value> = docs
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|d| {
-                    let year = d.i("year").unwrap_or(0);
-                    // a short isn't the feature-length film wanted here
-                    let minutes = d.f("minutes").unwrap_or(0.0);
-                    year > 0 && ia::free(d.s("licence"), year as i32, this) && !(minutes > 0.0 && minutes < 40.0)
-                })
-                .collect();
-            let tied = lookup::films_of_archive(&docs.iter().map(|d| d.s("id").to_string()).collect::<Vec<_>>());
-            let mut asked = 0;
-            let mut found: Vec<(F, String)> = Vec::new();
-            for d in docs {
-                if found.len() >= 24 {
-                    break;
-                }
-                let iid = d.s("id").to_string();
-                let film = match tied.get(&iid) {
-                    Some(id) => lookup::films_of_items(&[*id]).ok().and_then(|v| v.into_iter().next()),
-                    None if asked < 16 => {
-                        asked += 1;
-                        let key = format!("ia:place:{iid}");
-                        let (title, year) = (d.s("title").to_string(), d.i("year").unwrap_or(0) as i32);
-                        let v = wiki::cached(&key, wiki::MONTH, || {
-                            Ok(match lookup::place(&title, year)? {
-                                Some(f) => json!({ "id": f.id }),
-                                None => Value::Null,
-                            })
-                        })
-                        .unwrap_or(Value::Null);
-                        v.i("id").and_then(|id| lookup::films_of_items(&[id]).ok()).and_then(|v| v.into_iter().next())
-                    }
-                    None => None,
-                };
-                let Some(mut f) = film else { continue };
-                if f.poster.is_empty() || found.iter().any(|(x, _): &(F, String)| x.id == f.id) {
-                    continue;
-                }
-                // the Archive knows how long its copy runs
-                if f.minutes == 0 {
-                    f.minutes = d.f("minutes").unwrap_or(0.0).round() as i64;
-                }
-                found.push((f, iid));
-            }
-            // only the films Wikidata says may be shown freely: an upload's
-            // own "public domain" proves nothing
-            let ids: Vec<i64> = found.iter().map(|(f, _)| f.id).collect();
-            let Ok(free) = lookup::free_to_show(&ids, country, this) else { return out };
-            out.extend(found.into_iter().filter(|(f, _)| free.contains_key(&f.id)).take(12));
-            out
-        },
+        move || gather::free_films(country, this),
         |got| {
             fl().set_free_loading(false);
             let films: Vec<F> = got.iter().map(|(f, _)| f.clone()).collect();
@@ -1005,23 +873,6 @@ pub fn key(text: &str) -> bool {
 
 // ── Saved ───────────────────────────────────────────────────────────────────
 
-pub(crate) fn saved_id(id: i64) -> String {
-    if let Some(imdb) = movie_api::imdb(id) {
-        return format!("imdb:film:{imdb}");
-    }
-    format!("wikidata:film:Q{id}")
-}
-
-pub(crate) fn film_url(f: &F) -> String {
-    if let Some(imdb) = movie_api::imdb(f.id) {
-        format!("https://www.imdb.com/title/{imdb}/")
-    } else if f.wiki.is_empty() {
-        format!("https://www.wikidata.org/wiki/Q{}", f.id)
-    } else {
-        shape::article_url(&f.wiki)
-    }
-}
-
 /// A film as Saved keeps it.
 pub(crate) fn saved_item(f: &F) -> Value {
     // "1968 · George A. Romero" under its title
@@ -1075,6 +926,24 @@ pub fn open_saved(item: &Value) -> bool {
         _ => false,
     }
 }
+
+/// What a phone is kept in step with.
+pub static SHARED: crate::share::Shared = crate::share::Shared {
+    kinds: &share::SHARES,
+    all: |kind| Ok(share::shares(kind)),
+    take: |kind, changes| {
+        share::take(kind, changes);
+        Ok(())
+    },
+    taken: |_| {
+        marks_changed();
+        match nav::current().split(':').next() {
+            Some("films-list") => lists::lay_shelf(),
+            Some("films") => lay_tonight(),
+            _ => {}
+        }
+    },
+};
 
 #[cfg(test)]
 mod catalogue_test;

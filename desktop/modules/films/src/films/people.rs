@@ -2,16 +2,13 @@
 //! of films that belong together: a series, a studio's, a kind's, those
 //! about a subject.
 
-use super::lookup;
+use super::gather::{self, Someone, capital, date_note, span_of};
 use super::shape::{self, Film as F};
 use super::watch::{self, Source};
-use super::wiki::WEEK;
 use super::{library, model, model_rc, remember_films, row, store, with};
 use crate::api::Get;
 use crate::images::{self, Size};
 use crate::{Choice, FilmPersonView, SetView, Stat, WorkLine, WorkYear, fmt, pool, toast, ui};
-use chrono::Local;
-use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -71,16 +68,6 @@ pub fn init() {
 
 // ── someone ─────────────────────────────────────────────────────────────────
 
-/// What's read about someone, off the interface thread.
-struct Someone {
-    record: Value,
-    names: std::collections::HashMap<i64, shape::Label>,
-    bio: String,
-    face: String,
-    credits: Vec<lookup::Credit>,
-    films: Vec<F>,
-}
-
 pub fn person(id: i64, again: bool) {
     if id <= 0 {
         return;
@@ -104,25 +91,7 @@ pub fn person(id: i64, again: bool) {
     p.set_known(ModelRc::default());
     p.set_work(ModelRc::default());
     pool::bg(
-        move || -> Result<Someone, String> {
-            let record = lookup::record(id)?;
-            let mut want: Vec<i64> = Vec::new();
-            for prop in ["P19", "P20", "P106"] {
-                want.extend(shape::items(&record, prop));
-            }
-            let names = lookup::labels(&want);
-            let wiki = record.at("sitelinks").at("enwiki").s("title").to_string();
-            let (bio, face) = match lookup::article(&wiki) {
-                Ok(a) if !wiki.is_empty() => (a.parts.first().map(|p| p.1.clone()).unwrap_or_default(), a.picture),
-                _ => (String::new(), String::new()),
-            };
-            let credits = lookup::filmography(id)?;
-            let mut ids: Vec<i64> = credits.iter().map(|c| c.film).collect();
-            ids.sort_unstable();
-            ids.dedup();
-            let films = lookup::films_of_items(&ids)?;
-            Ok(Someone { record, names, bio, face, credits, films })
-        },
+        move || gather::someone(id),
         move |res| {
             if pw(|x| x.person_token) != token {
                 return;
@@ -135,31 +104,6 @@ pub fn person(id: i64, again: bool) {
             }
         },
     );
-}
-
-/// The part someone had, from the statement that names them.
-fn department_of(prop: &str) -> (&'static str, &'static str) {
-    match prop {
-        "P161" => ("Acting", ""),
-        "P2438" => ("Acting", "Narrator"),
-        "P57" => ("Directing", "Director"),
-        "P58" => ("Writing", "Screenplay"),
-        "P162" => ("Producing", "Producer"),
-        "P1431" => ("Producing", "Executive producer"),
-        "P86" => ("Music", "Music"),
-        "P344" => ("Camera", "Director of photography"),
-        "P1040" => ("Editing", "Editor"),
-        _ => ("Crew", ""),
-    }
-}
-
-/// "22 June 1906" (or "1906"), from a time and its precision.
-fn long_day(t: &(String, i64)) -> String {
-    if t.1 >= 11 {
-        chrono::NaiveDate::parse_from_str(&t.0, "%Y-%m-%d").map(|x| x.format("%-d %B %Y").to_string()).unwrap_or_default()
-    } else {
-        t.0.get(..4).unwrap_or("").trim_start_matches('0').to_string()
-    }
 }
 
 fn lay_person(s: Someone, token: u64) {
@@ -177,62 +121,13 @@ fn lay_person(s: Someone, token: u64) {
         });
     }
     let name = |id: i64| s.names.get(&id).map(|l| l.name.clone()).unwrap_or_default();
-    let time = |prop: &str| shape::statements(e, prop).first().and_then(|st| shape::time_of(st.at("mainsnak")));
-    let place = |prop: &str| shape::items(e, prop).into_iter().map(name).find(|n| !n.is_empty()).unwrap_or_default();
-    let (born, died) = (time("P569"), time("P570"));
-    let age = |to: Option<&(String, i64)>| -> Option<i64> {
-        let b = born.as_ref().filter(|b| b.1 >= 11)?;
-        let a = chrono::NaiveDate::parse_from_str(&b.0, "%Y-%m-%d").ok()?;
-        let end = match to {
-            Some(t) if t.1 >= 11 => chrono::NaiveDate::parse_from_str(&t.0, "%Y-%m-%d").ok()?,
-            Some(_) => return None,
-            None => Local::now().date_naive(),
-        };
-        Some(end.years_since(a)? as i64)
-    };
-    let mut life = Vec::new();
-    if let Some(b) = &born {
-        let mut line = format!("Born {}", long_day(b));
-        let at = place("P19");
-        if !at.is_empty() {
-            line.push_str(&format!(" in {at}"));
-        }
-        if died.is_none() {
-            if let Some(a) = age(None) {
-                line.push_str(&format!(" ({a})"));
-            }
-        }
-        life.push(line);
-    }
-    if let Some(d) = &died {
-        let a = age(Some(d)).map(|a| format!(", aged {a}")).unwrap_or_default();
-        let at = place("P20");
-        let at = if at.is_empty() { String::new() } else { format!(" in {at}") };
-        life.push(format!("{} {}{at}{a}", if born.is_some() { "died" } else { "Died" }, long_day(d)));
-    }
-    p.set_life(life.join(" · ").into());
-    let bio = if s.bio.is_empty() { capitalised(e.at("descriptions").at("en").s("value")) } else { s.bio.clone() };
+    p.set_life(gather::life(&s).join(" · ").into());
+    let bio = if s.bio.is_empty() { capital(e.at("descriptions").at("en").s("value")) } else { s.bio.clone() };
     p.set_bio_long(bio.len() > 700);
     p.set_bio(bio.into());
 
     // their films: each part they had in each
-    let by_id: std::collections::HashMap<i64, F> = s.films.iter().map(|f| (f.id, f.clone())).collect();
-    let mut all: Vec<(String, F, String)> = Vec::new();
-    for c in &s.credits {
-        let Some(mut f) = by_id.get(&c.film).cloned() else { continue };
-        if c.date.len() >= 4 {
-            f.year = c.date[..4].to_string();
-            f.date = c.date.clone();
-        }
-        f.fame = c.fame;
-        let (dept, job) = department_of(&c.job);
-        let role = if dept == "Acting" && job.is_empty() {
-            if c.character.is_empty() { String::new() } else { format!("as {}", c.character) }
-        } else {
-            job.to_string()
-        };
-        all.push((dept.to_string(), f, role));
-    }
+    let all = gather::parts(&s);
     let films: Vec<F> = all.iter().map(|x| x.1.clone()).collect();
     remember_films(&films);
     // the parts, most films first
@@ -274,7 +169,7 @@ fn lay_person(s: Someone, token: u64) {
     p.set_figures(ModelRc::new(VecModel::from(figures)));
     let jobs: Vec<String> = shape::items(e, "P106").into_iter().map(name).filter(|n| !n.is_empty()).take(3).collect();
     p.set_known_for(
-        if jobs.is_empty() { format!("{dept} · {}", super::films_word(n_films).to_lowercase()) } else { format!("{} · {}", capitalised(&shape::names(&jobs)), super::films_word(n_films).to_lowercase()) }
+        if jobs.is_empty() { format!("{dept} · {}", super::films_word(n_films).to_lowercase()) } else { format!("{} · {}", capital(&shape::names(&jobs)), super::films_word(n_films).to_lowercase()) }
             .into(),
     );
     pw(|x| x.credits = all);
@@ -368,14 +263,6 @@ fn set_item(id: &str) -> i64 {
     id.trim_start_matches('Q').parse().unwrap_or(0)
 }
 
-/// What's read about a set: its name, its line, its words, its logo.
-struct SetHead {
-    name: String,
-    line: String,
-    overview: String,
-    logo: String,
-}
-
 fn load_set(key: &str, again: bool) {
     let s = sv();
     let key = key.to_string();
@@ -419,44 +306,7 @@ fn load_set(key: &str, again: bool) {
         .into(),
     );
     pool::bg(
-        move || -> Result<SetHead, String> {
-            let e = lookup::record(id)?;
-            let wiki = e.at("sitelinks").at("enwiki").s("title").to_string();
-            let label = e.at("labels").at("en").s("value").to_string();
-            let description = e.at("descriptions").at("en").s("value").to_string();
-            let mut line = Vec::new();
-            if kind == "company" {
-                let founded = shape::statements(&e, "P571").first().and_then(|st| shape::time_of(st.at("mainsnak"))).map(|t| t.0[..4].trim_start_matches('0').to_string());
-                let mut want = shape::items(&e, "P159");
-                want.extend(shape::items(&e, "P17"));
-                let names = lookup::labels(&want);
-                let place = |p: &str| shape::items(&e, p).into_iter().filter_map(|i| names.get(&i)).map(|l| l.name.clone()).find(|n| !n.is_empty());
-                if let Some(y) = founded.filter(|y| !y.is_empty()) {
-                    line.push(format!("Founded {y}"));
-                }
-                if let Some(h) = place("P159").or_else(|| place("P17")) {
-                    line.push(h);
-                }
-            }
-            let overview = if wiki.is_empty() {
-                capitalised(&description)
-            } else {
-                lookup::intros(std::slice::from_ref(&wiki)).get(&wiki).cloned().map(|t| super::first_paragraphs(&t, 2)).unwrap_or_else(|| capitalised(&description))
-            };
-            let logo = shape::texts(&e, "P154")
-                .into_iter()
-                .next()
-                .map(|f| {
-                    let name: String = url::form_urlencoded::byte_serialize(f.replace(' ', "_").as_bytes()).collect();
-                    format!("https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=300")
-                })
-                .unwrap_or_default();
-            let name = if kind == "genre" { capitalised(&shape::genre_word(&label)) } else if kind == "about" { capitalised(&label) } else { label };
-            if line.is_empty() && kind != "series" && !description.is_empty() && !overview.contains(&description) {
-                line.push(capitalised(&description));
-            }
-            Ok(SetHead { name, line: line.join(" · "), overview, logo })
-        },
+        move || gather::set_head(&kind, id),
         move |res| {
             if pw(|p| p.set_token) != token {
                 return;
@@ -494,32 +344,7 @@ fn load_set(key: &str, again: bool) {
 /// A series' films, in order.
 fn series(id: i64, token: u64) {
     pool::bg(
-        move || -> Result<Vec<F>, String> {
-            let parts = lookup::series(id)?;
-            let titles: Vec<String> = parts.iter().map(|p| p.2.clone()).filter(|t| !t.is_empty()).collect();
-            let found = lookup::films_titled(&titles, false, WEEK)?;
-            let by: std::collections::HashMap<String, F> = found.into_iter().map(|f| (f.wiki.clone(), f)).collect();
-            let mut out = Vec::new();
-            let without: Vec<i64> = parts.iter().filter(|p| p.2.is_empty()).map(|p| p.0).collect();
-            let named = lookup::labels(&without);
-            for (fid, date, article) in parts {
-                let mut f = match by.get(&article) {
-                    Some(f) if !article.is_empty() => f.clone(),
-                    _ => match named.get(&fid) {
-                        Some(l) if !l.name.is_empty() => F { id: fid, title: l.name.clone(), ..Default::default() },
-                        _ => continue,
-                    },
-                };
-                if date.len() >= 10 {
-                    f.date = date.clone();
-                }
-                if date.len() >= 4 {
-                    f.year = date[..4].to_string();
-                }
-                out.push(f);
-            }
-            Ok(out)
-        },
+        move || gather::series(id),
         move |res| {
             if pw(|p| p.set_token) != token {
                 return;
@@ -568,34 +393,6 @@ fn set_still(films: &[F], token: u64) {
     }
 }
 
-fn date_note(f: &F) -> String {
-    if !f.date.is_empty() {
-        shape::day(&f.date, super::this_year() + 100)
-    } else if !f.year.is_empty() {
-        f.year.clone()
-    } else {
-        "Its date isn't known yet".into()
-    }
-}
-
-fn capitalised(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
-}
-
-/// "1979 to 2017".
-fn span_of(parts: &[F]) -> String {
-    let years: Vec<&str> = parts.iter().map(|f| f.year.as_str()).filter(|y| !y.is_empty()).collect();
-    match (years.first(), years.last()) {
-        (Some(a), Some(b)) if a != b => format!("{a} to {b}"),
-        (Some(a), _) => a.to_string(),
-        _ => String::new(),
-    }
-}
-
 /// A series' lines again, with their lengths known.
 fn relay_ordered() {
     let parts = pw(|p| p.ordered.clone());
@@ -621,15 +418,7 @@ fn fetch_set(offset: i64) {
         s.set_loading_more(true);
     }
     pool::bg(
-        move || {
-            let prop = match kind.as_str() {
-                "company" => "P272",
-                "about" => "P921",
-                _ => "P136",
-            };
-            let how = if sort == "random" { "random" } else { "incoming_links_desc" };
-            lookup::films_with(prop, id, how, offset)
-        },
+        move || gather::set_films(&kind, id, &sort, offset),
         move |res| {
             if pw(|p| p.set_token) != token {
                 return;

@@ -146,7 +146,8 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         let cover = doc.select("meta[property='og:image']").attr("content").map(|s| s.to_string()).unwrap_or_default();
         let url = doc.select("link[rel='canonical']").attr("href").map(|s| s.to_string()).unwrap_or(list_url.clone());
         let chapters = episodes(&no, canvas)?;
-        let up = day.trim_start_matches("UP").trim().to_lowercase();
+        // "UP EVERY MONDAY, FRIDAY"
+        let up = day.trim_start_matches("UP").trim().to_lowercase().split(' ').map(|w| if w.contains("day") { crate::regions::capital(w) } else { w.to_string() }).collect::<Vec<_>>().join(" ");
         let note = if status == "Ongoing" && !up.is_empty() { format!("New episodes {up}.") } else { String::new() };
         let book = Book {
             key: key_of(&no, canvas),

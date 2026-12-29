@@ -1,16 +1,18 @@
-# Tubcal's desktop app (desktop/) with its Rust backend, for Windows, Macs with
-# Apple Silicon and Linux (x86-64), each as something that installs in one go and
+# Tubcal for Windows, Macs with Apple Silicon and Linux (x86-64), from desktop/, and
+# for Android phones, from android/. The three for computers are each something that installs in one go and
 # keeps itself up to date (Velopack): Tubcal-Setup.exe, Tubcal-Mac.pkg and
 # Tubcal-Linux.AppImage. These carry only Tubcal's core. The modules (a room each,
 # and the parts rooms share) are zips beside them in the release, which Tubcal
-# downloads for the rooms someone picks.
+# downloads for the rooms someone picks. The phone's is Tubcal-Android.apk with an
+# APK per module beside it, signed with a key that GitHub has as a secret
+# (android/tools/key.sh).
 #
-# A tag desktop-v<version> builds all three and, once all three have built,
+# A tag desktop-v<version> builds all four and, once all four have built,
 # publishes them as one GitHub release, which the installed copies update from
 # (each reads its own feed: releases.win.json, releases.osx-arm64.json,
-# releases.linux-x64.json). desktop/release.sh makes that tag.
+# releases.linux-x64.json, tubcal-android.json). desktop/release.sh makes that tag.
 #
-# A push to a branch named desktop-ci/<anything> builds and checks all three the
+# A push to a branch named desktop-ci/<anything> builds and checks all four the
 # same way without publishing, and keeps what it made as the run's artifacts.
 
 name: Tubcal desktop
@@ -171,7 +173,7 @@ jobs:
           export HOME="$RUNNER_TEMP/window" TUBCAL_UPDATES=0
           export TUBCAL_MODULES_DIR="$HOME/modules" TUBCAL_MODULES_FROM="$PWD/build/stage/parts"
           mkdir -p -m 700 "$HOME"
-          build/stage/core/Tubcal --modules podcasts,news,films,chat,games,assistant
+          build/stage/core/Tubcal --modules podcasts,news,films,chat,games,assistant,phone
           build/stage/core/Tubcal >"$HOME/log" 2>&1 &
           app=$!
           sleep 20
@@ -330,8 +332,70 @@ jobs:
           path: build/publish/
           retention-days: 14
 
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            android/build/cargo
+          key: android-${{ hashFiles('desktop/Cargo.lock', 'android/gradle/libs.versions.toml', 'android/native/build.sh') }}
+          restore-keys: android-
+
+      - name: What it's built with
+        run: |
+          ndk=$(sed -n 's/.*NDK = "\(.*\)"$/\1/p' android/buildSrc/src/main/kotlin/Tubcal.kt)
+          platform=$(sed -n 's/.*COMPILE = \([0-9]*\)$/\1/p' android/buildSrc/src/main/kotlin/Tubcal.kt)
+          minor=$(sed -n 's/.*COMPILE_MINOR = \([0-9]*\)$/\1/p' android/buildSrc/src/main/kotlin/Tubcal.kt)
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" "ndk;$ndk" "platforms;android-$platform.$minor" >/dev/null
+          rustup target add aarch64-linux-android
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: The key
+        env:
+          KEYSTORE: ${{ secrets.TUBCAL_ANDROID_KEY }}
+          PASSWORD: ${{ secrets.TUBCAL_ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<<"$KEYSTORE" > "$RUNNER_TEMP/tubcal.keystore"
+            echo "TUBCAL_KEYSTORE=$RUNNER_TEMP/tubcal.keystore" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::There's no key to sign with: run android/tools/key.sh. A phone takes only updates signed with the same key."
+            exit 1
+          fi
+
+      - name: Tubcal and its modules
+        working-directory: android
+        env:
+          TUBCAL_KEYSTORE_PASSWORD: ${{ secrets.TUBCAL_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon -q assembleRelease -Ptubcal.release=true -Ptubcal.abis=arm64-v8a
+
+      - name: Check them
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon -q :app:lintRelease -Ptubcal.release=true -Ptubcal.abis=arm64-v8a
+          python3 tools/bundle.py release ../build/publish
+          python3 tools/bundle.py check ../build/publish
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-android-${{ env.VERSION }}
+          path: build/publish/
+          retention-days: 14
+
   publish:
-    needs: [version, windows, macos, linux]
+    needs: [version, windows, macos, linux, android]
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-24.04
     permissions:
@@ -351,8 +415,8 @@ jobs:
         run: |
           cd build/publish
           ls -la
-          for f in Tubcal-Setup.exe Tubcal-Mac.pkg Tubcal-Linux.AppImage \
-                   releases.win.json releases.osx-arm64.json releases.linux-x64.json; do
+          for f in Tubcal-Setup.exe Tubcal-Mac.pkg Tubcal-Linux.AppImage Tubcal-Android.apk \
+                   releases.win.json releases.osx-arm64.json releases.linux-x64.json tubcal-android.json; do
             [ -f "$f" ] || { echo "::error::$f is missing"; exit 1; }
           done
           # every part in each system's list, as the list has it
@@ -364,16 +428,24 @@ jobs:
               assert len(data) == part["size"] and hashlib.sha256(data).hexdigest() == part["sha256"], part["file"]
           ' "Tubcal-$VERSION-$system-modules.json"
           done
+          python3 -c '
+          import hashlib, json
+          for part in json.load(open("tubcal-android.json"))["files"].values():
+              data = open(part["name"], "rb").read()
+              assert len(data) == part["size"] and hashlib.sha256(data).hexdigest() == part["sha256"], part["name"]
+          '
           cat > ../notes.md <<EOF
-          Tubcal's desktop app $VERSION, for Windows, Macs with Apple Silicon, and Linux. Installed copies update themselves.
+          Tubcal $VERSION, for Windows, Macs with Apple Silicon, Linux and Android phones. Installed copies update themselves.
 
-          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
+          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant, Phone) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 
           **Mac** (Apple Silicon, macOS 13.5 or later): download **Tubcal-Mac.pkg** and open it. It isn't signed by an Apple developer ID, so macOS refuses it the first time: open **System Settings → Privacy & Security**, choose **Open Anyway** beside the line about Tubcal-Mac.pkg, and open it again. The installer puts Tubcal in Applications and opens it.
 
           **Linux** (x86-64; most distributions from 2019 on): download **Tubcal-Linux.AppImage**, keep it in a folder of yours (such as ~/Applications: updates replace the file), allow it to run as a program (\`chmod +x Tubcal-Linux.AppImage\`, or the file's Properties), and open it. Its first start adds Tubcal to your app menu. Sound comes through PulseAudio or PipeWire. If it doesn't open, your system may lack FUSE: run it with \`--appimage-extract-and-run\`.
+
+          **Android** (10 or later, 64-bit ARM, which nearly every phone is): open **Tubcal-Android.apk** on the phone. Android asks once whether your browser may install apps, and may say it doesn't know the developer. Tubcal then lists its modules and installs the ones you pick. The other \`tubcal-android-…\` files are those modules. To use the Assistant on the phone and to keep your things the same on both, add the Phone module on the computer and link the two there.
           EOF
           gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" \
-            --title "Tubcal desktop $VERSION" --notes-file ../notes.md --latest --verify-tag
+            --title "Tubcal $VERSION" --notes-file ../notes.md --latest --verify-tag

@@ -247,6 +247,19 @@ fn yes(q: &str) -> Option<Meant> {
     (!s.low.is_empty() && s.low.len() < 7 && s.only(YES) && s.low.iter().any(|w| SURE.contains(&w.as_str()))).then_some(Meant::Yes)
 }
 
+/// The end of a conversation aloud: "Thank you, that's all." Nothing else is said in it,
+/// and thanks alone aren't the end.
+pub fn bye(q: &str) -> bool {
+    const ALL: &str = " thank thanks you so very much a lot that's that is that'll will be all for now today it this no nope nothing else i'm i am we're we are done finished ok okay alright right great good perfect goodbye bye night stop listening end the conversation talking please then tubcal see later ";
+    const END: &[&str] = &[" that's all ", " that is all ", " that'll be all ", " that will be all ", " that's it for ", " goodbye ", " bye ", " good night ", " stop listening ", " end the conversation ", " end conversation ", " nothing else ", " i'm done ", " i am done ", " we're done ", " we are done "];
+    if q.contains('?') {
+        return false;
+    }
+    let low = Said::of(q).low;
+    let whole = format!(" {} ", low.join(" "));
+    low.len() < 12 && low.iter().all(|w| ALL.contains(&format!(" {w} "))) && END.iter().any(|e| whole.contains(e))
+}
+
 /// Whether this only corrects a name that was said before: "One Piece", "It's 9Lana",
 /// "No, Nine Lana's channel." The name, if so.
 pub fn renamed(question: &str) -> Option<String> {
@@ -634,7 +647,11 @@ pub fn bare(what: &str) -> (String, String) {
         kind = t.into();
     } else {
         s.back(&["page", "'s page"]);
-        if let Some(t) = THINGS.iter().filter(named).filter(|t| count(t) < s.low.len() && is(&s.low[s.low.len() - count(t)..], t)).max_by_key(|t| count(t)).copied() {
+        // written so it's a title: "Tokyo Story", "The Lego Movie"
+        let mut last = what.split_whitespace().rev().map(|w| w.chars().next().is_some_and(char::is_uppercase));
+        let titled = last.next() == Some(true) && last.next() == Some(true);
+        let part = |t: &&&str| titled && matches!(**t, "story" | "stories" | "movie" | "film" | "book" | "novel" | "game" | "show");
+        if let Some(t) = THINGS.iter().filter(named).filter(|t| !part(t)).filter(|t| count(t) < s.low.len() && is(&s.low[s.low.len() - count(t)..], t)).max_by_key(|t| count(t)).copied() {
             s.cut(s.low.len() - count(t), count(t));
             s.back(&["the"]);
             kind = t.into();
@@ -808,12 +825,24 @@ mod tests {
     #[test]
     fn the_kind_is_not_the_name() {
         let b = |s: &str| bare(s);
+        assert_eq!(b("Tokyo Story"), ("Tokyo Story".into(), String::new()));
+        assert_eq!(b("the tides story"), ("tides".into(), "story".into()));
         assert_eq!(b("Nine lana's channel"), ("Nine lana".into(), "channel".into()));
         assert_eq!(b("the video go on doll"), ("go on doll".into(), "video".into()));
         assert_eq!(b("the film Seven Samurai"), ("Seven Samurai".into(), "film".into()));
-        assert_eq!(b("Tokyo Story"), ("Tokyo".into(), "story".into()));
+        assert_eq!(b("tokyo story"), ("tokyo".into(), "story".into()));
         assert_eq!(b("One peace"), ("One peace".into(), "".into()));
         assert_eq!(b("Interstellar"), ("Interstellar".into(), "".into()));
+    }
+
+    #[test]
+    fn a_goodbye_ends_it() {
+        for q in ["Thank you, that's all.", "That's all for now, thanks.", "Goodbye.", "Okay, bye bye!", "No, nothing else, thank you.", "Good night, Tubcal.", "Stop listening.", "Alright, we're done."] {
+            assert!(bye(q), "{q}");
+        }
+        for q in ["Thank you.", "Is that all?", "That's all I know about the film.", "Play Goodbye Lenin", "Stop.", "That's it.", "Tell me all that's new.", "What's in it for me"] {
+            assert!(!bye(q), "{q}");
+        }
     }
 
     #[test]

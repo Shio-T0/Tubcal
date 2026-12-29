@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tubcal_core::store::ss;
-use tubcal_core::{actions, fmt, nav, toast};
+use tubcal_core::{actions, fmt, nav};
 
 /// How long a piece glides. The board's own `glide` is the same.
 const GLIDE: Duration = Duration::from_millis(340);
@@ -714,7 +714,9 @@ fn copy_game() {
     let (white, black) = if g.white { (you, they) } else { (they, you) };
     let tags = [("Event", "A game in Tubcal".to_string()), ("Site", "?".into()), ("Date", room::pgn_date(g.began)), ("Round", "-".into()), ("White", white), ("Black", black), ("Result", g.result().into())];
     actions::copy(&g.line().pgn(&tags, g.result()));
-    toast::say("Copied. Any chess program can read it.");
+    // Android says that something was copied by itself
+    #[cfg(not(phone))]
+    tubcal_core::toast::say("Copied. Any chess program can read it.");
 }
 
 fn forget() {

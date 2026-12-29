@@ -206,6 +206,11 @@ impl Ears {
 
     pub fn hear(&self, pcm: &[f32]) -> String {
         let Ok(api) = sys::api() else { return String::new() };
+        // a tenth of a second has no word in it, and less than a frame of sound makes the
+        // library throw, which ends the program
+        if pcm.len() < RATE / 10 {
+            return String::new();
+        }
         // the pointers come from the calls above them, and are freed once
         unsafe {
             let s = (api.CreateOfflineStream)(self.0);
@@ -466,6 +471,71 @@ mod tests {
         assert_eq!(left(), [GATE.name, VOICE.name, ear(Ear::EnglishLarge).name, ".new-abc"]);
         assert_eq!(called(&dir.path().join(ear(Ear::English).name)), "the standard hearing model");
         assert_eq!(called(&dir.path().join(ear(Ear::Korean).name)), "a hearing model for another language");
+    }
+
+    /// The library throws where another would give an error, and that ends the program:
+    /// what `voice` can hand it mustn't. Needs the models; run with
+    /// `XDG_CACHE_HOME=<a cache with them> cargo test -p tubcal_assistant odd_ -- --ignored`.
+    #[test]
+    #[ignore]
+    fn odd_sound_and_odd_words_are_taken() {
+        let noise = |n: usize| (0..n).map(|i| ((i * 7919) % 2000) as f32 / 1e5 - 0.01).collect::<Vec<f32>>();
+        for e in [Ear::English, Ear::EnglishLarge] {
+            let Ok(ears) = Ears::new(e) else { continue };
+            for n in [1, 100, 399, 400, 560, 1280, 1600, 3200, 16_000] {
+                eprintln!("hears {n}: {:?}", ears.hear(&noise(n)));
+                ears.hear(&vec![0.0; n]);
+            }
+        }
+        let mouth = Mouth::new().unwrap();
+        for t in [" ", ".", "…", "—", "🙂", "🙂🙂.", "a", "\"", "終", "1.", "https://example.org/a_b?c=d#e", "\u{200d}", "* * *", "“ ”"] {
+            let (pcm, rate) = mouth.say(t, "en", 0, 1.0);
+            eprintln!("says {t:?}: {} at {rate}", pcm.len());
+        }
+        let (gate, waker) = (Gate::new().unwrap(), Waker::new().unwrap());
+        for _ in 0..200 {
+            gate.push(&noise(WINDOW));
+            waker.push(&noise(WINDOW));
+        }
+        // as `voice` hands it over: a NaN itself makes the one for the name throw
+        for bad in [f32::NAN, f32::INFINITY, 40.0, 1e-38] {
+            let mut pcm = [bad; WINDOW];
+            crate::sound::sane(&mut pcm);
+            for _ in 0..20 {
+                gate.push(&pcm);
+                waker.push(&pcm);
+            }
+        }
+        gate.reset();
+        for _ in 0..3 {
+            drop((Gate::new().unwrap(), Waker::new().unwrap()));
+        }
+    }
+
+    /// Questions as somebody would say them, to try a conversation aloud without anybody
+    /// talking: TUBCAL_SAY="What's new?|6|Pause." TUBCAL_SAY_TO=ear.pcm (16-bit, 16 kHz;
+    /// a number is that many seconds of silence).
+    #[test]
+    #[ignore = "needs the speech models"]
+    fn says_to_a_file() {
+        let (Ok(words), Ok(to)) = (std::env::var("TUBCAL_SAY"), std::env::var("TUBCAL_SAY_TO")) else { return };
+        let mouth = Mouth::new().unwrap();
+        let mut out: Vec<i16> = vec![0; 8_000];
+        for part in words.split('|') {
+            match part.parse::<f32>() {
+                Ok(secs) => out.extend(std::iter::repeat_n(0i16, (secs * 16_000.0) as usize)),
+                Err(_) => {
+                    let (pcm, rate) = mouth.say(part, "en", 3, 1.0);
+                    let step = rate as f64 / 16_000.0;
+                    let n = (pcm.len() as f64 / step) as usize;
+                    out.extend((0..n).map(|i| {
+                        let of = &pcm[(i as f64 * step) as usize..(((i + 1) as f64 * step) as usize).min(pcm.len())];
+                        (of.iter().sum::<f32>() / of.len().max(1) as f32 * 32_000.0) as i16
+                    }));
+                }
+            }
+        }
+        std::fs::write(to, out.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 
     #[test]

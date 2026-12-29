@@ -336,3 +336,46 @@ fn live() {
     println!("trouble: {}", app.episode_trouble(e.id));
     assert!(!lines.is_empty() && !chapters.is_empty());
 }
+
+#[test]
+fn two_computers_in_step() {
+    let (one, two) = (Temp::new(), Temp::new());
+    let (a, b) = (Shelf::add(&one.open()).unwrap(), Shelf::add(&two.open()).unwrap());
+    let t = now();
+    let feed = feed_of(&[("b", "Second", t - 100), ("a", "First", t - 200)]);
+    let (x, _) = store(&mut a.db(), &source(), None, &feed).unwrap();
+    // the other has the episodes under other numbers
+    let other = feed_of(&[("z", "Zeroth", t - 300), ("a", "First", t - 200), ("b", "Second", t - 100)]);
+    let (y, _) = store(&mut b.db(), &source(), None, &other).unwrap();
+    a.podcast_follow(x, true).unwrap();
+    a.podcast_choose(x, &Choice::Speed(Some(1.4))).unwrap();
+    let first = a.episode_by_guid(x, "a").unwrap().unwrap();
+    let second = a.episode_by_guid(x, "b").unwrap().unwrap();
+    a.episode_progress(first, 90.4, 600.).unwrap();
+    a.podcast_queue_set(&[second, first]).unwrap();
+    let m = a.podcast_mark(first, 61.6, "rain on a roof").unwrap();
+    a.podcast_mark_note(m, "keep this").unwrap();
+    for kind in Shelf::SHARES {
+        b.take(kind, &a.shares(kind).unwrap()).unwrap();
+        let (mut mine, mut theirs) = (a.shares(kind).unwrap(), b.shares(kind).unwrap());
+        for l in [&mut mine, &mut theirs] {
+            l.values_mut().for_each(|v| _ = v.as_object_mut().unwrap().remove("at"));
+        }
+        assert_eq!(mine, theirs, "{kind}");
+    }
+    assert_eq!(b.podcast(y).unwrap().speed, Some(1.4));
+    assert_eq!(b.podcast_queue().unwrap()[0].title, "Second");
+    assert_eq!(b.podcast_marks(None).unwrap()[0].note, "keep this");
+    // taking the same again changes nothing, and what's gone goes
+    let marks = a.shares("podcasts.marks").unwrap();
+    b.take("podcasts.marks", &marks).unwrap();
+    assert_eq!(b.podcast_marks(None).unwrap().len(), 1);
+    let gone = marks.into_iter().map(|(k, _)| (k, Value::Null)).collect();
+    b.take("podcasts.marks", &gone).unwrap();
+    assert!(b.podcast_marks(None).unwrap().is_empty());
+    b.take("podcasts.shows", &[(source().feed_url, Value::Null)].into_iter().collect()).unwrap();
+    assert!(b.podcasts().unwrap().is_empty());
+    // an episode this one doesn't have isn't made up
+    b.take("podcasts.places", &[("https://rain.example/feed\nq".to_string(), json!({ "position": 5 }))].into_iter().collect()).unwrap();
+    assert_eq!(b.shares("podcasts.places").unwrap().len(), 1);
+}

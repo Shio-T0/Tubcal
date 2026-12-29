@@ -136,6 +136,11 @@ impl Source for Knows {
         nav::go(&format!("chat:{}", list::key(&account, &room)));
         Ok(())
     }
+    fn afar(&self, id: &str) -> Option<serde_json::Value> {
+        let (account, room, event) = parts(id)?;
+        let to = event.map_or(room.clone(), |e| format!("{room}/{e}"));
+        Some(serde_json::json!({ "platform": "chat", "url": format!("https://matrix.to/#/{to}"), "extra": { "kind": "chat", "account": account } }))
+    }
     fn writer(&self) -> Option<&'static dyn Writer> {
         self.trouble().is_none().then_some(&Knows as &'static dyn Writer)
     }

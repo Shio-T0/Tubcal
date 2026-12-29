@@ -1,6 +1,7 @@
 //! A picture seen large, and files on their way out: opened from a folder that
 //! goes when Tubcal closes, or saved where you say.
 
+pub use super::gather::safe_name;
 use super::*;
 use crate::Look;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -106,33 +107,6 @@ pub fn save_shown() {
 
 // ── files ────────────────────────────────────────────────────────────────────
 
-/// A name that is only a name: no folders, nothing unseen, not too long, and
-/// its ending is what it looks like.
-pub fn safe_name(name: &str) -> String {
-    let n: String = name
-        .chars()
-        .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{ad}'))
-        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
-        .collect();
-    let n = n.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).to_string();
-    let n = if n.chars().count() > 120 {
-        let (stem, ext) = n.rsplit_once('.').filter(|(_, e)| e.len() <= 8).unwrap_or((n.as_str(), ""));
-        let stem: String = stem.chars().take(100).collect();
-        if ext.is_empty() { stem } else { format!("{stem}.{ext}") }
-    } else {
-        n
-    };
-    let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
-    if n.is_empty() {
-        "file".into()
-    } else if reserved {
-        format!("_{n}")
-    } else {
-        n
-    }
-}
-
 /// Where a file waits for the program that opens it: in memory where the system
 /// has such a place, and only this account's.
 fn waiting() -> PathBuf {
@@ -199,25 +173,6 @@ pub fn init() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_file_name_is_only_a_name() {
-        for (a, b) in [
-            ("../../.bashrc", "_.._.bashrc"),
-            ("notes.pdf", "notes.pdf"),
-            ("a/b\\c:d.txt", "a_b_c_d.txt"),
-            // this one shows as "annexe.pdf" and is a program
-            ("ann\u{202e}fdp.exe", "annfdp.exe"),
-            ("  ", "file"),
-            (".hidden", "hidden"),
-            ("con.txt", "_con.txt"),
-            ("trailing. . ", "trailing"),
-        ] {
-            assert_eq!(safe_name(a), b, "{a:?}");
-        }
-        let long = safe_name(&format!("{}.pdf", "あ".repeat(400)));
-        assert!(long.ends_with(".pdf") && long.chars().count() <= 104);
-    }
 
     #[test]
     fn a_picture_that_says_it_is_huge_is_refused() {

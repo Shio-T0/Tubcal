@@ -82,14 +82,14 @@ fn valid(key: &str, v: &Value) -> bool {
         _ => false,
     }
 }
-fn saved(row: &rusqlite::Row) -> rusqlite::Result<Value> {
+pub(crate) fn saved(row: &rusqlite::Row) -> rusqlite::Result<Value> {
     let mut item = serde_json::from_str::<Value>(&row.get::<_, String>(0)?).unwrap_or_default();
     if item.is_object() {
         item["saved_at"] = json!(row.get::<_, i64>(1)?);
     }
     Ok(item)
 }
-fn clean(mut item: Value) -> Result<Value> {
+pub(crate) fn clean(mut item: Value) -> Result<Value> {
     ensure!(
         !item.s("id").is_empty()
             && !item.s("platform").is_empty()

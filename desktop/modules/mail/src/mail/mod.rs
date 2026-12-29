@@ -20,6 +20,7 @@
 pub mod knows;
 pub mod account;
 pub mod compose;
+pub mod gather;
 pub mod imap;
 pub mod net;
 pub mod oauth;
@@ -37,6 +38,7 @@ use crate::images::{self, Size};
 use crate::blocks::Block;
 use crate::{Choice, MailBox, MailFile, MailLetter, MailRow, NewsBlock, actions, fmt, local, nav, toast, ui};
 use account::Account;
+pub(crate) use gather::*;
 use parse::Person;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -63,53 +65,6 @@ const PAGE: usize = 80;
 
 // ── your choices ────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug)]
-pub struct Prefs {
-    /// What's kept here: 3m | 1y | all | open (only what you open).
-    pub keep: String,
-    /// push | 5 | 15 | 60
-    pub check: String,
-    /// Pictures from the web in a mail: ask | always.
-    pub pictures: String,
-    /// Show mail as it was laid out (HTML), else its plain words.
-    pub formatted: bool,
-    /// The inbox in three: People, Newsletters, Notifications.
-    pub piles: bool,
-    pub mark_read: bool,
-    /// After archiving or deleting: next | list.
-    pub after: String,
-    pub undo_send: i64,
-    pub quote: bool,
-    pub plain_default: bool,
-    pub drafts_on_server: bool,
-    /// people | all | none
-    pub notify: String,
-    pub notify_words: bool,
-    pub text_size: i32,
-}
-
-pub fn prefs() -> Prefs {
-    let v = local::get("mail");
-    let s = |k: &str, ok: &[&str], d: &str| v.get(k).and_then(Value::as_str).filter(|x| ok.contains(x)).unwrap_or(d).to_string();
-    let b = |k: &str, d: bool| v.get(k).and_then(Value::as_bool).unwrap_or(d);
-    Prefs {
-        keep: s("keep", &["3m", "1y", "all", "open"], "3m"),
-        check: s("check", &["push", "5", "15", "60"], "push"),
-        pictures: s("pictures", &["ask", "always"], "ask"),
-        formatted: b("formatted", true),
-        piles: b("piles", true),
-        mark_read: b("mark_read", true),
-        after: s("after", &["next", "list"], "next"),
-        undo_send: v.get("undo_send").and_then(Value::as_i64).filter(|n| [0, 5, 10, 20, 30].contains(n)).unwrap_or(10),
-        quote: b("quote", true),
-        plain_default: b("plain_default", false),
-        drafts_on_server: b("drafts_on_server", true),
-        notify: s("notify", &["people", "all", "none"], "people"),
-        notify_words: b("notify_words", true),
-        text_size: v.get("text_size").and_then(Value::as_i64).map(|n| n.clamp(0, 2) as i32).unwrap_or(1),
-    }
-}
-
 pub fn set_pref(key: &str, value: Value) {
     let mut v = local::get("mail");
     if !v.is_object() {
@@ -118,19 +73,6 @@ pub fn set_pref(key: &str, value: Value) {
     v[key] = value;
     local::set("mail", v);
     work::set_plan(plan_of(&prefs()));
-}
-
-fn plan_of(p: &Prefs) -> work::Plan {
-    let days = match p.keep.as_str() {
-        "1y" => 366,
-        "all" => 0,
-        _ => 92,
-    };
-    let (every, push) = match p.check.as_str() {
-        "push" => (15, true),
-        n => (n.parse().unwrap_or(10), false),
-    };
-    work::Plan { days, bodies: p.keep != "open", every, push }
 }
 
 // ── what the room keeps ─────────────────────────────────────────────────────
@@ -220,18 +162,6 @@ pub fn accounts() -> Vec<Account> {
 
 pub fn account(id: &str) -> Option<Account> {
     with(|s| s.accounts.iter().find(|a| a.id == id).cloned())
-}
-
-fn tint_of(s: &str) -> i32 {
-    let mut h: u32 = 2166136261;
-    for b in s.to_ascii_lowercase().bytes() {
-        h = (h ^ b as u32).wrapping_mul(16777619);
-    }
-    (h % 8) as i32
-}
-
-fn initial(p: &Person) -> String {
-    p.full().chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "·".into())
 }
 
 fn is_mine(addr: &str) -> bool {
@@ -562,13 +492,14 @@ pub(crate) fn on_event(ev: work::Event) {
         work::Event::Fresh { account, ids } => notify(&account, &ids),
         work::Event::Sent { out, ok, words } => {
             if ok {
-                let s = if words.trim().is_empty() { "Sent.".to_string() } else { format!("Sent: {}", words.trim()) };
-                toast::say(&s);
+                if !gather::told(out) {
+                    let s = if words.trim().is_empty() { "Sent.".to_string() } else { format!("Sent: {}", words.trim()) };
+                    toast::say(&s);
+                }
                 with(|s| s.list_sig = 0);
             } else {
                 toast::bad(&words);
             }
-            let _ = out;
             soon();
             boxes();
         }
@@ -645,59 +576,6 @@ fn line() {
 
 fn scope_accounts(s: &State) -> Vec<Account> {
     s.accounts.iter().filter(|a| a.on && (s.account.is_empty() || s.account == a.id)).cloned().collect()
-}
-
-/// The folders a box stands for, account by account.
-fn box_folders(db: &rusqlite::Connection, accounts: &[Account], key: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    if let Some(rest) = key.strip_prefix("folder:") {
-        if let Some((a, p)) = rest.split_once('\u{1f}') {
-            if accounts.iter().any(|x| x.id == a) {
-                out.push((a.to_string(), p.to_string()));
-            }
-        }
-        return out;
-    }
-    for a in accounts {
-        let fs = store::folders(db, &a.id);
-        let pick = |role: &str| fs.iter().find(|f| f.role == role).map(|f| f.path.clone());
-        let path = match key {
-            "inbox" => pick("inbox").or_else(|| Some("INBOX".into())),
-            "sent" => pick("sent"),
-            "drafts" => pick("drafts"),
-            "archive" => pick("archive").or_else(|| pick("all")),
-            "junk" => pick("junk"),
-            "trash" => pick("trash"),
-            "starred" => {
-                for f in fs.iter().filter(|f| f.selectable && !matches!(f.role.as_str(), "junk" | "trash" | "flagged" | "important")) {
-                    out.push((a.id.clone(), f.path.clone()));
-                }
-                None
-            }
-            _ => None,
-        };
-        if let Some(p) = path {
-            out.push((a.id.clone(), p));
-        }
-    }
-    out
-}
-
-fn skip_for(db: &rusqlite::Connection, accounts: &[Account], key: &str) -> HashMap<String, Vec<String>> {
-    let mut out = HashMap::new();
-    for a in accounts {
-        let fs = store::folders(db, &a.id);
-        let mut skip: Vec<String> = Vec::new();
-        for f in &fs {
-            let role = f.role.as_str();
-            let keep = (key == "trash" && role == "trash") || (key == "junk" && role == "junk");
-            if (role == "trash" || role == "junk") && !keep {
-                skip.push(f.path.clone());
-            }
-        }
-        out.insert(a.id.clone(), skip);
-    }
-    out
 }
 
 pub(crate) fn boxes() {
@@ -812,92 +690,9 @@ fn go_box(key: &str) {
 
 // ── the list ────────────────────────────────────────────────────────────────
 
-fn title_of(key: &str) -> String {
-    match key {
-        "inbox" => "Inbox".into(),
-        "starred" => "Starred".into(),
-        "snoozed" => "Snoozed".into(),
-        "drafts" => "Drafts".into(),
-        "sent" => "Sent".into(),
-        "outbox" => "Outbox".into(),
-        "archive" => {
-            let gmail = with(|s| !s.accounts.is_empty() && s.accounts.iter().all(|a| a.kind == account::Kind::Gmail));
-            if gmail { "All mail".into() } else { "Archive".into() }
-        }
-        "junk" => "Spam".into(),
-        "trash" => "Bin".into(),
-        k => k.strip_prefix("folder:").and_then(|r| r.split_once('\u{1f}')).map(|(_, p)| p.rsplit(['/', '.']).next().unwrap_or(p).to_string()).map(|p| imap::utf7_decode(&p)).unwrap_or_else(|| "Mail".into()),
-    }
-}
-
-fn when_short(t: i64) -> String {
-    use chrono::{Datelike, Local, TimeZone};
-    let Some(d) = Local.timestamp_opt(t, 0).single() else { return String::new() };
-    let now = Local::now();
-    let days = (now.date_naive() - d.date_naive()).num_days();
-    if days <= 0 {
-        d.format("%H:%M").to_string()
-    } else if days < 7 {
-        d.format("%a").to_string()
-    } else if d.year() == now.year() {
-        d.format("%-d %b").to_string()
-    } else {
-        d.format("%-d %b %Y").to_string()
-    }
-}
-
-fn day_heading(t: i64) -> String {
-    use chrono::{Datelike, Local, TimeZone};
-    let Some(d) = Local.timestamp_opt(t, 0).single() else { return "Undated".into() };
-    let now = Local::now();
-    let days = (now.date_naive() - d.date_naive()).num_days();
-    if days <= 0 {
-        "Today".into()
-    } else if days == 1 {
-        "Yesterday".into()
-    } else if days < 7 {
-        "This week".into()
-    } else if d.year() == now.year() && d.month() == now.month() {
-        "Earlier this month".into()
-    } else if d.year() == now.year() {
-        d.format("%B").to_string()
-    } else {
-        d.format("%B %Y").to_string()
-    }
-}
-
-fn who_line(c: &Conv, sent_box: bool) -> (String, Person) {
-    if sent_box {
-        let latest = c.here.first().or(c.all.last());
-        let to: Vec<String> = latest.map(|m| m.to.iter().chain(m.cc.iter()).map(|p| p.short()).collect()).unwrap_or_default();
-        let first = latest.and_then(|m| m.to.first().cloned()).unwrap_or_default();
-        return (if to.is_empty() { "To no one yet".into() } else { format!("To {}", to.join(", ")) }, first);
-    }
-    let mut names: Vec<String> = Vec::new();
-    let mut face = Person::default();
-    for m in &c.all {
-        let n = if is_mine(&m.from.addr) { "me".to_string() } else { m.from.short() };
-        if !is_mine(&m.from.addr) {
-            face = m.from.clone();
-        }
-        names.retain(|x| x != &n);
-        names.push(n);
-    }
-    if face.addr.is_empty() {
-        face = c.all.last().map(|m| m.from.clone()).unwrap_or_default();
-    }
-    // one sender: the whole name, as the reader shows it
-    if names.len() == 1 && names[0] != "me" {
-        return (face.full(), face);
-    }
-    // newest last reads oddly: the first sender, then the latest ones
-    let shown = if names.len() > 3 { format!("{} … {}", names[0], names[names.len() - 2..].join(", ")) } else { names.join(", ") };
-    (shown, face)
-}
-
 fn conv_row(c: &Conv, s: &State, multi: bool) -> MailRow {
     let sent_box = s.box_key == "sent" || s.box_key == "drafts" || s.box_key == "outbox";
-    let (who, face) = who_line(c, sent_box);
+    let (who, face) = who_line(c, sent_box, &is_mine);
     let latest = c.here.first().or(c.all.last());
     let snippet = c.all.iter().rev().find(|m| !m.snippet.is_empty()).map(|m| m.snippet.clone()).unwrap_or_default();
     let acct = s.accounts.iter().find(|a| a.id == c.account);
@@ -922,6 +717,10 @@ fn conv_row(c: &Conv, s: &State, multi: bool) -> MailRow {
         note_bad: false,
         picked: s.picked.contains(&key),
     }
+}
+
+fn all_gmail() -> bool {
+    with(|s| !s.accounts.is_empty() && s.accounts.iter().all(|a| a.kind == account::Kind::Gmail))
 }
 
 /// The list again. `top`: a new list (the cursor and the reader start over).
@@ -1118,7 +917,7 @@ pub(crate) fn relist(top: bool) {
     if changed {
         show_cursor();
     }
-    mm.set_title(ss(if !query.is_empty() && !matches!(box_key.as_str(), "junk" | "trash") && !box_key.starts_with("folder:") { "All mail".to_string() } else { title_of(&box_key) }));
+    mm.set_title(ss(if !query.is_empty() && !matches!(box_key.as_str(), "junk" | "trash") && !box_key.starts_with("folder:") { "All mail".to_string() } else { title_of(&box_key, all_gmail()) }));
     mm.set_piled(piled);
     mm.set_pile(ss(match pile {
         parse::NEWS => "news",
@@ -1248,157 +1047,6 @@ fn open_conv() -> Option<Conv> {
     .flatten()
 }
 
-/// A picture to look at here. Some programs send a photo as a file of no kind,
-/// so its name counts too. A drawing in SVG can run code: it's a file.
-fn is_photo(mime: &str, name: &str) -> bool {
-    let low = name.to_ascii_lowercase();
-    match mime {
-        "application/octet-stream" => [".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".avif"].iter().any(|e| low.ends_with(e)),
-        _ => mime.starts_with("image/") && !mime.contains("svg"),
-    }
-}
-
-fn file_kind(mime: &str, name: &str) -> &'static str {
-    let low = name.to_ascii_lowercase();
-    if mime.starts_with("image/") || is_photo(mime, name) {
-        "Picture"
-    } else if mime == "application/pdf" {
-        "PDF"
-    } else if mime == "text/calendar" || low.ends_with(".ics") {
-        "Calendar"
-    } else if mime.starts_with("audio/") {
-        "Sound"
-    } else if mime.starts_with("video/") {
-        "Video"
-    } else if mime == "message/rfc822" {
-        "Mail"
-    } else if mime.contains("zip") || mime.contains("compressed") || mime.contains("tar") {
-        "Archive"
-    } else if mime.contains("word") || mime.contains("opendocument.text") || low.ends_with(".doc") || low.ends_with(".docx") || low.ends_with(".odt") {
-        "Document"
-    } else if mime.contains("sheet") || mime.contains("excel") || low.ends_with(".csv") {
-        "Spreadsheet"
-    } else if mime.contains("presentation") || mime.contains("powerpoint") {
-        "Slides"
-    } else {
-        "File"
-    }
-}
-
-pub fn size_words(n: u64) -> String {
-    if n < 1000 {
-        format!("{n} B")
-    } else if n < 1_000_000 {
-        format!("{} KB", (n as f64 / 1000.0).round() as u64)
-    } else {
-        format!("{:.1} MB", n as f64 / 1_000_000.0)
-    }
-}
-
-fn people_words(list: &[Person], me_first: bool) -> String {
-    let names: Vec<String> = list.iter().map(|p| if is_mine(&p.addr) { "you".to_string() } else { p.short() }).collect();
-    let mut names = names;
-    if me_first {
-        if let Some(i) = names.iter().position(|n| n == "you") {
-            let you = names.remove(i);
-            names.insert(0, you);
-        }
-    }
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        2 => format!("{} and {}", names[0], names[1]),
-        3 => format!("{}, {} and {}", names[0], names[1], names[2]),
-        n => format!("{}, {} and {} others", names[0], names[1], n - 2),
-    }
-}
-
-fn header_lines(m: &Msg, l: Option<&parse::Letter>) -> String {
-    let list = |v: &[Person]| v.iter().map(|p| p.header()).collect::<Vec<_>>().join(", ");
-    let mut out = vec![format!("From: {}", m.from.header())];
-    if !m.reply_to.is_empty() && m.reply_to.iter().any(|r| !r.addr.eq_ignore_ascii_case(&m.from.addr)) {
-        out.push(format!("Reply to: {}", list(&m.reply_to)));
-    }
-    if !m.to.is_empty() {
-        out.push(format!("To: {}", list(&m.to)));
-    }
-    if !m.cc.is_empty() {
-        out.push(format!("Cc: {}", list(&m.cc)));
-    }
-    out.push(format!("Date: {}", long_when(m.date)));
-    out.push(format!("Subject: {}", m.subject));
-    if !m.list_id.is_empty() {
-        out.push(format!("List: {}", m.list_id));
-    }
-    if let Some(l) = l {
-        let _ = l;
-    }
-    let folder = imap::utf7_decode(&m.folder);
-    out.push(format!("Kept in: {folder}"));
-    out.join("\n")
-}
-
-/// A time ahead, by the clock: "today at 13:00", "tomorrow at 08:00",
-/// "Monday 21 December at 08:00".
-pub(crate) fn ahead(t: i64) -> String {
-    use chrono::{Local, TimeZone};
-    let Some(d) = Local.timestamp_opt(t, 0).single() else { return String::new() };
-    let today = Local::now().date_naive();
-    let day = d.date_naive();
-    let clock = d.format("%H:%M");
-    if day == today {
-        format!("today at {clock}")
-    } else if Some(day) == today.succ_opt() {
-        format!("tomorrow at {clock}")
-    } else {
-        format!("{} at {clock}", d.format("%A %-d %B"))
-    }
-}
-
-pub(crate) fn long_when(t: i64) -> String {
-    use chrono::{Local, TimeZone};
-    let Some(d) = Local.timestamp_opt(t, 0).single() else { return String::new() };
-    let rel = if t > fmt::now() { fmt::until(t) } else { fmt::short_ago(t) };
-    format!("{} ({rel})", d.format("%A %-d %B %Y, %H:%M"))
-}
-
-fn folder_word(m: &Msg, s: &State) -> String {
-    let (db_role, delim) = store::with(|db| store::folder(db, &m.account, &m.folder).map(|f| (f.role, f.delim))).flatten().unwrap_or_default();
-    let here = match s.box_key.as_str() {
-        "inbox" => db_role == "inbox",
-        "sent" => db_role == "sent",
-        "archive" => db_role == "archive" || db_role == "all",
-        "junk" => db_role == "junk",
-        "trash" => db_role == "trash",
-        "drafts" => db_role == "drafts",
-        "starred" | "snoozed" => true,
-        k => k.ends_with(&format!("\u{1f}{}", m.folder)),
-    };
-    // a search shows where each mail is
-    let here = here && s.query.is_empty();
-    // a draft says so itself; Sent shows as the tag of your own mail
-    if here || db_role == "drafts" {
-        return String::new();
-    }
-    match db_role.as_str() {
-        "inbox" => "Inbox".into(),
-        "sent" => "Sent".into(),
-        "archive" => "Archive".into(),
-        "all" => "All mail".into(),
-        "junk" => "Spam".into(),
-        "trash" => "Bin".into(),
-        "drafts" => "Drafts".into(),
-        _ => {
-            let p = imap::shown_path(&m.folder, &delim);
-            if delim.is_empty() { p } else { p.replace(delim.as_str(), " / ") }
-        }
-    }
-}
-
-fn cid_map(id: i64, l: &parse::Letter) -> HashMap<String, String> {
-    l.files.iter().filter(|f| !f.cid.is_empty()).map(|f| (f.cid.clone(), format!("mail-part:{id}:{}", f.part))).collect()
-}
-
 /// Works out (once) what a mail shows.
 fn shown_for(m: &Msg, formatted: bool, pictures: bool) -> Option<()> {
     let have = with(|s| s.shown.get(&m.id).is_some_and(|x| x.formatted == formatted && x.pictures == pictures));
@@ -1473,7 +1121,7 @@ pub(crate) fn letters() {
                 addr: ss(&me.addr),
                 initial: ss(initial(&me)),
                 tint: tint_of(&me.addr),
-                to: ss(format!("to {}", people_words(&l.head.to, false))),
+                to: ss(format!("to {}", people_words(&l.head.to, false, &is_mine))),
                 when: ss(when_short(o.at)),
                 open: true,
                 blocks: vm(blocks),
@@ -1514,7 +1162,7 @@ pub(crate) fn letters() {
             to: ss({
                 let mut all = msg.to.clone();
                 all.extend(msg.cc.iter().cloned());
-                let w = people_words(&all, true);
+                let w = people_words(&all, true, &is_mine);
                 if w.is_empty() { String::new() } else { format!("to {w}") }
             }),
             when: ss(when_short(msg.date)),
@@ -1527,7 +1175,7 @@ pub(crate) fn letters() {
             unread: !msg.flags.seen,
             starred: msg.flags.flagged,
             mine,
-            folder: ss(with(|s| folder_word(msg, s))),
+            folder: ss(with(|s| folder_word(msg, &s.box_key, !s.query.is_empty()))),
             draft: msg.flags.draft,
             ..Default::default()
         };
@@ -1770,14 +1418,6 @@ fn act_unread() {
     }
 }
 
-fn role_path(account: &str, role: &str) -> Option<String> {
-    store::with(|db| {
-        let fs = store::folders(db, account);
-        fs.iter().find(|f| f.role == role).map(|f| f.path.clone()).or_else(|| if role == "archive" { fs.iter().find(|f| f.role == "all").map(|f| f.path.clone()) } else { None })
-    })
-    .flatten()
-}
-
 /// Moves the targets' mail (in the list's folders) to a role's folder, out of
 /// sight at once, with an undo.
 fn move_targets(role: &str, done_words: &str) {
@@ -1929,62 +1569,11 @@ fn act_move(to: &str) {
     move_targets(&format!("/{to}"), &format!("Moved to {}", imap::shown_path(to, "/")));
 }
 
-/// When each snooze choice brings a conversation back, from now.
-fn snooze_time(when: &str) -> Option<i64> {
-    use chrono::{Datelike, Duration as D, Local, TimeZone, Timelike, Weekday};
-    let now = Local::now();
-    let at = |d: chrono::NaiveDate, h: u32| Local.from_local_datetime(&d.and_hms_opt(h, 0, 0).unwrap()).single().map(|x| x.timestamp()).unwrap_or(0);
-    let today = now.date_naive();
-    let next = |wd: Weekday| {
-        let mut d = today + D::days(1);
-        while d.weekday() != wd {
-            d += D::days(1);
-        }
-        d
-    };
-    Some(match when {
-        "later" => (now + D::hours(3)).with_minute(0).and_then(|x| x.with_second(0)).map(|x| x.timestamp()).unwrap_or(0),
-        "evening" => {
-            if now.hour() >= 17 { at(today + D::days(1), 18) } else { at(today, 18) }
-        }
-        "tomorrow" => at(today + D::days(1), 8),
-        "weekend" => at(next(Weekday::Sat), 9),
-        "week" => at(next(Weekday::Mon), 8),
-        "off" => 0,
-        _ => return None,
-    })
-}
-
-/// The snooze menu, worded for the time it is: no "this evening" once it's
-/// evening, no "later today" when later is tomorrow.
 fn snooze_choices() {
-    use chrono::{Datelike, Local, TimeZone, Timelike, Weekday};
-    let now = Local::now();
-    let clock = |t: i64| Local.timestamp_opt(t, 0).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default();
-    let day = |t: i64| Local.timestamp_opt(t, 0).single().map(|d| d.format("%a %H:%M").to_string()).unwrap_or_default();
-    let c = |key: &str, label: &str, note: String| crate::Choice { key: ss(key), label: ss(label), note: ss(note), ..Default::default() };
-    let mut v = Vec::new();
-    if now.hour() < 20 {
-        if let Some(t) = snooze_time("later") {
-            v.push(c("later", "Later today", clock(t)));
-        }
-    }
-    if now.hour() < 15 {
-        v.push(c("evening", "This evening", "18:00".into()));
-    } else {
-        v.push(c("evening", "Tomorrow evening", "18:00".into()));
-    }
-    v.push(c("tomorrow", "Tomorrow morning", "08:00".into()));
-    let weekend_now = matches!(now.weekday(), Weekday::Sat | Weekday::Sun) || (now.weekday() == Weekday::Fri && now.hour() >= 17);
-    if let Some(t) = snooze_time("weekend") {
-        v.push(c("weekend", if weekend_now { "Next weekend" } else { "At the weekend" }, day(t)));
-    }
-    if let Some(t) = snooze_time("week") {
-        v.push(c("week", "Next week", day(t)));
-    }
+    let mut v: Vec<Choice> = gather::snooze_choices().into_iter().map(|(key, label, note)| Choice { key: ss(key), label: ss(label), note: ss(note), ..Default::default() }).collect();
     let mm = m();
     mm.set_snooze_options(vm(v.clone()));
-    v.push(c("off", "Not snoozed", String::new()));
+    v.push(Choice { key: ss("off"), label: ss("Not snoozed"), ..Default::default() });
     mm.set_snooze_options_off(vm(v));
 }
 
@@ -2071,19 +1660,9 @@ fn act_unsubscribe() {
     }
     if let Some(to) = mailto {
         // a mail to the list's address, as the header asks
-        let Ok(u) = url::Url::parse(&to) else { return };
-        let addr = u.path().to_string();
-        let subject = u.query_pairs().find(|(k, _)| k.eq_ignore_ascii_case("subject")).map(|(_, v)| v.to_string()).unwrap_or_else(|| "unsubscribe".into());
-        let body = u.query_pairs().find(|(k, _)| k.eq_ignore_ascii_case("body")).map(|(_, v)| v.to_string()).unwrap_or_else(|| "unsubscribe".into());
         let Some(a) = account(&msg.account) else { return };
-        let mut d = compose::Draft::blank(&a);
-        d.from = a.identities().into_iter().find(|i| msg.to.iter().any(|t| t.addr.eq_ignore_ascii_case(&i.address))).map(|i| i.address).unwrap_or(a.address.clone());
-        d.to = vec![Person { name: String::new(), addr }];
-        d.subject = subject;
-        d.text = body;
-        d.plain = true;
-        d.sign = false;
-        match writer::queue(&d, &a, 0) {
+        let Some(d) = gather::leaving(&to, &a, &msg) else { return };
+        match gather::leave(&d, &a) {
             Ok(_) => toast::say(&format!("Asked {who} to unsubscribe you (a mail went to their list).")),
             Err(e) => toast::bad(&e),
         }

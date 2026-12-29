@@ -48,6 +48,9 @@ impl Module for It {
     fn start(&self) {
         link::status();
     }
+    fn lend(&self, what: &str) -> Option<serde_json::Value> {
+        (what == "anilist").then(|| api::api().lend()).flatten()
+    }
     fn settings_shown(&self, _section: &str) {
         link::status();
     }

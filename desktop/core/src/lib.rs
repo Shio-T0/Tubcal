@@ -15,6 +15,7 @@ pub mod catalogue;
 pub mod desk;
 #[cfg(debug_assertions)]
 pub mod devtools;
+pub mod far;
 pub mod fmt;
 pub mod fonts;
 pub mod images;
@@ -32,6 +33,7 @@ pub mod regions;
 pub mod rich;
 mod saved;
 pub mod settings;
+pub mod share;
 pub mod shell;
 pub mod sidebar;
 pub mod store;

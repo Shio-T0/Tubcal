@@ -2,16 +2,17 @@
 //! ways to watch it here, and you and it (your rating, your lists, when you
 //! watched it).
 
+use super::gather::{self, capital, free_copy, justwatch};
 use super::lookup::{self, Article};
 use super::shape::{self, Details, Film as F};
 use super::watch::{self, Source};
-use super::wiki::{self, MONTH};
+use super::wiki::MONTH;
 use super::{fl, ia, library, minutes_of, model, movie_api, region, row, store, this_year, with};
 use crate::api::Get;
 use crate::images::{self, Size};
 use crate::{Choice, CreditLine, FilmFact, FilmPerson, FilmSource, FilmView, fmt, nav, pool, toast, ui};
 use chrono::{Local, TimeZone};
-use serde_json::{Value, json};
+use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -434,12 +435,9 @@ fn lay(d: &Details, art: Option<&Article>, token: u64) {
     fv.set_overview(super::first_paragraphs(&f.overview, 2).into());
     fv.set_original(if d.original.is_empty() { String::new() } else { format!("{} · its original title", d.original) }.into());
     fv.set_credit(if f.maker.is_empty() { String::new() } else { format!("Directed by {}", f.maker) }.into());
-    let cert = country.and_then(|c| d.certificates.iter().find(|x| x.0 == c)).map(|x| x.1.clone()).unwrap_or_else(|| d.catalogue_certificate.clone());
+    let cert = gather::certificate(d, country);
     let mut kicker = vec![f.year.clone()];
-    // its kinds, those its article names first
-    let mut kinds_named: Vec<String> = f.genres.clone();
-    let lead = f.overview.to_lowercase();
-    kinds_named.sort_by_key(|g| lead.find(&shape::genre_word(g).to_lowercase()).unwrap_or(usize::MAX));
+    let kinds_named = gather::kinds_named(f);
     let kinds = super::genre_words(id, &kinds_named, 3);
     if !kinds.is_empty() {
         kicker.push(kinds);
@@ -491,127 +489,16 @@ fn lay(d: &Details, art: Option<&Article>, token: u64) {
     );
     fv.set_article_link(if f.wiki.is_empty() { String::new() } else { shape::article_url(&f.wiki) }.into());
 
-    // the facts
-    let mut facts: Vec<FilmFact> = Vec::new();
-    let fact = |label: &str, value: String, link: String| FilmFact { label: label.into(), value: value.into(), link: link.into() };
-    let here = country.and_then(|c| d.releases.iter().find(|r| r.places.contains(&c) && r.precision >= 11));
-    let first = shape::first_release(&d.releases);
-    if let Some(r) = here {
-        facts.push(fact("Out here", format!("{} in {}", shape::day(&r.date, this + 100), crate::regions::region_name(&reg)), String::new()));
-    }
-    if let Some(r) = first.filter(|r| here.is_none_or(|h| h.date != r.date)) {
-        let when = if r.precision >= 11 { shape::day(&r.date, this + 100) } else { r.date[..4].to_string() };
-        facts.push(fact(if here.is_some() { "First out" } else { "Released" }, when, String::new()));
-    }
-    if f.minutes > 0 {
-        facts.push(fact("Runs", format!("{} ({} minutes)", shape::runtime(f.minutes), f.minutes), String::new()));
-    }
-    if id < 0 {
-        if !cert.is_empty() {
-            facts.push(fact("Certificate", cert, String::new()));
-        }
-        if !f.genres.is_empty() {
-            facts.push(fact("Kind", super::genre_words(id, &f.genres, f.genres.len()), String::new()));
-        }
-        for (label, score) in &d.scores {
-            facts.push(fact(label, score.clone(), String::new()));
-        }
-    } else if !cert.is_empty() {
-        facts.push(fact("Certificate", format!("{cert} in {}", crate::regions::region_name(&reg)), String::new()));
-    }
-    // a label once, over the facts it heads
-    fn under(facts: &mut Vec<FilmFact>, label: &str, value: String, link: String) {
-        let shown = if facts.iter().any(|x| x.label == label) { "" } else { label };
-        facts.push(FilmFact { label: shown.into(), value: value.into(), link: link.into() });
-    }
-    for (gid, name) in &d.genres {
-        under(&mut facts, "Kind", capital(&shape::genre_word(name)), format!("film-set:genre:{gid}"));
-    }
-    for (cid, name) in &d.companies {
-        under(&mut facts, "Made by", name.clone(), format!("film-set:company:{cid}"));
-    }
-    for (sid, name) in &d.series {
-        under(&mut facts, "Part of", name.clone(), format!("film-set:series:{sid}"));
-    }
-    if let Some((pid, name)) = &d.follows {
-        facts.push(fact("Follows", name.clone(), format!("film:{pid}")));
-    }
-    if let Some((nid, name)) = &d.followed_by {
-        facts.push(fact("Followed by", name.clone(), format!("film:{nid}")));
-    }
-    for (bid, name, desc) in &d.based_on {
-        let what = if desc.is_empty() { name.clone() } else { format!("{name}, {desc}") };
-        let link = if desc.contains("film") { format!("film:{bid}") } else { String::new() };
-        under(&mut facts, "Based on", what, link);
-    }
-    let mut join = |label: &str, many: &str, v: &[String]| {
-        if !v.is_empty() {
-            facts.push(fact(if v.len() > 1 { many } else { label }, v.join(", "), String::new()));
-        }
-    };
-    join("Country", "Countries", &d.countries);
-    join("Language", "Languages", &d.languages);
-    join("Set in", "Set in", &d.set_in);
-    join("Filmed in", "Filmed in", &d.filmed_in);
-    join("Distributed by", "Distributed by", &d.distributors);
-    if !d.colour.is_empty() {
-        facts.push(fact("Colour", capital(&d.colour), String::new()));
-    }
-    if !d.budget.is_empty() {
-        facts.push(fact("Budget", d.budget.clone(), String::new()));
-    }
-    if !d.box_office.is_empty() {
-        facts.push(fact("Box office", d.box_office.clone(), String::new()));
-    }
-    for a in d.awards.iter().take(10) {
-        let shown = if facts.iter().any(|x| x.label == "Won") { "" } else { "Won" };
-        facts.push(fact(shown, a.clone(), String::new()));
-    }
-    if d.nominations > d.awards.len() {
-        facts.push(fact(if d.awards.is_empty() { "Awards" } else { "" }, format!("Nominated {} times in all", d.nominations), String::new()));
-    }
-    fv.set_facts(ModelRc::new(VecModel::from(facts)));
+    let model_of = |v: Vec<gather::Fact>| ModelRc::new(VecModel::from(v.into_iter().map(|x| FilmFact { label: x.label.into(), value: x.value.into(), link: x.link.into() }).collect::<Vec<_>>()));
+    fv.set_facts(model_of(gather::facts(d, &reg, this)));
     fv.set_keywords(ModelRc::new(VecModel::from(
         d.subjects.iter().map(|(k, n)| Choice { key: k.to_string().into(), label: capital(n).into(), ..Default::default() }).collect::<Vec<_>>(),
     )));
-    let mut links = Vec::new();
-    if !f.wiki.is_empty() {
-        links.push(fact("Wikipedia", String::new(), shape::article_url(&f.wiki)));
-    }
-    if id > 0 {
-        links.push(fact("Wikidata", String::new(), format!("https://www.wikidata.org/wiki/Q{id}")));
-    }
-    if !d.imdb.is_empty() {
-        links.push(fact("IMDb", String::new(), format!("https://www.imdb.com/title/{}/", d.imdb)));
-    }
-    if !d.letterboxd.is_empty() {
-        links.push(fact("Letterboxd", String::new(), format!("https://letterboxd.com/film/{}/", d.letterboxd)));
-    }
-    if !d.rotten.is_empty() {
-        links.push(fact("Rotten Tomatoes", String::new(), format!("https://www.rottentomatoes.com/{}", d.rotten)));
-    }
-    if !d.metacritic.is_empty() {
-        links.push(fact("Metacritic", String::new(), format!("https://www.metacritic.com/{}", d.metacritic)));
-    }
-    if !d.tmdb.is_empty() {
-        links.push(fact("TMDB", String::new(), format!("https://www.themoviedb.org/movie/{}", d.tmdb)));
-    }
-    if d.homepage.starts_with("https://") || d.homepage.starts_with("http://") {
-        links.push(fact("Its own site", String::new(), d.homepage.clone()));
-    }
-    fv.set_links(ModelRc::new(VecModel::from(links)));
+    fv.set_links(model_of(gather::links(d)));
     fv.set_elsewhere(justwatch(&f.title, &reg).into());
     // how it came out, by country
     fv.set_releases(ModelRc::new(VecModel::from(
-        d.releases
-            .iter()
-            .filter(|r| r.precision >= 11)
-            .take(24)
-            .map(|r| {
-                let places: Vec<String> = r.places.iter().filter_map(|p| if *p == 13780930 { Some("Worldwide".to_string()) } else { d.places.get(p).cloned() }).collect();
-                Choice { label: if places.is_empty() { "Anywhere".into() } else { places.join(", ").into() }, note: shape::day(&r.date, this + 100).into(), ..Default::default() }
-            })
-            .collect::<Vec<_>>(),
+        gather::releases(d, this).into_iter().map(|(place, day)| Choice { label: place.into(), note: day.into(), ..Default::default() }).collect::<Vec<_>>(),
     )));
 
     // pictures: its poster (the article's stills come after)
@@ -622,24 +509,6 @@ fn lay(d: &Details, art: Option<&Article>, token: u64) {
         fv.set_stills(model(vec![crate::Film { still: images::get(&f.still, Size::Large), still_url: f.still.clone().into(), ..Default::default() }]));
     }
     you();
-}
-
-/// Where to look for it streaming: JustWatch's search, in your country.
-fn justwatch(title: &str, region: &str) -> String {
-    let cc = match region.to_ascii_lowercase().as_str() {
-        "gb" => "uk".to_string(),
-        c => c.to_string(),
-    };
-    let q: String = url::form_urlencoded::byte_serialize(title.as_bytes()).collect();
-    format!("https://www.justwatch.com/{cc}/search?q={q}")
-}
-
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
 }
 
 pub(crate) fn person_row(p: &shape::Person, role: &str) -> FilmPerson {
@@ -944,41 +813,6 @@ fn play(key: &str) {
         Src::Stream(stream) => watch::play_stream(&f, minutes, stream.source),
         Src::Trailer(k, _) => crate::player::open_video(&k, None),
     }
-}
-
-/// The Internet Archive's copy of a film that may be shown freely, if it has one.
-/// Whether it may is asked first (`shape::free_words`).
-pub(super) fn free_copy(id: i64, named: &[String], title: &str, original: &str, year: i32, minutes: f64) -> Option<ia::Item> {
-    let this = this_year();
-    // (not "ia:find:<id>": 1.8.0 kept TMDB's numbers under that)
-    let found = wiki::cached(&format!("ia:found:Q{id}"), MONTH, || {
-        // the Archive's copy Wikidata names, when it says so of itself too
-        for iid in named {
-            if let Ok(item) = watch::archive_item(iid) {
-                if !item.rungs.is_empty() && ia::free(&item.licence, year, this) {
-                    return Ok(json!({ "id": item.id, "licence": item.licence, "year": year }));
-                }
-            }
-        }
-        let mut doc = ia::find(title, year, minutes, this)?;
-        if doc.is_none() && !original.is_empty() {
-            doc = ia::find(original, year, minutes, this)?;
-        }
-        Ok(match doc {
-            Some(d) => json!({ "id": d.id, "licence": d.licence, "year": d.year }),
-            None => Value::Null,
-        })
-    })
-    .ok()?;
-    let iid = found.s("id").to_string();
-    if iid.is_empty() {
-        return None;
-    }
-    let item = watch::archive_item(&iid).ok()?;
-    if item.rungs.is_empty() {
-        return None;
-    }
-    Some(item)
 }
 
 /// Play a film from wherever it plays best, from a list (not its page).

@@ -18,6 +18,9 @@ use tubcal_core::*;
 
 tubcal_core::host!("games");
 
+/// What this runs on, in a sentence. The phone's half (android/native/games) says "phone".
+const HERE: &str = "computer";
+
 static INFO: Info = Info { id: "games", pages: &["games", "chess", "chess-puzzles"], tabs: &[], letters: &[("i", "games", "Minigames")], settings: &["games"] };
 
 struct It;

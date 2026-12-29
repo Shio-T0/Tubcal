@@ -47,7 +47,7 @@ component SaidLine inherits Rectangle {
             }
             if root.s.who == 2: HorizontalLayout {
                 spacing: 9px;
-                VerticalLayout { alignment: center; Icon { source: Icons.check; size: 13px; tint: Theme.ink-3; } }
+                VerticalLayout { alignment: center; Icon { source: root.s.plain.starts-with("Not ") ? Icons.x : Icons.check; size: 13px; tint: Theme.ink-3; } }
                 Text { horizontal-stretch: 1; text: root.s.plain; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; vertical-alignment: center; }
             }
             if root.s.slips.length > 0: VerticalLayout {

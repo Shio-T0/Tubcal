@@ -157,6 +157,19 @@ pub trait Module {
     fn knows(&self) -> Option<&'static dyn crate::ask::Source> {
         None
     }
+    /// What it keeps in step with a phone (share.rs).
+    fn shares(&self) -> Option<&'static crate::share::Shared> {
+        None
+    }
+    /// A sign-in a phone may use too, when somebody asks for it there: `{client,
+    /// token, until}`.
+    fn lend(&self, _what: &str) -> Option<Value> {
+        None
+    }
+    /// The Assistant, asked from a phone (far.rs).
+    fn answers(&self) -> Option<&'static dyn crate::far::Answers> {
+        None
+    }
     /// A line of a development script (devtools.rs).
     fn drive(&self, _cmd: &str, _arg: &str) -> bool {
         false

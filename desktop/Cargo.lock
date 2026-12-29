@@ -7134,6 +7134,222 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-anilist"
+version = "1.20.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "phone-core",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "ureq",
+]
+
+[[package]]
+name = "phone-anime"
+version = "1.20.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "html-escape",
+ "phone-core",
+ "regex",
+ "serde_json",
+ "strsim",
+]
+
+[[package]]
+name = "phone-chat"
+version = "1.20.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dom_query",
+ "emojis",
+ "futures-util",
+ "getrandom 0.4.4",
+ "image",
+ "libc",
+ "matrix-sdk",
+ "matrix-sdk-base",
+ "matrix-sdk-store-encryption",
+ "matrix-sdk-ui",
+ "mime",
+ "phone-core",
+ "regex",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "url",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "phone-computer"
+version = "1.20.0"
+dependencies = [
+ "base64 0.22.1",
+ "phone-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tubcal-link",
+]
+
+[[package]]
+name = "phone-core"
+version = "1.20.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dom_query",
+ "encoding_rs",
+ "jni 0.21.1",
+ "phone-slint",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tubcal-backend",
+ "unicode-normalization",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "phone-films"
+version = "1.20.0"
+dependencies = [
+ "chrono",
+ "phone-core",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "phone-games"
+version = "1.20.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.4.4",
+ "iroh",
+ "phone-core",
+ "phone-slint",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "shakmaty",
+ "tokio",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "phone-mail"
+version = "1.20.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dom_query",
+ "imap",
+ "imap-proto",
+ "mail-builder",
+ "mail-parser",
+ "phone-core",
+ "pulldown-cmark",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "ureq",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "phone-news"
+version = "1.20.0"
+dependencies = [
+ "chrono",
+ "dom_query",
+ "dom_smoothie",
+ "feed-rs",
+ "phone-core",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "url",
+]
+
+[[package]]
+name = "phone-p2p"
+version = "1.20.0"
+dependencies = [
+ "anyhow",
+ "fs4",
+ "librqbit",
+ "phone-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "url",
+]
+
+[[package]]
+name = "phone-podcasts"
+version = "1.20.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "encoding_rs",
+ "fs4",
+ "html-escape",
+ "phone-core",
+ "quick-xml 0.42.0",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "phone-read"
+version = "1.20.0"
+dependencies = [
+ "chrono",
+ "dom_query",
+ "phone-core",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "phone-slint"
+version = "1.20.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "pico-args"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7471,6 +7687,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quanta"
@@ -10049,6 +10271,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tubcal-link"
+version = "1.20.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "iroh",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+]
+
+[[package]]
 name = "tubcal-mpv"
 version = "1.20.0"
 dependencies = [
@@ -10255,6 +10489,20 @@ dependencies = [
  "tokio-util",
  "tubcal-core",
  "url",
+]
+
+[[package]]
+name = "tubcal_phone"
+version = "1.20.0"
+dependencies = [
+ "qrcode",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tokio",
+ "tubcal-core",
+ "tubcal-link",
 ]
 
 [[package]]

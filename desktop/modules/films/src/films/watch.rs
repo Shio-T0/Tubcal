@@ -2,23 +2,13 @@
 //! line in the diary once you're past 80% of it. All of it stays on this
 //! computer (a private session keeps nothing; the player doesn't call in).
 
-use super::{ia, library, shape, store, wiki};
+use super::{ia, library, shape, store};
 use crate::api::Get;
 use crate::{fmt, toast};
 use serde_json::{Value, json};
 
-/// Past this share of it, it counts as watched.
-pub const WATCHED_AT: f64 = 0.8;
-/// Past this, your place is let go: you finished it.
-const FINISHED_AT: f64 = 0.95;
-
-/// Where to start: where you stopped, unless that was the very start or the end.
-pub fn start_at(id: i64) -> f64 {
-    match store::place(id) {
-        Some(p) if p.dur > 0.0 && p.pos > 30.0 && p.pos / p.dur < FINISHED_AT => (p.pos - 2.0).max(0.0),
-        _ => 0.0,
-    }
-}
+pub use super::gather::{WATCHED_AT, archive_item, start_at};
+use super::gather::FINISHED_AT;
 
 /// The item the player plays: the film as Saved keeps it, with the way to
 /// play it in `extra`.
@@ -160,10 +150,4 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
     }
     super::marks_changed();
     super::title::marks_changed(id);
-}
-
-/// An Internet Archive item's files (the metadata kept a week).
-pub fn archive_item(id: &str) -> Result<ia::Item, String> {
-    let v = wiki::cached(&format!("ia:meta:{id}"), wiki::WEEK, || ia::meta(id))?;
-    Ok(ia::read_item(id, &v))
 }

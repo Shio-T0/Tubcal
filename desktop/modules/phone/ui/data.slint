@@ -1,0 +1,30 @@
+export struct PhoneRow {
+    id: string,
+    name: string,
+    here: bool,
+    line: string,
+    step: bool,
+    asks: bool,
+    bridge: bool,
+    // unlinking was pressed once
+    leaving: bool,
+}
+
+export global Phones {
+    in property <[PhoneRow]> phones;
+    in property <string> state;
+    in-out property <string> name;
+    in property <bool> has-assistant;
+    // a code is shown
+    in property <bool> linking;
+    in property <string> code;
+    in property <image> picture;
+    in property <string> left;
+    in property <string> trouble;
+    callback link();
+    callback done();
+    callback get();
+    callback put(string, string, bool);
+    callback unlink(string);
+    callback rename(string);
+}

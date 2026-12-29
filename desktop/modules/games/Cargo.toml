@@ -31,3 +31,7 @@ webpki-roots.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
+
+# android/native/games builds the same files for the phone
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }

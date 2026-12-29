@@ -5,11 +5,12 @@
 //! server when you close the composer. Sending waits the undo pause in the
 //! outbox first (or until the time you chose).
 
+use super::gather::{self, ATTACH_WARNING, queue, quote_line};
 use super::compose::{self, Draft};
-use super::parse::{self, Person};
+use super::parse::Person;
 use super::{account::Account, m, prefs, ss, store, vm, work};
 use crate::mdedit as edit;
-use crate::blocks::{self, MailOpts};
+use crate::blocks;
 use crate::{Choice, Compose, MailFile, Recipient, Suggestion, fmt, toast, ui};
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
@@ -420,20 +421,7 @@ pub fn from_raw(account: &str, raw: &[u8], json: Option<String>) {
         return;
     }
     let Some(a) = super::account(account) else { return };
-    let l = parse::letter(raw);
-    let mut d = Draft::blank(&a);
-    d.to = l.head.to.clone();
-    d.cc = l.head.cc.clone();
-    d.subject = l.head.subject.clone();
-    d.in_reply = l.head.in_reply.clone();
-    d.refs = l.head.refs.clone();
-    if a.identities().iter().any(|i| i.address.eq_ignore_ascii_case(&l.head.from.addr)) {
-        d.from = l.head.from.addr.clone();
-    }
-    d.text = l.text.clone().unwrap_or_else(|| l.html.as_deref().map(parse::html_text).unwrap_or_default()).replace("\r\n", "\n").trim_end().to_string();
-    d.sign = false;
-    // its files come along, from the mail as it is here
-    open(d);
+    open(gather::draft_from(&a, raw));
 }
 
 pub fn replaces_server_draft(row: i64) {
@@ -543,20 +531,6 @@ fn quote() {
     }
 }
 
-/// The line the folded mail shows: a reply's "On …, Anna wrote:"; for a
-/// forward, who it's from and when, out of its header.
-fn quote_line(q: &compose::Quoted) -> String {
-    if !q.forward {
-        return q.intro.lines().next().unwrap_or("").to_string();
-    }
-    let field = |name: &str| q.intro.lines().find_map(|l| l.strip_prefix(name)).map(str::trim).filter(|v| !v.is_empty());
-    match (field("From:"), field("Date:")) {
-        (Some(f), Some(d)) => format!("From {f} · {d}"),
-        (Some(f), None) => format!("From {f}"),
-        _ => q.intro.lines().find(|l| !l.trim().is_empty() && !l.starts_with("----")).unwrap_or("").to_string(),
-    }
-}
-
 fn preview_soon() {
     if c().get_view() == "write" {
         return;
@@ -577,19 +551,7 @@ fn preview_now() {
             cids.insert(f.cid.clone(), u);
         }
     }
-    let blocks = if d.plain {
-        let w = parse::plain_words(&compose::plain_document(&d, &sig), false);
-        let mut b = w.blocks;
-        if !w.signature.is_empty() {
-            b.push(blocks::Block::Text { md: blocks::esc(&format!("-- \n{}", w.signature)), plain: w.signature.clone() });
-        }
-        b.extend(w.earlier);
-        b
-    } else {
-        let (mut b, earlier) = blocks::from_mail(&compose::html_document(&d, &sig), MailOpts { cids });
-        b.extend(earlier);
-        b
-    };
+    let blocks = gather::preview(&d, &sig, cids);
     let mut rows = Vec::new();
     let mut want = Vec::new();
     for b in &blocks {
@@ -755,15 +717,8 @@ fn close(say: bool) {
     // a copy on the server, in place of the last one
     if prefs().drafts_on_server {
         if let Some(a) = super::account(&d.account) {
-            let got = store::with(|db| {
-                let path = store::folder_by_role(db, &a.id, "drafts").map(|f| f.path)?;
-                let old = store::draft(db, &d.id).map(|x| x.2).filter(|u| *u > 0).map(|u| u as u32);
-                let raw = compose::build(&d, &a, db, true).ok()?.raw;
-                Some((path, raw, old))
-            })
-            .flatten();
-            if let Some((path, raw, old)) = got {
-                with_hands(&a.id, work::Job::Append { path, raw, draft: Some(d.id.clone()), replace: old });
+            if let Some(job) = gather::copy_for_server(&d, &a) {
+                with_hands(&a.id, job);
             }
             if let Some(row) = server_row {
                 with_hands(&a.id, work::Job::Destroy { ids: vec![row] });
@@ -780,27 +735,10 @@ fn with_hands(account: &str, job: work::Job) {
     super::send_job(account, job);
 }
 
-/// The draft's copies go: this computer's, and the server's (the one this
-/// draft wrote, and the server draft it was opened from).
 fn drop_copies(d: &Draft, server_row: Option<i64>) {
-    let old_uid = store::with(|db| store::draft(db, &d.id).map(|x| x.2)).flatten().unwrap_or(0);
-    store::with(|db| store::drop_draft(db, &d.id));
-    let Some(a) = super::account(&d.account) else { return };
-    let mut rows: Vec<i64> = store::with(|db| {
-        let mut v = Vec::new();
-        if old_uid > 0 {
-            if let Some(f) = store::folder_by_role(db, &a.id, "drafts") {
-                if let Some((id, _)) = store::known(db, &a.id, &f.path).get(&(old_uid as u32)) {
-                    v.push(*id);
-                }
-            }
-        }
-        v
-    })
-    .unwrap_or_default();
-    rows.extend(server_row);
+    let rows = gather::drop_copies(d, server_row);
     if !rows.is_empty() {
-        with_hands(&a.id, work::Job::Destroy { ids: rows });
+        with_hands(&d.account, work::Job::Destroy { ids: rows });
     }
 }
 
@@ -821,24 +759,6 @@ fn discard() {
 
 // ── sending ─────────────────────────────────────────────────────────────────
 
-/// Puts a mail in the outbox, to go in `delay` seconds. Returns its place.
-pub fn queue(d: &Draft, a: &Account, delay: i64) -> Result<i64, String> {
-    let built = store::with(|db| compose::build(d, a, db, false)).ok_or("The mail kept on this computer can't be opened.")??;
-    let json = serde_json::to_string(d).unwrap_or_default();
-    let reply = if d.answers > 0 { format!("{}\u{1f}{}", d.account, d.answers) } else { String::new() };
-    let id = store::with(|db| store::queue(db, &a.id, fmt::now() + delay, &built.raw, &built.from, &built.rcpt, d.subject.trim(), &d.to_line(), &json, &reply)).unwrap_or(0);
-    // the people it went to are the people you write to
-    store::with(|db| {
-        let me = Person { name: a.name.clone(), addr: built.from.clone() };
-        let mut all = d.to.clone();
-        all.extend(d.cc.iter().cloned());
-        all.extend(d.bcc.iter().cloned());
-        store::note_people(db, &me, &all, true, fmt::now());
-    });
-    work::poke_outbox();
-    Ok(id)
-}
-
 fn checked() -> Option<(Draft, Account)> {
     let d = with(|x| x.draft.clone())?;
     let k = c();
@@ -856,17 +776,12 @@ fn checked() -> Option<(Draft, Account)> {
         k.set_trouble(ss(format!("\"{bad}\" doesn't look like an address.")));
         return None;
     }
-    // a mail that says "attached" with nothing attached
-    let low = d.text.to_lowercase();
-    let mentions = ["attached", "attachment", "i've attached", "see the file", "enclosed"].iter().any(|w| low.contains(w));
-    if mentions && d.files.iter().all(|f| !f.cid.is_empty()) && k.get_trouble() != ATTACH_WARNING {
+    if gather::misses_a_file(&d) && k.get_trouble() != ATTACH_WARNING {
         k.set_trouble(ss(ATTACH_WARNING));
         return None;
     }
     Some((d, a))
 }
-
-const ATTACH_WARNING: &str = "It mentions an attachment, but there's none. Send again to send it as it is.";
 
 fn send(at: Option<i64>) {
     let Some((d, a)) = checked() else { return };
@@ -880,17 +795,7 @@ fn send(at: Option<i64>) {
         Ok(out) => {
             // its draft is done with, here and on the server
             let server_row = with(|x| x.server_row.take());
-            let old_uid = store::with(|db| store::draft(db, &d.id).map(|x| x.2)).flatten().unwrap_or(0);
-            store::with(|db| store::drop_draft(db, &d.id));
-            let mut rows: Vec<i64> = server_row.into_iter().collect();
-            if old_uid > 0 {
-                if let Some(id) = store::with(|db| store::folder_by_role(db, &a.id, "drafts").and_then(|f| store::known(db, &a.id, &f.path).get(&(old_uid as u32)).map(|x| x.0))).flatten() {
-                    rows.push(id);
-                }
-            }
-            if !rows.is_empty() {
-                with_hands(&a.id, work::Job::Destroy { ids: rows });
-            }
+            drop_copies(&d, server_row);
             with(|x| x.draft = None);
             attached().lock().unwrap().clear();
             k.set_open(false);
@@ -932,48 +837,10 @@ fn send(at: Option<i64>) {
 }
 
 fn send_at(when: &str) {
-    use chrono::{Datelike, Duration as D, Local, TimeZone, Weekday};
     c().set_tray(ss(""));
-    let now = Local::now();
-    let today = now.date_naive();
-    let at = |d: chrono::NaiveDate, h: u32| Local.from_local_datetime(&d.and_hms_opt(h, 0, 0).unwrap()).single().map(|x| x.timestamp()).unwrap_or(0);
-    let t = match when {
-        "tomorrow" => at(today + D::days(1), 8),
-        "afternoon" => {
-            let d = if now.time() >= chrono::NaiveTime::from_hms_opt(13, 0, 0).unwrap() { today + D::days(1) } else { today };
-            at(d, 13)
-        }
-        "monday" => {
-            let mut d = today + D::days(1);
-            while d.weekday() != Weekday::Mon {
-                d += D::days(1);
-            }
-            at(d, 8)
-        }
-        n => n.parse::<i64>().unwrap_or(0),
-    };
+    let t = gather::send_time(when);
     if t <= fmt::now() {
         return;
     }
     send(Some(t));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::quote_line;
-    use crate::mail::compose::Quoted;
-
-    #[test]
-    fn the_folded_line_says_who_and_when() {
-        let reply = Quoted { intro: "On Monday, 14 December, Anna wrote:".into(), text: String::new(), forward: false };
-        assert_eq!(quote_line(&reply), "On Monday, 14 December, Anna wrote:");
-        let fwd = Quoted {
-            intro: "---------- Forwarded message ----------\nFrom: Ken <ken@example.com>\nDate: Thursday, 17 December 2026 at 13:40\nSubject: Photos\nTo: me".into(),
-            text: String::new(),
-            forward: true,
-        };
-        assert_eq!(quote_line(&fwd), "From Ken <ken@example.com> · Thursday, 17 December 2026 at 13:40");
-        let bare = Quoted { intro: "---------- Forwarded message ----------\nSubject: Photos".into(), text: String::new(), forward: true };
-        assert_eq!(quote_line(&bare), "Subject: Photos");
-    }
 }

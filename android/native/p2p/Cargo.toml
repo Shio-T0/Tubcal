@@ -1,0 +1,23 @@
+[package]
+name = "phone-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+workspace = "../../../desktop"
+publish = false
+description = "The P2P module's Rust half on Android"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tubcal-core = { package = "phone-core", path = "../core" }
+anyhow.workspace = true
+fs4.workspace = true
+librqbit.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+url.workspace = true

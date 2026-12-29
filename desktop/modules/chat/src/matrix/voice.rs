@@ -176,18 +176,7 @@ pub fn finish() -> Result<(Vec<u8>, f64, Vec<f32>), String> {
     if secs < 0.4 {
         return Err(h.trouble.unwrap_or_else(|| "That was too short to hear.".into()));
     }
-    Ok((ogg(&h.pcm)?, secs, shape(&h.wave, 100)))
-}
-
-/// A wave in at most `n` steps, each as loud as its loudest moment. Someone who
-/// speaks softly still gets a wave to look at; silence stays flat.
-pub fn shape(w: &[f32], n: usize) -> Vec<f32> {
-    let top = w.iter().copied().fold(0.0, f32::max);
-    let up = if top > 0.04 { (0.95 / top).clamp(1.0, 4.0) } else { 1.0 };
-    if w.len() <= n {
-        return w.iter().map(|v| v * up).collect();
-    }
-    (0..n).map(|i| w[i * w.len() / n..((i + 1) * w.len() / n).max(i * w.len() / n + 1)].iter().copied().fold(0.0, f32::max) * up).collect()
+    Ok((ogg(&h.pcm)?, secs, crate::chat::shape(&h.wave, 100)))
 }
 
 struct Encoder(*mut unsafe_libopus::OpusEncoder);
@@ -371,6 +360,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn speech_looks_as_loud_as_it_is() {
+        assert!(loudness(0.1) > 0.5 && loudness(0.0) == 0.0 && loudness(1.0) == 1.0);
+    }
+
+    #[test]
     fn a_recording_becomes_a_file_as_long_as_it_was() {
         let pcm: Vec<f32> = (0..RATE as usize * 3 / 2 + 77).map(|i| (i as f32 * 0.03).sin() * 0.3).collect();
         let b = ogg(&pcm).unwrap();
@@ -400,17 +394,5 @@ mod tests {
             }
             assert!((n - RATE as i32).abs() <= 1, "{from}: {n}");
         }
-    }
-
-    #[test]
-    fn a_shape_keeps_its_loudest() {
-        let mut w = vec![0.1; 1000];
-        w[437] = 0.95;
-        let s = shape(&w, 100);
-        assert_eq!((s.len(), s[43], s[44]), (100, 0.95, 0.1));
-        // a soft voice is raised, up to four times; next to nothing isn't
-        assert_eq!(shape(&[0.1, 0.2], 100), [0.4, 0.8]);
-        assert_eq!(shape(&[0.0, 0.03], 100), [0.0, 0.03]);
-        assert!(loudness(0.1) > 0.5 && loudness(0.0) == 0.0 && loudness(1.0) == 1.0);
     }
 }

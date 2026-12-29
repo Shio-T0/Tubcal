@@ -65,6 +65,9 @@ impl Module for It {
     fn settings(&self, _section: &str) -> ComponentFactory {
         view!(SettingsView)
     }
+    fn shares(&self) -> Option<&'static share::Shared> {
+        Some(&anime::SHARED)
+    }
     fn knows(&self) -> Option<&'static dyn ask::Source> {
         Some(&anime::knows::Knows)
     }

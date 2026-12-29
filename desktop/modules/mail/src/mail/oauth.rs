@@ -76,7 +76,7 @@ pub fn access_token(a: &Account) -> Result<String, MailError> {
 }
 
 fn take(a: &Account, resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<String, MailError> {
-    let mut resp = resp.map_err(|_| MailError::network("Microsoft's sign-in can't be reached: is this computer online?"))?;
+    let mut resp = resp.map_err(|_| MailError::network("Microsoft's sign-in can't be reached: is there a connection?"))?;
     let status = resp.status().as_u16();
     let v: serde_json::Value = resp.body_mut().with_config().limit(1024 * 1024).read_json().unwrap_or(serde_json::Value::Null);
     if status != 200 {
@@ -166,8 +166,8 @@ fn callback_matches_the_pending_sign_in() {
     assert!(read("/favicon.ico?state=pending&code=a", host).is_none());
 }
 
-const DONE_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=utf-8><title>Tubcal</title><style>body{font:16px/1.5 sans-serif;background:#1d1b19;color:#e8e2d9;display:grid;place-items:center;height:90vh;margin:0}</style></head><body><p>Signed in. You can close this tab and go back to Tubcal.</p></body></html>";
-const FAIL_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=utf-8><title>Tubcal</title><style>body{font:16px/1.5 sans-serif;background:#1d1b19;color:#e8e2d9;display:grid;place-items:center;height:90vh;margin:0}</style></head><body><p>The sign-in didn't finish. Go back to Tubcal and try again.</p></body></html>";
+const DONE_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Tubcal</title><style>body{font:16px/1.5 sans-serif;padding:0 24px;background:#1d1b19;color:#e8e2d9;display:grid;place-items:center;height:90vh;margin:0}</style></head><body><p>Signed in. You can close this tab and go back to Tubcal.</p></body></html>";
+const FAIL_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Tubcal</title><style>body{font:16px/1.5 sans-serif;padding:0 24px;background:#1d1b19;color:#e8e2d9;display:grid;place-items:center;height:90vh;margin:0}</style></head><body><p>The sign-in didn't finish. Go back to Tubcal and try again.</p></body></html>";
 
 /// Opens Microsoft's sign-in in the browser and waits (up to five
 /// minutes) for it to come back to this computer. Blocks: run it off the
@@ -195,6 +195,9 @@ pub fn sign_in(a: &Account) -> Result<(), MailError> {
         .append_pair("login_hint", &a.address)
         .append_pair("prompt", "select_account");
     let shown = url.to_string();
+    #[cfg(phone)]
+    super::open_web(&shown);
+    #[cfg(not(phone))]
     slint::invoke_from_event_loop(move || crate::actions::open_web(&shown)).ok();
 
     listener.set_nonblocking(true).ok();

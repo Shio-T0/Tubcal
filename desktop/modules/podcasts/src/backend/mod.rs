@@ -8,6 +8,7 @@ mod directory;
 mod feed;
 mod fetch;
 mod keep;
+mod share;
 mod words;
 pub use directory::{Found, FoundEpisode, GENRES};
 use fetch::Track;

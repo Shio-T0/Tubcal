@@ -11,6 +11,7 @@ mod queries;
 mod shape;
 mod social;
 mod oauth;
+mod deep;
 mod wire;
 pub use oauth::redirect_uri;
 pub use tubcal_core::backend::kit::*;

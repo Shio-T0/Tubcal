@@ -803,7 +803,7 @@ fn play_it(id: i64, done: Done<String>) {
             let d = shape::details(id, &e, &names);
             // only what Wikidata says may be shown freely is looked for
             let item = match shape::free_words(&e, &names, country, this_year()) {
-                Some(_) => title::free_copy(id, &d.archive, &d.film.title, &d.original, d.film.year.parse().unwrap_or(0), d.film.minutes as f64),
+                Some(_) => gather::free_copy(id, &d.archive, &d.film.title, &d.original, d.film.year.parse().unwrap_or(0), d.film.minutes as f64),
                 None => None,
             };
             Ok((d.film, item))
@@ -918,6 +918,14 @@ impl Source for Knows {
     fn keep(&self, id: &str) -> Option<Value> {
         let f = known_or_brief(id.parse().ok()?);
         (!f.title.is_empty()).then(|| saved_item(&f))
+    }
+    fn afar(&self, id: &str) -> Option<Value> {
+        let (kind, n) = parts(id).ok()?;
+        Some(match kind {
+            "person" => json!({ "route": format!("film-person:{n}") }),
+            "series" => json!({ "route": format!("film-set:series:{n}") }),
+            _ => self.keep(&n.to_string()).unwrap_or_else(|| json!({ "id": format!("wikidata:film:Q{n}"), "platform": "wikidata", "extra": { "kind": "film", "film_id": n } })),
+        })
     }
     fn site(&self) -> Option<&'static str> {
         Some("Wikipedia's films")

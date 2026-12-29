@@ -52,6 +52,12 @@ pub enum Event {
     NoBody { id: i64, words: String },
 }
 
+#[cfg(phone)]
+fn emit(ev: Event) {
+    super::on_event(ev);
+}
+
+#[cfg(not(phone))]
 fn emit(ev: Event) {
     let _ = slint::invoke_from_event_loop(move || super::on_event(ev));
 }
@@ -97,7 +103,11 @@ pub struct Hands {
     pub look: Sender<Job>,
     pub act: Sender<Job>,
     stop: Arc<AtomicBool>,
+    /// The listener's connection, to hang up on it.
+    waits: Line,
 }
+
+type Line = Arc<Mutex<Option<std::net::TcpStream>>>;
 
 impl Hands {
     pub fn stop(&self) {
@@ -105,22 +115,37 @@ impl Hands {
         // a waiting thread wakes to find it stopped
         let _ = self.look.send(Job::Look { only: Some(Vec::new()) });
         let _ = self.act.send(Job::Look { only: Some(Vec::new()) });
+        if let Some(t) = self.waits.lock().unwrap().take() {
+            let _ = t.shutdown(std::net::Shutdown::Both);
+        }
     }
+}
+
+/// One look at the inbox on a connection of its own, with no threads kept.
+#[cfg(phone)]
+pub fn look_once(a: &Account) -> Result<(), MailError> {
+    let db = store::open().map_err(|_| MailError::server("The mail kept here can't be opened."))?;
+    let mut s = imap::connect(a)?;
+    let known = !store::folders(&db, &a.id).is_empty();
+    let done = one_look(a, &db, &mut s, &plan(), known.then(|| vec!["INBOX".to_string()]).as_deref(), &mut None);
+    s.logout();
+    done
 }
 
 pub fn start(a: Account) -> Hands {
     let stop = Arc::new(AtomicBool::new(false));
+    let waits = Line::default();
     let (look_tx, look_rx) = mpsc::channel();
     let (act_tx, act_rx) = mpsc::channel();
     {
-        let (a, stop, wake) = (a.clone(), stop.clone(), look_tx.clone());
-        std::thread::Builder::new().name(format!("mail-look-{}", a.id)).spawn(move || look_loop(a, look_rx, stop, wake)).ok();
+        let (a, stop, wake, waits) = (a.clone(), stop.clone(), look_tx.clone(), waits.clone());
+        std::thread::Builder::new().name(format!("mail-look-{}", a.id)).spawn(move || look_loop(a, look_rx, stop, wake, waits)).ok();
     }
     {
         let (a, stop) = (a.clone(), stop.clone());
         std::thread::Builder::new().name(format!("mail-act-{}", a.id)).spawn(move || act_loop(a, act_rx, stop)).ok();
     }
-    Hands { look: look_tx, act: act_tx, stop }
+    Hands { look: look_tx, act: act_tx, stop, waits }
 }
 
 fn connect(a: &Account, sess: &mut Option<Imap>) -> Result<(), MailError> {
@@ -130,9 +155,9 @@ fn connect(a: &Account, sess: &mut Option<Imap>) -> Result<(), MailError> {
     Ok(())
 }
 
-fn look_loop(a: Account, rx: Receiver<Job>, stop: Arc<AtomicBool>, wake: Sender<Job>) {
+fn look_loop(a: Account, rx: Receiver<Job>, stop: Arc<AtomicBool>, wake: Sender<Job>, waits: Line) {
     let Ok(db) = store::open() else {
-        emit(Event::Trouble { account: a.id.clone(), err: MailError::server("The mail kept on this computer can't be opened.") });
+        emit(Event::Trouble { account: a.id.clone(), err: MailError::server("The mail kept here can't be opened.") });
         return;
     };
     let mut sess: Option<Imap> = None;
@@ -200,7 +225,7 @@ fn look_loop(a: Account, rx: Receiver<Job>, stop: Arc<AtomicBool>, wake: Sender<
                 next = Instant::now() + Duration::from_secs(every * 60);
                 // the listener, once the first look is done
                 if p.push && listener.is_none() {
-                    listener = Some(listen(a.clone(), wake.clone(), stop.clone()));
+                    listener = Some(listen(a.clone(), wake.clone(), stop.clone(), waits.clone()));
                 }
             }
             Err(e) => {
@@ -296,7 +321,7 @@ fn one_look(a: &Account, db: &Connection, s: &mut Imap, p: &Plan, only: Option<&
 
 /// Waits on the inbox; wakes the look when something happens there. Gives
 /// up on a server without IDLE (the look's timer is enough there).
-fn listen(a: Account, wake: Sender<Job>, stop: Arc<AtomicBool>) -> Arc<AtomicBool> {
+fn listen(a: Account, wake: Sender<Job>, stop: Arc<AtomicBool>, waits: Line) -> Arc<AtomicBool> {
     let mine = Arc::new(AtomicBool::new(false));
     let quit = mine.clone();
     std::thread::Builder::new()
@@ -317,6 +342,7 @@ fn listen(a: Account, wake: Sender<Job>, stop: Arc<AtomicBool>) -> Arc<AtomicBoo
                     return;
                 }
                 fails = 0;
+                *waits.lock().unwrap() = s.line();
                 // IDLE is renewed well inside the servers' 29 minutes
                 loop {
                     if stop.load(Ordering::SeqCst) || quit.load(Ordering::SeqCst) {

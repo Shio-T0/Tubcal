@@ -13,4 +13,5 @@ pub mod send;
 pub mod talk;
 pub mod vault;
 pub mod verify;
+#[cfg(not(phone))]
 pub mod voice;

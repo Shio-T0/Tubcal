@@ -61,12 +61,13 @@ pub fn post(data: &Value, token: Option<&str>) -> Result<Value> {
     let mut r = req.send_json(data).map_err(net::error)?;
     anilist_status(r.status().as_u16(), r.headers(), now())?;
     ensure!(r.status().is_success(), "Unexpected API redirect.");
-    let response: Value = r
+    let body = r
         .body_mut()
         .with_config()
         .limit(24 * 1024 * 1024)
-        .read_json()
+        .read_to_vec()
         .map_err(net::error)?;
+    let response = deep::read(body)?;
     if let Some(status) = response
         .list("errors")
         .iter()

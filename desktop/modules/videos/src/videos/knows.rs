@@ -582,6 +582,13 @@ impl Source for Knows {
     fn keep(&self, id: &str) -> Option<Value> {
         known(id)
     }
+    fn afar(&self, id: &str) -> Option<Value> {
+        if id.starts_with("channel:") || id.starts_with("playlist:") {
+            return Some(json!({ "route": id }));
+        }
+        let v = id.strip_prefix("yt:").unwrap_or(id);
+        self.keep(id).or_else(|| Some(json!({ "id": format!("yt:{v}"), "platform": "youtube", "url": format!("https://www.youtube.com/watch?v={v}"), "extra": { "video_id": v } })))
+    }
     fn site(&self) -> Option<&'static str> {
         Some("YouTube")
     }

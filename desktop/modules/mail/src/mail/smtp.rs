@@ -108,6 +108,9 @@ fn open(a: &Account) -> Result<Conn, MailError> {
     };
     let mut c = Conn { s, ext: Vec::new() };
     let hello = c.reply()?;
+    if cfg!(phone) && a.smtp.local() && hello.code == 421 {
+        return Err(MailError::network(hello.text()));
+    }
     if hello.code != 220 {
         return Err(MailError::network(format!("The mail server won't take mail now: {}", hello.text())));
     }

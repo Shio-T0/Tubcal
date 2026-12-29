@@ -118,6 +118,7 @@ pub fn times(md: &str) -> String {
 
 /// Keep consecutive lines (such as a timestamp list) together. Separate
 /// paragraphs so the player can give each one a little breathing room.
+#[cfg(not(phone))]
 pub fn paragraphs(text: &str) -> Vec<slint::StyledText> {
     let lines: Vec<_> = text.lines().map(str::trim).collect();
     lines
@@ -250,11 +251,12 @@ fn plain_lines(text: &str) -> String {
     out
 }
 
+#[cfg(not(phone))]
 pub fn styled(md: &str) -> slint::StyledText {
     slint::StyledText::from_markdown(md).unwrap_or_else(|_| slint::StyledText::from_plain_text(md))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(phone)))]
 mod tests {
     use super::*;
 

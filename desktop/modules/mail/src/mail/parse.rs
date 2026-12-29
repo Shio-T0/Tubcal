@@ -701,6 +701,7 @@ mod tests {
         let md = linked("See https://example.org/a?b=1. Or write to anna@x.org, thanks (really)");
         assert!(md.contains("](https://example.org/a?b=1)\\. Or"), "{md}");
         assert!(md.contains("](mailto:anna@x.org), thanks"), "{md}");
+        #[cfg(not(phone))]
         assert!(slint::StyledText::from_markdown(&md).is_ok());
     }
 

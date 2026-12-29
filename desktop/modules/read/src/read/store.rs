@@ -156,15 +156,21 @@ fn path() -> PathBuf {
     crate::local::state_dir().join("read.json")
 }
 
+fn from_disk() -> Store {
+    std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// As it was last kept. A phone's private sessions come and go while Tubcal
+/// runs: once one ends, what was read in it is forgotten.
+#[allow(dead_code)]
+pub fn reload() {
+    *STORE.lock().unwrap() = Some(from_disk());
+}
+
 pub fn lock() -> MutexGuard<'static, Option<Store>> {
     let mut g = STORE.lock().unwrap();
     if g.is_none() {
-        let st = if crate::local::private() {
-            Store::default()
-        } else {
-            std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
-        };
-        *g = Some(st);
+        *g = Some(if crate::local::private() { Store::default() } else { from_disk() });
     }
     g
 }

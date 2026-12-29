@@ -40,8 +40,20 @@ pub enum Doing {
     Writing,
 }
 
+/// The screen and the player of a phone that asks, instead of this computer's
+/// (far.rs). What's opened, played or kept goes there.
+pub trait Hands {
+    /// The room it shows.
+    fn on_screen(&self) -> Option<&'static str>;
+    fn playing(&self) -> Option<shell::Playing>;
+    /// Has it done there, and hears what became of it.
+    fn act(&self, act: Value, done: ask::Done<String>);
+}
+
 /// The conversation, as the tools need it.
 pub struct Desk {
+    /// Whose screen it is. None: this one.
+    pub hands: Option<Rc<dyn Hands>>,
     pub talk: Rc<RefCell<Talk>>,
     pub off: Vec<String>,
     pub doing: Rc<dyn Fn(Doing)>,
@@ -156,6 +168,8 @@ struct Hit {
     label: String,
     /// What the page can't be narrowed to: "French comedies".
     over: String,
+    /// It, for a phone to open.
+    act: Value,
     open: Box<dyn FnOnce()>,
 }
 
@@ -213,7 +227,7 @@ fn page_for(places: Vec<Place>, words: &str, room: &str, question: &str) -> Opti
             _ => format!(" (it can't show only \"{over}\": say so)"),
         };
         let own = p.name.eq_ignore_ascii_case(&page.name) || p.room == SETTINGS;
-        best = Some(Hit { sure, label: format!("the page \"{}\"{}{more}", page.name, if own { String::new() } else { format!(" of {}", p.name) }), over, open: Box::new(move || (page.open)(&words, &rest)) });
+        best = Some(Hit { sure, label: format!("the page \"{}\"{}{more}", page.name, if own { String::new() } else { format!(" of {}", p.name) }), over, act: json!({ "act": "page", "room": p.room, "page": page.name, "words": rest }), open: Box::new(move || (page.open)(&words, &rest)) });
     }
     best
 }
@@ -322,6 +336,32 @@ fn clean(s: &str) -> String {
 }
 
 impl Desk {
+    /// The room that's shown.
+    pub fn on_screen(&self) -> Option<&'static str> {
+        match &self.hands {
+            Some(h) => h.on_screen(),
+            None => on_screen(),
+        }
+    }
+
+    pub fn playing(&self) -> Option<shell::Playing> {
+        match &self.hands {
+            Some(h) => h.playing(),
+            None => shell::playing().map(|x| x.1),
+        }
+    }
+
+    /// Puts a page on the screen. What `then` gets is why it isn't there.
+    fn go(&self, p: Hit, then: impl FnOnce(Result<String, String>) + 'static) {
+        match &self.hands {
+            Some(h) => h.act(p.act, Box::new(then)),
+            None => {
+                (p.open)();
+                then(Ok(String::new()));
+            }
+        }
+    }
+
     pub fn run(self: &Rc<Self>, name: &str, args: &Value, done: Done) {
         let text = |k: &str| args[k].as_str().unwrap_or_default().trim().to_string();
         let whole = |k: &str| args[k].as_i64().or_else(|| numbered(args[k].as_str()?));
@@ -354,7 +394,7 @@ impl Desk {
                 let play = args["play"].as_bool().unwrap_or(text("play") == "true") || episode.is_some();
                 self.open(&what, &names(&args["in"]).concat(), play, episode, done)
             }
-            "save" => done(self.save(n())),
+            "save" => self.save(n(), done),
             "look_up" => {
                 let (words, room) = (self.as_meant(&text("words")), names(&args["in"]).concat());
                 // "search YouTube for …" wants the results on the screen as well
@@ -378,9 +418,12 @@ impl Desk {
         let Some(page) = page_for(places(&self.off), &question, room, "").filter(|p| p.sure >= 2.0 && p.over.is_empty()) else { return done };
         self.used.borrow_mut().push(Shown { n: 0, head: HINTED.into(), words: String::new(), whole: false });
         (self.doing)(Doing::Opening(page.label.clone()));
-        (page.open)();
-        let label = page.label;
-        Box::new(move |said| done(format!("On the screen now: {label}. Tell the user it's open, in a few words; they see the list there. What this search found, for you:\n{said}")))
+        let label = page.label.clone();
+        self.beside(page, done, move |said| format!("On the screen now: {label}. Tell the user it's open, in a few words; they see the list there. What this search found, for you:\n{said}"))
+    }
+
+    fn list_in(&self, text: &str, all: &[Known]) -> Option<(Known, &'static List)> {
+        list_in(text, all, self.on_screen().unwrap_or_default())
     }
 
     /// Whether a room has something on this, without a word to anybody: the words to
@@ -396,7 +439,7 @@ impl Desk {
         let known = rooms(&self.off);
         let of = spoken_rooms(question, &known);
         if owned(question)
-            && let Some((k, l)) = list_in(question, &known)
+            && let Some((k, l)) = self.list_in(question, &known)
         {
             let _ = hint.send(call("list", json!({ "which": list_name(&k, l) })));
             return;
@@ -407,7 +450,7 @@ impl Desk {
             let mut of: Vec<&str> = of.iter().map(|k| k.id).collect();
             // "what's new in it?"
             if of.is_empty() && NEW.iter().any(|w| has_words(question, w)) {
-                of.extend(on_screen());
+                of.extend(self.on_screen());
             }
             if !of.is_empty() && of.len() < 4 {
                 let _ = hint.send(call("latest", json!({ "in": of })));
@@ -449,7 +492,7 @@ impl Desk {
 
     /// What's plain enough to be done before the model says a word.
     pub fn sure(&self, question: &str) -> Option<Value> {
-        let active = shell::playing().is_some() || just_played();
+        let active = self.playing().is_some() || just_played();
         let m = match meant::meant(question, active) {
             Meant::Yes => {
                 let talk = self.talk.borrow();
@@ -469,13 +512,13 @@ impl Desk {
                 // nothing was, so it's looked for by those words
                 let known = rooms(&self.off);
                 let of = known.iter().filter(|k| !s.kind.is_empty() && calls(k, &s.kind)).map(|k| k.id).collect::<Vec<_>>();
-                let place = if let [one] = of.as_slice() { Some(*one) } else { on_screen().filter(|id| of.is_empty() || of.contains(id)) }?;
+                let place = if let [one] = of.as_slice() { Some(*one) } else { self.on_screen().filter(|id| of.is_empty() || of.contains(id)) }?;
                 (!s.words.is_empty()).then(|| call("open", json!({ "what": s.words, "in": place, "play": play })))
             }
             Meant::Search { words, on } => {
                 let known: Vec<Known> = rooms(&self.off).into_iter().filter(|k| k.source.trouble().is_none()).collect();
                 let site = known.iter().find(|k| match on.as_str() {
-                    "" => on_screen() == Some(k.id) && k.source.site().is_some(),
+                    "" => self.on_screen() == Some(k.id) && k.source.site().is_some(),
                     on => k.source.site().is_some_and(|s| ask::fold(s).contains(on)),
                 });
                 match site {
@@ -610,7 +653,7 @@ impl Desk {
         let known = rooms(&self.off);
         let all = lists(&known);
         let same = all.iter().find(|(k, l)| list_name(k, l).eq_ignore_ascii_case(which)).copied();
-        let Some((k, l)) = same.or_else(|| list_in(&which.replace(':', " "), &known)) else {
+        let Some((k, l)) = same.or_else(|| self.list_in(&which.replace(':', " "), &known)) else {
             return done(format!("There is no such list. The lists are: {}.", all.iter().map(|(k, l)| list_name(k, l)).collect::<Vec<_>>().join("; ")));
         };
         if let Some(t) = k.source.trouble() {
@@ -655,6 +698,19 @@ impl Desk {
             Ok(c) => c,
             Err(e) => return done(e),
         };
+        if let Some(h) = &self.hands {
+            let mut act = as_call(c)["function"]["arguments"].clone();
+            act["act"] = json!("player");
+            return h.act(
+                act,
+                Box::new(move |r| {
+                    done(match r {
+                        Ok(s) => format!("Done. {s} Tell the user so in two or three words."),
+                        Err(e) => format!("It wasn't done: {e} Tell the user."),
+                    })
+                }),
+            );
+        }
         let Some((m, _)) = shell::playing() else {
             // what was only just asked for is still on its way
             if just_played() && waited < 30 {
@@ -680,8 +736,32 @@ impl Desk {
         let Some(page) = page_for(places(&self.off), &format!("search {words}"), room, "").filter(|p| p.sure >= 2.0) else { return done };
         self.used.borrow_mut().push(Shown { n: 0, head: HINTED.into(), words: String::new(), whole: false });
         let label = page.label.clone();
-        (page.open)();
-        Box::new(move |said| done(format!("On the screen now: {label}. Say it's there and name the first two or three. They are:\n{said}")))
+        self.beside(page, done, move |said| format!("On the screen now: {label}. Say it's there and name the first two or three. They are:\n{said}"))
+    }
+
+    /// Opens a page while something is looked for. When it couldn't be, what was found
+    /// is told without it.
+    fn beside(&self, page: Hit, done: Done, told: impl FnOnce(String) -> String + 'static) -> Done {
+        // whichever is there first waits for the other
+        let (is, found) = (Rc::new(RefCell::new(None::<bool>)), Rc::new(RefCell::new(None::<String>)));
+        let tell = Rc::new(RefCell::new(Some((done, told))));
+        let both = {
+            let (is, found) = (is.clone(), found.clone());
+            move || {
+                let (Some(open), true) = (*is.borrow(), found.borrow().is_some()) else { return };
+                let (Some((done, told)), Some(said)) = (tell.borrow_mut().take(), found.borrow_mut().take()) else { return };
+                done(if open { told(said) } else { said });
+            }
+        };
+        let then = both.clone();
+        self.go(page, move |r| {
+            *is.borrow_mut() = Some(r.is_ok());
+            then();
+        });
+        Box::new(move |said| {
+            *found.borrow_mut() = Some(said);
+            both();
+        })
     }
 
     /// The rooms it named, or all. One that isn't there is as if it had made it up.
@@ -703,7 +783,7 @@ impl Desk {
         if terms.is_empty() {
             // "watch list" and "channels" are lists, "news" is a room; "yes" is nothing
             let of: Vec<Known> = if named.is_empty() { spoken_rooms(words, &rooms) } else { rooms.clone() };
-            if let Some((k, l)) = list_in(&format!("{words} {}", self.question()), if of.is_empty() { &rooms } else { &of }) {
+            if let Some((k, l)) = self.list_in(&format!("{words} {}", self.question()), if of.is_empty() { &rooms } else { &of }) {
                 return self.list(&list_name(&k, l), done);
             }
             return match of.is_empty() || of.len() > 3 {
@@ -1026,15 +1106,20 @@ impl Desk {
             let desk = self.clone();
             move |p: Hit, done: Done| {
                 (desk.doing)(Doing::Opening(p.label.clone()));
-                (p.open)();
-                done(format!("On the screen now: {}. Say only that, in a few words.", p.label));
+                let label = p.label.clone();
+                desk.go(p, move |r| {
+                    done(match r {
+                        Ok(note) => format!("On the screen now: {label}.{} Say only that, in a few words.", if note.is_empty() { note } else { format!(" {note}") }),
+                        Err(e) => format!("{label} was NOT opened: {e} Tell the user that."),
+                    })
+                });
             }
         };
         match page {
             // nothing but the page's name
             Some(p) if p.sure >= 3.0 || room == SETTINGS => go(p, done),
             // "open my YouTube channels": a list of theirs that has no page
-            page if !play && page.as_ref().is_none_or(|p| p.sure < 2.0) && owned(what) && what.split_whitespace().count() < 6 && list_in(what, &rooms(&self.off)).is_some_and(|(k, _)| room.is_empty() || k.id == room) => {
+            page if !play && page.as_ref().is_none_or(|p| p.sure < 2.0) && owned(what) && what.split_whitespace().count() < 6 && self.list_in(what, &rooms(&self.off)).is_some_and(|(k, _)| room.is_empty() || k.id == room) => {
                 self.list(what, Box::new(move |said| done(format!("There's no page of it, so nothing was opened. This is the list, to tell them: {said}"))));
             }
             None if room == SETTINGS => done(format!("Settings has no page called \"{what}\".{}", self.pages_of(room))),
@@ -1107,6 +1192,23 @@ impl Desk {
     fn by_name(self: &Rc<Self>, name: &str, room: &str, done: Box<dyn FnOnce(Result<Named, String>)>) {
         let (bare, kind) = meant::bare(name);
         let rooms = self.where_to(room, &kind);
+        // "tokyo story" isn't a story in News: where nothing there is called that, its
+        // last word belongs to the name, and it's looked for everywhere else
+        let others: Vec<Known> = match room.is_empty() && !kind.is_empty() && ask::fold(name).trim_end().ends_with(kind.as_str()) {
+            true => self.where_to("", "").into_iter().filter(|k| !rooms.iter().any(|r| r.id == k.id)).collect(),
+            false => Vec::new(),
+        };
+        if others.is_empty() {
+            return self.by_name_in(name, bare, rooms, done);
+        }
+        let (desk, whole) = (self.clone(), name.to_string());
+        self.by_name_in(name, bare, rooms, Box::new(move |r| match r {
+            Err(first) => desk.by_name_in(&whole.clone(), whole, others, Box::new(move |r| done(r.map_err(|_| first)))),
+            found => done(found),
+        }));
+    }
+
+    fn by_name_in(self: &Rc<Self>, name: &str, bare: String, rooms: Vec<Known>, done: Box<dyn FnOnce(Result<Named, String>)>) {
         // "open it": the first that was found by that name, not somebody in it who's called the same
         let question = self.question();
         let it = wants_shown(&question) && to_open(&question).is_none();
@@ -1236,6 +1338,36 @@ impl Desk {
         // it was asked for by a name that's only a part of this one's
         let loose = if x.sure < 3.0 { " Nothing is called exactly what was asked for; this came nearest. Say which one you opened, by its own title.".to_string() } else { x.heard.clone() };
         let shown = format!("On the screen now: {label}.{loose} Tell the user so in a few words, by its name.{others}");
+        if let Some(h) = &self.hands {
+            let Some(mut item) = k.source.afar(&r.id) else {
+                return done(format!("{label} was NOT opened: the phone can't show it. Tell the user that, and what's in it if they want to know."));
+            };
+            // a page of the room's own needs no name; a thing nobody kept yet has only its address
+            if item.get("route").is_none() && item["title"].as_str().is_none_or(str::is_empty) {
+                item["title"] = json!(r.title);
+            }
+            // "show me the watch order of …" wants to know something, too
+            let more = (!play && x.heard.is_empty() && k.source.at_once() && asks_more(&self.question(), &r.title)).then(|| self.clone());
+            if play {
+                PLAYED.with(|p| p.set(Some(Instant::now())));
+            }
+            let act = json!({ "act": "open", "room": k.id, "item": item, "play": play, "episode": episode, "part": part });
+            let part = part.to_string();
+            return h.act(
+                act,
+                Box::new(move |res| match res {
+                    Ok(s) if s.is_empty() => match more {
+                        Some(desk) => desk.with_whole(k, r.id, &part, shown, done),
+                        None => done(shown),
+                    },
+                    Ok(s) => done(format!("{label}: {s}{loose} Say only that, in a few words, with this name.{others}")),
+                    Err(e) => {
+                        PLAYED.with(|p| p.set(None));
+                        done(format!("{label} {}: {e} Tell the user that.", if play { "does NOT play" } else { "was NOT opened" }))
+                    }
+                }),
+            );
+        }
         if !play {
             return match k.source.open(&r.id, part) {
                 Err(e) => done(format!("{label} was NOT opened: {e}")),
@@ -1266,23 +1398,25 @@ impl Desk {
         );
     }
 
-    fn save(&self, n: usize) -> String {
+    fn save(&self, n: usize, done: Done) {
         let (k, r) = match self.reference(n) {
             Ok(x) => x,
-            Err(e) => return e,
+            Err(e) => return done(e),
         };
-        let Some(item) = k.source.keep(&r.id) else { return "That can't be kept in Saved.".into() };
+        let item = k.source.keep(&r.id).filter(|i| i["id"].as_str().is_some_and(|id| !id.is_empty()));
+        let Some(item) = item else { return done("That can't be kept in Saved.".into()) };
         let id = item["id"].as_str().unwrap_or_default().to_string();
-        if id.is_empty() {
-            return "That can't be kept in Saved.".into();
+        self.used.borrow_mut().push(Shown { n, head: r.title.clone(), words: String::new(), whole: true });
+        if let Some(h) = &self.hands {
+            // on the phone, and from there it comes here with the rest
+            return h.act(json!({ "act": "save", "item": item }), Box::new(move |r| done(r.unwrap_or_else(|e| format!("It was NOT saved: {e}")))));
         }
         if store::is_saved(&id) {
-            return "It's in Saved already.".into();
+            return done("It's in Saved already.".into());
         }
         store::remember(&item);
         actions::toggle_save(&id);
-        self.used.borrow_mut().push(Shown { n, head: r.title.clone(), words: String::new(), whole: true });
-        "It's in Saved now.".into()
+        done("It's in Saved now.".into());
     }
 
     fn look_up(self: &Rc<Self>, words: &str, room: &str, done: Done) {
@@ -1332,6 +1466,11 @@ impl Desk {
         );
     }
 
+    /// The room other than this one that somebody of this name can be written to from.
+    fn reaches(&self, to: &str, not: &str) -> Option<Known> {
+        rooms(&self.off).into_iter().filter(|k| k.id != not && k.source.trouble().is_none()).find(|k| k.source.writer().is_some_and(|w| person(&w.people(to), to).is_some()))
+    }
+
     /// A letter on the page, for you to send or not.
     fn write(&self, room: &str, to: &str, subject: &str, text: &str, answers: usize) -> String {
         let Some((k, w)) = rooms(&self.off).into_iter().find(|k| k.id.eq_ignore_ascii_case(room)).and_then(|k| Some((k, k.source.writer()?))) else {
@@ -1360,11 +1499,20 @@ impl Desk {
             if all.is_empty() && let Some((name, _)) = self.sounds(to, &[k], 0.5) {
                 all = w.people(&name);
             }
+            // "Write to Anna": the model says Chat, and it's in the mail that there's an Anna
+            if all.is_empty() && answered.is_none() && !speaks_of(&self.question(), &k) && let Some(other) = self.reaches(to, k.id) {
+                let said = self.write(other.id, to, subject, text, 0);
+                return if said == NO_SUBJECT { format!("\"{to}\" is known in {}, so it goes from there. {NO_SUBJECT} Say \"in\": \"{}\".", other.name, other.id) } else { said };
+            }
             people = match person(&all, to) {
                 Some(p) => vec![p],
                 // no address to be had: it's finished by hand, with the words there already
                 None if all.is_empty() && w.unaddressed() && !text.is_empty() => {
                     (self.doing)(Doing::Writing);
+                    if let Some(h) = &self.hands {
+                        h.act(json!({ "act": "write", "room": k.id, "to": "", "subject": ask::short(subject, 160), "words": words::without_refs(text) }), Box::new(|_| {}));
+                        return format!("The phone opens the letter in {}'s composer. It is NOT sent. Nobody called \"{to}\" is among the people they write to, so the line for the address is empty. Tell the user to put the address in there and send it.", k.name);
+                    }
                     w.edit(Letter { to: Vec::new(), subject: ask::short(subject, 160), words: words::without_refs(text), answers: String::new() });
                     return format!("On the screen now: the letter, in {}'s composer. It is NOT sent. Nobody called \"{to}\" is among the people they write to, so the line for the address is empty. Tell the user to put the address in there and send it.", k.name);
                 }
@@ -1386,7 +1534,7 @@ impl Desk {
         // without a subject it's most likely about what they just wrote
         let answered = answered.or_else(|| if w.subject() && subject.is_empty() { self.lately_from(k.id, &people) } else { None });
         if w.subject() && answered.is_none() && subject.is_empty() {
-            return "It has no subject. Call write again with one.".into();
+            return NO_SUBJECT.into();
         }
         let subject = if w.subject() && answered.is_none() { ask::short(subject, 160) } else { String::new() };
         (self.doing)(Doing::Writing);
@@ -1413,6 +1561,7 @@ impl Desk {
     }
 }
 
+const NO_SUBJECT: &str = "It has no subject. Call write again with one.";
 const HINTED: &str = "(a page for it)";
 
 /// Whichever is first: the answer, or that it's late.
@@ -1490,8 +1639,7 @@ fn list_name(k: &Known, l: &List) -> String {
 
 /// The list some words speak of: by the longest of its names, in the room that's named,
 /// or that's on the screen.
-fn list_in(text: &str, all: &[Known]) -> Option<(Known, &'static List)> {
-    let here = on_screen().unwrap_or_default();
+fn list_in(text: &str, all: &[Known], here: &str) -> Option<(Known, &'static List)> {
     let spoken = all.iter().any(|k| speaks_of(text, k));
     lists(all)
         .into_iter()
@@ -1509,7 +1657,7 @@ fn list_in(text: &str, all: &[Known]) -> Option<(Known, &'static List)> {
 }
 
 /// The room on the screen.
-pub fn on_screen() -> Option<&'static str> {
+fn on_screen() -> Option<&'static str> {
     let route = nav::current();
     shell::of_page(route.split(':').next().unwrap_or_default()).map(|m| m.info().id).filter(|id| *id != "assistant")
 }

@@ -412,6 +412,19 @@ pub fn key(text: &str) -> bool {
     true
 }
 
+/// What a phone is kept in step with.
+pub static SHARED: crate::share::Shared = crate::share::Shared {
+    kinds: &crate::backend::Shelf::SHARES,
+    all: |kind| api().shares(kind),
+    take: |kind, changes| api().take(kind, changes),
+    taken: |kind| {
+        lists::reload();
+        if kind == "podcasts.marks" {
+            lists::load_marks();
+        }
+    },
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

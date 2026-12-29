@@ -4,12 +4,8 @@
 //! one, so people are told apart at a glance and nothing is asked of anyone.
 
 use sha2::{Digest, Sha256};
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
-const SIDE: u32 = 72;
 /// Each pixel is looked at this many times each way.
 const FINE: u32 = 3;
 
@@ -29,36 +25,52 @@ fn of(id: &str) -> Crest {
     Crest { kind: h[0] % 10, n, ring: h[2] % 4, way: h[3] & 1 == 1, turn: if h[4] & 1 == 1 { PI / f32::from(n) } else { 0.0 } }
 }
 
-thread_local! {
-    static KNOWN: RefCell<HashMap<String, Image>> = RefCell::new(HashMap::new());
+/// How much ink is on each point of a square, 0 to 255.
+pub fn ink(id: &str, side: u32) -> Vec<u8> {
+    let c = of(id);
+    let at = |i: u32, k: u32| (i as f32 + (k as f32 + 0.5) / FINE as f32) / side as f32 * 2.0 - 1.0;
+    (0..side * side)
+        .map(|i| {
+            let n: u32 = (0..FINE * FINE).map(|k| u32::from(inked(&c, at(i % side, k % FINE), at(i / side, k / FINE)))).sum();
+            (n * 255 / (FINE * FINE)) as u8
+        })
+        .collect()
 }
 
-/// Black on nothing: the page gives it its ink.
-pub fn image(id: &str) -> Image {
-    if let Some(i) = KNOWN.with(|k| k.borrow().get(id).cloned()) {
-        return i;
+#[cfg(not(phone))]
+pub use shown::image;
+
+#[cfg(not(phone))]
+mod shown {
+    use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    const SIDE: u32 = 72;
+
+    thread_local! {
+        static KNOWN: RefCell<HashMap<String, Image>> = RefCell::new(HashMap::new());
     }
-    let c = of(id);
-    let mut px = SharedPixelBuffer::<Rgba8Pixel>::new(SIDE, SIDE);
-    for (i, p) in px.make_mut_slice().iter_mut().enumerate() {
-        let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
-        let mut n = 0;
-        for k in 0..FINE * FINE {
-            let u = (x as f32 + ((k % FINE) as f32 + 0.5) / FINE as f32) / SIDE as f32 * 2.0 - 1.0;
-            let v = (y as f32 + ((k / FINE) as f32 + 0.5) / FINE as f32) / SIDE as f32 * 2.0 - 1.0;
-            n += u32::from(inked(&c, u, v));
+
+    /// Black on nothing: the page gives it its ink.
+    pub fn image(id: &str) -> Image {
+        if let Some(i) = KNOWN.with(|k| k.borrow().get(id).cloned()) {
+            return i;
         }
-        *p = Rgba8Pixel::new(0, 0, 0, (n * 255 / (FINE * FINE)) as u8);
+        let mut px = SharedPixelBuffer::<Rgba8Pixel>::new(SIDE, SIDE);
+        for (p, n) in px.make_mut_slice().iter_mut().zip(super::ink(id, SIDE)) {
+            *p = Rgba8Pixel::new(0, 0, 0, n);
+        }
+        let img = Image::from_rgba8(px);
+        KNOWN.with(|k| {
+            let mut k = k.borrow_mut();
+            if k.len() > 3000 {
+                k.clear();
+            }
+            k.insert(id.to_string(), img.clone());
+        });
+        img
     }
-    let img = Image::from_rgba8(px);
-    KNOWN.with(|k| {
-        let mut k = k.borrow_mut();
-        if k.len() > 3000 {
-            k.clear();
-        }
-        k.insert(id.to_string(), img.clone());
-    });
-    img
 }
 
 /// Is there ink at this point? The whole crest is within 1 of the middle.

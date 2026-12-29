@@ -78,6 +78,10 @@ impl Stream {
         }
     }
 
+    pub fn line(&self) -> Option<TcpStream> {
+        self.tcp().try_clone().ok()
+    }
+
     pub fn shutdown(&self) {
         let _ = self.tcp().shutdown(std::net::Shutdown::Both);
     }
@@ -118,7 +122,12 @@ pub fn tcp(server: &Server) -> Result<TcpStream, MailError> {
     if host.is_empty() {
         return Err(MailError::server("There's no server name for this account."));
     }
-    let addrs: Vec<_> = (host, server.port).to_socket_addrs().map_err(|_| MailError::network(format!("No server answers to the name {host}.")))?.collect();
+    // Proton Mail Bridge runs on the computer: the phone gets to it through the link
+    #[cfg(phone)]
+    let port = if server.local() { super::door(server.port) } else { server.port };
+    #[cfg(not(phone))]
+    let port = server.port;
+    let addrs: Vec<_> = (host, port).to_socket_addrs().map_err(|_| MailError::network(format!("No server answers to the name {host}.")))?.collect();
     let mut last = None;
     for a in addrs {
         match TcpStream::connect_timeout(&a, CONNECT) {
@@ -133,6 +142,7 @@ pub fn tcp(server: &Server) -> Result<TcpStream, MailError> {
     }
     let local = server.local();
     Err(match last {
+        Some(_) if cfg!(phone) && local => MailError::network("Proton Mail Bridge can't be reached. Is your computer on, with Tubcal and Bridge running?"),
         Some(e) if e.kind() == io::ErrorKind::ConnectionRefused && local => {
             MailError::network(format!("Nothing answers on this computer's port {}. Is the program that serves it (Proton Mail Bridge?) running?", server.port))
         }
@@ -218,7 +228,9 @@ pub fn tls(tcp: TcpStream, server: &Server, pin: &str) -> Result<Stream, MailErr
             let bad_cert = matches!(e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()), Some(rustls::Error::InvalidCertificate(_)));
             if bad_cert || (!fingerprint.is_empty() && e.kind() == io::ErrorKind::InvalidData) {
                 let local = server.local();
-                let words = if local {
+                let words = if local && cfg!(phone) {
+                    "Bridge has a certificate of its own. Trust it once, and Tubcal will expect that same certificate from then on.".to_string()
+                } else if local {
                     format!("The server on this computer (port {}) has a certificate of its own. Trust it once, and Tubcal will expect that same certificate from then on.", server.port)
                 } else {
                     format!("{host}'s certificate couldn't be checked, so Tubcal won't send your password to it.")
@@ -262,6 +274,10 @@ pub fn imap_stream(server: &Server, pin: &str) -> Result<(Stream, bool), MailErr
         Security::Tls => Ok((tls(t, server, pin)?, false)),
         Security::Starttls => {
             let greeting = read_line(&mut t)?;
+            // on a phone it's the way to the computer that says so, in whole sentences
+            if cfg!(phone) && server.local() && let Some(why) = greeting.strip_prefix("* BYE ") {
+                return Err(MailError::network(why));
+            }
             if !greeting.starts_with("* OK") {
                 return Err(MailError::server(format!("The server greeted with \"{}\".", super::imap::short(&greeting))));
             }
@@ -283,7 +299,8 @@ pub fn imap_stream(server: &Server, pin: &str) -> Result<(Stream, bool), MailErr
 
 /// No encryption is only for a server on this computer.
 pub fn plain_allowed(server: &Server) -> Result<(), MailError> {
-    if server.security == Security::None && !server.local() {
+    // on a phone every app shares its own address, so not even there
+    if server.security == Security::None && (cfg!(phone) || !server.local()) {
         return Err(MailError::server("Only a server on this computer can be reached without encryption."));
     }
     Ok(())

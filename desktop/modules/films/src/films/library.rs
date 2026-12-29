@@ -43,27 +43,45 @@ pub fn scan() -> (usize, usize) {
         let p = expand(f);
         walk(&p, DEPTH, &mut found);
     }
+    settle(
+        found
+            .into_iter()
+            .map(|(path, size, mtime)| {
+                let named = |p: Option<&std::ffi::OsStr>| p.map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                Seen { path: path.to_string_lossy().to_string(), name: named(path.file_name()), folder: named(path.parent().and_then(|p| p.file_name())), size, mtime }
+            })
+            .collect(),
+    )
+}
+
+/// A film file that's there: where, and what it and its folder are called.
+pub struct Seen {
+    pub path: String,
+    pub name: String,
+    pub folder: String,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+/// Keep these as your files, and ask Wikipedia about the new ones.
+pub fn settle(found: Vec<Seen>) -> (usize, usize) {
     let old: Vec<Local> = store::read(|d| d.files.clone());
     let mut files: Vec<Local> = found
         .into_iter()
-        .map(|(path, size, mtime)| {
-            let path_s = path.to_string_lossy().to_string();
-            if let Some(o) = old.iter().find(|o| o.path == path_s && o.size == size && o.mtime == mtime) {
+        .map(|Seen { path, name, folder, size, mtime }| {
+            if let Some(o) = old.iter().find(|o| o.path == path && o.size == size && o.mtime == mtime) {
                 return o.clone();
             }
-            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let (mut title, mut year) = name_of_file(&name);
             // "Film (1960)/movie.mkv": the folder's name says more
             if year == 0 {
-                if let Some(parent) = path.parent().and_then(|p| p.file_name()) {
-                    let (t, y) = name_of_file(&format!("{}.mkv", parent.to_string_lossy()));
-                    if y > 0 {
-                        title = t;
-                        year = y;
-                    }
+                let (t, y) = name_of_file(&format!("{folder}.mkv"));
+                if y > 0 {
+                    title = t;
+                    year = y;
                 }
             }
-            Local { path: path_s, size, mtime, title, year, id: 0, unknown: false }
+            Local { path, size, mtime, title, year, id: 0, unknown: false }
         })
         .collect();
     files.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
@@ -115,7 +133,8 @@ pub fn files_for(id: i64) -> Vec<Local> {
         None => f.id == id,
     };
     let mut v: Vec<Local> = store::read(|d| d.files.iter().filter(matches).cloned().collect());
-    v.retain(|f| Path::new(&f.path).exists());
+    // on the phone a file's path is an address Android gives, and Kotlin looks whether it's there
+    v.retain(|f| f.path.starts_with("content:") || Path::new(&f.path).exists());
     v.sort_by(|a, b| b.size.cmp(&a.size));
     v
 }
