@@ -9,6 +9,12 @@ The desktop app is the Cargo workspace in `desktop/`. Use the
 crate is ("How it's put together"). Release packaging lives in
 `desktop/bundle.py` and `.github/workflows/desktop.yml`.
 
+**Changelog:** `CHANGELOG.md` has a section for each version since 1.21.0, `## <version> (date)`,
+the newest first. A change a user would notice gets a line there in the same commit, under the
+next version (`## <version> (not released)` until its date is known): what they can do now or what
+no longer goes wrong, in plain words and without names from the code. `desktop/changes.sh <version>` prints a section, the
+workflow puts it in the GitHub release, and `desktop/release.sh` refuses a version without one.
+
 Every room is a module: a Rust `dylib` the core opens with libloading. An installer
 has only the core. The first window (`core/ui/chooser.slint`) lists the modules and
 downloads what's ticked from the same GitHub release, checked against

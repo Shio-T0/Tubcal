@@ -20,6 +20,8 @@ module shares, and no module.
 The first time Tubcal opens, it lists the modules with their sizes. Tick the
 ones you want and it downloads those.
 
+[CHANGELOG.md](CHANGELOG.md) has what changed in each version.
+
 | Module | What it does | Also brings |
 | --- | --- | --- |
 | Videos | The YouTube channels you follow, search, live streams | the player, libmpv, yt-dlp and Node.js |

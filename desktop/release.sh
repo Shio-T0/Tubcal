@@ -6,7 +6,8 @@
 #   desktop/release.sh            check, then tag desktop-v<version> and push the tag
 #   desktop/release.sh --check    only check
 #
-# Before a release, raise `version` in desktop/Cargo.toml (and commit it): installed
+# Before a release, write what changed in CHANGELOG.md, under "## <version> (date)": the
+# release on GitHub shows it. Then raise `version` in desktop/Cargo.toml (and commit both): installed
 # copies take a release only when its version is higher than their own. The tag
 # points at HEAD, which has to be committed and pushed, so the source of every
 # published installer is on GitHub (GPL-3.0).
@@ -31,7 +32,7 @@ cd "$ROOT"
 CHECK=0
 case ${1:-} in
   --check) CHECK=1 ;;
-  -h|--help) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   "") ;;
   *) echo "release.sh: unknown option $1" >&2; exit 2 ;;
 esac
@@ -41,6 +42,9 @@ die() { echo "release.sh: $*" >&2; exit 1; }
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' desktop/Cargo.toml | head -1)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "desktop/Cargo.toml's version ($version) isn't plain x.y.z"
 tag=desktop-v$version
+
+# the release on GitHub says what changed
+desktop/changes.sh "$version" >/dev/null || die "write what changed in $version in CHANGELOG.md first"
 
 # The workflow builds with --locked, so the lock file has to agree with Cargo.toml,
 # its version included (cargo build in desktop/ brings it up to date).

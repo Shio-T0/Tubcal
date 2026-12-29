@@ -41,7 +41,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: desktop/Cargo.toml
+          sparse-checkout: |
+            desktop/Cargo.toml
+            desktop/changes.sh
+            CHANGELOG.md
           sparse-checkout-cone-mode: false
       - name: Version
         id: version
@@ -52,6 +55,7 @@ jobs:
             echo "::error::The tag is $GITHUB_REF_NAME but desktop/Cargo.toml says $version."
             exit 1
           fi
+          desktop/changes.sh "$version"
 
   windows:
     needs: version
@@ -403,6 +407,12 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            desktop/changes.sh
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-*-${{ env.VERSION }}
@@ -437,7 +447,13 @@ jobs:
           cat > ../notes.md <<EOF
           Tubcal $VERSION, for Windows, Macs with Apple Silicon, Linux and Android phones. Installed copies update themselves.
 
-          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films, P2P film streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant, Phone) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
+          ## What changed
+
+          $("$GITHUB_WORKSPACE/desktop/changes.sh" "$VERSION")
+
+          ## Installing it
+
+          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films & Series, P2P streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant, Phone) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 
