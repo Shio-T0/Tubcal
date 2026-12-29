@@ -473,7 +473,7 @@ pub fn post_with(html: &str, show_spoilers: bool, limit: usize, tint: &str) -> P
                     } else {
                         out.flush();
                         out.text(
-                            "A part that gives the story away. Press to read it.",
+                            "Spoiler. Press to read it.",
                             &Style { italic: true, link: Some("spoilers:".into()), ..Style::default() },
                         );
                         out.flush();

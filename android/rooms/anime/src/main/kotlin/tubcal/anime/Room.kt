@@ -48,7 +48,7 @@ fun Room(e: Entry) {
     val waiting = Desk.ready().first.size
     val tabs = listOf(Tab("Watching", if (waiting > 0) "$waiting" else ""), Tab("Week"), Tab("Season"), Tab("Your list"), Tab("Browse"), Tab("Social"))
     LaunchedEffect(Unit) { Core.scope.launch { Desk.lists() } }
-    RoomPage(e, "Anime", "", tabs, actions = { RoundButton(R.drawable.ic_search, "Find titles, people and studios") { Nav.open("anime-find") } }) { tab ->
+    RoomPage(e, "Anime", "", tabs, actions = { RoundButton(R.drawable.ic_search, "Search titles, people and studios") { Nav.open("anime-find") } }) { tab ->
         when (tab) {
             0 -> Watching()
             1 -> Week(e)
@@ -83,9 +83,9 @@ private fun Watching() {
             else Spacer(Modifier.height(1.dp))
         }
         if (Desk.trouble.isNotEmpty() || season.trouble != null && first.isEmpty()) item("bad") { Trouble(Desk.trouble.ifEmpty { season.trouble!! }, Modifier.padding(Gap.edge)) { Core.scope.launch { Desk.lists(true) }; season.ask(true) } }
-        if (AniList.known && !signed) item("in") { Invitation("Connect it to have your shows, your place in each and your scores here. Episodes play without it too.", Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp)) }
+        if (AniList.known && !signed) item("in") { Invitation("See your list, progress and scores here. Episodes also play without an account.", Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp)) }
         if (here.isNotEmpty()) {
-            item("hereh") { Heading("Going on") }
+            item("hereh") { Heading("Continue watching") }
             items(here, { "h${it.id}" }) { m -> Going(m) }
         }
         if (ready.isNotEmpty()) {
@@ -93,20 +93,20 @@ private fun Watching() {
             items(ready, { "r${it.id}" }) { m -> Going(m) }
         }
         if (coming.isNotEmpty()) {
-            item("comingh") { Heading("On their way") }
+            item("comingh") { Heading("Upcoming episodes") }
             item("coming") { Covers(coming, note = { "Episode ${it.nextEpisode}" }, foot = { Terms.airs(it.nextAt).replaceFirstChar(Char::uppercase) }) }
         }
-        if (signed && Desk.listed) item("sequels") { Rack("Goes on from what you finished", Shelves.sequels) }
+        if (signed && Desk.listed) item("sequels") { Rack("Sequels to titles you finished", Shelves.sequels) }
         item("season") { Rack("This season", season, ranked = true) }
-        item("trending") { Rack("Talked about now", Shelves.trending) }
+        item("trending") { Rack("Trending", Shelves.trending) }
         val plan = Desk.shelf("PLANNING").filter { it.media.status != "NOT_YET_RELEASED" }.sortedByDescending { it.created }.take(20).map { it.media }
         if (plan.isNotEmpty()) {
-            item("planh") { Heading("From your plan") }
+            item("planh") { Heading("Planning") }
             item("plan") { Covers(plan) }
         }
-        items(Shelves.yours(), { "g$it" }) { g -> Rack("$g, which you often finish", Shelves.genre(g), more = "All") { Nav.open("anime-browse:genres=$g") } }
+        items(Shelves.yours(), { "g$it" }) { g -> Rack("Because you watch $g", Shelves.genre(g), more = "All") { Nav.open("anime-browse:genres=$g") } }
         if (dusty.isNotEmpty()) {
-            item("dustyh") { Heading("Left alone for a while") }
+            item("dustyh") { Heading("Not watched for a while") }
             items(dusty.take(8), { "d${it.id}" }) { m -> Going(m) }
         }
     }
@@ -129,12 +129,12 @@ private fun Feature(l: List<Media>) {
                 Picture(m.large, Modifier.fillMaxWidth().aspectRatio(0.98f).graphicsLayer { translationX = off() * size.width * 0.18f }.melt(0.36f, 0.9f), RoundedCornerShape(0.dp), align = Alignment.TopCenter)
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = Gap.edge).padding(top = 150.dp), Arrangement.spacedBy(9.dp)) {
                     val rank = Shelves.season.value.indexOfFirst { it.id == m.id }
-                    Kicker(if (yours) (if (w.total > 0) "Episode ${w.next} of ${w.total}" else "Episode ${w.next}") else if (rank >= 0) "Number ${rank + 1} this season" else m.whenOut, color = ink.ink)
+                    Kicker(if (yours) (if (w.total > 0) "Episode ${w.next} of ${w.total}" else "Episode ${w.next}") else if (rank >= 0) "#${rank + 1} this season" else m.whenOut, color = ink.ink)
                     Title(m.title, Type.h1.copy(fontSize = 31.sp, lineHeight = 36.sp), lines = 3)
                     if (yours) Tape(w, Modifier.padding(vertical = 3.dp)) else Facts(Terms.format(m.format), m.studio, m.genres.take(2).joinToString(", "), color = ink.ink2)
                     Row(Modifier.padding(top = 3.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         if (w.next > 0) Button(if (w.part > 0) "Resume" else if (yours) "Play" else "Play episode 1", icon = R.drawable.ic_play_fill) { Desk.next(m) }
-                        if (yours) Bump(m) else if (AniList.connected && m.id !in Desk.mine) RoundButton(R.drawable.ic_bookmark_plus, "Put it on your plan", kind = Kind.Line, size = 48.dp) { Desk.status(m, "PLANNING") }
+                        if (yours) Bump(m) else if (AniList.connected && m.id !in Desk.mine) RoundButton(R.drawable.ic_bookmark_plus, "Add to Planning", kind = Kind.Line, size = 48.dp) { Desk.status(m, "PLANNING") }
                         if (w.part > 0) Text(Fmt.left(w.long - w.at), color = ink.ink2, style = Type.small)
                         else if (yours && w.left > 1) Text("${w.left} waiting", color = ink.ink2, style = Type.small)
                     }
@@ -154,7 +154,7 @@ private fun Feature(l: List<Media>) {
 
 @Composable
 internal fun TodaySlip(ready: List<Media>, coming: List<Media>) {
-    RoomHead("anime", if (ready.size > 3) "${ready.size} shows wait" else "")
+    RoomHead("anime", if (ready.size > 3) "${ready.size} shows to watch" else "")
     ready.take(3).forEach { Going(it) }
     if (coming.isNotEmpty()) coming.take(3).forEach { m ->
         Row(Modifier.fillMaxWidth().press { Nav.open("title:${m.id}") }.padding(horizontal = Gap.edge, vertical = 7.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -228,7 +228,7 @@ private fun Week(e: Entry) {
             Chip("On your list", Set.weekMine) { Set.weekMine = true }
         }
         Rule()
-        if (l.value == null) Await(l, "Reading the schedule")
+        if (l.value == null) Await(l, "Loading the schedule")
         else Flow(null, state = state, busy = l.busy, again = l::again) {
             days.forEach { d ->
                 val rows = all[d].orEmpty()
@@ -238,7 +238,7 @@ private fun Week(e: Entry) {
                         Text(Fmt.dayMonth(d), color = ink.ink3, style = Type.small)
                     }
                 }
-                if (rows.isEmpty()) item("n$d") { Text(if (only) "Nothing of yours." else "Nothing is listed.", Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), ink.ink4, style = Type.small) }
+                if (rows.isEmpty()) item("n$d") { Text(if (only) "Nothing from your list" else "Nothing scheduled", Modifier.padding(horizontal = Gap.edge, vertical = 6.dp), ink.ink4, style = Type.small) }
                 items(rows, { "a${it.m.id} ${it.n} ${it.at}" }) { a ->
                     // the line that says it's now stands over the first one still to come
                     val line = d == today && a === rows.firstOrNull { it.at > now } && a !== rows.first()
@@ -311,44 +311,44 @@ private fun Season(e: Entry) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Kicker(if (by == 0) "Now" else if (by == 1) "Next" else if (by < 0) "Past" else "To come")
+                        Kicker(if (by == 0) "This season" else if (by == 1) "Next season" else if (by < 0) "Past season" else "Upcoming season")
                         Text("${Terms.season(s.first)} ${s.second}", style = Type.h2)
                     }
-                    RoundButton(R.drawable.ic_chevron_left, "The season before") { by-- }
+                    RoundButton(R.drawable.ic_chevron_left, "Previous season") { by-- }
                     if (by != 0) RoundButton(R.drawable.ic_calendar_check, "This season") { by = 0 }
-                    RoundButton(R.drawable.ic_chevron_right, "The season after") { by++ }
+                    RoundButton(R.drawable.ic_chevron_right, "Next season") { by++ }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    Chip(mapOf("popular" to "Best known", "score" to "Highest scored", "airing" to "Next to air", "title" to "By name").getValue(sort), false, icon = R.drawable.ic_sliders_horizontal) { sorting = true }
+                    Chip(mapOf("popular" to "Most popular", "score" to "Highest scored", "airing" to "Next to air", "title" to "Title").getValue(sort), false, icon = R.drawable.ic_sliders_horizontal) { sorting = true }
                     kinds.filter { k -> k.first.isEmpty() || all?.items.orEmpty().any { it.format == k.first } }.forEach { (k, name) -> Chip(name, kind == k) { kind = k } }
                 }
             }
         }
-        if (all == null) item(span = { GridItemSpan(maxLineSpan) }) { Await(l, "Reading the season") }
+        if (all == null) item(span = { GridItemSpan(maxLineSpan) }) { Await(l, "Loading the season") }
         items(rows, { it.id }) { m -> Poster(m, note = m.studio.ifEmpty { Terms.format(m.format) }, foot = if (m.nextAt > Fmt.now()) "${m.nextEpisode} · ${Terms.airs(m.nextAt)}" else if (sort == "score" && m.score > 0) "${m.score}%" else "") }
         if (left.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { Text("Still going from before", Modifier.padding(top = 14.dp), style = Type.h3) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Text("Continuing from earlier seasons", Modifier.padding(top = 14.dp), style = Type.h3) }
             items(left, { "l${it.id}" }) { m -> Poster(m, note = m.whenOut, foot = if (m.nextAt > Fmt.now()) "${m.nextEpisode} · ${Terms.airs(m.nextAt)}" else "") }
         }
-        if (all?.partial == true) item(span = { GridItemSpan(maxLineSpan) }) { Trouble("AniList stopped answering before the end of the season.", does = l::again) }
+        if (all?.partial == true) item(span = { GridItemSpan(maxLineSpan) }) { Trouble("AniList stopped answering, so this season is incomplete.", does = l::again) }
     }
-    if (sorting) SortSheet(listOf("popular" to "Best known", "score" to "Highest scored", "airing" to "Next to air", "title" to "By name"), sort, { sorting = false }) { sort = it }
+    if (sorting) SortSheet(listOf("popular" to "Most popular", "score" to "Highest scored", "airing" to "Next to air", "title" to "Title"), sort, { sorting = false }) { sort = it }
 }
 
 @Composable
 internal fun SortSheet(of: List<Pair<String, String>>, on: String, away: () -> Unit, does: (String) -> Unit) = Sheet(away) { close ->
-    SheetTitle("In what order")
+    SheetTitle("Sort by")
     of.forEach { (k, name) -> Line(name, chosen = k == on) { close { does(k) } } }
 }
 
 // ── your list ───────────────────────────────────────────────────────────────
 
-private val sorts = listOf("recent" to "Last changed", "title" to "By name", "score" to "Your score", "left" to "Least left to watch", "added" to "Last added", "year" to "Newest", "airing" to "Next to air")
+private val sorts = listOf("recent" to "Last updated", "title" to "Title", "score" to "Your score", "left" to "Least left to watch", "added" to "Last added", "year" to "Newest", "airing" to "Next to air")
 
 @Composable
 private fun YourList(e: Entry) {
     if (AniList.known && !AniList.connected) return Flow(null) {
-        item { Invitation("Watching, planned and finished, with your scores and notes, as you keep them on AniList.", Modifier.padding(Gap.edge)) }
+        item { Invitation("See your list, scores and notes here.", Modifier.padding(Gap.edge)) }
     }
     var typed by rememberSaveable { mutableStateOf("") }
     var genres by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -379,19 +379,19 @@ private fun YourList(e: Entry) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Search(typed, { typed = it }, "Find in ${Terms.shelf(Set.shelf)}", Modifier.weight(1f))
+                    Search(typed, { typed = it }, "Search ${Terms.shelf(Set.shelf)}", Modifier.weight(1f))
                     RoundButton(R.drawable.ic_tag, "Genres", lit = genres.isNotEmpty()) { filtering = true }
-                    RoundButton(R.drawable.ic_sliders_horizontal, "Order") { sorting = true }
-                    RoundButton(if (Set.rows) R.drawable.ic_layout_grid else R.drawable.ic_rows_3, if (Set.rows) "As covers" else "As lines") { Set.rows = !Set.rows }
+                    RoundButton(R.drawable.ic_sliders_horizontal, "Sort") { sorting = true }
+                    RoundButton(if (Set.rows) R.drawable.ic_layout_grid else R.drawable.ic_rows_3, if (Set.rows) "Show as covers" else "Show as a list") { Set.rows = !Set.rows }
                 }
             }
         }
-        if (!Desk.listed) item(span = { GridItemSpan(maxLineSpan) }) { if (Desk.trouble.isNotEmpty()) Trouble(Desk.trouble, Modifier.padding(vertical = 10.dp)) { Core.scope.launch { Desk.lists(true) } } else Breathing("Reading your list", Modifier.padding(vertical = 20.dp)) }
+        if (!Desk.listed) item(span = { GridItemSpan(maxLineSpan) }) { if (Desk.trouble.isNotEmpty()) Trouble(Desk.trouble, Modifier.padding(vertical = 10.dp)) { Core.scope.launch { Desk.lists(true) } } else Breathing("Loading your list", Modifier.padding(vertical = 20.dp)) }
         else if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             val else_ = Terms.shelves.filter { it.first != Set.shelf }.map { (k, name) -> Triple(k, name, Desk.shelf(k).count(::fits)) }.filter { it.third > 0 }
-            if (typed.isBlank() && genres.isEmpty()) Empty("Nothing on ${Terms.shelf(Set.shelf)}", "Hold a title anywhere in this room to put it on your list.", R.drawable.ic_list)
+            if (typed.isBlank() && genres.isEmpty()) Empty("Nothing on ${Terms.shelf(Set.shelf)}", "Touch and hold a title to add it to your list.", R.drawable.ic_list)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Empty("Not on ${Terms.shelf(Set.shelf)}", if (else_.isEmpty()) "Nothing on your list fits." else "", R.drawable.ic_search)
+                Empty("Not on ${Terms.shelf(Set.shelf)}", if (else_.isEmpty()) "No matches on your list." else "", R.drawable.ic_search)
                 else_.forEach { (k, name, n) -> Button("$n on $name", kind = Kind.Line, small = true) { Set.shelf = k } }
             }
         }
@@ -413,7 +413,7 @@ private fun YourList(e: Entry) {
     }
     if (sorting) SortSheet(sorts, Set.sort, { sorting = false }) { Set.sort = it }
     if (filtering) Sheet({ filtering = false }) { close ->
-        SheetTitle("Genres", note = "Titles that have every one you choose.")
+        SheetTitle("Genres", note = "Titles must match every genre you pick.")
         val counts = shelf.flatMap { it.media.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
         FlowRow(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             counts.forEach { (g, n) -> Chip(g, g in genres, note = "$n") { genres = if (g in genres) genres - g else genres + g } }
@@ -444,20 +444,20 @@ private fun Browse(e: Entry) {
                 g.value?.first?.forEach { x -> Tag(x) { Nav.open("anime-browse:genres=$x") } } ?: if (g.trouble != null) Trouble(g.trouble!!, does = g::again) else repeat(9) { Ghost(Modifier.size((70 + it * 13 % 40).dp, 34.dp), CircleShape) }
             }
         }
-        item { Rack("Talked about now", Shelves.trending, more = "All") { Nav.open("anime-browse:sort=trending") } }
+        item { Rack("Trending", Shelves.trending, more = "All") { Nav.open("anime-browse:sort=trending") } }
         item { Rack("Highest scored", Shelves.best, ranked = true, more = "All") { Nav.open("anime-browse:sort=score") } }
-        item { Rack("Best known", Shelves.loved, more = "All") { Nav.open("anime-browse:sort=popular") } }
+        item { Rack("Most popular", Shelves.loved, more = "All") { Nav.open("anime-browse:sort=popular") } }
         item {
             val b = e.load("birthdays") { AniList.get("/anime/birthdays").list("characters").objs() }.value.orEmpty()
             if (b.isNotEmpty()) Column {
-                Heading("Born on this day")
+                Heading("Birthdays today")
                 People(b.map { Triple(it, it.obj("from").s("title"), "character:${it.s("id")}") })
             }
         }
         item {
-            Heading("Ways in")
-            Line("Characters people love", R.drawable.ic_heart) { Nav.open("anime-find:characters") }
-            Line("People who make it", R.drawable.ic_mic) { Nav.open("anime-find:staff") }
+            Heading("Browse by")
+            Line("Characters", R.drawable.ic_heart) { Nav.open("anime-find:characters") }
+            Line("Staff and voice actors", R.drawable.ic_mic) { Nav.open("anime-find:staff") }
             Line("Studios", R.drawable.ic_building) { Nav.open("anime-find:studios") }
         }
     }
@@ -479,7 +479,7 @@ internal fun People(l: List<Triple<kotlinx.serialization.json.JsonObject, String
 
 /** Pages of titles in a grid, for every list that goes on. */
 @Composable
-internal fun Tiles(p: Pages<Media>, head: @Composable () -> Unit = {}, note: (Media) -> String = { listOf(Terms.format(it.format), it.year?.toString() ?: "").filter(String::isNotEmpty).joinToString(" · ") }, foot: (Media) -> String = { "" }, none: String = "Nothing fits all of that.") {
+internal fun Tiles(p: Pages<Media>, head: @Composable () -> Unit = {}, note: (Media) -> String = { listOf(Terms.format(it.format), it.year?.toString() ?: "").filter(String::isNotEmpty).joinToString(" · ") }, foot: (Media) -> String = { "" }, none: String = "Try removing a filter.") {
     val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     LaunchedEffect(p) { snapshotFlow { state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 9 } to p.items.size }.collect { if (it.first) p.more() } }
     Grid(GridCells.Adaptive(104.dp), state = state, busy = p.busy, again = p::again, across = 14.dp, down = 20.dp) {
@@ -489,7 +489,7 @@ internal fun Tiles(p: Pages<Media>, head: @Composable () -> Unit = {}, note: (Me
             when {
                 p.trouble != null -> Trouble(p.trouble!!, does = p::more)
                 p.busy -> Breathing("", Modifier.padding(vertical = 18.dp))
-                p.items.isEmpty() -> Empty("Nothing there", none, R.drawable.ic_search)
+                p.items.isEmpty() -> Empty("Nothing found", none, R.drawable.ic_search)
             }
         }
     }

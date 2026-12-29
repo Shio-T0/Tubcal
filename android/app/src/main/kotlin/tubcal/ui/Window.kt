@@ -131,7 +131,7 @@ object Window {
         }
         runCatching { l.launch(with) }.onFailure {
             l.unregister()
-            Say.bad("Nothing on this phone does that.")
+            Say.bad("No app on this phone can do that.")
         }
     }
 
@@ -190,7 +190,7 @@ object Window {
     fun start(i: Intent) {
         val from = activity ?: Core.app
         if (from === Core.app) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { from.startActivity(i) }.onFailure { Say.bad("No app on this phone opens that.") }
+        runCatching { from.startActivity(i) }.onFailure { Say.bad("No app on this phone can open that.") }
     }
 
     fun share(text: String, title: String = "") = start(

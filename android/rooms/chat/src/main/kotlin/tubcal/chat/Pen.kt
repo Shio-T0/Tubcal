@@ -65,7 +65,7 @@ internal object Parcel {
         val file = if (f.extension.lowercase() in setOf("heic", "heif", "avif")) io { runCatching { redraw(f) }.getOrDefault(f) } else f
         val said = Lib.ask("pack", "path" to file.path, "name" to file.name)
         val note = said.s("size")
-        val warn = if (said.b("telling") && !said.b("stripped") && Set.strip) "It may still say where and when it was made" else ""
+        val warn = if (said.b("telling") && !said.b("stripped") && Set.strip) "May still contain the place and time it was taken" else ""
         if (said.b("video") || mime.startsWith("video/")) return io { film(file, note, warn) }
         val secs = if (mime.startsWith("audio/")) io { length(file) } else 0.0
         return Added(file.path, file.name, note, warn, said.b("picture"), secs)
@@ -105,7 +105,7 @@ internal object Parcel {
     } ?: Added(f.path, f.name, note, warn, false)
 
     /** A photo, straight from the camera into the message. */
-    fun camera(t: Talking) = Window.with(android.Manifest.permission.CAMERA, "Without the camera there's no photo to take.") {
+    fun camera(t: Talking) = Window.with(android.Manifest.permission.CAMERA, "Tubcal needs the camera to take a photo.") {
         val f = File(folder(), "Photo ${java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss"))}.jpg")
         Window.ask(ActivityResultContracts.TakePicture(), FileProvider.getUriForFile(Core.app, "${BuildConfig.APPLICATION_ID}.files", f)) { if (it && f.length() > 0) t.add { listOf(pack(f)) } else f.parentFile?.deleteRecursively() }
     }
@@ -140,14 +140,14 @@ internal fun Pen(t: Talking, h: Head, sent: () -> Unit) {
                 Text(if (t.editing != null) "Editing your message" else if (about!!.who == "You") "Replying to yourself" else "Replying to ${about.who}", color = ink.ink2, style = Type.tiny.copy(fontWeight = FontWeight.W600))
                 if (about != null && t.editing == null) Text(about.words, color = ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            RoundButton(R.drawable.ic_x, "Leave it", size = 40.dp) { t.stop() }
+            RoundButton(R.drawable.ic_x, "Cancel", size = 40.dp) { t.stop() }
         }
         if (t.files.isNotEmpty() || t.adding) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             t.files.forEach { f -> Tray(f) { t.files.remove(f) } }
             if (t.adding) Box(Modifier.size(72.dp), Alignment.Center) { Turning() }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp), Arrangement.spacedBy(4.dp), Alignment.Bottom) {
-            RoundButton(R.drawable.ic_plus, "Add a file or a picture", size = 48.dp, on = t.editing == null) { adds = true }
+            RoundButton(R.drawable.ic_plus, "Attach", size = 48.dp, on = t.editing == null) { adds = true }
             val style = Type.body.copy(color = ink.ink, fontSize = 15.5.sp * Set.scale, lineHeight = 21.sp * Set.scale)
             BasicTextField(
                 t.text, t::write, Modifier.weight(1f).focusRequester(focus), textStyle = style, maxLines = 7, cursorBrush = SolidColor(ink.shu),
@@ -161,17 +161,17 @@ internal fun Pen(t: Talking, h: Head, sent: () -> Unit) {
             }
             val writes = t.text.text.isNotBlank() || t.files.isNotEmpty() || t.editing != null || t.sending || t.adding
             AnimatedContent(writes, transitionSpec = { fadeIn() + scaleIn(initialScale = 0.7f) togetherWith fadeOut() + scaleOut(targetScale = 0.7f) }, label = "send") { w ->
-                if (w) Box(Modifier.size(48.dp).background(ink.paper, CircleShape).graphicsLayer { alpha = if (t.ready || t.sending) 1f else 0.5f }.press(CircleShape, on = t.ready && !h.held, label = if (t.editing != null) "Save the change" else "Send") { t.send(sent) }, Alignment.Center) {
-                    if (t.sending) Turning(20.dp, ink.paperInk) else Glyph(if (t.editing != null) R.drawable.ic_check else R.drawable.ic_send_horizontal, 20.dp, ink.paperInk, label = if (t.editing != null) "Save the change" else "Send")
-                } else RoundButton(R.drawable.ic_mic, "Say it", size = 48.dp, on = !h.held) { Window.with(android.Manifest.permission.RECORD_AUDIO, "Without the microphone there's nothing to record.") { Recorder.start() } }
+                if (w) Box(Modifier.size(48.dp).background(ink.paper, CircleShape).graphicsLayer { alpha = if (t.ready || t.sending) 1f else 0.5f }.press(CircleShape, on = t.ready && !h.held, label = if (t.editing != null) "Save edit" else "Send") { t.send(sent) }, Alignment.Center) {
+                    if (t.sending) Turning(20.dp, ink.paperInk) else Glyph(if (t.editing != null) R.drawable.ic_check else R.drawable.ic_send_horizontal, 20.dp, ink.paperInk, label = if (t.editing != null) "Save edit" else "Send")
+                } else RoundButton(R.drawable.ic_mic, "Record a voice message", size = 48.dp, on = !h.held) { Window.with(android.Manifest.permission.RECORD_AUDIO, "Tubcal needs the microphone to record.") { Recorder.start() } }
             }
         }
     }
     if (adds) Sheet({ adds = false }) { close ->
         Line("Pictures and videos", R.drawable.ic_image) { close { Parcel.pictures(t) } }
         Line("Take a photo", R.drawable.ic_camera) { close { Parcel.camera(t) } }
-        Line("A file", R.drawable.ic_file, "Up to 200 MB") { close { Parcel.files(t) } }
-        if (Set.strip) Text("Where and when a picture was taken is removed before it's sent.", Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), ink.ink3, style = Type.tiny)
+        Line("File", R.drawable.ic_file, "Up to 200 MB") { close { Parcel.files(t) } }
+        if (Set.strip) Text("The place and time a picture was taken are removed before it's sent.", Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), ink.ink3, style = Type.tiny)
     }
 }
 
@@ -186,7 +186,7 @@ private fun Tray(f: Added, drop: () -> Unit) = Row(Modifier.widthIn(max = 270.dp
         Text(listOf(f.note, Fmt.length(f.secs)).filter { it.isNotEmpty() }.joinToString(" · "), color = ink.ink3, style = Type.tiny)
         if (f.warn.isNotEmpty()) Text(f.warn, color = ink.shu, style = Type.tiny.copy(fontSize = 11.sp, lineHeight = 14.sp), maxLines = 2)
     }
-    RoundButton(R.drawable.ic_x, "Leave ${f.name} out", size = 36.dp, does = drop)
+    RoundButton(R.drawable.ic_x, "Remove ${f.name}", size = 36.dp, does = drop)
 }
 
 /** Talking: the shape of your voice, and two ways out. */
@@ -199,7 +199,7 @@ private fun Recording(t: Talking, sent: () -> Unit) {
         onDispose { Window.stayAwake(false) }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp).height(48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        RoundButton(R.drawable.ic_trash_2, "Throw it away", size = 48.dp, tint = ink.shu) { Recorder.drop() }
+        RoundButton(R.drawable.ic_trash_2, "Delete recording", size = 48.dp, tint = ink.shu) { Recorder.drop() }
         Dot(ink.shu, size = 9.dp)
         Text(Fmt.length(Recorder.secs).ifEmpty { "0:00" }, Modifier.width(44.dp), style = Type.small.copy(fontWeight = FontWeight.W600))
         val c = ink.ink2

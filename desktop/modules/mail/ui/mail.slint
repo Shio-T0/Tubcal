@@ -101,7 +101,7 @@ component Head inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.refresh-cw;
-                    label: "Look for new mail";
+                    label: "Check for new mail";
                     clicked => { Mail.refresh(); }
                 }
             }
@@ -221,9 +221,9 @@ component List inherits Rectangle {
 
 global More {
     out property <[Choice]> sizes: [
-        { key: "size:0", label: "Smaller words" },
+        { key: "size:0", label: "Smaller text" },
         { key: "size:1", label: "Usual size" },
-        { key: "size:2", label: "Larger words" },
+        { key: "size:2", label: "Larger text" },
     ];
 }
 
@@ -232,7 +232,7 @@ component Actions inherits HorizontalLayout {
     if !Mail.outgoing && !Mail.in-junk: IconButton { icon: Icons.archive; label: "Archive (e)"; clicked => { Mail.archive(); } }
     if !Mail.outgoing && Mail.in-junk: Button { text: "Not spam"; small: true; icon: Icons.inbox; clicked => { Mail.spam(); } }
     if !Mail.outgoing && Mail.in-bin: Button { text: "Back to the inbox"; small: true; icon: Icons.archive-restore; clicked => { Mail.restore(); } }
-    if !Mail.outgoing: IconButton { icon: Icons.trash-2; label: Mail.in-bin ? "Delete for good" : "Move to the bin (#)"; clicked => { Mail.bin(); } }
+    if !Mail.outgoing: IconButton { icon: Icons.trash-2; label: Mail.in-bin ? "Delete permanently" : "Move to the bin (#)"; clicked => { Mail.bin(); } }
     if !Mail.outgoing && !Mail.in-junk: IconButton { icon: Icons.shield-alert; label: "Spam (!)"; clicked => { Mail.spam(); } }
     if !Mail.outgoing: IconButton { icon: Mail.conv-unread ? Icons.mail-open : Icons.mail; label: Mail.conv-unread ? "Mark read" : "Mark unread (U)"; clicked => { Mail.toggle-unread(); } }
     if !Mail.outgoing: IconButton { icon: Mail.starred ? Icons.star-fill : Icons.star; tint: Mail.starred ? Theme.gold : Theme.ink-2; label: "Star (s)"; clicked => { Mail.toggle-star(); } }
@@ -256,7 +256,7 @@ component Actions inherits HorizontalLayout {
     }
     if !Mail.outgoing && Mail.conv-pile >= 0: MenuButton {
         icon: Icons.layers;
-        label: "Which pile this sender's mail goes to";
+        label: "Choose a pile for this sender";
         name: "pile";
         heading: "THIS SENDER'S MAIL GOES TO";
         current: Mail.conv-pile == 0 ? "0" : Mail.conv-pile == 1 ? "1" : "2";
@@ -269,7 +269,7 @@ component Actions inherits HorizontalLayout {
     }
     MenuButton {
         icon: Icons.a-large-small;
-        label: "Size of the words (+ and -)";
+        label: "Text size (+ and -)";
         name: "size";
         heading: "WORDS";
         current: "size:" + Mail.text-size;
@@ -297,7 +297,7 @@ component Reader inherits Rectangle {
             Icon { source: Icons.mail-open; size: 34px; tint: Theme.ink-4; }
         }
         Text {
-            text: Mail.rows.length == 0 ? "" : "Nothing open";
+            text: Mail.rows.length == 0 ? "" : "Nothing selected";
             color: Theme.ink-3;
             font-family: Theme.serif;
             font-size: Theme.t-h3;

@@ -133,13 +133,13 @@ class Reading(val key: String, val id: String, private val scope: CoroutineScope
             note = try {
                 Lists.advance(media, n, v.s("name").replaceFirstChar(Char::lowercase))
             } catch (e: Exception) {
-                "AniList couldn't be told: ${e.words()}"
+                "AniList wasn't updated: ${e.words()}"
             }
         }
     }
 
     fun step(by: Int): Boolean {
-        val to = (if (by > 0) head.next else head.prev) ?: return false.also { Say.it(if (by > 0) "That's the last chapter out" else "That's the first chapter") }
+        val to = (if (by > 0) head.next else head.prev) ?: return false.also { Say.it(if (by > 0) "This is the latest chapter" else "This is the first chapter") }
         Nav.replace("reading:$key:${to.id}")
         return true
     }

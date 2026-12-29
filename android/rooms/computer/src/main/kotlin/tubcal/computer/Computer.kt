@@ -36,7 +36,7 @@ object Set {
     var step by c("step", true)
     var stepped by c("stepped", 0L)
 
-    /** "Not now" on Today. */
+    /** "Dismiss" on Today. */
     var later by c("later", false)
 
     fun forget() = c.forget()
@@ -140,7 +140,7 @@ object Link {
             "stranger" -> if (linked == true) {
                 val was = name
                 unlink()
-                Say.bad("$was doesn't know this phone any more.")
+                Say.bad("$was has unlinked this phone.")
             }
         }
     }

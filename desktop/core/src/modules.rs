@@ -286,7 +286,7 @@ fn show() {
         g.set_total(
             match (ticked.is_empty(), get) {
                 (true, _) => "Nothing ticked".into(),
-                (false, 0) => "Everything ticked is downloaded".into(),
+                (false, 0) => "Everything selected is downloaded".into(),
                 (false, get) if ticked.len() > 1 => format!("{} to download. Rooms share some parts.", size_words(get)),
                 (false, get) => format!("{} to download", size_words(get)),
             }
@@ -528,7 +528,7 @@ fn finished() {
     if with(|s| s.trouble.is_empty()) {
         opened();
     } else {
-        g().set_trouble("Not everything came. Download tries again.".into());
+        g().set_trouble("Some downloads failed. Press Download to try again.".into());
     }
 }
 
@@ -589,7 +589,7 @@ fn bring(store: &Path, id: &str, part: &Part, from: &str, told: &dyn Fn(u64)) ->
     let mut from = reader(from, &part.file)?;
     let (mut hash, mut got, mut buf) = (Sha256::new(), 0u64, vec![0; 128 * 1024]);
     loop {
-        let n = from.read(&mut buf).map_err(|_| "The download broke off.".to_string())?;
+        let n = from.read(&mut buf).map_err(|_| "The download was interrupted.".to_string())?;
         if n == 0 {
             break;
         }
@@ -603,7 +603,7 @@ fn bring(store: &Path, id: &str, part: &Part, from: &str, told: &dyn Fn(u64)) ->
     }
     let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != part.size || sum != part.sha256 {
-        return Err("What came isn't what this version of Tubcal expects, so it wasn't kept.".into());
+        return Err("The download doesn't match this version of Tubcal, so it was deleted.".into());
     }
     file.rewind().map_err(disk)?;
     let new = tempfile::Builder::new().prefix(".new-").tempdir_in(home).map_err(disk)?;
@@ -636,8 +636,8 @@ fn unpack(file: std::fs::File, to: &Path, room: u64) -> Result<(), String> {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let size = entry.size();
-        let mut out = std::fs::File::create_new(&path).map_err(|e| format!("It couldn't be unpacked: {e}"))?;
-        std::io::copy(&mut (&mut entry).take(size), &mut out).map_err(|e| format!("It couldn't be unpacked: {e}"))?;
+        let mut out = std::fs::File::create_new(&path).map_err(|e| format!("The download can't be unpacked: {e}"))?;
+        std::io::copy(&mut (&mut entry).take(size), &mut out).map_err(|e| format!("The download can't be unpacked: {e}"))?;
         #[cfg(unix)]
         if entry.unix_mode().is_some_and(|m| m & 0o111 != 0) {
             use std::os::unix::fs::PermissionsExt;

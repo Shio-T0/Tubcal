@@ -282,7 +282,7 @@ pub fn read_item(id: &str, v: &Value) -> Item {
             let name = f.s("name");
             let lower = name.to_ascii_lowercase();
             let machine = lower.contains(".asr.");
-            let (label, lang) = if machine { ("English, written by a machine".to_string(), "en".to_string()) } else { sub_language(&lower) };
+            let (label, lang) = if machine { ("English (auto-generated)".to_string(), "en".to_string()) } else { sub_language(&lower) };
             Sub { url: download(id, name), label, lang, machine }
         })
         .collect();

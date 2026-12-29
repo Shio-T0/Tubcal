@@ -378,7 +378,7 @@ pub fn links(d: &Details) -> Vec<Fact> {
         links.push(fact("TMDB", String::new(), format!("https://www.themoviedb.org/movie/{}", d.tmdb)));
     }
     if d.homepage.starts_with("https://") || d.homepage.starts_with("http://") {
-        links.push(fact("Its own site", String::new(), d.homepage.clone()));
+        links.push(fact("Official site", String::new(), d.homepage.clone()));
     }
     links
 }
@@ -600,7 +600,7 @@ pub fn date_note(f: &F) -> String {
     } else if !f.year.is_empty() {
         f.year.clone()
     } else {
-        "Its date isn't known yet".into()
+        "Release date unknown".into()
     }
 }
 

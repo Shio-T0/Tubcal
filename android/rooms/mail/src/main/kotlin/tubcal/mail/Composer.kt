@@ -146,8 +146,8 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
                     "draft" -> Lib.ask("draft", "id" to rest)
                     "row" -> Lib.ask("draft", "row" to rest.toLong())
                     "out" -> Lib.ask("draft", "out" to rest.toLong())
-                    "asked" -> Lib.ask("written", Composing.asked ?: throw Trouble("That letter isn't here any more."))
-                    "thrown" -> of("draft" to (Composing.thrown ?: throw Trouble("That draft isn't here any more.")))
+                    "asked" -> Lib.ask("written", Composing.asked ?: throw Trouble("This mail is no longer here."))
+                    "thrown" -> of("draft" to (Composing.thrown ?: throw Trouble("This draft is no longer here.")))
                     else -> Lib.ask("write", "account" to Desk.only, "to" to rest)
                 }
                 lay(v)
@@ -179,7 +179,7 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
         plain = d.b("plain")
         sign = d.b("sign")
         quoted = d.at("quote")
-        quote = v.s("quote").ifEmpty { if (quoted is JsonObject) "The earlier mail" else "" }
+        quote = v.s("quote").ifEmpty { if (quoted is JsonObject) "Quoted mail" else "" }
         draft = d
     }
 
@@ -212,7 +212,7 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
                 }
             }
             val all = files.sumOf { it.i("size") ?: 0 }
-            if (all > 25_000_000) Say.bad("${size(all)} in all: most mail servers turn away mail over 25 MB.")
+            if (all > 25_000_000) Say.bad("Attachments total ${size(all)}. Most mail servers refuse mail over 25 MB.")
         }
     }
 
@@ -269,7 +269,7 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
         Core.scope.launch {
             Lib.ask("discard", "draft" to d, "row" to row)
             Composing.thrown = d
-            Say.offer("Draft thrown away", "Undo") { Nav.open("mail-write:thrown") }
+            Say.offer("Draft deleted", "Undo") { Nav.open("mail-write:thrown") }
         }
         Nav.back()
     }
@@ -277,7 +277,7 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
     override fun close() {
         if (done || draft == null) return
         val d = whole()
-        Core.scope.launch { if (Lib.ask("shut", "draft" to d, "row" to row).text() == "true") Say.it("Kept in your drafts") }
+        Core.scope.launch { if (Lib.ask("shut", "draft" to d, "row" to row).text() == "true") Say.it("Saved to drafts") }
     }
 }
 
@@ -297,19 +297,19 @@ fun Composer(e: Entry) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         TopBar("") {
             if (w.here) {
-                RoundButton(if (shown) R.drawable.ic_pencil else R.drawable.ic_eye, if (shown) "Go on writing" else "As it will arrive", lit = shown) { shown = !shown }
+                RoundButton(if (shown) R.drawable.ic_pencil else R.drawable.ic_eye, if (shown) "Edit" else "Preview", lit = shown) { shown = !shown }
                 RoundButton(R.drawable.ic_ellipsis, "More") { more = true }
                 Spacer(Modifier.width(4.dp))
                 Button("Send", icon = R.drawable.ic_send, small = true, busy = w.busy) { w.send { ask = it } }
                 Spacer(Modifier.width(10.dp))
             }
         }
-        w.trouble?.let { return@Column Empty("It can't be opened", it, R.drawable.ic_file_pen) }
+        w.trouble?.let { return@Column Empty("This mail can't be opened", it, R.drawable.ic_file_pen) }
         if (!w.here) return@Column
         if (shown) return@Column Shown(w)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             From(w)
-            People("To", w.to, open = w.to.isEmpty(), next = body) { if (!w.copies) RoundButton(R.drawable.ic_chevron_down, "Copies to others", size = 40.dp, glyph = 17.dp) { w.copies = true } }
+            People("To", w.to, open = w.to.isEmpty(), next = body) { if (!w.copies) RoundButton(R.drawable.ic_chevron_down, "Add Cc and Bcc", size = 40.dp, glyph = 17.dp) { w.copies = true } }
             if (w.copies) {
                 People("Cc", w.cc, next = body)
                 People("Bcc", w.bcc, next = body)
@@ -323,14 +323,14 @@ fun Composer(e: Entry) {
             if (w.quote.isNotEmpty()) Row(Modifier.padding(horizontal = Gap.edge, vertical = 10.dp).fillMaxWidth().background(ink.sunken, RoundedCornerShape(Round.m)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_quote, 14.dp, ink.ink4)
                 Text(w.quote, Modifier.weight(1f).padding(horizontal = 11.dp, vertical = 12.dp), ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                RoundButton(R.drawable.ic_x, "Leave the earlier mail out", glyph = 15.dp) { w.unquote() }
+                RoundButton(R.drawable.ic_x, "Remove the quoted mail", glyph = 15.dp) { w.unquote() }
             }
             Spacer(Modifier.height(30.dp))
         }
         Tools(w)
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime.union(WindowInsets.navigationBars)))
     }
-    if (ask.isNotEmpty()) Sure("Send it like this?", ask, "Send", { ask = "" }, danger = false) { w.send(sure = true) }
+    if (ask.isNotEmpty()) Sure("Send anyway?", ask, "Send", { ask = "" }, danger = false) { w.send(sure = true) }
     if (more) Rest(w, { ask = it }) { more = false }
 }
 
@@ -345,14 +345,14 @@ private fun From(w: Writing) {
     val all = Desk.on.flatMap { a -> a.from.ifEmpty { listOf(Identity(a.address)) }.map { a to it } }
     if (all.size < 2) return
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().press(label = "Send it from another address") { open = true }.padding(horizontal = Gap.edge).height(50.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().press(label = "Change the sender address") { open = true }.padding(horizontal = Gap.edge).height(50.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Text("From", Modifier.width(44.dp), ink.ink3, style = Type.small)
         Text(w.from, Modifier.weight(1f), style = Type.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         Glyph(R.drawable.ic_chevron_down, 16.dp, ink.ink3)
     }
     Rule(Modifier.padding(horizontal = Gap.edge))
     if (open) Sheet({ open = false }) { close ->
-        SheetTitle("Send it from")
+        SheetTitle("Send from")
         all.forEach { (a, i) -> Line(i.address, note = i.name.ifEmpty { a.name }, chosen = i.address == w.from) { close { w.account = a.id; w.from = i.address } } }
     }
 }
@@ -431,8 +431,8 @@ private fun People(name: String, all: MutableList<Person>, open: Boolean = false
     held?.let { p ->
         Sheet({ held = null }) { close ->
             SheetTitle(p.shown, note = if (p.name.isEmpty()) "" else p.addr)
-            Line("Change the address", R.drawable.ic_pencil) { close { all.remove(p); typed = p.addr; runCatching { focus.requestFocus() } } }
-            Line("Take them off", R.drawable.ic_x) { close { all.remove(p) } }
+            Line("Edit address", R.drawable.ic_pencil) { close { all.remove(p); typed = p.addr; runCatching { focus.requestFocus() } } }
+            Line("Remove", R.drawable.ic_x) { close { all.remove(p) } }
         }
     }
 }
@@ -538,7 +538,7 @@ private fun Body(w: Writing, focus: FocusRequester) {
     BasicTextField(
         w.text, { w.typed(it) }, Modifier.fillMaxWidth().heightIn(min = 220.dp).focusRequester(focus).padding(horizontal = Gap.edge, vertical = 16.dp),
         textStyle = Type.lead.copy(color = ink.ink), cursorBrush = SolidColor(ink.shu), visualTransformation = if (w.plain) VisualTransformation.None else dress, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-    ) { inner -> Box { if (w.text.text.isEmpty()) Text(if (w.answer) "Your answer" else "Write", color = ink.ink3, style = Type.lead); inner() } }
+    ) { inner -> Box { if (w.text.text.isEmpty()) Text(if (w.answer) "Write your reply" else "Write your mail", color = ink.ink3, style = Type.lead); inner() } }
 }
 
 /** Around what's picked, or where you are with the cursor in the middle; pressed again, off. */
@@ -571,7 +571,7 @@ private fun Tools(w: Writing) = Column(Modifier.background(ink.side)) {
     Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(R.drawable.ic_paperclip, "Add files") { Window.ask(ActivityResultContracts.OpenMultipleDocuments(), arrayOf("*/*")) { w.add(it, false) } }
-            RoundButton(R.drawable.ic_image, if (w.plain) "Add pictures" else "Put pictures in the words") {
+            RoundButton(R.drawable.ic_image, if (w.plain) "Add pictures" else "Insert pictures in the text") {
                 Window.ask(ActivityResultContracts.PickMultipleVisualMedia(12), PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) { w.add(it, !w.plain) }
             }
         }
@@ -584,11 +584,11 @@ private fun Tools(w: Writing) = Column(Modifier.background(ink.side)) {
                 RoundButton(R.drawable.ic_bold, "Bold") { set(around(w.text, "**")) }
                 RoundButton(R.drawable.ic_italic, "Italic") { set(around(w.text, "*")) }
                 RoundButton(R.drawable.ic_list, "A list") { set(lead(w.text, { "- " }, Regex("^[-*] "))) }
-                RoundButton(R.drawable.ic_list_ordered, "A numbered list") { set(lead(w.text, { "${it + 1}. " }, Regex("^\\d+[.)] "))) }
+                RoundButton(R.drawable.ic_list_ordered, "Numbered list") { set(lead(w.text, { "${it + 1}. " }, Regex("^\\d+[.)] "))) }
                 RoundButton(R.drawable.ic_quote, "A quote") { set(lead(w.text, { "> " }, Regex("^> "))) }
                 RoundButton(R.drawable.ic_heading, "A heading") { set(lead(w.text, { "## " }, Regex("^#{1,3} "))) }
                 RoundButton(R.drawable.ic_link, "A link") { link = true }
-                RoundButton(R.drawable.ic_strikethrough, "Struck through") { set(around(w.text, "~~")) }
+                RoundButton(R.drawable.ic_strikethrough, "Strikethrough") { set(around(w.text, "~~")) }
                 RoundButton(R.drawable.ic_code, "Code") { set(around(w.text, "`")) }
             }
         }
@@ -600,11 +600,11 @@ private fun Tools(w: Writing) = Column(Modifier.background(ink.side)) {
         Sheet({ link = false }) { close ->
             SheetTitle("A link")
             Column(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(14.dp)) {
-                Field(url, { url = it }, hint = "https://", label = "Where to", type = KeyboardType.Uri, open = true)
-                Field(name, { name = it }, label = "The words you press")
-                Button("Put it in", Modifier.fillMaxWidth(), on = url.isNotBlank()) {
+                Field(url, { url = it }, hint = "https://", label = "Address", type = KeyboardType.Uri, open = true)
+                Field(name, { name = it }, label = "Link text")
+                Button("Insert", Modifier.fillMaxWidth(), on = url.isNotBlank()) {
                     val to = url.trim().let { if (it.contains("://") || it.startsWith("mailto:")) it else if ('@' in it && '/' !in it) "mailto:$it" else "https://$it" }
-                    if (Window.webAddress(to) == null && !to.startsWith("mailto:")) return@Button Say.bad("That isn't an address on the web.")
+                    if (Window.webAddress(to) == null && !to.startsWith("mailto:")) return@Button Say.bad("That isn't a valid web address.")
                     val put = "[${name.trim().ifEmpty { url.trim() }.replace(Regex("[\\[\\]]"), "")}](${to.replace(" ", "%20").replace("(", "%28").replace(")", "%29")})"
                     close { w.text = TextFieldValue(v.text.take(v.selection.min) + put + v.text.drop(v.selection.max), TextRange(v.selection.min + put.length)) }
                 }
@@ -623,9 +623,9 @@ private fun Attached(w: Writing) {
                 if (picture) Picture(f.s("path"), Modifier.size(38.dp), RoundedCornerShape(Round.s)) else Glyph(fileIcon("", f.s("mime")), 18.dp, ink.ink2)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Text(f.s("name"), style = Type.small.copy(fontWeight = FontWeight.W600), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    Text(size(f.i("size") ?: 0) + if (f.s("cid").isNotEmpty()) "  ·  in the words" else "", color = ink.ink3, style = Type.tiny)
+                    Text(size(f.i("size") ?: 0) + if (f.s("cid").isNotEmpty()) "  ·  in the text" else "", color = ink.ink3, style = Type.tiny)
                 }
-                RoundButton(R.drawable.ic_x, "Take ${f.s("name")} out", glyph = 16.dp) { w.drop(f) }
+                RoundButton(R.drawable.ic_x, "Remove ${f.s("name")}", glyph = 16.dp) { w.drop(f) }
             }
         }
         if (w.taking > 0) Row(Modifier.padding(6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -641,9 +641,9 @@ private fun Shown(w: Writing) {
     Flow(null) {
         item("head") {
             Column(Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
-                Kicker("As it will arrive")
+                Kicker("Preview")
                 Title(w.subject.ifEmpty { "No subject" }, Type.name, lines = 5)
-                Text(if (w.to.isEmpty()) "To no one yet" else "to ${w.to.joinToString(", ") { it.shown }}", color = ink.ink3, style = Type.small)
+                Text(if (w.to.isEmpty()) "No recipients yet" else "to ${w.to.joinToString(", ") { it.shown }}", color = ink.ink3, style = Type.small)
             }
         }
         items(blocks?.size ?: 0) { Piece(blocks!![it]) }
@@ -657,15 +657,15 @@ private fun Rest(w: Writing, ask: (String) -> Unit, away: () -> Unit) {
     Sheet(away) { close ->
         if (later) {
             val times by produceState(emptyList<Triple<String, Long, String>>()) { value = Lib.ask("times").asList.objs().map { Triple(it.s("key"), it.i("at") ?: 0, it.s("when")) }.sortedBy { it.second } }
-            SheetTitle("Send it later", note = "It goes from this phone, so the phone has to be on and online then. Until it goes it's in the Outbox, and can be changed or sent at once.")
+            SheetTitle("Send later", note = "This phone sends it, so it has to be on and online at that time. Until then it's in the Outbox.")
             times.forEach { (k, at, t) -> Line(when (k) { "tomorrow" -> "Tomorrow morning"; "afternoon" -> if (Fmt.day(at) == Fmt.day(Fmt.now())) "This afternoon" else "Tomorrow afternoon"; else -> "Monday morning" }, R.drawable.ic_clock, t) { close { w.send(at, ask = ask) } } }
-            Line("Another time", R.drawable.ic_calendar_clock) { close { pick { w.send(it, ask = ask) } } }
+            Line("Pick a time", R.drawable.ic_calendar_clock) { close { pick { w.send(it, ask = ask) } } }
         } else {
-            Line("Send it later", R.drawable.ic_calendar_clock) { later = true }
-            if (!w.copies) Line("Copies to others", R.drawable.ic_users, "Cc and Bcc") { close { w.copies = true } }
-            Line("Plain text only", R.drawable.ic_a_large_small, "Without bold, lists, links or pictures in the words", chosen = w.plain) { close { w.plain = !w.plain } }
-            if (Desk.accounts.orEmpty().find { it.id == w.account }?.signature?.isNotBlank() == true) Line("Your signature", R.drawable.ic_pencil, chosen = w.sign) { close { w.sign = !w.sign } }
-            Line("Throw this draft away", R.drawable.ic_trash_2, danger = true) { close { w.discard() } }
+            Line("Send later", R.drawable.ic_calendar_clock) { later = true }
+            if (!w.copies) Line("Add Cc and Bcc", R.drawable.ic_users) { close { w.copies = true } }
+            Line("Plain text only", R.drawable.ic_a_large_small, "No formatting, links or pictures in the text", chosen = w.plain) { close { w.plain = !w.plain } }
+            if (Desk.accounts.orEmpty().find { it.id == w.account }?.signature?.isNotBlank() == true) Line("Signature", R.drawable.ic_pencil, chosen = w.sign) { close { w.sign = !w.sign } }
+            Line("Delete draft", R.drawable.ic_trash_2, danger = true) { close { w.discard() } }
         }
     }
 }
@@ -677,7 +677,7 @@ private fun pick(does: (Long) -> Unit) {
     DatePickerDialog(a, { _, y, m, d ->
         TimePickerDialog(a, { _, h, min ->
             c.set(y, m, d, h, min, 0)
-            if (c.timeInMillis / 1000 <= Fmt.now()) Say.bad("That's in the past.") else does(c.timeInMillis / 1000)
+            if (c.timeInMillis / 1000 <= Fmt.now()) Say.bad("That time has already passed.") else does(c.timeInMillis / 1000)
         }, 9, 0, DateFormat.is24HourFormat(a)).show()
     }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
 }

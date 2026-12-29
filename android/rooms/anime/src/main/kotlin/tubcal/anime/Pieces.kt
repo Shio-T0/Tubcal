@@ -55,7 +55,7 @@ internal fun BoxScope.Yours(m: Media) {
     val k = Desk.mine[m.id] ?: return
     val w = Desk.where(m)
     when {
-        k.status == "COMPLETED" -> Badge(R.drawable.ic_check, "Seen", Color(0xFFC9D3B6))
+        k.status == "COMPLETED" -> Badge(R.drawable.ic_check, "Watched", Color(0xFFC9D3B6))
         k.status == "PLANNING" -> Badge(R.drawable.ic_bookmark_fill, "Planned", Color.White)
         w.left > 0 && k.status != "DROPPED" -> Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xE0A8472E), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp)) {
             Text("${w.left}", color = Color.White, style = Type.tiny.copy(fontWeight = FontWeight.W700))
@@ -118,7 +118,7 @@ internal fun Tape(w: Where, modifier: Modifier = Modifier, high: Dp = 7.dp, limi
     val all = maxOf(w.total, w.aired, w.watched)
     if (all <= 1) return
     val c = ink
-    val words = "${w.seen} of ${if (w.total > 0) w.total else "$all so far"} seen"
+    val words = "${w.seen} of ${if (w.total > 0) w.total else "$all so far"} watched"
     Canvas(modifier.fillMaxWidth().height(high).clearAndSetSemantics { contentDescription = words }) {
         val r = CornerRadius(1.5.dp.toPx())
         if (all > limit) {
@@ -152,11 +152,11 @@ internal fun Tape(w: Where, modifier: Modifier = Modifier, high: Dp = 7.dp, limi
 internal fun Where.words(m: Media): String = when {
     next > 0 && part > 0 -> "Episode $next, ${Fmt.left(long - at)}"
     next > 0 && total == 1 -> Fmt.span(each * 60.0)
-    next > 0 && left > 1 -> "Episode $next, and ${left - 1} more after it"
+    next > 0 && left > 1 -> "Episode $next and ${left - 1} more"
     next > 0 -> "Episode $next"
     airsAt > 0 -> "Episode $airs airs ${Terms.airs(airsAt)}"
-    status == "COMPLETED" -> "You've seen it all"
-    m.status == "NOT_YET_RELEASED" -> if (m.whenOut.isEmpty()) "Not out yet" else "Comes ${m.whenOut}"
+    status == "COMPLETED" -> "All watched"
+    m.status == "NOT_YET_RELEASED" -> if (m.whenOut.isEmpty()) "Not out yet" else "Out ${m.whenOut}"
     else -> Terms.status(m.status)
 }
 
@@ -176,20 +176,20 @@ internal fun Quick(m: Media, away: () -> Unit) = Sheet(away) { close ->
     }
     if (w.next > 0) Line(if (w.part > 0) "Resume episode ${w.next}" else if (w.total == 1) "Play" else "Play episode ${w.next}", R.drawable.ic_play, if (w.part > 0) Fmt.left(w.long - w.at) else "") { close { Desk.next(m) } }
     if (AniList.connected) {
-        if (w.next > 0 && (k?.status ?: "") != "PLANNING") Line("Mark episode ${w.next} as seen", R.drawable.ic_check) { close { Desk.bump(m, 1) } }
-        if (k == null) Line("Put it on your plan", R.drawable.ic_bookmark_plus) { close { Desk.status(m, "PLANNING") } }
-        Line(if (k == null) "Add it with more" else "Edit on your list", R.drawable.ic_pencil, if (k == null) "A shelf, a score, dates" else listOf(Terms.score(AniList.me?.format ?: "", k.score), if (k.progress > 0) "${k.progress} seen" else "").filter { it.isNotEmpty() }.joinToString(" · ")) { close { Nav.open("title-mark:${m.id}") } }
+        if (w.next > 0 && (k?.status ?: "") != "PLANNING") Line("Mark episode ${w.next} as watched", R.drawable.ic_check) { close { Desk.bump(m, 1) } }
+        if (k == null) Line("Add to Planning", R.drawable.ic_bookmark_plus) { close { Desk.status(m, "PLANNING") } }
+        Line(if (k == null) "Add to your list" else "Edit on your list", R.drawable.ic_pencil, if (k == null) "Choose the status, score and dates" else listOf(Terms.score(AniList.me?.format ?: "", k.score), if (k.progress > 0) "${k.progress} watched" else "").filter { it.isNotEmpty() }.joinToString(" · ")) { close { Nav.open("title-mark:${m.id}") } }
     }
     val kept = Saved.has("anime:${m.id}")
-    Line(if (kept) "Take it off Saved" else "Save", if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark) { close { Core.scope.launch { Saved.toggle(Anime.saved(m)) } } }
-    Line("Open its page", R.drawable.ic_arrow_right) { close { Nav.open("title:${m.id}") } }
+    Line(if (kept) "Remove from Saved" else "Save", if (kept) R.drawable.ic_bookmark_check else R.drawable.ic_bookmark) { close { Core.scope.launch { Saved.toggle(Anime.saved(m)) } } }
+    Line("Open page", R.drawable.ic_arrow_right) { close { Nav.open("title:${m.id}") } }
 }
 
 /** One more seen, right in the list. */
 @Composable
 internal fun Bump(m: Media) {
     val w = Desk.where(m)
-    if (w.bump && w.next > 0 && AniList.connected) RoundButton(R.drawable.ic_check, "Mark episode ${w.next} as seen", kind = Kind.Line, size = 44.dp, glyph = 16.dp) { Desk.bump(m, 1) }
+    if (w.bump && w.next > 0 && AniList.connected) RoundButton(R.drawable.ic_check, "Mark episode ${w.next} as watched", kind = Kind.Line, size = 44.dp, glyph = 16.dp) { Desk.bump(m, 1) }
 }
 
 @Composable
@@ -220,7 +220,7 @@ internal fun Portrait(picture: String, name: String, note: String, modifier: Mod
 
 /** Waiting for something, or why it isn't there. */
 @Composable
-internal fun <T> Await(l: Load<T>, words: String = "Asking AniList") {
+internal fun <T> Await(l: Load<T>, words: String = "Loading") {
     if (l.trouble != null) Trouble(l.trouble!!, Modifier.padding(Gap.edge), does = l::again) else Breathing(words, Modifier.padding(horizontal = Gap.edge, vertical = 28.dp))
 }
 

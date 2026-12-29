@@ -82,7 +82,7 @@ pub async fn hold_door(given: &str, me: &SecretKey, name: &str, reach: Reach, up
     let end = bind(key, DOOR, reach).await?;
     up(end.clone());
     loop {
-        let Some(knock) = end.accept().await else { return Err("The door was closed.".into()) };
+        let Some(knock) = end.accept().await else { return Err("Linking was cancelled.".into()) };
         // one at a time: a stranger who stands in the door is gone in a moment
         let came = timeout(HURRY, async {
             let conn = knock.accept().ok()?.await.ok()?;

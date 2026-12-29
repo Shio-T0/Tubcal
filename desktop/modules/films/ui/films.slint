@@ -123,7 +123,7 @@ component RoomLine inherits Rectangle {
             alignment: center;
             CircleButton {
                 icon: Icons.refresh-cw;
-                label: "Read it all again";
+                label: "Reload";
                 filled: false;
                 size: 36px;
                 clicked => { Films.refresh(); }
@@ -324,7 +324,7 @@ component Tonight inherits Page {
             title: "Free to watch here";
             about: "Public-domain and openly licensed films, played from archive.org.";
         }
-        if Films.free.length == 0: Loading { label: "Looking through the Archive"; }
+        if Films.free.length == 0: Loading { label: "Searching the Archive"; }
         StillGrid { items: Films.free; rows: 2; min-tile: 250px; }
     }
     if Films.listed.length > 0: VerticalLayout {
@@ -658,7 +658,7 @@ component FileLine inherits Rectangle {
             spacing: 4px;
             horizontal-stretch: 1;
             Text { text: root.f.name; color: Theme.ink; overflow: elide; }
-            Caption { text: ("Wikipedia couldn't tell which film · " + root.f.note).to-uppercase(); }
+            Caption { text: ("Not recognised · " + root.f.note).to-uppercase(); }
             Text { text: root.f.folder; color: Theme.ink-4; font-size: Theme.t-tiny; overflow: elide; }
         }
         VerticalLayout {
@@ -684,7 +684,7 @@ component YourFilms inherits Page {
             alignment: center;
             Text { text: "Your films"; font-family: Theme.display; font-size: 40px; color: Theme.ink; }
             Text {
-                text: "Only kept on this computer";
+                text: "Only saved on this computer";
                 color: Theme.ink-3;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
@@ -818,7 +818,7 @@ component Search inherits Page {
             horizontal-stretch: 1;
             spacing: 4px;
             Text {
-                text: Films.query.is-empty ? (Films.find-kind == "catalogue" ? "Movie catalogue" : Films.find-kind == "films" ? "Look through" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
+                text: Films.query.is-empty ? (Films.find-kind == "catalogue" ? "Movie catalogue" : Films.find-kind == "films" ? "Browse" : Films.find-kind == "people" ? "People" : "Series") : "“" + Films.query + "”";
                 font-family: Theme.display;
                 font-size: 40px;
                 color: Theme.ink;
@@ -892,7 +892,7 @@ component Search inherits Page {
     }
     if !Films.find-loading && Films.find-error.is-empty && Films.find-kind != "catalogue" && !Films.query.is-empty && Films.found.length == 0 && Films.found-people.length == 0 && Films.found-sets.length == 0: Empty {
         icon: Icons.search;
-        title: "Nothing by that name";
+        title: "Nothing found";
         body: Films.find-kind == "people" ? "Try their full name." : Films.find-kind == "sets" ? "Try the name of one of its films." : "Try part of the title, or its original title.";
     }
     if Films.find-kind == "films" || Films.find-kind == "catalogue": SleeveGrid { items: Films.found; }

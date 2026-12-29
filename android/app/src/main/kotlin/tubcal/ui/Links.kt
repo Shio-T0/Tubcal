@@ -31,8 +31,8 @@ class Links(alias: String) {
 @Composable
 fun LinksHere(title: String, links: Links) = Group("Links") {
     val twice = Build.VERSION.SDK_INT >= 31
-    Switch(title, if (twice) "From other apps. Android has to be told too, once: its page comes up under this switch." else "From other apps.", links.on) { links.turn(it) }
-    if (links.on && twice) Setting("Android's page for it", "Press Add link there and tick them", R.drawable.ic_external_link, does = {
+    Switch(title, if (twice) "You also have to allow this in Android's settings." else "", links.on) { links.turn(it) }
+    if (links.on && twice) Setting("Open Android's settings", "Tap Add link and tick them all", R.drawable.ic_external_link, does = {
         Window.start(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:${Core.app.packageName}")))
     })
 }

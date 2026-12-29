@@ -510,7 +510,7 @@ fn start_recording() {
             if secs >= voice::MOST - 0.2 {
                 // the microphone is off; whether it goes out is still yours to say
                 TIMER.with(|t| t.stop());
-                toast::say(&format!("A voice message can be {} long. Send this one, or throw it away.", fmt::plural_of((voice::MOST / 60.0) as usize, "minute", "minutes")));
+                toast::say(&format!("Voice messages can be up to {} long. Send this one or delete it.", fmt::plural_of((voice::MOST / 60.0) as usize, "minute", "minutes")));
             }
         })
     });

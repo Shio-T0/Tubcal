@@ -70,7 +70,7 @@ pub fn boxes(only: &str) -> Answer {
         }
         json!({ "boxes": rows, "folders": folders, "unread": unread })
     });
-    got.ok_or("The mail kept on this phone can't be opened.".into())
+    got.ok_or("The mail on this phone can't be opened.".into())
 }
 
 fn face(p: &Person) -> (String, i32) {
@@ -155,7 +155,7 @@ pub fn list(key: &str, only: &str, pile: i64, query: &str, limit: usize) -> Answ
                         }
                         let words = compose::plain_of(&d.text).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect::<String>();
                         rows.push(json!({
-                            "kind": "draft", "key": id, "account": acc, "who": if d.to_line().is_empty() { "To no one yet".to_string() } else { format!("To {}", d.to_line()) },
+                            "kind": "draft", "key": id, "account": acc, "who": if d.to_line().is_empty() { "No recipients yet".to_string() } else { format!("To {}", d.to_line()) },
                             "initial": "✎", "tint": gather::tint_of(&acc), "subject": no_subject(&d.subject), "snippet": words, "when": when_short(updated), "at": updated, "files": !d.files.is_empty(),
                         }));
                     }
@@ -193,7 +193,7 @@ pub fn list(key: &str, only: &str, pile: i64, query: &str, limit: usize) -> Answ
         }
         json!({ "rows": rows, "piles": piles, "piled": piled, "more": more })
     });
-    let mut v = got.ok_or("The mail kept on this phone can't be opened.")?;
+    let mut v = got.ok_or("The mail on this phone can't be opened.")?;
     let gmail = !accounts.is_empty() && accounts.iter().all(|a| a.kind == account::Kind::Gmail);
     v["title"] = json!(gather::title_of(key, gmail));
     // the first look isn't through
@@ -206,9 +206,9 @@ fn out_state(o: &store::Out) -> String {
     if o.state == "failed" {
         format!("Not sent: {}", o.error)
     } else if o.state == "sending" {
-        "Sending now".into()
+        "Sending".into()
     } else if !o.error.is_empty() {
-        format!("Waiting to go: {}", o.error)
+        format!("Waiting: {}", o.error)
     } else {
         format!("Goes {}", if o.at - fmt::now() < 120 { "in a moment".to_string() } else { ahead(o.at) })
     }
@@ -216,7 +216,7 @@ fn out_state(o: &store::Out) -> String {
 
 /// A conversation: what the page's head says, and a line for each letter.
 pub fn conv(acc: &str, thread: &str, key: &str, query: &str) -> Answer {
-    let c = conv_in(acc, thread, key, query).ok_or("That conversation isn't here any more.")?;
+    let c = conv_in(acc, thread, key, query).ok_or("That conversation is no longer here.")?;
     let accounts = room().accounts.clone();
     let mine = is_mine(&accounts);
     let latest = c.all.last().map(|m| m.id).unwrap_or(0);
@@ -333,7 +333,7 @@ fn body(id: i64, raw: &[u8], pictures: bool) -> Value {
         }
     }
     let invite = l.invite.as_ref().map(|i| {
-        json!({ "title": if i.summary.is_empty() { "An invitation" } else { &i.summary }, "when": if i.when > 0 { long_when(i.when).split(" (").next().unwrap_or("").to_string() } else { String::new() }, "at": i.when, "place": i.place })
+        json!({ "title": if i.summary.is_empty() { "Invitation" } else { &i.summary }, "when": if i.when > 0 { long_when(i.when).split(" (").next().unwrap_or("").to_string() } else { String::new() }, "at": i.when, "place": i.place })
     });
     json!({
         "blocks": blocks(&w.blocks, pictures, &own), "earlier": blocks(&w.earlier, pictures, &own), "signature": w.signature,
@@ -348,7 +348,7 @@ pub fn letter(id: i64, pictures: bool) -> Answer {
         Some((m, raw, kind))
     })
     .flatten()
-    .ok_or("That mail isn't here any more.")?;
+    .ok_or("That mail is no longer here.")?;
     let details = gather::header_lines(&m, None);
     let Some(raw) = raw else {
         let mut r = room();
@@ -371,7 +371,7 @@ pub fn letter(id: i64, pictures: bool) -> Answer {
 
 /// A mail that waits to go.
 pub fn out(id: i64) -> Answer {
-    let o = store::with(|db| store::out(db, id)).flatten().ok_or("It has gone.")?;
+    let o = store::with(|db| store::out(db, id)).flatten().ok_or("Already sent.")?;
     let l = parse::letter(&o.raw);
     let me = l.head.from.clone();
     let accounts = room().accounts.clone();
@@ -389,17 +389,17 @@ pub fn out(id: i64) -> Answer {
 
 /// The mail as it came. A very long one is cut: what matters is at the top.
 pub fn source(id: i64) -> Answer {
-    let raw = store::with(|db| store::body(db, id)).flatten().ok_or("The mail isn't here whole yet.")?;
+    let raw = store::with(|db| store::body(db, id)).flatten().ok_or("This mail hasn't fully downloaded yet.")?;
     Ok(json!(String::from_utf8_lossy(&raw).chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).take(120_000).collect::<String>()))
 }
 
 /// A file out of a mail, where Kotlin can hand it on.
 pub fn file(id: i64, part: usize) -> Answer {
     let raw = if id < 0 { store::with(|db| store::out(db, -id)).flatten().map(|o| o.raw) } else { store::with(|db| store::body(db, id)).flatten() };
-    let raw = raw.ok_or("The mail isn't here whole yet.")?;
+    let raw = raw.ok_or("This mail hasn't fully downloaded yet.")?;
     let l = parse::letter(&raw);
     let f = l.files.iter().find(|f| f.part == part).ok_or("That file isn't in the mail.")?;
-    let path = part_file(id, &raw, f).ok_or("The file couldn't be taken out of the mail.")?;
+    let path = part_file(id, &raw, f).ok_or("The file couldn't be read from the mail.")?;
     Ok(json!({ "path": path, "name": parse::safe_name(&f.name), "mime": f.mime }))
 }
 
@@ -500,7 +500,7 @@ pub fn accounts() -> Answer {
                 let st = r.status.get(&a.id).cloned().unwrap_or_default();
                 let needs = if a.oauth() { secret::get(&a.id, "refresh").is_none() } else { secret::get(&a.id, "password").is_none() };
                 let words = if needs {
-                    if a.oauth() { "Sign in with Microsoft to go on.".to_string() } else { "It has no password here.".into() }
+                    if a.oauth() { "Sign in with Microsoft to continue.".to_string() } else { "Enter its password again.".into() }
                 } else if !st.trouble.is_empty() {
                     st.trouble.clone()
                 } else if !st.busy.is_empty() {

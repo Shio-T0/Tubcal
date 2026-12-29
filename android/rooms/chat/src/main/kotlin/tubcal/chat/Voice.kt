@@ -184,7 +184,7 @@ internal object Recorder {
             r.start()
         } catch (_: Exception) {
             r.release()
-            return Say.bad("The microphone can't be used just now.")
+            return Say.bad("The microphone isn't available right now.")
         }
         recorder = r
         file = f

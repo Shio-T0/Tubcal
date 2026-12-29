@@ -234,7 +234,7 @@ internal object Door {
         Column(Modifier.align(Alignment.Center).padding(36.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
             Glyph(R.drawable.ic_lock, 26.dp, ink.ink2)
             Text("Chat is locked", style = Type.h2, textAlign = TextAlign.Center)
-            Button("Open it", kind = Kind.Paper) { knock() }
+            Button("Unlock", kind = Kind.Paper) { knock() }
         }
     }
 }

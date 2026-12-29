@@ -66,7 +66,7 @@ pub fn browse(list: &str) -> Result<Vec<Card>, String> {
     let v = net::cached(&format!("rr:list:{list}"), 2 * HOUR, || {
         let cards = cards_in(&page(&format!("{SITE}/fictions/{list}"))?);
         if cards.is_empty() {
-            return Err("Royal Road's list came back empty.".into());
+            return Err("Royal Road returned an empty list.".into());
         }
         serde_json::to_value(cards).map_err(|e| e.to_string())
     })?;
@@ -176,7 +176,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         };
         serde_json::to_value(&book).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 /// Plain paragraphs of a description.
@@ -196,7 +196,7 @@ pub fn paragraphs(sel: &Selection) -> String {
 pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
     let ch = book.chapter(id).map(|(_, c)| c.clone()).ok_or("Royal Road doesn't list this chapter.")?;
     if ch.locked {
-        return Err("The author keeps this chapter for their supporters for now. It can be read on Royal Road.".into());
+        return Err("For now, only the author's supporters can read this chapter, on Royal Road.".into());
     }
     if !ch.url.starts_with("https://www.royalroad.com/") {
         return Err("That isn't a Royal Road chapter.".into());
@@ -209,7 +209,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
         let doc = Document::from(text::clean_page(&html));
         let hide = text::hidden_classes(&doc);
         let Some(body) = doc.select(".chapter-inner.chapter-content, .chapter-content").nodes().first().cloned() else {
-            return Err("Royal Road's chapter page had no chapter in it.".into());
+            return Err("Royal Road returned a page without the chapter.".into());
         };
         let notes: Vec<_> = doc.select(".author-note-portlet").nodes().to_vec();
         let mut blocks = Vec::new();
@@ -237,7 +237,7 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
         }
         serde_json::to_value(Content::Text { blocks }).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 #[cfg(test)]

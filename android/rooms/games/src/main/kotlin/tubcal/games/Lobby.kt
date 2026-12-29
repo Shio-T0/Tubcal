@@ -51,7 +51,7 @@ internal fun Front(e: Entry) {
             item("line") { Text(Lobby.headline, Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp), ink.ink2, style = Type.body) }
             itemsIndexed(Lobby.pastimes, key = { _, p -> p.id }) { _, p -> PastimeLeaf(p) }
             if (going.isNotEmpty()) {
-                item("left off") { Part("Where you left off") }
+                item("left off") { Part("Last game") }
                 itemsIndexed(going.take(6), key = { _, g -> g.id }) { _, g -> GameLeaf(g, Modifier.animateItem()) }
             }
         }
@@ -76,7 +76,7 @@ private fun PastimeLeaf(p: Pastime) {
             Text(p.name, style = Type.h1)
             Text(p.words, color = c.ink2, style = Type.body)
             Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Button("Sit down") { Nav.open(p.route) }
+                Button("Play") { Nav.open(p.route) }
                 Text(p.line, Modifier.weight(1f), c.ink3, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -95,8 +95,8 @@ internal fun GameLeaf(g: GameCard, modifier: Modifier = Modifier) = Row(modifier
         }
         Text(g.`when`, color = ink.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (g.asked) Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(8.dp)) {
-            Button("Sit down", small = true, caps = false) { Lobby.does("accept", g.id) }
-            Button("Not now", kind = Kind.Line, small = true) { Lobby.does("decline", g.id) }
+            Button("Play", small = true, caps = false) { Lobby.does("accept", g.id) }
+            Button("Decline", kind = Kind.Line, small = true) { Lobby.does("decline", g.id) }
         }
     }
 }
@@ -115,10 +115,10 @@ internal fun ChessPage(e: Entry) {
             Flow(e, state = state, pad = PaddingValues(start = 14.dp, end = 14.dp, bottom = 90.dp), gap = 12.dp) {
                 item("chess") { Text("Chess", Modifier.padding(horizontal = 6.dp).semantics { heading() }, style = Type.h1) }
                 if (going.isNotEmpty()) {
-                    item("going") { Part("Going on") }
+                    item("going") { Part("Current games") }
                     itemsIndexed(going, key = { _, g -> g.id }) { _, g -> GameLeaf(g, Modifier.animateItem()) }
                 }
-                item("new") { Part("A new game") }
+                item("new") { Part("New game") }
                 item("friend") { WithFriend() }
                 item("computer") { WithComputer() }
                 item("puzzles") { Puzzles() }
@@ -138,19 +138,19 @@ internal fun ChessPage(e: Entry) {
 @Composable
 private fun Opening(title: String, words: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().leaf().padding(20.dp), Arrangement.spacedBy(4.dp)) {
     Text(title, style = Type.h3)
-    Text(words, color = ink.ink3, style = Type.small)
+    if (words.isNotEmpty()) Text(words, color = ink.ink3, style = Type.small)
     content()
 }
 
 @Composable
-private fun WithFriend() = Opening("A friend", "Three ways to sit at the same board.") {
+private fun WithFriend() = Opening("Play a friend", "") {
     Spacer(Modifier.height(6.dp))
-    Way(R.drawable.ic_key_round, "With a code", "Straight to their Tubcal, no account") { Lobby.does("with_friend", "code") }
-    Way(R.drawable.ic_message_square, "Through Chat", "Moves travel as encrypted messages") {
+    Way(R.drawable.ic_key_round, "With a code", "No account needed") { Lobby.does("with_friend", "code") }
+    Way(R.drawable.ic_message_square, "Through Chat", "Encrypted, over Matrix") {
         Hands.send { Games.reach() }
         Lobby.does("with_friend", "chat")
     }
-    Way(R.drawable.ic_external_link, "On Lichess", "They can play from any browser") { Lobby.does("with_friend", "lichess") }
+    Way(R.drawable.ic_external_link, "On Lichess", "They can play in a browser") { Lobby.does("with_friend", "lichess") }
 }
 
 @Composable
@@ -164,17 +164,17 @@ private fun Way(icon: Int, title: String, words: String, does: () -> Unit) = Row
 }
 
 @Composable
-private fun WithComputer() = Opening("The computer", "It plays on this phone, offline, and you can take moves back.") {
+private fun WithComputer() = Opening("Play the computer", "Works offline, and you can take moves back.") {
     Pebbles(Lobby.level, Modifier.padding(top = 12.dp)) { Lobby.does("pick_computer_level", it) }
     Text(Lobby.levelName, color = ink.ink2, style = Type.small)
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Sides(Lobby.side) { Lobby.does("pick_side", it) }
-        Button("Begin") { Lobby.does("begin") }
+        Button("Start") { Lobby.does("begin") }
     }
 }
 
 @Composable
-private fun Puzzles() = Opening("Puzzles", "A position from somebody's game, and a move or three to find in it.") {
+private fun Puzzles() = Opening("Puzzles", "Positions from real games") {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy((-8).dp, Alignment.CenterHorizontally), Alignment.Bottom) {
         Token(2, false, 72.dp)
         Token(5, true, 90.dp)
@@ -182,7 +182,7 @@ private fun Puzzles() = Opening("Puzzles", "A position from somebody's game, and
     }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Text(Lobby.puzzles, Modifier.weight(1f), ink.ink3, style = Type.small)
-        Button("Begin") { Lobby.does("puzzles") }
+        Button("Start") { Lobby.does("puzzles") }
     }
 }
 
@@ -206,7 +206,7 @@ private fun Pebbles(on: Int, modifier: Modifier = Modifier, does: (Int) -> Unit)
 @Composable
 internal fun Sides(on: String, does: (String) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
     val shape = RoundedCornerShape(Round.m)
-    for ((s, name) in listOf("white" to "You have White", "either" to "Either", "black" to "You have Black")) Box(
+    for ((s, name) in listOf("white" to "Play White", "either" to "Either color", "black" to "Play Black")) Box(
         Modifier.size(if (s == "either") 62.dp else 46.dp, 46.dp).background(if (on == s) ink.soft else Color.Transparent, shape).border(1.dp, if (on == s) ink.ink3 else ink.rule, shape)
             .press(shape, role = Role.RadioButton) { does(s) }.semantics { contentDescription = name; selected = on == s }, Alignment.Center,
     ) {
@@ -239,6 +239,6 @@ private fun Ended(g: GameCard, first: Boolean) {
 @Composable
 internal fun OnToday() = Column {
     val mine = Lobby.going.filter { it.yours }
-    tubcal.pages.RoomHead("games", if (Lobby.waiting == 1) "A game waits for you" else "${Lobby.waiting} games wait for you")
+    tubcal.pages.RoomHead("games", if (Lobby.waiting == 1) "1 game waiting for you" else "${Lobby.waiting} games waiting for you")
     Column(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) { mine.take(2).forEach { GameLeaf(it) } }
 }

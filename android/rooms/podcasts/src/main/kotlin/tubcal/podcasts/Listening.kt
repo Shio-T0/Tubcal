@@ -120,13 +120,13 @@ internal fun Listening(t: Track) = BoxWithConstraints(Modifier.fillMaxSize()) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 6.dp).pull(), verticalAlignment = Alignment.CenterVertically) {
-            RoundButton(R.drawable.ic_chevron_down, "Back to the rooms", tint = c.ink) { Stage.down() }
+            RoundButton(R.drawable.ic_chevron_down, "Minimize", tint = c.ink) { Stage.down() }
             Spacer(Modifier.weight(1f))
-            RoundButton(R.drawable.ic_list_plus, "The queue") { go("podcasts-queue") }
+            RoundButton(R.drawable.ic_list_plus, "Queue") { go("podcasts-queue") }
             RoundButton(R.drawable.ic_ellipsis, "More") { sheet = "more" }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 10.dp).pull(), Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.press(RoundedCornerShape(Round.s), label = "The show") { go("podcast:${t.show.id}") }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Row(Modifier.press(RoundedCornerShape(Round.s), label = "Open the show") { go("podcast:${t.show.id}") }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Picture(t.e.image, Modifier.size(46.dp), RoundedCornerShape(Round.s))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                     Text(t.e.show, style = Type.small.copy(fontWeight = FontWeight.W600), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -161,10 +161,10 @@ internal fun Listening(t: Track) = BoxWithConstraints(Modifier.fillMaxSize()) {
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Word(speedName(t.speed), "Speed and voices", t.show.own) { sheet = "sound" }
+            Word(speedName(t.speed), "Speed and sound", t.show.own) { sheet = "sound" }
             Mark { Track.mark() }
             val sleeps = Sleep.on
-            Word(if (Sleep.after) "At the end" else if (Sleep.at > 0) Fmt.clock(Sleep.at / 1000) else "Sleep", "Stop after a while", sleeps, R.drawable.ic_moon) { sheet = "sleep" }
+            Word(if (Sleep.after) "At the end" else if (Sleep.at > 0) Fmt.clock(Sleep.at / 1000) else "Sleep", "Sleep timer", sleeps, R.drawable.ic_moon) { sheet = "sleep" }
         }
         Spacer(Modifier.weight(0.6f))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), Arrangement.SpaceEvenly) {
@@ -217,7 +217,7 @@ private fun Horizon(part: Float, long: Double, t: Track, move: (Float) -> Unit, 
     var on by remember { mutableStateOf(false) }
     Canvas(
         Modifier.fillMaxWidth().height(52.dp).semantics {
-            contentDescription = "Where you are"
+            contentDescription = "Position"
             progressBarRangeInfo = ProgressBarRangeInfo(part, 0f..1f)
             setProgress { done(it); true }
         }.pointerInput(long) {
@@ -306,7 +306,7 @@ private fun Notes(e: Episode) {
         item { SheetTitle(e.title, e.show, listOf(Fmt.longDate(e.at), if (e.duration > 0) Fmt.span(e.duration) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")) }
         val b = blocks.value
         if (b == null) item { Breathing("", Modifier.padding(Gap.edge)) }
-        else if (b.isEmpty()) item { Text("The show wrote nothing about this episode.", Modifier.padding(Gap.edge), ink.ink3) }
+        else if (b.isEmpty()) item { Text("No show notes.", Modifier.padding(Gap.edge), ink.ink3) }
         else items(b) { BlockView(it, 0.9f, link = ::link) }
     }
 }
@@ -364,12 +364,12 @@ private fun Transcript(t: Track) {
     }
     Column(Modifier.fillMaxWidth()) {
         SheetTitle("Transcript", t.e.title)
-        if (!lines.isNullOrEmpty()) Search(words, { words = it }, "Words in it", Modifier.padding(horizontal = Gap.edge).padding(bottom = 8.dp))
+        if (!lines.isNullOrEmpty()) Search(words, { words = it }, "Search the transcript", Modifier.padding(horizontal = Gap.edge).padding(bottom = 8.dp))
         when {
             t.noLines.isNotEmpty() -> Trouble(t.noLines, Modifier.padding(Gap.edge)) { scope.launch { t.read() } }
-            lines == null -> Breathing("Fetching it", Modifier.padding(Gap.edge))
-            lines.isEmpty() -> Text("This episode's transcript is empty.", Modifier.padding(Gap.edge), ink.ink3)
-            shown.isEmpty() -> Text("Nobody says that in this one.", Modifier.padding(Gap.edge), ink.ink3)
+            lines == null -> Breathing("Loading the transcript", Modifier.padding(Gap.edge))
+            lines.isEmpty() -> Text("The transcript is empty.", Modifier.padding(Gap.edge), ink.ink3)
+            shown.isEmpty() -> Text("Nothing found.", Modifier.padding(Gap.edge), ink.ink3)
             else -> Box(Modifier.fillMaxHeight()) {
                 LazyColumn(state = state, contentPadding = PaddingValues(bottom = 90.dp)) {
                     items(shown, { it.index }) { (i, l) ->
@@ -385,7 +385,7 @@ private fun Transcript(t: Track) {
                         }
                     }
                 }
-                if (!follows && on >= 0 && words.isEmpty()) tubcal.ui.Button("Follow the voice", Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp), icon = R.drawable.ic_waves, small = true, caps = false) { follows = true }
+                if (!follows && on >= 0 && words.isEmpty()) tubcal.ui.Button("Follow along", Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp), icon = R.drawable.ic_waves, small = true, caps = false) { follows = true }
             }
         }
     }
@@ -396,7 +396,7 @@ private fun Moments(t: Track) {
     val mine = Desk.marks.orEmpty().filter { it.episode == t.e.id }.sortedBy { it.at }
     LazyColumn(contentPadding = foot) {
         item { SheetTitle("Moments", t.e.title) }
-        if (mine.isEmpty()) item { Text("Press Mark while you listen. The moment starts a few seconds back, so what you just heard is in it, and you can write a note to it.", Modifier.padding(horizontal = Gap.edge), ink.ink2) }
+        if (mine.isEmpty()) item { Text("Tap Mark while listening to mark a moment. It starts a few seconds back, and you can add a note.", Modifier.padding(horizontal = Gap.edge), ink.ink2) }
         items(mine, { it.id }) { MomentCard(it, where = false) { Engine.seek(it.at); Engine.resume() } }
     }
 }
@@ -410,17 +410,17 @@ private fun SoundSheet(t: Track) {
         Engine.ways()
         Desk.lay()
     }.let {}
-    SheetTitle("How it plays", note = "Remembered for ${t.show.title}")
+    SheetTitle("Speed and sound", note = "For ${t.show.title} only")
     Slide("Speed", t.speed ?: 1f, 0.6f..2.6f, 0.1f, ::speedName) { choose("speed", it) }
-    Switch("Shorten silences", "Long pauses go by quickly", t.quiet) { choose("trim", it) }
-    Switch("Even out voices", "Quiet ones come up to loud ones", t.even) { choose("even", it) }
-    if (t.show.own) Setting("As usual", "Like every other show again", R.drawable.ic_undo_2, does = {
+    Switch("Shorten silences", value = t.quiet, about = "Plays long pauses at three times the speed.") { choose("trim", it) }
+    Switch("Even out voices", value = t.even, about = "Raises quiet voices. It raises music too, so leave it off for music shows.") { choose("even", it) }
+    if (t.show.own) Setting("Reset", "Use the same settings as your other shows", R.drawable.ic_undo_2, does = {
         Core.scope.launch {
             for (k in listOf("speed", "trim", "even")) Lib.ask("choose", "id" to t.show.id, "key" to k, "value" to null)
             t.show = Lib.ask("show", "id" to t.show.id).to()
             Engine.ways()
             Desk.lay()
-            Say.it("As usual")
+            Say.it("Settings reset")
         }
     })
 }

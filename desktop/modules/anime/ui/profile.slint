@@ -723,7 +723,7 @@ component ListFind inherits HorizontalLayout {
     if !root.to-left: SearchBox {
         width: 260px;
         text <=> ProfileView.list-filter;
-        placeholder: "Find a title";
+        placeholder: "Search titles";
         edited(t) => { ProfileView.set-list-filter(t); }
         accepted(t) => { ProfileView.set-list-filter(t); }
     }
@@ -738,7 +738,7 @@ component ListFind inherits HorizontalLayout {
     if root.to-left: SearchBox {
         width: 240px;
         text <=> ProfileView.list-filter;
-        placeholder: "Find a title";
+        placeholder: "Search titles";
         edited(t) => { ProfileView.set-list-filter(t); }
         accepted(t) => { ProfileView.set-list-filter(t); }
     }
@@ -817,7 +817,7 @@ component ListPart inherits VerticalLayout {
     }
     if !ProfileView.list-loading && ProfileView.list-error == "" && ProfileView.list-shelves.length > 0 && ProfileView.rows.length == 0: Empty {
         icon: Icons.list;
-        title: !ProfileView.list-narrowed ? "Nothing here" : ProfileView.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : ProfileView.me ? "Nothing on your list matches" : "Nothing on their list matches";
+        title: !ProfileView.list-narrowed ? "Nothing here" : ProfileView.list-elsewhere.length > 0 ? "No matches on this shelf" : ProfileView.me ? "No matches on your list" : "No matches on their list";
         body: ProfileView.list-narrowed ? "" : "This shelf is empty.";
         action: ProfileView.list-narrowed ? "Clear filters" : "";
         action-icon: Icons.close;
@@ -1011,7 +1011,7 @@ component ActivityPart inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
     }
     if ProfileView.posts-error != "": Trouble { message: ProfileView.posts-error; }
-    if ProfileView.posts-loading && ProfileView.posts.length == 0: Loading { label: "Asking AniList"; }
+    if ProfileView.posts-loading && ProfileView.posts.length == 0: Loading { label: "Loading"; }
     if !ProfileView.posts-loading && ProfileView.posts-error == "" && ProfileView.posts.length == 0: Empty {
         icon: Icons.leaf;
         title: "No activity";
@@ -1118,11 +1118,11 @@ component FollowsPart inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
     }
     if ProfileView.circle-error != "": Trouble { message: ProfileView.circle-error; }
-    if ProfileView.circle-loading && ProfileView.circle.length == 0: Loading { label: "Asking AniList"; }
+    if ProfileView.circle-loading && ProfileView.circle.length == 0: Loading { label: "Loading"; }
     if !ProfileView.circle-loading && ProfileView.circle-error == "" && ProfileView.circle.length == 0: Empty {
         icon: Icons.users;
         title: ProfileView.side == "followers"
-            ? (ProfileView.me ? "Nobody follows you yet" : "Nobody follows them yet")
+            ? "No followers yet"
             : (ProfileView.me ? "You don't follow anyone yet" : "They don't follow anyone yet");
         body: "";
     }
@@ -1251,7 +1251,7 @@ component NumbersPart inherits VerticalLayout {
             }
         }
         if ProfileView.voices.length > 0: Part {
-            title: ProfileView.me ? "Your most heard voices" : "Their most heard voices";
+            title: ProfileView.me ? "Voices you've heard most" : "Voices they've heard most";
             FaceGrid { items: ProfileView.voices; min-tile: 104px; gap: 18px; round: true; }
         }
         if ProfileView.staff.length > 0: Part {
@@ -1412,7 +1412,7 @@ component WritingPart inherits VerticalLayout {
         title: "Reviews & forum";
     }
     if ProfileView.writing-error != "": Trouble { message: ProfileView.writing-error; }
-    if ProfileView.writing-loading: Loading { label: "Asking AniList"; }
+    if ProfileView.writing-loading: Loading { label: "Loading"; }
     if !ProfileView.writing-loading && ProfileView.writing-error == "" && ProfileView.reviews-total + ProfileView.threads-total + ProfileView.remarks-total == 0: Empty {
         icon: Icons.scroll-text;
         title: "No reviews or forum posts";

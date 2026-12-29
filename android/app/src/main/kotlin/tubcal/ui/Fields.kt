@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -142,29 +143,48 @@ fun Group(title: String = "", modifier: Modifier = Modifier, content: @Composabl
     Column(Modifier.fillMaxWidth().background(ink.panel, shape).border(1.dp, ink.rule, shape).padding(vertical = 4.dp), content = content)
 }
 
+/** A setting's name with what's so now under it. What it does is behind an icon ([about]), as on the desktop. */
 @Composable
-fun Setting(title: String, words: String = "", icon: Int? = null, on: Boolean = true, does: (() -> Unit)? = null, end: @Composable () -> Unit = {}) = Row(
+private fun Named(title: String, words: String, about: String, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f, fill = false), style = Type.body)
+        if (about.isNotEmpty()) About(title, about)
+    }
+    if (words.isNotEmpty()) Text(words, color = ink.ink3, style = Type.small)
+}
+
+/** Takes 28 dp beside the words and 44 under a finger. */
+@Composable
+private fun About(title: String, about: String) {
+    var open by remember { mutableStateOf(false) }
+    RoundButton(
+        R.drawable.ic_info, "About “$title”", Modifier.layout { m, c ->
+            val p = m.measure(c)
+            val w = 28.dp.roundToPx()
+            val h = 22.dp.roundToPx()
+            layout(w, h) { p.place((w - p.width) / 2, (h - p.height) / 2) }
+        }, glyph = 15.dp, tint = ink.ink3,
+    ) { open = true }
+    if (open) Sheet({ open = false }) { SheetTitle(title, note = about) }
+}
+
+@Composable
+fun Setting(title: String, words: String = "", icon: Int? = null, on: Boolean = true, about: String = "", does: (() -> Unit)? = null, end: @Composable () -> Unit = {}) = Row(
     Modifier.fillMaxWidth().heightIn(min = 58.dp).then(if (does != null) Modifier.press(on = on, does = does) else Modifier).padding(horizontal = 18.dp, vertical = 10.dp).dim(!on),
     Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
     if (icon != null) Glyph(icon, 20.dp, ink.ink2)
-    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-        Text(title, style = Type.body)
-        if (words.isNotEmpty()) Text(words, color = ink.ink3, style = Type.small)
-    }
+    Named(title, words, about, Modifier.weight(1f))
     end()
 }
 
 @Composable
-fun Switch(title: String, words: String = "", value: Boolean, active: Boolean = true, change: (Boolean) -> Unit) = Row(
+fun Switch(title: String, words: String = "", value: Boolean, active: Boolean = true, about: String = "", change: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 58.dp).press(on = active, role = Role.Switch) { change(!value) }
         .semantics { stateDescription = if (value) "On" else "Off" }.padding(horizontal = 18.dp, vertical = 10.dp).dim(!active),
     Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
-    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-        Text(title, style = Type.body)
-        if (words.isNotEmpty()) Text(words, color = ink.ink3, style = Type.small)
-    }
+    Named(title, words, about, Modifier.weight(1f))
     val fill by animateColorAsState(if (value) ink.paper else ink.sunken, Calm.quick(), label = "switch")
     val x by animateDpAsState(if (value) 21.dp else 3.dp, Calm.quick(), label = "switch")
     Box(Modifier.size(44.dp, 26.dp).background(fill, CircleShape).border(1.dp, if (value) ink.paper else ink.ruleStrong, CircleShape)) {

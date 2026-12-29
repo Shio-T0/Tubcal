@@ -133,28 +133,28 @@ object Player : Module {
 
     @Composable
     override fun Settings() = Column {
-        Group("Playing") {
-            val heights = listOf(0 to "The best there is", 1440 to "1440p", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p")
-            Choose("Picture on Wi-Fi", "It goes lower by itself when the connection can't carry it.", heights, Set.height) { Set.height = it }
-            Choose("Picture on mobile data", "", heights, Set.heightMobile) { Set.heightMobile = it }
+        Group("Playback") {
+            val heights = listOf(0 to "Best available", 1440 to "1440p", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p")
+            Choose("Quality on Wi-Fi", "", heights, Set.height, "It drops automatically when your connection is slow.") { Set.height = it }
+            Choose("Quality on mobile data", "", heights, Set.heightMobile, "It drops automatically when your connection is slow.") { Set.heightMobile = it }
             Choose("Speed", "", speeds, Set.speed) { Engine.speed(it) }
-            Choose("A double tap jumps", "", listOf(5 to "5 seconds", 10 to "10 seconds", 15 to "15 seconds", 30 to "30 seconds"), Set.jump) { Set.jump = it }
+            Choose("Double tap to skip", "", listOf(5 to "5 seconds", 10 to "10 seconds", 15 to "15 seconds", 30 to "30 seconds"), Set.jump) { Set.jump = it }
         }
-        Group("By itself") {
-            Switch("Go on to the next", "The next episode, a few seconds after one ends.", Set.goOn) { Set.goOn = it }
-            Switch("Skip openings and credits", "Where the source says when they are. Otherwise there's a button.", Set.skip) { Set.skip = it }
-            Switch("Go on in a corner", "A small picture over other apps when you leave Tubcal.", Set.corner) { Set.corner = it }
-            Switch("Go on with the screen off", "Only the sound is fetched meanwhile.", Set.behind) { Set.behind = it }
+        Group("Automatic") {
+            Switch("Play the next episode", value = Set.goOn) { Set.goOn = it }
+            Switch("Skip openings and credits", value = Set.skip, about = "Works when the source gives their times. When this is off, the player shows a Skip button.") { Set.skip = it }
+            Switch("Picture in picture", value = Set.corner, about = "Keeps playing in a small window when you leave Tubcal.") { Set.corner = it }
+            Switch("Play with the screen off", value = Set.behind, about = "Only the sound is downloaded while the screen is off.") { Set.behind = it }
         }
         Group("Subtitles") {
-            Switch("Show them", "When it comes with some in your language.", Set.words) { Set.words = it }
+            Switch("Show subtitles", value = Set.words, about = "When they're available in your language.") { Set.words = it }
             Choose("Language", "", languages, Set.lang) { Set.lang = it }
             Slide("Size", Set.wordsSize, 0.7f..1.8f, 0.1f, { "${Math.round(it * 100)}%" }) { Set.wordsSize = it }
-            Choose("Behind the words", "", backs, Set.wordsBack) { Set.wordsBack = it }
+            Choose("Background", "", backs, Set.wordsBack) { Set.wordsBack = it }
         }
     }
 }
 
 internal val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).map { it to (if (it == 1f) "Normal" else "%s×".format(java.util.Locale.UK, it.toString().removeSuffix(".0"))) }
-internal val backs = listOf("shadow" to "A soft shadow", "box" to "A dark box", "none" to "Nothing")
+internal val backs = listOf("shadow" to "Shadow", "box" to "Dark box", "none" to "None")
 internal val languages = listOf("en", "ja", "es", "pt", "fr", "de", "it", "nl", "pl", "sv", "tr", "ru", "uk", "ar", "hi", "id", "ko", "zh").map { it to java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.UK) }

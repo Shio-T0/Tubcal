@@ -46,7 +46,7 @@ pub fn init() {
         LEAVING.with(|l| l.borrow_mut().clear());
         let name = keep::phone(&id).map(|p| p.name).unwrap_or_default();
         line::let_go(&id);
-        toast::say(&format!("{name} isn’t linked any more. What it has already stays on it."));
+        toast::say(&format!("{name} was unlinked. What’s already on it stays there."));
         draw();
     });
     g.on_rename(|name| {
@@ -71,7 +71,7 @@ pub fn draw() {
                 line: if here {
                     "Connected now".into()
                 } else if p.seen > 0 {
-                    format!("Last here {}", fmt::ago(p.seen)).into()
+                    format!("Last connected {}", fmt::ago(p.seen)).into()
                 } else {
                     "Linked".into()
                 },
@@ -84,7 +84,7 @@ pub fn draw() {
         .collect();
     g.set_state(
         match &rows[..] {
-            [] => "None linked".to_string(),
+            [] => "No phones linked".to_string(),
             [one] => one.name.to_string(),
             more => format!("{} phones", more.len()),
         }

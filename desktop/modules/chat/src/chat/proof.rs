@@ -107,7 +107,7 @@ pub fn new_key(account: &str) {
 pub fn close() {
     let g = g();
     if g.get_view() == "made" && !g.get_kept() {
-        toast::say("Copy or save the key first. It isn't shown again.");
+        toast::say("Copy or save the key first. It can't be shown again.");
         return;
     }
     g.set_key("".into());
@@ -197,7 +197,7 @@ pub fn init() {
         let g = ui().global::<Proof>();
         tubcal_core::actions::copy(&g.get_made_key());
         g.set_kept(true);
-        toast::say("Copied. Put it somewhere safe.");
+        toast::say("Copied. Save it somewhere safe.");
     });
     g.on_save_key(|| {
         let g = ui().global::<Proof>();

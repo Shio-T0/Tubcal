@@ -363,7 +363,7 @@ fn fill_record(m: &Value) {
         .map(|(k, v)| Choice { key: ss(k), label: ss(if *k == "REPEATING" { "Again" } else { v }), ..Default::default() })
         .collect();
     if !status.is_empty() {
-        statuses.push(Choice { key: ss("REMOVE"), label: ss("Take it off your list"), ..Default::default() });
+        statuses.push(Choice { key: ss("REMOVE"), label: ss("Remove from your list"), ..Default::default() });
     }
     t.set_statuses(ModelRc::new(VecModel::from(statuses)));
     t.set_status_label(shape::shelf_name(&status).into());
@@ -431,7 +431,7 @@ fn relation_word(r: &str) -> &'static str {
         "SIDE_STORY" => "Side story",
         "PARENT" => "Main story",
         "SPIN_OFF" => "Spin-off",
-        "ALTERNATIVE" => "Another telling",
+        "ALTERNATIVE" => "Alternative version",
         "SUMMARY" => "Recap",
         "COMPILATION" => "Compilation",
         "CHARACTER" => "Same characters",

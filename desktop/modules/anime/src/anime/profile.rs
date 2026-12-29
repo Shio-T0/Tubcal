@@ -387,7 +387,7 @@ fn sections() {
             choice("edit-bio", "Your bio", String::new()),
             choice("edit-look", "Look and names", String::new()),
             choice("edit-lists", "Lists and scores", String::new()),
-            choice("edit-notices", "Notices and feed", String::new()),
+            choice("edit-notices", "Notifications and feed", String::new()),
             choice("edit-favourites", "Favourites' order", String::new()),
         ]);
     }

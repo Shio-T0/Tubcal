@@ -116,7 +116,7 @@ pub fn play(item: Value, start: Option<f64>) {
         Some(p) => p.play(item, start),
         None => match actions::web_of(&item) {
             Some(url) => actions::open_web(&url),
-            None => toast::bad("The player isn't on this computer. Settings → Modules adds a room that has it."),
+            None => toast::bad("The player isn't installed. Add a room that uses it in Settings → Modules."),
         },
     }
 }

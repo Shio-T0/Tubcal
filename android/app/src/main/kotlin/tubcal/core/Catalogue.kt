@@ -24,15 +24,15 @@ class Choice(
 object Catalogue {
     val all = listOf(
         Choice(
-            "videos", "Videos", "The YouTube channels you follow, search, live streams, and a player.", R.drawable.ic_monitor_play,
+            "videos", "Videos", "YouTube channels you follow, search and live streams.", R.drawable.ic_monitor_play,
             parts = listOf("player"), keeps = "The channels you follow and what you've watched.",
         ),
         Choice(
-            "anime", "Anime", "What's airing, your AniList, and episodes that play here.", R.drawable.ic_tv,
-            parts = listOf("player", "anilist"), keeps = "Your place in episodes, and how the room is set. Your list stays on AniList.",
+            "anime", "Anime", "The airing schedule, your AniList and episodes to watch.", R.drawable.ic_tv,
+            parts = listOf("player", "anilist"), keeps = "Your place in episodes and this module's settings. Your list stays on AniList.",
         ),
         Choice(
-            "films", "Films", "A film catalogue, your watchlist and diary, and films that are free to watch.", R.drawable.ic_film,
+            "films", "Films", "A film catalogue, a watchlist and diary, and free films.", R.drawable.ic_film,
             parts = listOf("player"), keeps = "Your watchlist, diary, ratings and places.",
         ),
         Choice(
@@ -44,29 +44,29 @@ object Catalogue {
             parts = listOf("anilist"), keeps = "The books on your desk and your place in each.",
         ),
         Choice(
-            "podcasts", "Podcasts", "The shows you follow, with moments you can mark and episodes kept for offline.", R.drawable.ic_waves,
+            "podcasts", "Podcasts", "Shows you follow, bookmarks inside episodes and offline downloads.", R.drawable.ic_waves,
             parts = listOf("player"), keeps = "Your shows, your places, the moments you marked, and downloaded episodes.",
         ),
-        Choice("news", "News", "Any site's feed, laid out as a morning paper, with a reader.", R.drawable.ic_newspaper, keeps = "Your feeds and what you've read."),
+        Choice("news", "News", "RSS, Atom and JSON feeds with a reader.", R.drawable.ic_newspaper, keeps = "Your feeds and what you've read."),
         Choice(
             "mail", "Mail", "Gmail, Outlook, or any IMAP account.", R.drawable.ic_mail,
             keeps = "Your accounts, their passwords, drafts, and the copies of your mail on this phone. Your mail stays on its server.",
         ),
         Choice(
-            "chat", "Chat", "Encrypted conversations over Matrix, with people on any server.", R.drawable.ic_message_square,
+            "chat", "Chat", "Encrypted conversations over Matrix, on any server.", R.drawable.ic_message_square,
             keeps = "Your sign-ins, the keys to your encrypted messages, and the copies of your conversations on this phone. Without a recovery key, old encrypted messages can't be read again.",
         ),
         Choice(
-            "games", "Minigames", "Small games in a raked garden. Chess, for now: with friends, against the phone, and puzzles.", R.drawable.ic_origami,
+            "games", "Minigames", "Chess with friends or against the phone, and puzzles.", R.drawable.ic_origami,
             keeps = "Your games, the puzzles you've solved, and your Lichess sign-in. Games on Lichess stay there.",
         ),
         Choice(
-            "assistant", "Assistant", "Asks the local AI in Tubcal on your computer, by writing or aloud.", R.drawable.ic_enso,
-            needs = listOf("computer"), keeps = "Nothing on this phone: the conversations are on the computer.",
+            "assistant", "Assistant", "Write or talk to the local AI on your computer.", R.drawable.ic_enso,
+            needs = listOf("computer"), keeps = "Nothing on this phone. Your conversations are kept on the computer.",
         ),
         Choice(
-            "computer", "Computer", "Links this phone with Tubcal on your computer and keeps your things in step.", R.drawable.ic_laptop,
-            room = false, keeps = "The pairing. What came from the computer stays with each room.",
+            "computer", "Computer", "Links this phone to Tubcal on your computer and syncs the two.", R.drawable.ic_laptop,
+            room = false, keeps = "The link to your computer. Anything already synced stays on this phone.",
         ),
     )
 

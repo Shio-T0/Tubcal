@@ -445,7 +445,7 @@ component Ticket inherits Card {
                 clicked => { FilmView.mark-seen(); }
             }
             if FilmView.seen: Button {
-                text: "Take back";
+                text: "Undo";
                 small: true;
                 kind: ButtonKind.quiet;
                 clicked => { FilmView.unmark-seen(); }
@@ -555,7 +555,7 @@ component LikePart inherits VerticalLayout {
         Programme { title: "Similar films"; about: "Films that share its director, writers, cast, series or source, according to Wikidata."; }
         SleeveGrid { items: FilmView.like; }
     }
-    if FilmView.like-loading && FilmView.like.length == 0: Loading { label: "Asking Wikidata"; }
+    if FilmView.like-loading && FilmView.like.length == 0: Loading { label: "Loading"; }
     if !FilmView.like-loading && FilmView.like.length == 0 && FilmView.set-films.length == 0: Text { text: "No similar films found."; color: Theme.ink-3; }
 }
 
@@ -914,7 +914,7 @@ export component SetPage inherits WidePage {
                     Figures { stats: SetView.figures; size: 26px; }
                     if SetView.ordered: HorizontalLayout {
                         alignment: end;
-                        Button { text: "Play them in order"; icon: Icons.play-fill; kind: ButtonKind.soft; small: true; clicked => { SetView.play-all(); } }
+                        Button { text: "Play in order"; icon: Icons.play-fill; kind: ButtonKind.soft; small: true; clicked => { SetView.play-all(); } }
                     }
                 }
             }

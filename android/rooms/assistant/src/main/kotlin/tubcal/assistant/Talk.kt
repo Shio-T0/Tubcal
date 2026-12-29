@@ -287,10 +287,10 @@ internal object Talk {
 
     fun talk() {
         if (way?.state?.b("hears") != true) {
-            trouble = "The Assistant's hearing and voice aren't on the computer. Add them there, in Settings, Assistant."
+            trouble = "Voice isn't installed on the computer. Add it there in Settings → Assistant."
             return
         }
-        Window.with(Aloud.MIC, "Without the microphone, the Assistant can only be written to.") { begin() }
+        Window.with(Aloud.MIC, "The Assistant needs the microphone to hear you.") { begin() }
     }
 
     private fun begin() {
@@ -299,7 +299,7 @@ internal object Talk {
         val w = way ?: return
         if (!Aloud.listen { data -> line?.let { l -> runCatching { w.sound(l, data) } } }) {
             loud()
-            trouble = "The microphone can't be used right now. Another app may have it."
+            trouble = "The microphone isn't available. Another app may be using it."
             return
         }
         trouble = ""
@@ -371,7 +371,7 @@ internal object Talk {
                     still()
                     // not heard yet: it's asked again with the new line
                     if (sent != null) busy = true
-                    else if (was || e.s("error").isNotEmpty()) trouble = e.s("error").ifEmpty { "The line to the computer broke. An answer that was coming is finished there." }
+                    else if (was || e.s("error").isNotEmpty()) trouble = e.s("error").ifEmpty { "Lost the connection to the computer. Any answer in progress is finished there." }
                 }
                 delay(1_500)
                 // with the answer that was finished in the meantime

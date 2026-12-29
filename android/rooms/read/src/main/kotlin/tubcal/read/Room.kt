@@ -34,7 +34,7 @@ fun Room(e: Entry) {
     val fresh = Desk.fresh.size
     val tabs = listOf(Tab("Your desk", if (fresh > 0) "$fresh" else ""), Tab("Find"), Tab("AniList"))
     LaunchedEffect(AniList.turn, AniList.connected) { Core.scope.launch { Lists.load() } }
-    RoomPage(e, "Read", "", tabs, actions = { RoundButton(R.drawable.ic_search, "Find a book on every site") { Nav.open("read-find") } }) { tab ->
+    RoomPage(e, "Read", "", tabs, actions = { RoundButton(R.drawable.ic_search, "Search every site") { Nav.open("read-find") } }) { tab ->
         when (tab) {
             0 -> OnDesk()
             1 -> SitesTab(e)
@@ -58,20 +58,20 @@ private fun OnDesk() {
                 !Desk.laid -> Ghost(Modifier.padding(Gap.edge).fillMaxWidth().height(190.dp), RoundedCornerShape(Round.l))
                 going.isNotEmpty() -> OpenBook(going.first())
                 books.isEmpty() && anilist.isEmpty() -> Empty(
-                    "Nothing on your desk yet",
-                    "A book lands here when you start reading it, with your place in it. Look under Find: manga, webtoons and novels that their publishers and authors give away.", R.drawable.ic_book_open,
+                    "No books yet",
+                    "Books you start appear here with your place in them. Find has free manga, webtoons and novels.", R.drawable.ic_book_open,
                 )
                 else -> Spacer(Modifier.height(1.dp))
             }
         }
         if (going.size > 1) {
-            item("goingh") { Heading("Going on") }
+            item("goingh") { Heading("Continue reading") }
             items(going.drop(1).take(6), { "g${it.key}" }) { b -> BookLine(b, straight = true) }
         }
         val fresh = Desk.fresh.filter { f -> going.none { it.key == f.key } }
         if (fresh.isNotEmpty()) {
             item("freshh") { Heading("New chapters") }
-            item("fresh") { OnShelf(fresh) { if (it.fresh == 1) "A new chapter" else "${it.fresh} new chapters" } }
+            item("fresh") { OnShelf(fresh) { if (it.fresh == 1) "1 new chapter" else "${it.fresh} new chapters" } }
         }
         shelves.forEach { (kind, name) ->
             val here = books.filter { it.kind == kind }.sortedByDescending { maxOf(it.at, it.added) }
@@ -101,8 +101,8 @@ private fun OpenBook(b: Book) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(if (b.chapter.isNotEmpty()) "Read on" else if (b.fresh > 0) "New chapters" else "What comes next", Modifier.weight(1f), R.drawable.ic_book_open) { b.on() }
-            RoundButton(R.drawable.ic_list, "Its contents", kind = Kind.Line, size = 48.dp) { b.open() }
+            Button(if (b.chapter.isNotEmpty()) "Continue" else if (b.fresh > 0) "New chapters" else "Next chapter", Modifier.weight(1f), R.drawable.ic_book_open) { b.on() }
+            RoundButton(R.drawable.ic_list, "Contents", kind = Kind.Line, size = 48.dp) { b.open() }
         }
     }
 }
@@ -125,7 +125,7 @@ private fun SitesTab(e: Entry) {
     var site by rememberSaveable { mutableStateOf("") }
     var list by rememberSaveable { mutableStateOf("") }
     if (Sites.all.isEmpty()) return
-    if (sites.isEmpty()) return Empty("Every site is switched off", "Settings, Read, has the list of them.", R.drawable.ic_library, action = "Open Settings") { Nav.open("settings:read") }
+    if (sites.isEmpty()) return Empty("All sites are turned off", "Turn some on in Settings → Read.", R.drawable.ic_library, action = "Open Settings") { Nav.open("settings:read") }
     val at = sites.firstOrNull { it.id == site } ?: sites.first()
     val from = at.lists.firstOrNull { it.id == list } ?: at.lists.first()
     val books = e.load("${at.id} ${from.id}") { Lib.ask("browse", "site" to at.id, "list" to from.id).to<List<Book>>() }
@@ -150,11 +150,11 @@ private fun SitesTab(e: Entry) {
         if (shown.any { it.summary.isNotEmpty() }) items(shown, { it.key }) { b -> BookLine(b, about = true) }
         else items(shown.chunked(3), { it.first().key }) { row -> Wall(row) }
         if (hidden > 0) item("hidden") { Text(left(hidden), Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
-        if (books.value?.isEmpty() == true) item("none") { Text("The site's list is empty right now.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
+        if (books.value?.isEmpty() == true) item("none") { Text("This list is empty right now.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
     }
 }
 
-private fun left(n: Int) = if (n == 1) "One work marked for adults is left out. Settings has the choice." else "$n works marked for adults are left out. Settings has the choice."
+private fun left(n: Int) = if (n == 1) "1 adult work hidden. You can show them in Settings → Read." else "$n adult works hidden. You can show them in Settings → Read."
 
 @Composable
 private fun Ghosts() = Row(Modifier.padding(horizontal = Gap.edge, vertical = 10.dp), Arrangement.spacedBy(16.dp)) {
@@ -186,12 +186,12 @@ fun FindPage(e: Entry) {
         }
     }
     LaunchedEffect(Unit) { Sites.look() }
-    Page("Find a book") {
+    Page("Search books") {
         Column {
-            Search(typed, { typed = it }, "A title or an author", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), open = e.arg.isEmpty()) { asked = typed.trim() }
+            Search(typed, { typed = it }, "Title or author", Modifier.padding(horizontal = Gap.edge, vertical = 12.dp), open = e.arg.isEmpty()) { asked = typed.trim() }
             Rule()
             if (asked.isEmpty() || Sites.all.isEmpty()) return@Column Text(
-                "Every site you have on is asked: ${Sites.on.joinToString(", ") { it.name }}. The two Japanese ones know titles in Japanese.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small,
+                "Searches ${Sites.on.joinToString(", ") { it.name }}. Use Japanese titles for Syosetu and Kakuyomu.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small,
             )
             val all = e.keep("find $asked") { scope ->
                 Sites.on.map { s ->
@@ -220,7 +220,7 @@ fun FindPage(e: Entry) {
                             Row(Modifier.padding(horizontal = Gap.edge).padding(top = 28.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                                 Seal(a.site.seal)
                                 Text(a.site.name, Modifier.weight(1f), style = Type.h3)
-                                Text(if (books.size > 12) "the first 12" else "${books.size}", color = ink.ink3, style = Type.small)
+                                Text(if (books.size > 12) "first 12" else "${books.size}", color = ink.ink3, style = Type.small)
                             }
                         }
                         item(a.site.id) { OnShelf(books.take(12)) { b -> b.note.ifEmpty { b.line.ifEmpty { b.author } } } }
@@ -229,8 +229,8 @@ fun FindPage(e: Entry) {
                 item("foot") {
                     Column(Modifier.padding(Gap.edge), Arrangement.spacedBy(10.dp)) {
                         when {
-                            waiting.isNotEmpty() -> Breathing(if (waiting.size == 1) "Asking ${waiting[0].site.name}" else "Asking ${waiting.size} sites")
-                            all.all { it.books.orEmpty().isEmpty() } -> Text("None of the sites has a book by that name.", color = ink.ink3, style = Type.small)
+                            waiting.isNotEmpty() -> Breathing(if (waiting.size == 1) "Searching ${waiting[0].site.name}" else "Searching ${waiting.size} sites")
+                            all.all { it.books.orEmpty().isEmpty() } -> Text("Nothing found.", color = ink.ink3, style = Type.small)
                         }
                         if (hidden > 0) Text(left(hidden), color = ink.ink3, style = Type.small)
                         all.filter { it.trouble != null }.forEach { Text("${it.site.name}: ${it.trouble}", color = ink.ink3, style = Type.small) }
@@ -247,7 +247,7 @@ fun FindPage(e: Entry) {
 private fun YourList() {
     var on by rememberSaveable { mutableStateOf("CURRENT") }
     if (!AniList.connected) return Flow(null) {
-        if (AniList.known) item { Invitation("Connect it to have your manga and novels here, and chapters you finish counted on your list. Books are read without it too.", Modifier.padding(Gap.edge)) }
+        if (AniList.known) item { Invitation("See your manga and novel list here and update your progress as you read. You can also read without an account.", Modifier.padding(Gap.edge)) }
     }
     val there = Lists.words.filter { (s, _) -> s == "CURRENT" || Lists.of(s).isNotEmpty() }
     val books = Lists.of(on).sortedByDescending { it.at }
@@ -255,7 +255,7 @@ private fun YourList() {
         item("shelves") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge, vertical = 14.dp), Arrangement.spacedBy(8.dp)) { there.forEach { (s, name) -> Chip(name, s == on, note = "${Lists.of(s).size}") { on = s } } } }
         if (Lists.trouble != null) item("bad") { Trouble(Lists.trouble!!, Modifier.padding(horizontal = Gap.edge)) { Core.scope.launch { Lists.load(true) } } }
         if (books.isEmpty() && Lists.shelves.isEmpty() && Lists.busy) items(5) { Ghosts() }
-        else if (books.isEmpty() && Lists.trouble == null) item("none") { Empty("Nothing on this shelf", "What you put on it at AniList shows up here.") }
+        else if (books.isEmpty() && Lists.trouble == null) item("none") { Empty("Nothing here", "Titles you add on AniList appear here.") }
         items(books, { "${it.media}" }) { b -> BookLine(b, listOf(b.word, b.note).filter { it.isNotEmpty() }.joinToString(" · ")) }
     }
 }

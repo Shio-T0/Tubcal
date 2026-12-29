@@ -139,7 +139,7 @@ object Terms {
         "SIDE_STORY" -> "Side story"
         "PARENT" -> "Main story"
         "SPIN_OFF" -> "Spin-off"
-        "ALTERNATIVE" -> "Another telling"
+        "ALTERNATIVE" -> "Alternative version"
         "SUMMARY" -> "Recap"
         "COMPILATION" -> "Compilation"
         "CHARACTER" -> "Same characters"
@@ -350,20 +350,20 @@ object Desk {
             else -> arrayOf("status" to s)
         }
         change(m, "${m.title}: " + when (s) {
-            "PLANNING" -> "on your plan"
-            "CURRENT" -> "on Watching"
+            "PLANNING" -> "planned"
+            "CURRENT" -> "watching"
             "COMPLETED" -> "finished"
             "PAUSED" -> "paused"
             "DROPPED" -> "dropped"
-            else -> "watching again"
+            else -> "rewatching"
         }, *more)
     }
 
     fun bump(m: Media, by: Int) {
-        val k = mine[m.id] ?: return if (by > 0) change(m, "Episode 1 of ${m.title} is seen", "status" to "CURRENT", "progress" to 1).let {} else Unit
+        val k = mine[m.id] ?: return if (by > 0) change(m, "Watched episode 1 of ${m.title}", "status" to "CURRENT", "progress" to 1).let {} else Unit
         val n = (k.progress + by).coerceAtLeast(0)
         if (m.episodes in 1..<n) return
-        val words = if (by > 0) "Episode $n of ${m.title} is seen" else "Back to episode ${n + 1}"
+        val words = if (by > 0) "Watched episode $n of ${m.title}" else "Back to episode ${n + 1}"
         if (k.status == "PLANNING" && n > 0) change(m, words, "progress" to n, "status" to "CURRENT") else change(m, words, "progress" to n)
     }
 
@@ -372,7 +372,7 @@ object Desk {
         mine.remove(m.id)
         try {
             AniList.delete("/anime/list/${was.entry}")
-            if (tell) Say.offer("${m.title} is off your list", "Undo") { change(m, "", *fields.map { it to (was.raw[it] ?: empty(it)) }.toTypedArray(), undo = false) }
+            if (tell) Say.offer("${m.title} removed from your list", "Undo") { change(m, "", *fields.map { it to (was.raw[it] ?: empty(it)) }.toTypedArray(), undo = false) }
         } catch (e: Exception) {
             mine[m.id] = was
             Say.failed(e)
@@ -487,12 +487,12 @@ class Episode(first: Media, val n: Int, audio: String? = null) : Play() {
         val keys = s.obj("audio_keys")
         main { voices = listOf("sub" to "Subtitled", "dub" to "Dubbed").filter { (k, _) -> keys.s(k).isNotEmpty() || k in s.list("audio_options").texts() }.takeIf { it.size > 1 } ?: emptyList() }
         return Stream(
-            s.list("streams").objs().firstOrNull()?.s("url") ?: throw Trouble("The source has no picture for this one."),
+            s.list("streams").objs().firstOrNull()?.s("url") ?: throw Trouble("The source has no video for this episode."),
             mime = "application/x-mpegURL",
             words = s.list("subtitles").objs().sortedByDescending { it.b("default") }.map { Words(it.s("src"), it.s("label"), it.s("lang"), "text/vtt") },
             marks = buildList {
                 if (intro != null) {
-                    if (intro.first > 1) add(Mark(0.0, "Cold open"))
+                    if (intro.first > 1) add(Mark(0.0, "Before the opening"))
                     add(Mark(intro.first, "Opening"))
                     add(Mark(intro.second, "Episode"))
                 }
@@ -502,7 +502,7 @@ class Episode(first: Media, val n: Int, audio: String? = null) : Play() {
                     add(Mark(outro.second, "After the ending"))
                 }
             },
-            skips = listOfNotNull(intro?.let { Skip(it.first, it.second, "Skip the opening") }, outro?.let { Skip(it.first, it.second, "Skip the ending") }),
+            skips = listOfNotNull(intro?.let { Skip(it.first, it.second, "Skip opening") }, outro?.let { Skip(it.first, it.second, "Skip ending") }),
         )
     }
 
@@ -565,7 +565,7 @@ object Anime : Module {
             return
         }
         Notices.channel("anime", "Episodes")
-        out.forEach { m -> Notices.show("anime:${m.id}", Notices.make("anime", m.title, "Episode ${m.nextEpisode} has aired.", "title:${m.id}").build()) }
+        out.forEach { m -> Notices.show("anime:${m.id}", Notices.make("anime", m.title, "Episode ${m.nextEpisode} is out", "title:${m.id}").build()) }
         Desk.lists(true)
     }
 

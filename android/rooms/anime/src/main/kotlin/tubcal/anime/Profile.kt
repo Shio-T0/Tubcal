@@ -46,7 +46,7 @@ fun UserPage(e: Entry) {
         Await(l)
     }
     val p = remember(v) { Person(v) }
-    val tabs = listOfNotNull("About", "Loves", "List", "Posts", "Numbers", if (p.me || !AniList.connected) null else "You two")
+    val tabs = listOfNotNull("About", "Favourites", "List", "Posts", "Statistics", if (p.me || !AniList.connected) null else "Compare")
     var tab by rememberSaveable { mutableStateOf("About") }
     val high = 150.dp
     // what a part of the page needs is asked for when it's opened
@@ -55,8 +55,8 @@ fun UserPage(e: Entry) {
     val bio = if (now == "About") bioOf(v.s("about"), v.s("color")) else null
     val list = if (now == "List") e.load("list") { shelvesOf(AniList.get("/anime/user/${android.net.Uri.encode(name)}/list")) } else null
     val posts = if (now == "Posts") e.keep("posts") { userPosts(it, p.id) } else null
-    val stats = if (now == "Numbers") e.load("stats") { AniList.get("/anime/user/${android.net.Uri.encode(name)}/stats").asObj } else null
-    val both = if (now == "You two") e.load("both") { AniList.get("/anime/compare/${android.net.Uri.encode(name)}").asObj } else null
+    val stats = if (now == "Statistics") e.load("stats") { AniList.get("/anime/user/${android.net.Uri.encode(name)}/stats").asObj } else null
+    val both = if (now == "Compare") e.load("both") { AniList.get("/anime/compare/${android.net.Uri.encode(name)}").asObj } else null
     var shelf by rememberSaveable { mutableStateOf("CURRENT") }
     if (posts != null) More(state) { posts.more() }
     val st = v.obj("stats")
@@ -71,10 +71,10 @@ fun UserPage(e: Entry) {
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x55000000), 0.45f to Color.Transparent)))
                     }
                     Row(Modifier.fillMaxWidth().padding(start = Gap.edge, end = Gap.edge, top = high + statusHeight() - 48.dp), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
-                        Picture(p.face, Modifier.size(96.dp).border(3.dp, ink.bg, RoundedCornerShape(Round.l)).press(RoundedCornerShape(Round.l), label = "See the picture") { Viewer.show(p.face, p.name) }, RoundedCornerShape(Round.l), align = Alignment.TopCenter)
+                        Picture(p.face, Modifier.size(96.dp).border(3.dp, ink.bg, RoundedCornerShape(Round.l)).press(RoundedCornerShape(Round.l), label = "View picture") { Viewer.show(p.face, p.name) }, RoundedCornerShape(Round.l), align = Alignment.TopCenter)
                         Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                             Text(p.name, style = Type.h2, maxLines = 2)
-                            Text("Here since ${java.time.Instant.ofEpochSecond(v.i("created_at") ?: 0).atZone(java.time.ZoneId.systemDefault()).year}" + if (v.b("is_follower")) ", follows you" else "", color = ink.ink3, style = Type.small)
+                            Text("Joined in ${java.time.Instant.ofEpochSecond(v.i("created_at") ?: 0).atZone(java.time.ZoneId.systemDefault()).year}" + if (v.b("is_follower")) ", follows you" else "", color = ink.ink3, style = Type.small)
                         }
                     }
                 }
@@ -82,7 +82,7 @@ fun UserPage(e: Entry) {
             item("figures") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 18.dp), Arrangement.spacedBy(14.dp)) {
                     Figure(Fmt.grouped(st.i("count") ?: 0), "titles", Modifier.weight(1f)) { tab = "List" }
-                    Figure("${((st.i("minutes") ?: 0) / 1440)}", "days watched", Modifier.weight(1f)) { tab = "Numbers" }
+                    Figure("${((st.i("minutes") ?: 0) / 1440)}", "days watched", Modifier.weight(1f)) { tab = "Statistics" }
                     Figure(Fmt.count(v.i("followers_count") ?: 0), "followers", Modifier.weight(1f)) { Nav.open("anime-people:${p.id}/followers") }
                     Figure(Fmt.count(v.i("following_count") ?: 0), "following", Modifier.weight(1f)) { Nav.open("anime-people:${p.id}/following") }
                 }
@@ -94,12 +94,12 @@ fun UserPage(e: Entry) {
             item("tabs") { Tabs(tabs.map { Tab(it) }, tabs.indexOf(tab).coerceAtLeast(0), modifier = Modifier.padding(top = 8.dp)) { tab = tabs[it] } }
             when (now) {
                 "About" -> {
-                    if (v.s("about").isBlank()) item("nobio") { Text("${p.name} hasn't written anything here.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
+                    if (v.s("about").isBlank()) item("nobio") { Text("${p.name} hasn't written a bio.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
                     else if (bio != null) bio(this, v)
                     val was = v.list("previous_names").texts()
-                    if (was.isNotEmpty()) item("was") { Text("Used to be ${was.joinToString(", ")}", Modifier.padding(horizontal = Gap.edge, vertical = 16.dp), ink.ink3, style = Type.small) }
+                    if (was.isNotEmpty()) item("was") { Text("Previously ${was.joinToString(", ")}", Modifier.padding(horizontal = Gap.edge, vertical = 16.dp), ink.ink3, style = Type.small) }
                 }
-                "Loves" -> {
+                "Favourites" -> {
                     val titles = v.list("favourites").objs().map(::Media)
                     if (titles.isNotEmpty()) item("f1") { Column { Heading("Anime", note = "${titles.size}"); Covers(titles) } }
                     val c = v.list("favourite_characters").objs()
@@ -112,8 +112,8 @@ fun UserPage(e: Entry) {
                 }
                 "List" -> {
                     val all = list!!.value
-                    if (all == null) item("lw") { Await(list, "Reading the list") }
-                    else if (all.isEmpty()) item("l0") { Text("Nothing on the list, or it's private.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
+                    if (all == null) item("lw") { Await(list, "Loading the list") }
+                    else if (all.isEmpty()) item("l0") { Text("This list is empty or private.", Modifier.padding(Gap.edge), ink.ink3, style = Type.small) }
                     else {
                         // the shelf you chose, else the first with something on it
                         val on = shelf.takeIf { x -> all.any { it.status == x } } ?: Terms.shelves.firstOrNull { (k, _) -> all.any { it.status == k } }?.first
@@ -132,8 +132,8 @@ fun UserPage(e: Entry) {
                     items(posts!!.items, { "p${it.id}" }) { PostRow(it) }
                     item("pe") { Foot(posts, Modifier.padding(horizontal = Gap.edge), "No posts yet.") }
                 }
-                "Numbers" -> stats!!.value?.let { numbers(it, st) } ?: item("sw") { Await(stats, "Counting") }
-                else -> both!!.value?.let { two(it, p.name) } ?: item("bw") { Await(both, "Laying your lists side by side") }
+                "Statistics" -> stats!!.value?.let { numbers(it, st) } ?: item("sw") { Await(stats) }
+                else -> both!!.value?.let { two(it, p.name) } ?: item("bw") { Await(both, "Comparing your lists") }
             }
         }
         Held(state, 2, tabs.map { Tab(it) }, tabs.indexOf(tab).coerceAtLeast(0)) { tab = tabs[it] }
@@ -256,13 +256,13 @@ private fun LazyListScope.numbers(s: JsonObject, st: JsonObject) {
     scores.forEach { r -> val k = r.f("key") ?: 0.0; if (k > 0) by[(Math.round(if (format == "POINT_100" || format == "POINT_10_DECIMAL") k / 10 else k).toInt().coerceIn(1, steps)) - 1] += r.i("count") ?: 0 }
     if (by.any { it > 0 }) item("n2") { Column { Heading("Scores given", note = if (format == "POINT_100") "in tens" else ""); Columns(by.mapIndexed { i, n -> (if (format == "POINT_3") listOf("Not for me", "Fine", "Loved it")[i] else "${i + 1}") to n }) } }
     val years = s.list("release_years").objs().mapNotNull { r -> r.i("key")?.let { it to (r.i("count") ?: 0) } }.toMap()
-    if (years.size > 1) item("n3") { Column { Heading("From which years", note = "most from ${years.maxBy { it.value }.key}"); Columns((years.keys.min()..years.keys.max()).map { "$it" to (years[it] ?: 0) }) } }
+    if (years.size > 1) item("n3") { Column { Heading("Release years", note = "most from ${years.maxBy { it.value }.key}"); Columns((years.keys.min()..years.keys.max()).map { "$it" to (years[it] ?: 0) }) } }
     fun bars(title: String, rows: List<JsonObject>, to: (JsonObject) -> (() -> Unit)?, name: (JsonObject) -> String = { it.s("name") }) {
         if (rows.isEmpty()) return
         val most = rows.maxOf { it.i("count") ?: 0 }.coerceAtLeast(1)
         item("b$title") {
             Column {
-                Heading(title, note = "how many, and the mean score")
+                Heading(title, note = "titles and mean score")
                 rows.forEach { r -> Bar(name(r), (r.i("count") ?: 0).toFloat() / most, listOf(Fmt.grouped(r.i("count") ?: 0), mean(r)).filter { it.isNotEmpty() }.joinToString(" · "), does = to(r)) }
             }
         }
@@ -270,8 +270,8 @@ private fun LazyListScope.numbers(s: JsonObject, st: JsonObject) {
     bars("Genres", st.list("genres").objs().take(10), { r -> { Nav.open("anime-browse:genres=${r.s("genre")}") } }) { it.s("genre") }
     bars("Tags", s.list("tags").objs().take(10), { r -> { Nav.open("anime-browse:tags=${r.s("key")}") } }) { it.s("key") }
     bars("Studios", s.list("studios").objs().take(8), { r -> { Nav.open("studio:${r.s("id")}") } })
-    bars("How long", s.list("lengths").objs().filter { it.s("key").isNotEmpty() }.sortedBy { it.s("key").split('-', '+').first().toIntOrNull() ?: 999 }, { null }) { r -> when (val k = r.s("key")) { "1" -> "One episode"; else -> if (k.endsWith("+")) "${k.dropLast(1)} or more" else "${k.replace('-', '–')} episodes" } }
-    for ((key, title) in listOf("voice_actors" to "Voices heard most", "staff" to "People behind them")) {
+    bars("Length", s.list("lengths").objs().filter { it.s("key").isNotEmpty() }.sortedBy { it.s("key").split('-', '+').first().toIntOrNull() ?: 999 }, { null }) { r -> when (val k = r.s("key")) { "1" -> "One episode"; else -> if (k.endsWith("+")) "${k.dropLast(1)} or more" else "${k.replace('-', '–')} episodes" } }
+    for ((key, title) in listOf("voice_actors" to "Voices heard most", "staff" to "Staff watched most")) {
         val l = s.list(key).objs()
         if (l.isNotEmpty()) item(key) { Column { Heading(title); People(l.map { Triple(it, listOf(Fmt.many(it.i("count") ?: 0, "title"), mean(it)).filter { x -> x.isNotEmpty() }.joinToString(" · "), "person:${it.s("id")}") }) } }
     }
@@ -286,16 +286,16 @@ private fun LazyListScope.two(v: JsonObject, name: String) {
             Text(if (a == null) "–" else "$a%", style = Type.figure.copy(fontSize = 58.sp, lineHeight = 62.sp))
             Text(
                 when {
-                    a == null -> "Too few titles that both of you scored to say."
-                    a >= 60 -> "Very alike"
-                    a >= 30 -> "Alike"
-                    a >= 10 -> "A little alike"
-                    a >= -10 -> "Neither alike nor apart"
+                    a == null -> "Not enough shared scores to compare"
+                    a >= 60 -> "Very similar tastes"
+                    a >= 30 -> "Similar tastes"
+                    a >= 10 -> "Somewhat similar tastes"
+                    a >= -10 -> "Little in common"
                     a >= -40 -> "Different tastes"
                     else -> "Opposite tastes"
                 }, color = ink.ink2, style = Type.h3,
             )
-            Text(listOfNotNull("${Fmt.many(v.i("shared") ?: 0, "title")} you've both seen", v.i("pairs")?.let { "$it scored by both" }, v.f("mean_diff")?.let { "${Math.round(it)} points apart on average" }).joinToString(", "), color = ink.ink3, style = Type.small)
+            Text(listOfNotNull("${Fmt.many(v.i("shared") ?: 0, "title")} you've both watched", v.i("pairs")?.let { "$it scored by both" }, v.f("mean_diff")?.let { "${Math.round(it)} points apart on average" }).joinToString(", "), color = ink.ink3, style = Type.small)
         }
     }
     fun shows(title: String, rows: List<JsonObject>, note: (JsonObject) -> String) {
@@ -304,23 +304,23 @@ private fun LazyListScope.two(v: JsonObject, name: String) {
         item("t$title") { Column { Heading(title); Covers(rows.map { Media(it.obj("media")) }, note = { by[it.id] ?: "" }) } }
     }
     shows("You both loved", v.list("shared_loves").objs()) { "You ${it.int("mine")}, them ${it.int("theirs")}" }
-    shows("Where you part ways", v.list("disagreements").objs()) { "You ${it.int("mine")}, them ${it.int("theirs")}" }
-    shows("$name's best that you haven't seen", v.list("their_picks").objs()) { "They gave it ${it.int("score")}" }
-    shows("Yours that they haven't", v.list("my_picks").objs()) { "You gave it ${it.int("score")}" }
+    shows("Biggest score differences", v.list("disagreements").objs()) { "You ${it.int("mine")}, them ${it.int("theirs")}" }
+    shows("$name's favourites you haven't watched", v.list("their_picks").objs()) { "They gave it ${it.int("score")}" }
+    shows("Yours they haven't watched", v.list("my_picks").objs()) { "You gave it ${it.int("score")}" }
 }
 
 // ── your own profile ────────────────────────────────────────────────────────
 
 private val colours = listOf("blue", "purple", "pink", "orange", "red", "green", "gray")
-private val titles = listOf("ROMAJI" to "Romaji", "ENGLISH" to "English", "NATIVE" to "In their own script")
-private val names = listOf("ROMAJI_WESTERN" to "Given name first", "ROMAJI" to "Family name first", "NATIVE" to "In their own script")
-private val formats = listOf("POINT_100" to "100 points", "POINT_10_DECIMAL" to "10 points, with tenths", "POINT_10" to "10 points", "POINT_5" to "5 stars", "POINT_3" to "3 faces")
+private val titles = listOf("ROMAJI" to "Romaji", "ENGLISH" to "English", "NATIVE" to "Native script")
+private val names = listOf("ROMAJI_WESTERN" to "Given name first", "ROMAJI" to "Family name first", "NATIVE" to "Native script")
+private val formats = listOf("POINT_100" to "100 points", "POINT_10_DECIMAL" to "10 points with decimals", "POINT_10" to "10 points", "POINT_5" to "5 stars", "POINT_3" to "3 faces")
 private val merges = listOf(0 to "Never", 30 to "30 minutes", 60 to "1 hour", 180 to "3 hours", 360 to "6 hours", 720 to "12 hours", 1440 to "1 day", 4320 to "3 days", 10080 to "1 week", 29160 to "Always")
 private val tells = listOf(
     "ACTIVITY_MESSAGE" to "Someone sends you a message", "ACTIVITY_REPLY" to "A reply to one of your posts", "ACTIVITY_MENTION" to "You're mentioned in a post", "ACTIVITY_LIKE" to "A like on one of your posts",
     "ACTIVITY_REPLY_LIKE" to "A like on one of your replies", "ACTIVITY_REPLY_SUBSCRIBED" to "A reply under a post you follow", "THREAD_COMMENT_REPLY" to "A reply to your comment", "THREAD_COMMENT_MENTION" to "You're mentioned in a comment",
     "THREAD_SUBSCRIBED" to "A comment in a thread you follow", "THREAD_LIKE" to "A like on your thread", "THREAD_COMMENT_LIKE" to "A like on your comment", "FOLLOWING" to "Someone follows you", "RELATED_MEDIA_ADDITION" to "A title related to one of yours is added",
-    "MEDIA_DATA_CHANGE" to "A title on your list changes", "MEDIA_MERGE" to "Titles on your list become one", "MEDIA_DELETION" to "A title on your list is removed",
+    "MEDIA_DATA_CHANGE" to "A title on your list changes", "MEDIA_MERGE" to "Titles on your list are merged", "MEDIA_DELETION" to "A title on your list is removed",
 )
 private val posted = listOf("CURRENT" to "Start watching something", "REPEATING" to "Watch something again", "COMPLETED" to "Finish something", "PAUSED" to "Pause something", "DROPPED" to "Drop something", "PLANNING" to "Plan to watch something")
 
@@ -363,7 +363,7 @@ fun MePage(e: Entry) {
                 val now = AniList.post("/anime/settings", "about" to text)
                 AniList.forget()
                 v = if (now is JsonObject && now.isNotEmpty()) now else s.with("about" to text)
-                Say.it("Your profile's words are on AniList")
+                Say.it("Bio saved to AniList")
                 done(true)
             } catch (x: Exception) {
                 Say.failed(x)
@@ -376,7 +376,7 @@ fun MePage(e: Entry) {
             Sides(side) { side = it }
             Flow(null) {
                 item {
-                    Group("Your colour") {
+                    Group("Profile colour") {
                         FlowRow(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(12.dp)) {
                             colours.forEach { c ->
                                 val on = s.s("profile_color") == c
@@ -386,43 +386,43 @@ fun MePage(e: Entry) {
                     }
                 }
                 item {
-                    Group("How things are written") {
+                    Group("Titles and scores") {
                         Choose("Titles", "", titles, s.s("title_language").removeSuffix("_STYLISED")) { set("title_language", it) }
                         Choose("People's names", "", names, s.s("staff_name_language")) { set("staff_name_language", it) }
-                        Choose("Scores", "Those you gave are turned into the new scale.", formats, s.s("score_format")) { set("score_format", it) }
-                        Switch("Score part by part", "Story, characters, pictures and so on, for the 10 and 100 point scales.", s.b("advanced_scoring_enabled")) { set("advanced_scoring_enabled", it) }
+                        Choose("Scores", "Your existing scores are converted.", formats, s.s("score_format")) { set("score_format", it) }
+                        Switch("Advanced scoring", value = s.b("advanced_scoring_enabled"), about = "Separate scores for story, characters and so on. Works with the 10 and 100 point scales.") { set("advanced_scoring_enabled", it) }
                     }
                 }
                 item {
-                    Group("Your own lists") {
-                        s.list("custom_lists").texts().forEach { n -> Setting(n) { RoundButton(R.drawable.ic_trash_2, "Take away $n", glyph = 17.dp) { losing = n } } }
+                    Group("Custom lists") {
+                        s.list("custom_lists").texts().forEach { n -> Setting(n) { RoundButton(R.drawable.ic_trash_2, "Delete $n", glyph = 17.dp) { losing = n } } }
                         Setting("Add a list", icon = R.drawable.ic_plus, does = { naming = true })
                     }
                 }
                 item {
-                    Group("What others see") {
-                        Setting("What your list posts", "On your profile, as you watch.", does = { posting = true }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink3) }
-                        Choose("Put list posts together", "Several episodes in a row become one post.", merges, s.int("activity_merge_time")) { set("activity_merge_time", it) }
+                    Group("Activity and messages") {
+                        Setting("Posts from your list", does = { posting = true }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink3) }
+                        Choose("Merge changes", "", merges, s.int("activity_merge_time"), "Changes to one title within this time become one post.") { set("activity_merge_time", it) }
                         Switch("Messages only from people you follow", "", s.b("restrict_messages")) { set("restrict_messages", it) }
                     }
                 }
                 item {
-                    Group("Your inbox") {
-                        Switch("New episodes", "A line in your inbox when one of yours airs.", s.b("airing_notifications")) { set("airing_notifications", it) }
-                        Setting("What else goes there", does = { telling = true }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink3) }
+                    Group("AniList inbox") {
+                        Switch("New episodes", "", s.b("airing_notifications")) { set("airing_notifications", it) }
+                        Setting("Other notifications", does = { telling = true }) { Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink3) }
                     }
                 }
-                item { Text("All of this is kept by AniList and is the same everywhere you use it.", Modifier.padding(horizontal = Gap.edge, vertical = 20.dp), ink.ink3, style = Type.small) }
+                item { Text("These settings are saved on your AniList account.", Modifier.padding(horizontal = Gap.edge, vertical = 20.dp), ink.ink3, style = Type.small) }
             }
         }
     }
     if (telling) Sheet({ telling = false }, tall = true) { _ ->
-        SheetTitle("What goes to your inbox")
+        SheetTitle("Inbox notifications")
         val on = s.list("notification_options").objs().associate { it.s("type") to it.b("enabled") }
         tells.forEach { (k, name) -> Switch(name, "", on[k] ?: true) { x -> set("notification_options", tells.map { (t, _) -> of("type" to t, "enabled" to if (t == k) x else on[t] ?: true) }) } }
     }
     if (posting) Sheet({ posting = false }) { _ ->
-        SheetTitle("What your list posts", note = "A post for the people who follow you, each time you do one of these.")
+        SheetTitle("Posts from your list", note = "Each of these posts to your AniList profile.")
         val off = s.list("disabled_list_activity").objs().associate { it.s("type") to it.b("disabled") }
         posted.forEach { (k, name) -> Switch(name, "", off[k] != true) { x -> set("disabled_list_activity", posted.map { (t, _) -> of("type" to t, "disabled" to if (t == k) !x else off[t] ?: false) }) } }
     }
@@ -437,17 +437,17 @@ fun MePage(e: Entry) {
     }
     if (naming) Sheet({ naming = false }) { close ->
         var name by remember { mutableStateOf("") }
-        SheetTitle("A list of your own")
-        Field(name, { name = it.take(60) }, Modifier.padding(horizontal = Gap.edge), hint = "Its name", open = true)
-        Button("Add it", Modifier.padding(Gap.edge).fillMaxWidth(), on = name.isNotBlank(), caps = false) { close { lists { AniList.post("/anime/customlists", "name" to name.trim()) } } }
+        SheetTitle("New list")
+        Field(name, { name = it.take(60) }, Modifier.padding(horizontal = Gap.edge), hint = "Name", open = true)
+        Button("Add", Modifier.padding(Gap.edge).fillMaxWidth(), on = name.isNotBlank(), caps = false) { close { lists { AniList.post("/anime/customlists", "name" to name.trim()) } } }
     }
-    if (losing.isNotEmpty()) Sure("Take away $losing?", "The titles on it stay on your list.", "Take it away", { losing = "" }) { val n = losing; lists { AniList.delete("/anime/customlists/${android.net.Uri.encode(n)}") } }
+    if (losing.isNotEmpty()) Sure("Delete $losing?", "Its titles stay on your list.", "Delete", { losing = "" }) { val n = losing; lists { AniList.delete("/anime/customlists/${android.net.Uri.encode(n)}") } }
 }
 
 @Composable
 private fun Sides(on: String, does: (String) -> Unit) = Row(Modifier.padding(horizontal = Gap.edge, vertical = 11.dp), Arrangement.spacedBy(8.dp)) {
-    Chip("Its words", on == "Words") { does("Words") }
-    Chip("The account", on != "Words") { does("Account") }
+    Chip("Bio", on == "Words") { does("Words") }
+    Chip("Account", on != "Words") { does("Account") }
 }
 
 /** Where your profile's words are written, and seen as others will. */
@@ -460,7 +460,7 @@ private fun BioDesk(s: JsonObject, side: (String) -> Unit, save: (String, (Boole
     var leaving by remember { mutableStateOf(false) }
     BackHandler(text.text != there) { leaving = true }
     Page("Your profile", actions = {
-        RoundButton(if (seen) R.drawable.ic_pencil else R.drawable.ic_eye, if (seen) "Write" else "See it") { seen = !seen }
+        RoundButton(if (seen) R.drawable.ic_pencil else R.drawable.ic_eye, if (seen) "Edit" else "Preview") { seen = !seen }
         Button("Save", Modifier.padding(end = 8.dp), on = text.text != there, busy = busy, small = true, caps = false) {
             busy = true
             save(text.text) { busy = false }
@@ -473,10 +473,10 @@ private fun BioDesk(s: JsonObject, side: (String) -> Unit, save: (String, (Boole
                 val bio = bioOf(text.text, s.s("profile_color"))
                 Flow(null, Modifier.weight(1f)) { if (bio != null) bio(this, s) }
             } else {
-                Paper(text, { text = it }, Modifier.weight(1f).padding(horizontal = Gap.edge), "Anything you'd like people to know. Pictures, links and headings work.")
+                Paper(text, { text = it }, Modifier.weight(1f).padding(horizontal = Gap.edge), "Write about yourself")
                 Marks(text) { text = it }
             }
         }
     }
-    if (leaving) Sure("Leave without saving?", "What you changed here goes back to how it was.", "Leave", { leaving = false }, danger = false) { Nav.back() }
+    if (leaving) Sure("Discard changes?", "Your changes haven't been saved.", "Discard", { leaving = false }, danger = false) { Nav.back() }
 }

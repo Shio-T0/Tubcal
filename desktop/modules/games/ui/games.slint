@@ -57,7 +57,7 @@ component GameLeaf inherits Tap {
                 spacing: 6px;
                 alignment: start;
                 Button { text: "Play"; small: true; kind: ButtonKind.primary; clicked => { Lobby.accept(root.g.id); } }
-                Button { text: "Not now"; small: true; clicked => { Lobby.decline(root.g.id); } }
+                Button { text: "Decline"; small: true; clicked => { Lobby.decline(root.g.id); } }
             }
         }
     }

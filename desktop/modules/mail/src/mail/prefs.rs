@@ -64,11 +64,11 @@ pub fn shown() {
     let size = store::size_on_disk();
     let (msgs, bodies) = store::with(store::counts).unwrap_or((0, 0));
     p().set_store_size(ss(if msgs == 0 {
-        "Nothing kept yet.".to_string()
+        "No mail saved yet.".to_string()
     } else {
-        format!("{} mails ({} of them whole), {} on this computer.", fmt::grouped(msgs), fmt::grouped(bodies), super::size_words(size))
+        format!("{} mails ({} fully downloaded), {} on this computer.", fmt::grouped(msgs), fmt::grouped(bodies), super::size_words(size))
     }));
-    p().set_secrets_place(ss(format!("Passwords and sign-ins are kept {}.", secret::place().words())));
+    p().set_secrets_place(ss(format!("Passwords and sign-ins are saved {}.", secret::place().words())));
 }
 
 fn show_prefs() {
@@ -101,7 +101,7 @@ pub fn refresh() {
                 kind: ss(a.kind.key()),
                 address: ss(&a.address),
                 name: ss(a.shown_name()),
-                state: ss(if !a.on { "Off: not checked, not shown".to_string() } else { state }),
+                state: ss(if !a.on { "Turned off".to_string() } else { state }),
                 bad: a.on && bad,
                 on: a.on,
                 tint: a.tint as i32,
@@ -246,7 +246,7 @@ fn save() {
     if !pw.is_empty() && !a.oauth() {
         if let Err(e) = secret::set(&a.id, "password", &pw) {
             k.set_check_state(ss("bad"));
-            k.set_check_words(ss(format!("The password couldn't be kept: {e}")));
+            k.set_check_words(ss(format!("The password couldn't be saved: {e}")));
             return;
         }
         k.set_password(ss(""));
@@ -418,7 +418,7 @@ fn remove(id: &str) {
     let armed = with(|f| f.remove_armed.as_ref().is_some_and(|(x, t)| x == id && t.elapsed() < Duration::from_secs(6)));
     if !armed {
         with(|f| f.remove_armed = Some((id.to_string(), Instant::now())));
-        toast::say("Press Remove again to take the account away. Its mail stays on the server; the copy here goes.");
+        toast::say("Press Remove again to confirm. This deletes the account's mail from this computer, not from the server.");
         return;
     }
     with(|f| f.remove_armed = None);
@@ -498,7 +498,7 @@ fn clear_copy() {
     let armed = with(|f| f.clear_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(6)));
     if !armed {
         with(|f| f.clear_armed = Some(Instant::now()));
-        toast::say("Press again to forget the copy on this computer. It's brought in again from your servers.");
+        toast::say("Press again to delete the local copy. Your mail is downloaded again from the server.");
         return;
     }
     with(|f| f.clear_armed = None);

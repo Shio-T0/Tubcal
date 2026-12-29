@@ -117,7 +117,7 @@ component TopNav inherits Rectangle {
             alignment: center;
             CircleButton {
                 icon: Icons.refresh-cw;
-                label: "Read it all again";
+                label: "Reload";
                 filled: false;
                 size: 36px;
                 clicked => { Anime.refresh(); }
@@ -730,7 +730,7 @@ component PartLane inherits Rectangle {
             border-width: 1px;
             border-color: Theme.rule;
             Text {
-                text: root.mine-only ? "None of yours" : "Nothing airs";
+                text: root.mine-only ? "None of yours" : "Nothing airing";
                 color: Theme.ink-4;
                 font-size: Theme.t-small;
                 horizontal-alignment: center;
@@ -1063,7 +1063,7 @@ component Library inherits VerticalLayout {
             spacing: Theme.s3;
             SearchBox {
                 width: 260px;
-                placeholder: "Find on this shelf";
+                placeholder: "Search this shelf";
                 hint-key: "/";
                 text <=> Anime.list-filter;
                 edited(t) => { Anime.set-list-filter(t); }
@@ -1091,7 +1091,7 @@ component Library inherits VerticalLayout {
     }
     if Anime.shelves.length > 0 && Anime.shelf-items.length == 0: Empty {
         icon: Icons.library;
-        title: !Anime.list-narrowed ? "Nothing on this shelf" : Anime.list-elsewhere.length > 0 ? "Nothing on this shelf matches" : "Nothing on your list matches";
+        title: !Anime.list-narrowed ? "Nothing on this shelf" : Anime.list-elsewhere.length > 0 ? "No matches on this shelf" : "No matches on your list";
         action: Anime.list-narrowed ? "Clear filters" : "";
         action-icon: Icons.close;
         act => { Anime.clear-list-filters(); }
@@ -1264,7 +1264,7 @@ component TitleHero inherits Rectangle {
                     clicked => { TitleView.play(root.s.next-n); }
                 }
                 if root.s.next-n == 0 && TitleView.episodes.length > 0 && root.s.status == "COMPLETED": Button {
-                    text: "Watch again from 1";
+                    text: "Rewatch from 1";
                     icon: Icons.rotate-ccw;
                     kind: ButtonKind.outline;
                     caps: true;
@@ -1579,7 +1579,7 @@ component MorePart inherits VerticalLayout {
     }
     if TitleView.related.length == 0 && TitleView.recommended.length == 0: Empty {
         icon: Icons.layers;
-        title: "Nothing to suggest yet";
+        title: "No suggestions yet";
         body: "";
     }
 }

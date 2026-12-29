@@ -597,7 +597,7 @@ pub fn most_read() -> Result<Vec<(Film, i64)>, String> {
         }
     }
     if views.is_empty() {
-        return Err("Wikipedia's reading figures aren't to be had just now.".into());
+        return Err("Wikipedia's page views aren't available right now.".into());
     }
     let mut top: Vec<(String, i64)> = views.into_iter().collect();
     top.sort_by(|a, b| b.1.cmp(&a.1));

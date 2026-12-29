@@ -122,7 +122,7 @@ internal object Table : Global("Table") {
     val canResign by prop("can_resign", false)
     val resignText by prop("resign_text", "")
     /** Nobody sits across from you yet. */
-    val unanswered get() = code.isNotEmpty() || resignText.startsWith("Take")
+    val unanswered get() = code.isNotEmpty() || resignText == "Cancel"
     val over by prop("over", false)
     val againText by prop("again_text", "")
     val looked by prop("looked", false)
@@ -326,7 +326,7 @@ object Games : Module, Reader {
         var why = Lib.ask("awake").text()
         if (why.isEmpty()) delay(20_000)
         while (why.isNotEmpty()) {
-            Waiter.want(id, if (why == "door") "a friend to sit down" else "moves in your game", true)
+            Waiter.want(id, if (why == "door") "a friend to join" else "moves in your game", true)
             // somebody sitting down makes a game of it, and one that ends is nothing to wait for
             why = withTimeoutOrNull(if (why == "door") 30 * 60_000L else 10 * 60_000L) {
                 var now = Lib.ask("awake").text()
@@ -384,7 +384,7 @@ object Games : Module, Reader {
 
     private fun letter(e: JsonObject) = Core.scope.launch {
         val why = try {
-            Post.carrier?.send(e.s("talk"), e.at("body"), e.s("words").ifEmpty { null }) ?: throw Trouble("Chat isn't on this phone any more.")
+            Post.carrier?.send(e.s("talk"), e.at("body"), e.s("words").ifEmpty { null }) ?: throw Trouble("Chat is no longer installed on this phone.")
             null
         } catch (t: Exception) {
             t.words()

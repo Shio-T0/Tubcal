@@ -124,7 +124,7 @@ impl Hands {
 /// One look at the inbox on a connection of its own, with no threads kept.
 #[cfg(phone)]
 pub fn look_once(a: &Account) -> Result<(), MailError> {
-    let db = store::open().map_err(|_| MailError::server("The mail kept here can't be opened."))?;
+    let db = store::open().map_err(|_| MailError::server("The saved mail can't be opened."))?;
     let mut s = imap::connect(a)?;
     let known = !store::folders(&db, &a.id).is_empty();
     let done = one_look(a, &db, &mut s, &plan(), known.then(|| vec!["INBOX".to_string()]).as_deref(), &mut None);
@@ -157,7 +157,7 @@ fn connect(a: &Account, sess: &mut Option<Imap>) -> Result<(), MailError> {
 
 fn look_loop(a: Account, rx: Receiver<Job>, stop: Arc<AtomicBool>, wake: Sender<Job>, waits: Line) {
     let Ok(db) = store::open() else {
-        emit(Event::Trouble { account: a.id.clone(), err: MailError::server("The mail kept here can't be opened.") });
+        emit(Event::Trouble { account: a.id.clone(), err: MailError::server("The saved mail can't be opened.") });
         return;
     };
     let mut sess: Option<Imap> = None;
@@ -244,9 +244,9 @@ fn one_look(a: &Account, db: &Connection, s: &mut Imap, p: &Plan, only: Option<&
     let mut folders_changed = false;
     let stale = listed.is_none_or(|t| t.elapsed() > Duration::from_secs(6 * 3600)) || store::folders(db, &a.id).is_empty();
     if stale && only.is_none() {
-        emit(Event::Busy { account: a.id.clone(), words: "Looking at your folders…".into() });
+        emit(Event::Busy { account: a.id.clone(), words: "Checking your folders…".into() });
         let list = s.folders()?;
-        store::set_folders(db, &a.id, &list).map_err(|e| MailError::server(format!("The folder list couldn't be kept ({e}).")))?;
+        store::set_folders(db, &a.id, &list).map_err(|e| MailError::server(format!("The folder list couldn't be saved ({e}).")))?;
         *listed = Some(Instant::now());
         folders_changed = true;
     }
@@ -270,7 +270,7 @@ fn one_look(a: &Account, db: &Connection, s: &mut Imap, p: &Plan, only: Option<&
         let mut progress = || {
             shown += 1;
             if first || shown % 3 == 0 {
-                emit(Event::Busy { account: acc.clone(), words: format!("Bringing in {name}…") });
+                emit(Event::Busy { account: acc.clone(), words: format!("Downloading {name}…") });
                 emit(Event::Changed { account: acc.clone(), folders: false });
             }
         };
@@ -544,8 +544,8 @@ pub fn start_outbox(find: Finish) {
                         continue;
                     }
                     let Some((acct, sent_path)) = find(&o) else {
-                        store::set_out_state(&db, o.id, "failed", "The account it was to go from is gone.");
-                        emit(Event::Sent { out: o.id, ok: false, words: "The account it was to go from is gone.".into() });
+                        store::set_out_state(&db, o.id, "failed", "The sender account no longer exists.");
+                        emit(Event::Sent { out: o.id, ok: false, words: "The sender account no longer exists.".into() });
                         continue;
                     };
                     store::set_out_state(&db, o.id, "sending", "");

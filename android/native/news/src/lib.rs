@@ -54,7 +54,7 @@ fn found(res: Result<gather::Found, String>, keep: i64) -> Answer {
     match res? {
         gather::Found::One(url, p, etag, modified) => {
             if store::lock().has_url(&url) {
-                return Err("That feed is in your list already.".into());
+                return Err("You already have that feed.".into());
             }
             let count = p.stories.len();
             let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();

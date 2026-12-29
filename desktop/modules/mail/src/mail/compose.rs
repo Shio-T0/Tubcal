@@ -505,10 +505,10 @@ pub fn attach_file(path: &std::path::Path) -> Result<Attach, String> {
 
 pub fn bytes_of(f: &Attach, db: &rusqlite::Connection) -> Result<Vec<u8>, String> {
     if !f.path.is_empty() {
-        return std::fs::read(&f.path).map_err(|e| format!("{} can't be read any more ({e}).", f.name));
+        return std::fs::read(&f.path).map_err(|e| format!("{} can no longer be read ({e}).", f.name));
     }
-    let raw = super::store::body(db, f.row).ok_or_else(|| format!("{} isn't here any more.", f.name))?;
-    parse::part_bytes(&raw, f.part).ok_or_else(|| format!("{} isn't in the mail any more.", f.name))
+    let raw = super::store::body(db, f.row).ok_or_else(|| format!("{} is no longer here.", f.name))?;
+    parse::part_bytes(&raw, f.part).ok_or_else(|| format!("{} is no longer in the mail.", f.name))
 }
 
 /// The mail as it goes out. With `for_draft`, missing recipients are fine.
@@ -518,7 +518,7 @@ pub fn build(d: &Draft, a: &Account, db: &rusqlite::Connection, for_draft: bool)
     let rcpt = d.everyone();
     if !for_draft {
         if rcpt.is_empty() {
-            return Err("Who is it to? Add an address.".into());
+            return Err("Add a recipient.".into());
         }
         if let Some(bad) = rcpt.iter().find(|r| !super::account::plausible(r)) {
             return Err(format!("\"{bad}\" doesn't look like an address."));
@@ -556,7 +556,7 @@ pub fn build(d: &Draft, a: &Account, db: &rusqlite::Connection, for_draft: bool)
             m = m.attachment(f.mime.clone(), f.name.clone(), bytes);
         }
     }
-    let raw = m.write_to_vec().map_err(|e| format!("The mail couldn't be put together ({e})."))?;
+    let raw = m.write_to_vec().map_err(|e| format!("The mail couldn't be prepared ({e})."))?;
     Ok(Built { raw, from: from.addr, rcpt })
 }
 

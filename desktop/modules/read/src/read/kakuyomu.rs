@@ -24,12 +24,12 @@ fn html(url: &str) -> Result<String, String> {
 
 /// The page's Apollo records.
 fn apollo(html: &str) -> Result<Value, String> {
-    let start = html.find("<script id=\"__NEXT_DATA__\" type=\"application/json\">").ok_or("Kakuyomu's page had none of its data in it.")?;
+    let start = html.find("<script id=\"__NEXT_DATA__\" type=\"application/json\">").ok_or("Kakuyomu returned a page Tubcal can't read.")?;
     let rest = &html[start..];
     let open = rest.find('>').ok_or("Kakuyomu's page couldn't be read.")? + 1;
     let close = rest.find("</script>").ok_or("Kakuyomu's page couldn't be read.")?;
     let v: Value = serde_json::from_str(&rest[open..close]).map_err(|_| "Kakuyomu's page couldn't be read.".to_string())?;
-    v.pointer("/props/pageProps/__APOLLO_STATE__").cloned().ok_or_else(|| "Kakuyomu's page had none of its data in it.".to_string())
+    v.pointer("/props/pageProps/__APOLLO_STATE__").cloned().ok_or_else(|| "Kakuyomu returned a page Tubcal can't read.".to_string())
 }
 
 /// What a `{"__ref": …}` points at.
@@ -131,7 +131,7 @@ pub fn browse(list: &str) -> Result<Vec<Card>, String> {
         let state = apollo(&html(&format!("{SITE}/rankings/all/{period}?work_variation=long"))?)?;
         let cards = listed(&state, "rankedWorks");
         if cards.is_empty() {
-            return Err("Kakuyomu's list came back empty.".into());
+            return Err("Kakuyomu returned an empty list.".into());
         }
         serde_json::to_value(cards).map_err(|e| e.to_string())
     })?;
@@ -213,7 +213,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         };
         serde_json::to_value(&book).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
@@ -224,11 +224,11 @@ pub fn chapter(book: &Book, id: &str) -> Result<Content, String> {
     let v = net::cached(&format!("kakuyomu:ep:{id}"), 30 * DAY, || {
         let doc = Document::from(html(&ch.url)?);
         let Some(body) = doc.select(".widget-episodeBody").nodes().first().cloned() else {
-            return Err("Kakuyomu's page had no episode in it.".into());
+            return Err("Kakuyomu returned a page without the episode.".into());
         };
         serde_json::to_value(Content::Text { blocks: text::japanese(&body, &ch.url) }).map_err(|e| e.to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 #[cfg(test)]

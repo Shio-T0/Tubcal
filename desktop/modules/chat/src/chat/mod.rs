@@ -266,7 +266,7 @@ fn accounts() {
                 (Some(l), _) => match l.line() {
                     Line_::Starting => ("Connecting…".into(), false),
                     Line_::Running => (String::new(), false),
-                    Line_::Offline => ("No connection. It keeps trying.".into(), false),
+                    Line_::Offline => ("No connection. Reconnecting…".into(), false),
                     Line_::SignedOut => ("Signed out by the server".into(), true),
                 },
             };

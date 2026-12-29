@@ -85,7 +85,7 @@ object Viewer {
             is String -> if (d.startsWith("/")) File(d).readBytes() else {
                 val r = Request.Builder().url(d).header("User-Agent", if ("wikimedia.org" in d) Net.AGENT else Net.BROWSER)
                 s.referer?.let { r.header("Referer", it) }
-                Net.call(r.build()).use { if (it.isSuccessful) it.peekBody(60_000_000).bytes() else throw Trouble("The picture didn't come: ${it.code}.") }
+                Net.call(r.build()).use { if (it.isSuccessful) it.peekBody(60_000_000).bytes() else throw Trouble("The picture couldn't be loaded (${it.code}).") }
             }
             else -> throw Trouble("This picture can't be copied.")
         }
@@ -95,7 +95,7 @@ object Viewer {
     private fun kind(b: ByteArray): Pair<String, String> {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(b, 0, b.size, o)
-        val mime = o.outMimeType ?: throw Trouble("This isn't a picture Android knows.")
+        val mime = o.outMimeType ?: throw Trouble("Android can't open this kind of picture.")
         return mime to when (mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> mime.substringAfter('/') }
     }
 
@@ -112,10 +112,10 @@ object Viewer {
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Tubcal")
             }
-            val at = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: throw Trouble("Android wouldn't take the picture.")
+            val at = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: throw Trouble("Android couldn't save the picture.")
             r.openOutputStream(at)!!.use { it.write(b) }
         }
-        Say.it("In your pictures, under Tubcal")
+        Say.it("Saved to your pictures, under Tubcal")
     }.let {}
 
     internal fun share(s: Shot) = Core.scope.launch {
@@ -158,7 +158,7 @@ internal fun ViewerPage() {
             Row(Modifier.fillMaxWidth().background(Color(0x80000000)).statusBarsPadding().height(54.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(R.drawable.ic_x, "Close", tint = Color.White) { away() }
                 Text(if (all.size > 1) "${pager.currentPage + 1} of ${all.size}" else "", Modifier.weight(1f).padding(horizontal = 6.dp), Color(0xCCFFFFFF), style = Type.small)
-                RoundButton(R.drawable.ic_download, "Keep it with your pictures", tint = Color.White) { Viewer.keep(shot) }
+                RoundButton(R.drawable.ic_download, "Save to your pictures", tint = Color.White) { Viewer.keep(shot) }
                 RoundButton(R.drawable.ic_share, "Share", tint = Color.White) { Viewer.share(shot) }
             }
             if (shot.words.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(horizontal = Gap.edge, vertical = 14.dp), Arrangement.spacedBy(4.dp)) {

@@ -393,7 +393,7 @@ component Today inherits VerticalLayout {
             number: "0" + root.n-quiet;
             title: "Quiet lately";
             note: Videos.quiet.length;
-            about: "Nothing new in six weeks.";
+            about: "No uploads in six weeks.";
         }
         FlexboxLayout {
             spacing-horizontal: Theme.s3;
@@ -461,7 +461,7 @@ component Latest inherits VerticalLayout {
     spacing: Theme.s6;
     if !Videos.has-subs: Empty {
         icon: Icons.rows-3;
-        title: "Nothing to line up yet";
+        title: "Nothing here yet";
         body: "";
         action: "Add a channel";
         act => { Videos.add-channel(); }
@@ -533,7 +533,7 @@ component Live inherits VerticalLayout {
     spacing: Theme.s5;
     if Videos.live-items.length == 0: Empty {
         icon: Icons.radio;
-        title: "Nothing on air";
+        title: "Nothing live";
         body: "No streams or premieres on your channels.";
     }
     VideoGrid { items: Videos.live-items; }
@@ -558,7 +558,7 @@ component History inherits VerticalLayout {
                 alignment: center;
                 SearchBox {
                     width: 280px;
-                    placeholder: "Find in your history";
+                    placeholder: "Search your history";
                     text <=> HistoryView.filter;
                     edited(t) => { HistoryView.set-filter(t); }
                 }
@@ -579,7 +579,7 @@ component History inherits VerticalLayout {
     if HistoryView.empty && !HistoryView.loading: Empty {
         icon: Icons.history;
         title: "Nothing watched yet";
-        body: "Your history is only kept on this computer.";
+        body: "Your history is only saved on this computer.";
     }
     for d in HistoryView.days: VerticalLayout {
         spacing: Theme.s1;
@@ -633,7 +633,7 @@ export component VideosRoom inherits Rectangle {
     property <string> line: Nav.page == "today" ? Videos.summary
         : Nav.page == "latest" ? ""
         : Nav.page == "live" ? ""
-        : Nav.page == "history" ? "Only kept on this computer"
+        : Nav.page == "history" ? "Only saved on this computer"
         : Videos.searched.is-empty ? "Press Enter to search YouTube"
         : Videos.results.length > 0 ? "Results for “" + Videos.searched + "”, " + Videos.results.length + (Videos.results-more ? " and more." : ".")
         : "Results for “" + Videos.searched + "”.";
@@ -970,7 +970,7 @@ export component PlaylistPage inherits Page {
             Kicker { text: (PlaylistView.items.length + " videos").to-uppercase(); horizontal-stretch: 1; }
             SearchBox {
                 width: 300px;
-                placeholder: "Find in this playlist";
+                placeholder: "Search this playlist";
                 text <=> PlaylistView.filter;
                 edited(t) => { PlaylistView.set-filter(t); }
             }
@@ -1032,7 +1032,7 @@ export component AddChannelSheet inherits Rectangle {
                     clicked => { AddChannel.close(); }
                 }
                 Button {
-                    text: AddChannel.busy ? "Looking it up" : "Follow";
+                    text: AddChannel.busy ? "Loading" : "Follow";
                     busy: AddChannel.busy;
                     kind: ButtonKind.primary;
                     caps: true;

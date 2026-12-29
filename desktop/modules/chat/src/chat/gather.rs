@@ -394,9 +394,9 @@ pub fn newest(c: &Card) -> (String, String) {
 /// Whether what's said there can be read by others: a title, and what it means.
 pub fn lock_words(encrypted: bool, public: bool) -> (&'static str, &'static str) {
     match (encrypted, public) {
-        (true, _) => ("Encrypted", "Only the people in it can read what's written. The servers see who is in it, when they write and how much, but not what."),
-        (false, true) => ("Public, not encrypted", "Anyone can join and read, and the servers can too. Write here as you would on a noticeboard."),
-        (false, false) => ("Not encrypted", "The servers of the people in it can read what's written. Encryption can be turned on, and then never off."),
+        (true, _) => ("Encrypted", "Only the people in it can read the messages. The servers can see who is in it and when they write."),
+        (false, true) => ("Public, not encrypted", "Anyone can join and read this room, and so can the servers."),
+        (false, false) => ("Not encrypted", "The servers can read the messages. Once you turn encryption on, it can't be turned off."),
     }
 }
 
@@ -406,7 +406,7 @@ pub fn sure_words(me: bool, sure: &str) -> &'static str {
         _ if me => "This is you.",
         "yes" => "You've checked that it's really them.",
         "changed" => "You had checked them, and since then their identity or yours is new. If it isn't yours, ask them why, another way than here.",
-        _ => "Not checked yet. Encryption works all the same; checking makes sure nobody stands in between.",
+        _ => "Not verified yet. Messages are encrypted either way. Verifying makes sure nobody is posing as them.",
     }
 }
 

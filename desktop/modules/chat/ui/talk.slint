@@ -48,7 +48,7 @@ component Head inherits Rectangle {
         if Talk.asked.is-empty: VerticalLayout {
             alignment: center;
             HorizontalLayout {
-                IconButton { icon: Icons.search; label: "Find in this conversation"; on: Talk.finding; clicked => { if (Talk.finding) { Talk.close-find(); } else { Talk.open-find(); } } }
+                IconButton { icon: Icons.search; label: "Search this conversation"; on: Talk.finding; clicked => { if (Talk.finding) { Talk.close-find(); } else { Talk.open-find(); } } }
                 IconButton { icon: Icons.info; label: "About it"; on: About.shown; clicked => { About.toggle(); } }
             }
         }
@@ -67,7 +67,7 @@ component FindBar inherits Rectangle {
             horizontal-stretch: 1;
             alignment: center;
             fb := SearchBox {
-                placeholder: "Find in what's been loaded";
+                placeholder: "Search loaded messages";
                 text <=> Talk.find;
                 edited(t) => { Talk.typed-find(); }
                 accepted(t) => { Talk.find-step(-1); }
@@ -134,7 +134,7 @@ component EmojiTray inherits Rectangle {
         padding: 10px;
         spacing: 8px;
         eb := SearchBox {
-            placeholder: Pen.emoji-for == "text" ? "Find an emoji" : "React with…";
+            placeholder: Pen.emoji-for == "text" ? "Search emoji" : "React with…";
             text <=> Pen.emoji-find;
             edited(t) => { Pen.find-emoji(t); }
             accepted(t) => { if (Pen.emoji.length > 0) { Pen.pick-emoji(Pen.emoji[0].sign); } }
@@ -204,7 +204,7 @@ component Parcel inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            IconButton { icon: Icons.close; label: "Take it out"; size: 26px; icon-size: 13px; clicked => { Pen.drop-parcel(root.at); } }
+            IconButton { icon: Icons.close; label: "Remove"; size: 26px; icon-size: 13px; clicked => { Pen.drop-parcel(root.at); } }
         }
     }
 }
@@ -373,7 +373,7 @@ component Writer inherits Rectangle {
                         padding-left: 7px;
                         padding-right: 7px;
                         spacing: 12px;
-                        VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; label: "Throw it away"; size: 34px; icon-size: 17px; clicked => { Pen.record-stop(false); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; label: "Delete recording"; size: 34px; icon-size: 17px; clicked => { Pen.record-stop(false); } } }
                         VerticalLayout {
                             alignment: center;
                             Rectangle {

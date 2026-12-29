@@ -145,9 +145,9 @@ fn listen(heard: Arc<Mutex<Heard>>) -> Result<cpal::Stream, String> {
         F::U8 => build::<u8>(&d, c, heard),
         F::I8 => build::<i8>(&d, c, heard),
         F::F64 => build::<f64>(&d, c, heard),
-        _ => return Err("The microphone speaks in a way Tubcal doesn’t know.".into()),
+        _ => return Err("Tubcal doesn’t support this microphone’s audio format.".into()),
     }
-    .map_err(|_| "The microphone can’t be used. Another program may have it, or it isn’t allowed.")?;
+    .map_err(|_| "The microphone isn’t available. Another program may be using it, or access isn’t allowed.")?;
     s.play().map_err(|_| "The microphone can’t be started.")?;
     Ok(s)
 }
@@ -306,7 +306,7 @@ fn mpv() -> Option<&'static Arc<Mpv>> {
 
 /// Plays a sound that's in memory. `secs`: how long its sender says it is.
 pub fn play(url: &str, bytes: &[u8], secs: f64, speed: f64) -> Result<(), String> {
-    let m = mpv().ok_or("The part that plays sound isn’t here.")?;
+    let m = mpv().ok_or("The player isn’t installed.")?;
     let mut hex = String::with_capacity(bytes.len() * 2 + 6);
     hex.push_str("hex://");
     for b in bytes {

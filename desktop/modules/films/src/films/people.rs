@@ -456,7 +456,7 @@ fn play_all() {
     let parts = pw(|p| p.ordered.clone());
     let playable: Vec<F> = parts.into_iter().filter(|f| super::plays(f.id)).collect();
     if playable.is_empty() {
-        toast::say("None of them plays here: they aren't free on the Internet Archive or in your folders.");
+        toast::say("None of these can be played here. They aren't free on the Internet Archive or in your folders.");
         return;
     }
     toast::say(&match playable.len() {

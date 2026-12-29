@@ -117,7 +117,7 @@ pub struct Live {
 impl Live {
     pub fn room(&self, id: &str) -> Result<matrix_sdk::Room, String> {
         let id = RoomId::parse(id).map_err(|_| "That isn’t a room’s address.".to_string())?;
-        self.client.get_room(&id).ok_or_else(|| "That conversation isn’t there any more.".into())
+        self.client.get_room(&id).ok_or_else(|| "That conversation is no longer here.".into())
     }
 
     pub fn line(&self) -> Line_ {
@@ -319,7 +319,7 @@ pub fn words(e: &matrix_sdk::Error) -> String {
         E::Http(h) => http_words(h),
         E::AuthenticationRequired => "You’re signed out of this account.".into(),
         E::NoOlmMachine => "Encryption isn’t ready yet. Try again in a moment.".into(),
-        E::WrongRoomState(_) => "You’re not in this conversation any more.".into(),
+        E::WrongRoomState(_) => "You’re no longer in this conversation.".into(),
         other => {
             let s = other.to_string();
             if let Some(w) = session_words(&s) { w.into() } else { short(&s) }
@@ -332,9 +332,9 @@ pub fn session_words(s: &str) -> Option<&'static str> {
     if s.contains("unverified device") || s.contains("device is not verified") || s.contains("cross-signing") || s.contains("Cross-signing") || s.contains("cross signing") || s.contains("Own verification is required") {
         Some("Confirm this device first. Messages only go out from confirmed ones.")
     } else if s.contains("changed their identity") || s.contains("previously verified") || s.contains("verified user") {
-        Some("Not sent: somebody here isn’t confirmed any more. Look at their card, then send it again.")
+        Some("Not sent: someone here is no longer verified. Open their profile, then send it again.")
     } else if s.contains("Media content disappeared") {
-        Some("The file is gone from this computer. Delete this one and attach it again.")
+        Some("The file is no longer on this computer. Delete this message and attach it again.")
     } else {
         None
     }
@@ -349,7 +349,7 @@ pub fn http_words(h: &matrix_sdk::HttpError) -> String {
     if let Some(k) = h.client_api_error_kind() {
         return match k {
             K::Forbidden => server_words(h).unwrap_or_else(|| "The server doesn’t allow that.".into()),
-            K::LimitExceeded(_) => "The server asks you to slow down. Try again in a minute.".into(),
+            K::LimitExceeded(_) => "The server is limiting requests. Try again in a minute.".into(),
             K::NotFound => "The server doesn’t have that.".into(),
             K::TooLarge => "That’s too big for this server.".into(),
             K::UserDeactivated => "This account was closed.".into(),

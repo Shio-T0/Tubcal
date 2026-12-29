@@ -125,7 +125,7 @@ fun Conversation(e: Entry) {
     r.trouble?.let { t ->
         return Column {
             TopBar("")
-            Empty("It isn't here any more", t, R.drawable.ic_mail)
+            Empty("This mail is no longer here", t, R.drawable.ic_mail)
         }
     }
     val row = Row(account = account, thread = thread, who = c?.letters?.firstOrNull { !it.mine }?.who ?: "", starred = c?.starred == true)
@@ -142,10 +142,10 @@ fun Conversation(e: Entry) {
     Column(Modifier.fillMaxSize()) {
         TopBar(c?.subject ?: "", scrolled(state, 40.dp, 70.dp)) {
             if (c != null) {
-                if (c.bin || c.junk) RoundButton(R.drawable.ic_inbox, "Back to the inbox") { Desk.act("inbox", listOf(row), then = ::on) }
+                if (c.bin || c.junk) RoundButton(R.drawable.ic_inbox, "Move to inbox") { Desk.act("inbox", listOf(row), then = ::on) }
                 else RoundButton(R.drawable.ic_archive, "Archive", on = c.inbox || Desk.box != "archive") { Desk.act("archive", listOf(row), then = ::on) }
-                if (!c.bin) RoundButton(R.drawable.ic_trash_2, "To the bin") { Desk.act("trash", listOf(row), then = ::on) }
-                RoundButton(R.drawable.ic_mail, "Mark unread and go back") {
+                if (!c.bin) RoundButton(R.drawable.ic_trash_2, "Move to bin") { Desk.act("trash", listOf(row), then = ::on) }
+                RoundButton(R.drawable.ic_mail, "Mark as unread") {
                     Desk.act("unread", listOf(row))
                     Nav.back()
                 }
@@ -174,8 +174,8 @@ fun Conversation(e: Entry) {
     }
     if (more && c != null) MoreSheet(listOf(row), !c.starred, c.pile.takeIf { it >= 0 }, c.places, "", ::on, extra = { close ->
         val last = c.letters.last()
-        if (c.leave.isNotEmpty()) Line("Unsubscribe", R.drawable.ic_mail_x, "From ${c.leave}'s list") { close { leave(c) } }
-        Line("The mail as it came", R.drawable.ic_code, "With everything the servers wrote on it") { close { Nav.open("mail-source:${last.id}") } }
+        if (c.leave.isNotEmpty()) Line("Unsubscribe", R.drawable.ic_mail_x, "From ${c.leave}") { close { leave(c) } }
+        Line("View source", R.drawable.ic_code) { close { Nav.open("mail-source:${last.id}") } }
     }) { more = false }
 }
 
@@ -188,7 +188,7 @@ private fun leave(c: Conv): Unit = Core.scope.launch {
 private fun Leave(c: Conv) {
     var sure by remember { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = Gap.edge, vertical = 18.dp)) { Button("Unsubscribe", icon = R.drawable.ic_mail_x, kind = Kind.Line, small = true) { sure = true } }
-    if (sure) Sure("Unsubscribe?", "${c.leave} is asked to take you off their list, in the way the mail itself names.", "Unsubscribe", { sure = false }, danger = false) { leave(c) }
+    if (sure) Sure("Unsubscribe?", "Tubcal asks ${c.leave} to remove you, using the method given in the mail.", "Unsubscribe", { sure = false }, danger = false) { leave(c) }
 }
 
 /** At the foot, where the thumb is. */
@@ -203,10 +203,10 @@ private fun Answers(c: Conv, modifier: Modifier) {
         modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to ink.bg.copy(alpha = 0f), 0.45f to ink.bg)).padding(horizontal = Gap.edge).padding(top = 26.dp, bottom = 14.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        if (draft != null) Button("Go on with your draft", Modifier.weight(1f), R.drawable.ic_file_pen) { Nav.open("mail-write:row ${draft.id}") }
+        if (draft != null) Button("Continue draft", Modifier.weight(1f), R.drawable.ic_file_pen) { Nav.open("mail-write:row ${draft.id}") }
         else {
             Button("Reply", Modifier.weight(1f), R.drawable.ic_reply) { Nav.open("mail-write:reply ${last.id}") }
-            if (others) RoundButton(R.drawable.ic_reply_all, "Reply to everybody", size = 50.dp, kind = Kind.Line) { Nav.open("mail-write:all ${last.id}") }
+            if (others) RoundButton(R.drawable.ic_reply_all, "Reply to all", size = 50.dp, kind = Kind.Line) { Nav.open("mail-write:all ${last.id}") }
             RoundButton(R.drawable.ic_forward, "Forward", size = 50.dp, kind = Kind.Line) { Nav.open("mail-write:forward ${last.id}") }
         }
     }
@@ -223,7 +223,7 @@ private fun LazyListScope.letter(r: Reading, l: LetterLine, last: Boolean, singl
 
 /** What a mail says, piece by piece: a long one is only drawn where you are in it. */
 private fun LazyListScope.words(key: String, b: Body?, id: Long, r: Reading?) {
-    if (b == null || b.coming) return item("w$key") { Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), Alignment.Center) { Breathing("Getting its words") } }
+    if (b == null || b.coming) return item("w$key") { Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), Alignment.Center) { Breathing("Loading the mail") } }
     if (b.trouble.isNotEmpty()) return item("t$key") { Trouble(b.trouble, Modifier.padding(horizontal = Gap.edge, vertical = 10.dp)) { r?.let { Core.scope.launch { it.body(id) } } } }
     if (b.held > 0 && r != null) item("h$key") { HeldBack(b.held, r, id) }
     b.invite?.let { v -> item("i$key") { Invited(v) } }
@@ -234,7 +234,7 @@ private fun LazyListScope.words(key: String, b: Body?, id: Long, r: Reading?) {
     }
     if (b.earlier.isNotEmpty()) {
         val on = r?.more?.get("q$key") == true
-        item("q$key") { Folded("Earlier in this conversation", on, { r?.more?.set("q$key", it) }) {} }
+        item("q$key") { Folded("Quoted text", on, { r?.more?.set("q$key", it) }) {} }
         if (on) itemsIndexed(b.earlier, { i, _ -> "o$key $i" }) { _, x -> Box(Modifier.graphicsLayer { alpha = 0.72f }) { Piece(x) } }
     }
 }
@@ -245,7 +245,7 @@ internal fun Piece(b: JsonObject) {
         Modifier.padding(horizontal = Gap.edge, vertical = 6.dp).fillMaxWidth().background(ink.sunken, RoundedCornerShape(Round.m)).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         Glyph(R.drawable.ic_image_off, 15.dp, ink.ink4)
-        Text(b.s("caption").ifEmpty { "A picture, not loaded" }, color = ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(b.s("caption").ifEmpty { "Picture not loaded" }, color = ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     } else if (b.s("k") == "Picture") BlockView(b, Set.scale, serif = false) else SelectionContainer { BlockView(b, Set.scale, serif = false) }
 }
 
@@ -253,7 +253,7 @@ internal fun Piece(b: JsonObject) {
 private fun LetterHead(r: Reading, l: LetterLine, open: Boolean, single: Boolean) {
     var facts by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().then(if (single) Modifier else Modifier.press(label = if (open) "Fold" else "Unfold") { r.turn(l) }).padding(horizontal = Gap.edge, vertical = if (open) 14.dp else 12.dp),
+        Modifier.fillMaxWidth().then(if (single) Modifier else Modifier.press(label = if (open) "Collapse" else "Expand") { r.turn(l) }).padding(horizontal = Gap.edge, vertical = if (open) 14.dp else 12.dp),
         Arrangement.spacedBy(13.dp), if (open) Alignment.Top else Alignment.CenterVertically,
     ) {
         Mark(l.initial, l.tint, if (open) 40.dp else 32.dp, faint = !open && !l.unread)
@@ -263,7 +263,7 @@ private fun LetterHead(r: Reading, l: LetterLine, open: Boolean, single: Boolean
                 if (l.draft) Pill("Draft")
                 if (l.folder.isNotEmpty()) Pill(l.folder, tint = ink.ink3, fill = ink.sunken)
             }
-            if (open) Row(Modifier.press(RoundedCornerShape(Round.s), label = "Who it's from and to") { facts = true }.padding(vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            if (open) Row(Modifier.press(RoundedCornerShape(Round.s), label = "Show sender and recipients") { facts = true }.padding(vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                 Text(l.to.ifEmpty { l.address }, Modifier.weight(1f, fill = false), ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Glyph(R.drawable.ic_chevron_down, 13.dp, ink.ink4)
             } else Text(l.snippet, color = ink.ink3, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -295,7 +295,7 @@ private fun FactsSheet(l: LetterLine, away: () -> Unit) = Sheet(away) { close ->
     Line("Forward", R.drawable.ic_forward) { close { Nav.open("mail-write:forward ${l.id}") } }
     if (!l.mine) Line("Write to ${l.who}", R.drawable.ic_square_pen) { close { Desk.write(l.address) } }
     Line("Copy the address", R.drawable.ic_copy) { close { Window.copy(l.address) } }
-    Line("The mail as it came", R.drawable.ic_code) { close { Nav.open("mail-source:${l.id}") } }
+    Line("View source", R.drawable.ic_code) { close { Nav.open("mail-source:${l.id}") } }
 }
 
 /** "To: Anna <anna@…>", line by line. */
@@ -308,11 +308,11 @@ private fun HeldBack(n: Int, r: Reading, id: Long) {
     Column(Modifier.padding(horizontal = Gap.edge, vertical = 8.dp).fillMaxWidth().background(ink.mistSoft, shape).padding(14.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             Glyph(R.drawable.ic_image_off, 17.dp, ink.mist)
-            Text("${Fmt.many(n, "picture")} from the web ${if (n == 1) "isn't" else "aren't"} loaded. Loading ${if (n == 1) "it" else "them"} tells the sender that you opened this mail.", color = ink.ink2, style = Type.small)
+            Text("${Fmt.many(n, "remote picture")} blocked. Loading ${if (n == 1) "it" else "them"} tells the sender that you opened this mail.", color = ink.ink2, style = Type.small)
         }
         Row(Modifier.padding(start = 20.dp), Arrangement.spacedBy(4.dp)) {
             Button("Show", kind = Kind.Quiet, small = true) { Core.scope.launch { r.body(id, all = true) } }
-            if (from != null && from.address.isNotEmpty()) Button("Always from them", kind = Kind.Quiet, small = true) {
+            if (from != null && from.address.isNotEmpty()) Button("Always show from this sender", kind = Kind.Quiet, small = true) {
                 Core.scope.launch {
                     Lib.ask("pictures", "address" to from.address)
                     r.body(id, all = true)
@@ -342,7 +342,7 @@ private fun Invited(v: Invite) {
         }
         Facts(v.time, v.place, modifier = Modifier.padding(start = 29.dp), color = ink.ink2, lines = 4)
         if (v.at > 0) Row(Modifier.padding(start = 20.dp)) {
-            Button("Put it in my calendar", kind = Kind.Quiet, small = true) {
+            Button("Add to calendar", kind = Kind.Quiet, small = true) {
                 Window.start(
                     android.content.Intent(android.content.Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE, v.title)
                         .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, v.at * 1000).putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, v.place),
@@ -394,9 +394,9 @@ private fun FilesRow(id: Long, files: List<FileLine>) {
         Sheet({ held = null }) { close ->
             val runs = Files.runs(f.name, f.mime)
             SheetTitle(f.name, note = listOf(f.kind, f.size).filter { it.isNotEmpty() }.joinToString("  ·  "))
-            if (runs) Text("A file like this can run something, so it isn't opened from here. Save it if you know what it is and trust who sent it.", Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp), ink.ink2, style = Type.small)
+            if (runs) Text("This kind of file can run code, so Tubcal won't open it. Only save it if you trust the sender.", Modifier.padding(horizontal = Gap.edge).padding(bottom = 10.dp), ink.ink2, style = Type.small)
             else Line("Open", R.drawable.ic_external_link) { close { with { p, n, m -> Files.open(p, n, m) } } }
-            Line("Save to Downloads", R.drawable.ic_download) { close { with { p, n, m -> Files.keep(p, n, m); Say.it("In your Downloads") } } }
+            Line("Save to Downloads", R.drawable.ic_download) { close { with { p, n, m -> Files.keep(p, n, m); Say.it("Saved to Downloads") } } }
             Line("Share", R.drawable.ic_share) { close { with { p, n, m -> Files.share(p, n, m) } } }
         }
     }
@@ -430,7 +430,7 @@ fun Outgoing(e: Entry) {
                     Text(o.state, color = if (o.bad) ink.shu else ink.mist, style = Type.small)
                     Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) {
                         Button("Send now", Modifier.weight(1f), R.drawable.ic_send) { Core.scope.launch { Lib.ask("now", "out" to id); Desk.changed() } }
-                        Button("Change it", Modifier.weight(1f), R.drawable.ic_pencil, Kind.Line) { Nav.replace("mail-write:out $id") }
+                        Button("Edit", Modifier.weight(1f), R.drawable.ic_pencil, Kind.Line) { Nav.replace("mail-write:out $id") }
                     }
                     Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(13.dp)) {
                         Mark(o.initial, o.tint)
@@ -451,7 +451,7 @@ fun Outgoing(e: Entry) {
 fun Source(e: Entry) {
     val id = e.arg.toLongOrNull() ?: 0
     val text = e.load("source") { Lib.ask("source", "id" to id).text() }
-    Page("The mail as it came", actions = { text.value?.let { t -> RoundButton(R.drawable.ic_share, "Share it as text") { Window.share(t) } } }) {
+    Page("Mail source", actions = { text.value?.let { t -> RoundButton(R.drawable.ic_share, "Share as text") { Window.share(t) } } }) {
         val t = text.value
         if (t == null) text.trouble?.let { Trouble(it, Modifier.padding(Gap.edge)) } ?: Box(Modifier.fillMaxSize(), Alignment.Center) { Breathing() }
         else {

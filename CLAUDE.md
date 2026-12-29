@@ -260,6 +260,12 @@ Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. O
 - What a press starts must not run in a `rememberCoroutineScope()` of something that press takes away (a closing
   sheet, a warning that clears): it's cancelled halfway. Use the page's (`entry.keep`) or `Core.scope`.
 - `app/keep.pro` and `rooms/videos/keep.pro` are what R8 may not take out of a release.
+- Words follow the desktop's rule: `Setting` and `Switch` (`ui/Fields.kt`) take what's so now as their
+  second argument and an explanation as `about`, behind an info icon; `Choose` shows its `about` in its
+  sheet. What could leak or be lost stays in sight. Say it the way the desktop does (Remove, Install, Check,
+  Notifications, Download, Search, Sync), "tap" for "press", and as few words as will do. What a module
+  answers the Assistant's model (`Hands.kt`, the replies in `Module.play` and `control`) isn't interface text:
+  leave it exact.
 - **On a phone:** what writes something kept (a score, a vote) is behind a press on "Edit…" or
   a second one, never a drag in a page that scrolls. A list doesn't move under a finger. A button with only an
   icon has a label. Try pages at 360 × 640 dp with text at 130 %.

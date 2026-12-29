@@ -29,7 +29,7 @@ component RowMenu inherits PopupWindow {
             }
             MenuLine {
                 icon: Icons.bell;
-                text: root.r.quiet ? "Notify me again" : "Turn its notices off";
+                text: root.r.quiet ? "Unmute" : "Mute";
                 clicked => { Chat.act(root.r.key, "quiet"); }
             }
             MenuLine {
@@ -236,7 +236,7 @@ export component ListPane inherits Rectangle {
                     horizontal-stretch: 1;
                     alignment: center;
                     find := SearchBox {
-                        placeholder: "Find a conversation";
+                        placeholder: "Search conversations";
                         hint-key: "/";
                         text <=> Chat.find;
                         edited(t) => { Chat.typed(); }
@@ -306,7 +306,7 @@ export component ListPane inherits Rectangle {
                     alignment: start;
                     spacing: 4px;
                     Button { text: Chat.banner-action; small: true; kind: ButtonKind.outline; clicked => { Chat.banner-act(); } }
-                    if Chat.banner-waits: Button { text: "Not now"; small: true; clicked => { Chat.banner-later(); } }
+                    if Chat.banner-waits: Button { text: "Later"; small: true; clicked => { Chat.banner-later(); } }
                 }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
@@ -330,7 +330,7 @@ export component ListPane inherits Rectangle {
                     for r in Chat.rows: Row { r: r; }
                     if Chat.rows.length == 0 && Chat.asks.length == 0: Text {
                         height: 90px;
-                        text: Chat.find != "" ? "Nobody by that name here." : Chat.filter == "unread" ? "Everything is read." : "No conversations yet.";
+                        text: Chat.find != "" ? "No conversations found." : Chat.filter == "unread" ? "No unread conversations." : "No conversations yet.";
                         color: Theme.ink-3;
                         font-size: Theme.t-small;
                         horizontal-alignment: center;

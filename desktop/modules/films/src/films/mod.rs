@@ -634,7 +634,7 @@ pub(crate) fn lay_tonight() {
     f.set_folder(model(rows_of(&folder, |_| "On this computer".into())));
     let this = this_year();
     let (lately, here) = with(|d| (d.lately.clone(), d.lately_here));
-    f.set_lately_title(if here { format!("Out lately in {}", crate::regions::region_name(&region())) } else { "Out lately".to_string() }.into());
+    f.set_lately_title(if here { format!("New in {}", crate::regions::region_name(&region())) } else { "New releases".to_string() }.into());
     f.set_lately(model(rows_of(&lately, |x| if x.date.is_empty() { String::new() } else { format!("Out {}", shape::day(&x.date, this)) })));
     let chart: Vec<(F, i64)> = with(|d| d.chart.iter().take(10).cloned().collect());
     let mut chart_rows: Vec<crate::Film> = chart.iter().map(|(x, n)| row(x, format!("{} readings", fmt::count(*n)))).collect();

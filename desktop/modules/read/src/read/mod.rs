@@ -396,7 +396,7 @@ pub fn init() {
             move || anilist::set_status(m.id, "PLANNING"),
             |res| match res {
                 Ok(()) => {
-                    toast::say("On your AniList list: Planning");
+                    toast::say("Added to Planning on AniList");
                     load_lists(true);
                     let key = with(|d| d.book_key.clone());
                     anilist_for_page(&key);
@@ -668,7 +668,7 @@ fn anilist_for_page(key: &str) {
         return;
     }
     g.set_anilist_state(ss("looking"));
-    g.set_anilist_line(ss("Looking for it on AniList…"));
+    g.set_anilist_line(ss("Searching AniList…"));
     let key = key.to_string();
     let token = current_token();
     pool::bg(
@@ -1030,7 +1030,7 @@ fn build_book_head() {
             let brief = if c.number > 0.0 { chapter_name(b.kind, c.number, "") } else { short(&name, 20) };
             match (&kept.as_ref().and_then(|k| k.place.clone()), again) {
                 (_, true) => ("Read it again".to_string(), String::new(), true),
-                (Some(p), _) if p.chapter == c.id => (format!("Go on: {brief}"), place_note(kept.as_ref().unwrap()), true),
+                (Some(p), _) if p.chapter == c.id => (format!("Continue: {brief}"), place_note(kept.as_ref().unwrap()), true),
                 (Some(_), _) => (format!("Next: {brief}"), if brief == name { String::new() } else { name }, true),
                 (None, _) => ("Start reading".to_string(), name, true),
             }
@@ -1245,7 +1245,7 @@ fn toggle_keep() {
     if kept {
         let back = store::read(|s| s.get(&b.key).cloned());
         store::change(|s| s.books.retain(|k| k.key != b.key));
-        toast::offer("Taken off your desk", "Undo", move || {
+        toast::offer("Removed from your desk", "Undo", move || {
             if let Some(k) = back.clone() {
                 store::change(|s| s.books.push(k));
                 refresh_room();
@@ -1256,7 +1256,7 @@ fn toggle_keep() {
             let k = s.keep(&b);
             k.opened = fmt::now();
         });
-        toast::say("On your desk");
+        toast::say("Added to your desk");
     }
     build_book_head();
     side();
@@ -1763,7 +1763,7 @@ fn turn(by: i32) {
     let next = group as i32 + by;
     if next < 0 {
         if g.get_has_prev() {
-            toast::say("The first page. [ goes to the chapter before.");
+            toast::say("First page. Press [ for the previous chapter.");
         }
         return;
     }
@@ -1909,7 +1909,7 @@ fn finished_chapter() {
                 with(|d| d.list_at = 0);
             }
             Ok(None) => {}
-            Err(e) => r().set_end_note(ss(format!("AniList couldn't be told: {e}"))),
+            Err(e) => r().set_end_note(ss(format!("AniList couldn't be updated: {e}"))),
         },
     );
 }
@@ -2074,7 +2074,7 @@ fn reader_key(text: &str) -> bool {
 
 fn init_prefs() {
     let s = rp();
-    s.set_every_options(choices(&[("60", "Every hour"), ("180", "Every three hours"), ("360", "Every six hours"), ("1440", "Once a day"), ("never", "Only when I ask")]));
+    s.set_every_options(choices(&[("60", "Every hour"), ("180", "Every three hours"), ("360", "Every six hours"), ("1440", "Once a day"), ("never", "Manually")]));
     s.set_layout_options(choices(&[("auto", "Two side by side when the window is wide"), ("single", "One page at a time"), ("double", "Always two side by side")]));
     s.set_width_options(choices(&[("narrow", "Narrow"), ("medium", "Medium"), ("wide", "Wide")]));
     s.set_tone_options(choices(&[("auto", "Like the app"), ("paper", "Paper"), ("sepia", "Sepia"), ("night", "Night")]));

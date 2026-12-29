@@ -199,7 +199,7 @@ fn open(id: &str) {
     let id = id.to_string();
     pool::interactive(move || keep::open(&id), |t| match t {
         Some(t) => begin(t),
-        None => toast::bad("That conversation isn't here any more."),
+        None => toast::bad("That conversation is no longer here."),
     });
 }
 
@@ -802,7 +802,7 @@ fn state() {
             Mode::Listening | Mode::Hearing => "Space ends the conversation",
             Mode::Speaking => "Space, or speak over it, to stop it",
             Mode::Thinking => "Esc stops it",
-            _ if !speaks => "Write to it",
+            _ if !speaks => "Type a question",
             Mode::Asleep => "Say \"Hey Tubcal\", or press Space",
             _ => "Press Space and talk",
         }
@@ -1241,7 +1241,7 @@ pub fn init() {
                     toast::bad(&e);
                 }
             }
-            None => toast::bad("The room this came from isn't on this computer any more."),
+            None => toast::bad("The room this came from is no longer installed."),
         }
     });
     g.on_yes(|| yes(None));

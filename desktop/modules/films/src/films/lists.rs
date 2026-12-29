@@ -673,7 +673,7 @@ fn lay_folder() {
         if n == 0 {
             String::new()
         } else if unknown > 0 {
-            format!("{} in your folders; Wikipedia couldn't tell which film {unknown} of them are", super::films_word(n))
+            format!("{} in your folders, {unknown} not recognised", super::films_word(n))
         } else {
             format!("{} in your folders", super::films_word(n))
         }
@@ -694,7 +694,7 @@ fn lay_folder() {
 fn play_file(index: i32) {
     let Some(x) = store::read(|d| d.files.get(index as usize).cloned()) else { return };
     if !std::path::Path::new(&x.path).exists() {
-        crate::toast::bad("That file isn't there any more. Settings → Films looks through your folders again.");
+        crate::toast::bad("That file no longer exists. Rescan your folders in Settings → Films.");
         return;
     }
     let film = if x.id > 0 { known_or_brief(x.id) } else { F { title: if x.title.is_empty() { "A film of yours".into() } else { x.title.clone() }, year: if x.year > 0 { x.year.to_string() } else { String::new() }, ..Default::default() } };

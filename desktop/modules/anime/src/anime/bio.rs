@@ -635,7 +635,7 @@ pub fn checks(raw: &str) -> Vec<Check> {
     }
     if marks.len() % 2 == 1 {
         let a = marks[marks.len() - 1];
-        check(&mut out, "This ~~~ has nothing after it to pair with, so it centres nothing and shows as it is.", a, a + 3);
+        check(&mut out, "This ~~~ has no closing ~~~, so nothing is centred.", a, a + 3);
     }
     // a spoiler runs from ~! to the next !~
     let mut at = 0;
@@ -678,7 +678,7 @@ pub fn checks(raw: &str) -> Vec<Check> {
             let url = raw[open..b].trim();
             let l = url.to_ascii_lowercase();
             if !(l.starts_with("https://") || l.starts_with("http://")) {
-                let words = if url.is_empty() { "This picture has no address." } else { "A picture needs its whole address, starting with https://." };
+                let words = if url.is_empty() { "This picture has no address." } else { "A picture needs a full address, starting with https://." };
                 check(&mut out, words, a, b + 1);
             }
             at = b + 1;

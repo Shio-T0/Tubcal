@@ -86,5 +86,5 @@ export component RemarkNote inherits Rectangle {
             if !Table.remark.note.is-empty: Text { text: Table.remark.note; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
         }
     }
-    IconButton { x: parent.width - self.width - 7px; y: 8px; icon: Icons.x; label: "Put this away"; size: 24px; icon-size: 13px; clicked => { Table.hush(); } }
+    IconButton { x: parent.width - self.width - 7px; y: 8px; icon: Icons.x; label: "Dismiss"; size: 24px; icon-size: 13px; clicked => { Table.hush(); } }
 }

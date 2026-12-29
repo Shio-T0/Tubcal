@@ -74,7 +74,7 @@ pub fn play(f: &shape::Film, minutes: i64, source: Source) {
 /// the same film identity whichever language or quality was chosen.
 pub fn play_stream(f: &shape::Film, minutes: i64, stream: tubcal_core::backend::MovieStream) {
     if stream.is_p2p() && store::p2p_disabled() {
-        toast::say("P2P is disabled in Film settings.");
+        toast::say("P2P is turned off in Settings → Films.");
         return;
     }
     let mut item = super::saved_item(f);
@@ -142,7 +142,7 @@ pub fn progress(item: &Value, pos: f64, dur: f64) {
     }
     if newly {
         let title = item.s("title").to_string();
-        toast::say(&format!("{title} is in your diary"));
+        toast::say(&format!("{title} added to your diary"));
         let off = store::read(|d| d.off_watchlist);
         if off && super::listed(id) {
             super::toggle_watchlist(id, Some(false));

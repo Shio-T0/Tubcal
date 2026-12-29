@@ -85,7 +85,7 @@ class Installed : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (ask == null || intent.getBooleanExtra("quietly", false) && !Core.shown) wait?.complete("Android wants to ask you first. Open Tubcal to put the new version in.")
+                if (ask == null || intent.getBooleanExtra("quietly", false) && !Core.shown) wait?.complete("Android needs your permission. Open Tubcal to install the new version.")
                 else context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> if (wait != null) wait.complete(null) else if (!intent.getBooleanExtra("quietly", false)) back(context)
@@ -93,10 +93,10 @@ class Installed : BroadcastReceiver() {
                 when (status) {
                     PackageInstaller.STATUS_FAILURE_ABORTED -> "Nothing was changed."
                     PackageInstaller.STATUS_FAILURE_STORAGE -> "There isn't enough room on this phone."
-                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "This piece isn't made for this phone."
-                    PackageInstaller.STATUS_FAILURE_CONFLICT -> "It's signed with another key than this copy of Tubcal, so Android refused it."
-                    PackageInstaller.STATUS_FAILURE_BLOCKED -> "Something on this phone blocks installing."
-                    else -> "Android couldn't put it in" + (said?.let { " ($it)" } ?: "") + "."
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "This module doesn't work on this phone."
+                    PackageInstaller.STATUS_FAILURE_CONFLICT -> "It's signed with a different key from this copy of Tubcal, so Android refused it."
+                    PackageInstaller.STATUS_FAILURE_BLOCKED -> "Something on this phone is blocking the installation."
+                    else -> "Android couldn't install it" + (said?.let { " ($it)" } ?: "") + "."
                 },
             )
         }
@@ -109,8 +109,8 @@ class Installed : BroadcastReceiver() {
         Core.scope.launch {
             delay(1500)
             if (!Core.shown) {
-                Notices.channel("tubcal", "Tubcal itself")
-                Notices.show("version", Notices.make("tubcal", "Tubcal ${tubcal.BuildConfig.VERSION_NAME} is in", "Press to open it.", Nav.TODAY).build())
+                Notices.channel("tubcal", "Tubcal updates")
+                Notices.show("version", Notices.make("tubcal", "Tubcal ${tubcal.BuildConfig.VERSION_NAME} is installed", "Tap to open", Nav.TODAY).build())
             }
             going.finish()
         }

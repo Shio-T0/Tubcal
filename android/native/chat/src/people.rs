@@ -71,7 +71,7 @@ pub fn search(a: &str, typed: &str) -> Answer {
     let typed = typed.trim();
     let mine = known(a);
     let (l, note) = if typed.is_empty() {
-        let note = if mine.is_empty() { "Write somebody’s name or Matrix address." } else { "" };
+        let note = if mine.is_empty() { "Enter a name or Matrix address." } else { "" };
         (mine, note)
     } else {
         let want = typed.to_lowercase();
@@ -79,7 +79,7 @@ pub fn search(a: &str, typed: &str) -> Answer {
         l.extend(wait(find::people(a.into(), typed.into()))?.into_iter().filter(|p| !p.me));
         let mut seen = HashSet::new();
         l.retain(|p| seen.insert(p.id.clone()));
-        let note = if l.is_empty() { "Nobody your server knows by that name. A whole address, @name:server, always works." } else { "" };
+        let note = if l.is_empty() { "Your server found nobody by that name. Try a full address, like @name:server." } else { "" };
         (l, note)
     };
     Ok(json!({ "all": l.iter().map(|p| face(a, p)).collect::<Vec<_>>(), "note": note }))
@@ -100,8 +100,8 @@ pub fn rooms(a: &str, typed: &str, server: &str, from: Option<String>) -> Answer
     let first = from.is_none();
     let (l, next) = wait(find::rooms(a.into(), typed.into(), server.trim().into(), from))?;
     let note = match (l.is_empty() && first, typed.trim().is_empty()) {
-        (true, true) => "This server lists no public rooms. Another one may: write its name in the second field.",
-        (true, false) => "Nothing by that name on this server.",
+        (true, true) => "This server lists no public rooms. Enter another server in the second field.",
+        (true, false) => "No rooms by that name on this server.",
         _ => "",
     };
     Ok(json!({ "all": l.iter().map(|f| place(a, f)).collect::<Vec<_>>(), "next": next, "note": note }))

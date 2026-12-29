@@ -118,12 +118,12 @@ object Desk {
 
     suspend fun look(force: Boolean) {
         if (busy.isNotEmpty()) return
-        busy = "Reading your feeds"
+        busy = "Checking your feeds"
         try {
             val fresh = Lib.ask("look", "force" to force, "every" to Set.every * 60, "keep" to Set.keep).text().toIntOrNull() ?: 0
             if (fresh > 0 || force) lay()
             if (Set.ahead) {
-                busy = "Reading ahead"
+                busy = "Loading articles"
                 Lib.ask("ahead")
                 fill()
             }
@@ -154,7 +154,7 @@ object Desk {
             read = read + ids.associateWith { true }
             counts()
             turn++
-            Say.offer("${Fmt.many(ids.size, "story", "stories")} marked read", "Undo") {
+            Say.offer("${Fmt.many(ids.size, "story", "stories")} marked as read", "Undo") {
                 Core.scope.launch {
                     Lib.ask("unmark", "ids" to ids)
                     read = read + ids.associateWith { false }

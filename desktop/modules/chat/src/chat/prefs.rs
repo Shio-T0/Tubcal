@@ -176,7 +176,7 @@ pub fn init() {
         ui().global::<ChatSet>().set_leaving("".into());
         talk::forget_account(&id);
         engine::ask(account::sign_out(id), |r| match r {
-            Ok(()) => toast::say("Signed out. Its conversations are gone from this computer."),
+            Ok(()) => toast::say("Signed out. Its conversations were deleted from this computer."),
             Err(e) => toast::bad(&e),
         });
     });
@@ -259,7 +259,7 @@ fn set_passphrase(p: Option<String>) {
                 Ok(()) => {
                     s.set_pass("".into());
                     s.set_pass_again("".into());
-                    toast::say(if on { "Your chats ask for the passphrase from now on." } else { "Your chats open by themselves again." });
+                    toast::say(if on { "Passphrase set. Chat asks for it when Tubcal starts." } else { "Passphrase removed." });
                 }
                 Err(e) => s.set_pass_trouble(ss(e)),
             }

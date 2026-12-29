@@ -89,7 +89,7 @@ pub fn init() {
         store::unmark_watched(id, false);
         super::marks_changed();
         marks_changed(id);
-        toast::say("Taken out of the diary");
+        toast::say("Removed from your diary");
     });
     fv.on_toggle_save(|| {
         let Some(f) = film() else { return };
@@ -634,7 +634,7 @@ fn lookup_streams(id: i64, token: u64, lookup: impl FnOnce(i64) -> Result<Vec<mo
                 if store::p2p_disabled() && !streams.is_empty() {
                     streams.retain(|s| !s.source.is_p2p());
                     if streams.is_empty() {
-                        return Err("Only P2P streams were found. P2P is disabled in Film settings.".into());
+                        return Err("Only P2P streams were found, and P2P is turned off in Settings → Films.".into());
                     }
                 }
                 Ok(streams)
@@ -804,7 +804,7 @@ fn play(key: &str) {
     match src {
         Src::File(x) => {
             if !std::path::Path::new(&x.path).exists() {
-                toast::bad("That file isn't there any more.");
+                toast::bad("That file no longer exists.");
                 return;
             }
             watch::play(&f, minutes, Source::File(x.path));
@@ -832,7 +832,7 @@ pub fn play_best(id: i64) {
         move || watch::archive_item(&iid),
         move |res| match res {
             Ok(item) if !item.rungs.is_empty() => watch::play(&f, minutes_of(id), Source::Archive(item)),
-            Ok(_) => toast::bad("The Internet Archive has no copy of it to play."),
+            Ok(_) => toast::bad("The Internet Archive has no playable copy."),
             Err(e) => toast::bad(&e),
         },
     );
@@ -917,7 +917,7 @@ fn mark_seen() {
         return;
     }
     if !store::mark_watched(id, fmt::now()) {
-        toast::say("It's in today's diary already");
+        toast::say("Already in today's diary");
         return;
     }
     store::change(|d| {
@@ -929,7 +929,7 @@ fn mark_seen() {
     }
     super::marks_changed();
     marks_changed(id);
-    toast::say("In your diary, for today");
+    toast::say("Added to today's diary");
 }
 
 fn toggle_favourite() {
@@ -942,7 +942,7 @@ fn toggle_favourite() {
     store::set_listed("favourites", id, now, fmt::now());
     v().set_favourite(now);
     super::lists::lists_changed();
-    toast::offer(if now { "One of your favourites" } else { "Not a favourite any more" }, "Undo", move || {
+    toast::offer(if now { "Added to favourites" } else { "Removed from favourites" }, "Undo", move || {
         store::set_listed("favourites", id, !now, fmt::now());
         v().set_favourite(!now);
         super::lists::lists_changed();
@@ -967,7 +967,7 @@ fn rate(r: f64) {
         marks_changed(id);
         super::lists::lists_changed();
     };
-    toast::offer(&if r > 0.0 { format!("Rated {}", shape::stars(r)) } else { "Rating taken off".to_string() }, "Undo", undo);
+    toast::offer(&if r > 0.0 { format!("Rated {}", shape::stars(r)) } else { "Rating removed".to_string() }, "Undo", undo);
 }
 
 /// Something about you and this film changed elsewhere.
@@ -991,7 +991,7 @@ pub fn key(text: &str) -> bool {
             if !tw(|t| t.best.is_empty()) {
                 play("");
             } else {
-                toast::say("It doesn't play here");
+                toast::say("This can't be played here");
             }
             true
         }

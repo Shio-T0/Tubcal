@@ -174,7 +174,7 @@ fn sole(b: &Book, title: &str) -> bool {
 fn start(b: &Book, kept: Option<&store::Kept>) -> Value {
     let Some((c, again)) = start_point(b, kept) else { return Value::Null };
     if sole(b, &c.title) {
-        let label = if again { "Read it again" } else if kept.is_some_and(|k| k.place.is_some()) { "Go on" } else { "Start reading" };
+        let label = if again { "Read it again" } else if kept.is_some_and(|k| k.place.is_some()) { "Continue" } else { "Start reading" };
         let note = kept.filter(|k| k.place.is_some() && !again).map(place_note).unwrap_or_default();
         return json!({ "id": c.id, "label": label, "note": note });
     }
@@ -182,7 +182,7 @@ fn start(b: &Book, kept: Option<&store::Kept>) -> Value {
     let brief = if c.number > 0.0 { chapter_name(b.kind, c.number, "") } else { short(&name, 20) };
     let (label, note) = match (kept.and_then(|k| k.place.as_ref()), again) {
         (_, true) => ("Read it again".to_string(), String::new()),
-        (Some(p), _) if p.chapter == c.id => (format!("Go on: {brief}"), kept.map(place_note).unwrap_or_default()),
+        (Some(p), _) if p.chapter == c.id => (format!("Continue: {brief}"), kept.map(place_note).unwrap_or_default()),
         (Some(_), _) => (format!("Next: {brief}"), if brief == name { String::new() } else { name }),
         (None, _) => ("Start reading".to_string(), name),
     };
@@ -238,7 +238,7 @@ fn title_page(m: &Media) -> Value {
         Some("FINISHED") => "Complete",
         Some("RELEASING") => "Ongoing",
         Some("HIATUS") => "On hiatus",
-        Some("NOT_YET_RELEASED") => "Not out yet",
+        Some("NOT_YET_RELEASED") => "Not released yet",
         _ => "",
     };
     let mut stats = Vec::new();
@@ -275,7 +275,7 @@ fn head(b: &Book, id: &str) -> Value {
     let prev = at.and_then(|i| i.checked_sub(1)).and_then(|i| open.get(i));
     let skipped = next.map(|n| b.chapters[i + 1..].iter().take_while(|c| c.id != n.id).filter(|c| c.locked).count()).unwrap_or(0);
     let side = |c: Option<&&Chapter>| c.map(|c| json!({ "id": c.id, "name": chapter_name(b.kind, c.number, &c.title) }));
-    let note = if skipped > 0 { format!("{} between aren't free to read here.", fmt::plural_of(skipped, "chapter", "chapters")) } else { String::new() };
+    let note = if skipped > 0 { format!("{} in between aren't free to read here.", fmt::plural_of(skipped, "chapter", "chapters")) } else { String::new() };
     let one = sole(b, &this.title);
     let name = if one { b.title.clone() } else { chapter_name(b.kind, this.number, &this.title) };
     let of = at.filter(|_| !one).map(|i| format!("{} of {}", i + 1, open.len())).unwrap_or_default();
@@ -361,7 +361,7 @@ fn call(what: &str, a: Value) -> Answer {
             Ok(json!(was))
         }
         "put_back" => {
-            let k: store::Kept = serde_json::from_value(a["kept"].clone()).map_err(|_| "It couldn't be put back.")?;
+            let k: store::Kept = serde_json::from_value(a["kept"].clone()).map_err(|_| "The change couldn't be undone.")?;
             store::change(|s| {
                 if s.get(&k.key).is_none() {
                     s.books.push(k);
@@ -471,7 +471,7 @@ fn call(what: &str, a: Value) -> Answer {
             let path = kept_pages::path(url);
             if !path.exists() {
                 let bytes = net::picture(url)?;
-                local::write_private(&path, &bytes, false).map_err(|_| "There's no room on this phone for the picture.")?;
+                local::write_private(&path, &bytes, false).map_err(|_| "This phone is out of storage for the picture.")?;
             }
             Ok(json!(path))
         }
@@ -486,7 +486,7 @@ fn call(what: &str, a: Value) -> Answer {
         // the end of a chapter: it's read, and this is what AniList can hear
         "finished" => {
             let (b, id) = (the_book(key)?, s(&a, "chapter"));
-            let c = b.chapter(id).map(|(_, c)| c.clone()).ok_or("This chapter isn't in the book's contents any more.")?;
+            let c = b.chapter(id).map(|(_, c)| c.clone()).ok_or("This chapter is no longer listed.")?;
             let media = store::change(|s| {
                 let k = s.keep(&b);
                 k.read.insert(id.to_string());

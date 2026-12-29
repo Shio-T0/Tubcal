@@ -25,7 +25,7 @@ class SigningIn : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        val n = Notices.make(CHANNEL, i?.getStringExtra("words") ?: "Signing in", "Waiting for the browser. Come back here when it's done.", i?.getStringExtra("route") ?: Nav.TODAY).setOngoing(true).build()
+        val n = Notices.make(CHANNEL, i?.getStringExtra("words") ?: "Signing in", "Finish in your browser, then come back to Tubcal.", i?.getStringExtra("route") ?: Nav.TODAY).setOngoing(true).build()
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE) else startForeground(ID, n)
         } catch (e: Exception) {
@@ -52,7 +52,7 @@ class SigningIn : Service() {
                     while (!runCatching { there() }.getOrDefault(false)) delay(1.seconds)
                     true
                 } ?: false
-                if (ok && !Core.shown) Notices.show("signed-in", Notices.make(CHANNEL, "$who is connected", "Press to go back to Tubcal.", route).build())
+                if (ok && !Core.shown) Notices.show("signed-in", Notices.make(CHANNEL, "$who is connected", "Tap to go back to Tubcal", route).build())
                 if (ok) Core.scope.launch { snapshotFlow { Core.shown }.first { it }; Notices.gone("signed-in") }
                 return ok
             } finally {

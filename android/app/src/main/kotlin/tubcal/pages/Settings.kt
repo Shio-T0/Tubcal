@@ -56,8 +56,8 @@ fun SettingsPage(e: Entry) {
     val module = Modules.find(e.arg)
     when {
         room != null && module != null -> Page(room.name) { Flow(e) { item { module.Settings() } } }
-        e.arg == "updates" -> Page("New versions") { Flow(e) { item { Updates() } } }
-        e.arg == "bar" -> Page("The bar") { Flow(e) { item { TheBar() } } }
+        e.arg == "updates" -> Page("Updates") { Flow(e) { item { Updates() } } }
+        e.arg == "bar" -> Page("Bottom bar") { Flow(e) { item { TheBar() } } }
         else -> Page("Settings") { Flow(e) { item { Index() } } }
     }
 }
@@ -67,20 +67,20 @@ private fun more() = Glyph(R.drawable.ic_chevron_right, 17.dp, ink.ink3)
 
 @Composable
 private fun Index() = Column {
-    Group("Look") {
+    Group("Appearance") {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp)) {
             Text("Colours", style = Type.body)
-            Pick(listOf("phone" to "Phone", "day" to "By the day", "light" to "Day", "dark" to "Evening"), Prefs.theme) { Prefs.theme = it }
+            Pick(listOf("phone" to "System", "day" to "By time", "light" to "Light", "dark" to "Dark"), Prefs.theme) { Prefs.theme = it }
         }
-        Switch("Keep things still", "Pages change without moving.", Prefs.still) { Prefs.still = it }
-        Setting("The bar", Modules.bar.joinToString { it.name }, does = { Nav.open("settings:bar") }) { more() }
+        Switch("Turn off animations", value = Prefs.still) { Prefs.still = it }
+        Setting("Bottom bar", Modules.bar.joinToString { it.name }, does = { Nav.open("settings:bar") }) { more() }
     }
     Group("Modules") {
         Modules.here.forEach { c -> Setting(c.name, icon = c.icon, does = { Nav.open("settings:${c.id}") }) { more() } }
-        Setting("Add or take off", "Which modules are on this phone", R.drawable.ic_package, does = { Nav.open("modules") }) { more() }
+        Setting("Add or remove modules", icon = R.drawable.ic_package, does = { Nav.open("modules") }) { more() }
     }
     Group("While Tubcal is closed") {
-        Switch("Look in the rooms", "Every quarter of an hour or so, for what's new.", Prefs.background) {
+        Switch("Check for new things", "About every 15 minutes", Prefs.background) {
             Prefs.background = it
             Background.arrange()
         }
@@ -89,18 +89,18 @@ private fun Index() = Column {
             notices = Notices.allowed
             onPauseOrDispose {}
         }
-        Setting("Notices", if (notices) "Android shows them. Each room has a channel of its own." else "Android doesn't show Tubcal's notices yet.", does = {
+        Setting("Notifications", if (notices) "On. Each room has its own setting." else "Off in Android's settings", does = {
             Window.start(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID))
         }) { more() }
     }
-    Group("Your things") {
-        Switch("Private session", "Nothing you play or read is kept until you turn this off.", Prefs.private) { Prefs.private = it; tubcal.core.Rust.private(it) }
+    Group("Privacy and storage") {
+        Switch("Private session", value = Prefs.private, about = "Nothing you play or read is kept while this is on.") { Prefs.private = it; tubcal.core.Rust.private(it) }
         PicturesKept()
     }
     Group("Tubcal") {
-        Setting("New versions", if (Releases.ready != null) "${Releases.ready!!.version} is here" else "This is ${BuildConfig.VERSION_NAME}", does = { Nav.open("settings:updates") }) { more() }
-        Setting("What it's made of", "The licence, and everyone whose work is in here", does = { Nav.open("licences") }) { more() }
-        Setting("On GitHub", "The code, and where to say something's wrong", does = { Window.web("https://github.com/Shio-T0/Tubcal") }) { Glyph(R.drawable.ic_external_link, 16.dp, ink.ink3) }
+        Setting("Updates", if (Releases.ready != null) "${Releases.ready!!.version} is ready to install" else "Version ${BuildConfig.VERSION_NAME}", does = { Nav.open("settings:updates") }) { more() }
+        Setting("Licences", does = { Nav.open("licences") }) { more() }
+        Setting("GitHub", "Source code and issues", does = { Window.web("https://github.com/Shio-T0/Tubcal") }) { Glyph(R.drawable.ic_external_link, 16.dp, ink.ink3) }
     }
 }
 
@@ -109,19 +109,19 @@ private fun PicturesKept() {
     val scope = rememberCoroutineScope()
     var kept by remember { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) { kept = io { tubcal.core.Core.app.cacheDir.walk().filter { it.isFile }.sumOf { it.length() } } }
-    Setting("Clear the cache", kept?.let { "${Fmt.size(it)} of pictures and pages that can be fetched again" } ?: "Pictures and pages that can be fetched again", does = {
+    Setting("Clear the cache", kept?.let { Fmt.size(it) } ?: "", about = "Pictures and pages. Tubcal downloads them again when it needs them.", does = {
         scope.launch {
             io { tubcal.core.Core.app.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
             coil3.SingletonImageLoader.get(tubcal.core.Core.app).memoryCache?.clear()
             kept = 0
-            Say.it("Cleared")
+            Say.it("Cache cleared")
         }
     })
 }
 
 @Composable
 private fun TheBar() = Column {
-    Text("Three rooms stand beside Today. The others are behind the last button.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink2, style = Type.small)
+    Text("Choose three rooms to show beside Today. The rest are under Rooms.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink2, style = Type.small)
     Group {
         val bar = Modules.bar.map { it.id }
         Modules.rooms.forEach { r ->
@@ -132,7 +132,7 @@ private fun TheBar() = Column {
             }) { if (at >= 0) Text(listOf("First", "Second", "Third")[at], color = ink.ink2, style = Type.small) }
         }
     }
-    Text("Press a room to give it a place, and press one that has a place to put it first.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink3, style = Type.small)
+    Text("Tap a room to add it to the bar. Tap one that's already there to move it to the front.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink3, style = Type.small)
 }
 
 @Composable
@@ -147,16 +147,16 @@ private fun Updates() = Column {
     val ready = Releases.ready
     Group {
         Setting("Tubcal ${BuildConfig.VERSION_NAME}", when {
-            ready != null -> "${ready.version} is downloaded. Tubcal closes while it goes in, and a notice says when it's ready."
+            ready != null -> "${ready.version} is downloaded. Tubcal closes while it installs, and a notification tells you when it's done."
             said.isNotEmpty() -> said
-            Prefs.lookedAt > 0 -> "Looked ${Fmt.ago(Prefs.lookedAt)}."
+            Prefs.lookedAt > 0 -> "Checked ${Fmt.ago(Prefs.lookedAt)}"
             else -> ""
         }) {
-            Button(if (ready != null) "Put in" else "Look now", kind = Kind.Line, small = true, busy = Releases.looking) {
+            Button(if (ready != null) "Install" else "Check", kind = Kind.Line, small = true, busy = Releases.looking) {
                 if (ready != null) Window.notices { Releases.putIn() }
                 else scope.launch {
                     try {
-                        said = if (Releases.look(asked = true)) "" else "This is the newest."
+                        said = if (Releases.look(asked = true)) "" else "You have the latest version."
                     } catch (e: Throwable) {
                         said = e.words()
                     }
@@ -165,17 +165,17 @@ private fun Updates() = Column {
         }
     }
     Group {
-        Switch("Put new versions in by themselves", if (Installer.silent) "They come from Tubcal's releases on GitHub, and go in while Tubcal is closed." else "They come from Tubcal's releases on GitHub. This Android asks you before each one.", Prefs.updates) {
+        Switch("Update automatically", if (Installer.silent) "" else "Android asks you before each update.", Prefs.updates, about = if (Installer.silent) "Updates come from Tubcal's releases on GitHub and install while Tubcal is closed." else "Updates come from Tubcal's releases on GitHub.") {
             Prefs.updates = it
             Background.arrange()
         }
-        Switch("Over mobile data, too", "Otherwise only on Wi-Fi.", Prefs.updatesAnywhere, Prefs.updates) { Prefs.updatesAnywhere = it }
-        Setting("Installing", if (allowed) "Android lets Tubcal put its own pieces in." else "Android doesn't let Tubcal put its own pieces in yet.", does = { Window.start(Installer.allow()) }) { more() }
+        Switch("Update over mobile data", value = Prefs.updatesAnywhere, active = Prefs.updates) { Prefs.updatesAnywhere = it }
+        Setting("Permission to install", if (allowed) "Allowed" else "Not allowed yet", does = { Window.start(Installer.allow()) }) { more() }
     }
 }
 
 @Composable
-fun LicencesPage(e: Entry) = Page("What it's made of") {
+fun LicencesPage(e: Entry) = Page("Licences") {
     val all = e.keep { io -> tubcal.core.Load(io) { tubcal.core.io { tubcal.core.Core.app.assets.open("licences.txt").bufferedReader().readText() } } }
     Flow(e) {
         item { Text("Tubcal is free software under the GNU General Public License, version 3 or later. It comes with no warranty.", Modifier.padding(Gap.edge), style = Type.body) }

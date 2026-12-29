@@ -123,7 +123,7 @@ pub fn clear_files() {
 
 pub fn open_bytes(name: String, bytes: Vec<u8>) {
     if tubcal_core::desk::runs_code(&name) {
-        toast::say("Files that can run things are saved, not opened from here.");
+        toast::say("This kind of file can run code, so it can only be saved.");
         return save_bytes(name, bytes);
     }
     pool::interactive(
@@ -138,7 +138,7 @@ pub fn open_bytes(name: String, bytes: Vec<u8>) {
         },
         |r| match r {
             Ok(p) => tubcal_core::desk::open_file(&p),
-            Err(e) => toast::bad(&format!("Couldn't put the file where it can be opened ({e}).")),
+            Err(e) => toast::bad(&format!("Couldn't prepare the file for opening ({e}).")),
         },
     );
 }

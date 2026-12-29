@@ -2151,7 +2151,7 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
     let long = pl.get_duration() as f64;
     let seek = |t: f64| {
         if long > 0.0 && t >= long {
-            return Err(format!("It's only {} long, so it didn't move.", at(long)));
+            return Err(format!("It's only {} long.", at(long)));
         }
         seek_to(t);
         Ok(format!("It's at {} now.", at(t)))
@@ -2176,12 +2176,12 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
             "The player is closed.".into()
         }
         Control::Next if next() => "The next one is starting.".into(),
-        Control::Next => return Some(Err("Nothing comes after this one.".into())),
+        Control::Next => return Some(Err("There's nothing after this one.".into())),
         Control::Again => {
             shell::sounds("player");
             seek_to(0.0);
             pause(false);
-            "It plays from the beginning.".into()
+            "Playing from the beginning.".into()
         }
         Control::To(t) => return Some(seek(t)),
         Control::By(d) => return Some(seek((pl.get_position() as f64 + d).max(0.0))),
@@ -2735,7 +2735,7 @@ fn web_link(with_time: bool) -> Option<String> {
 fn copy_link() {
     if let Some(l) = web_link(true) {
         crate::actions::copy(&l);
-        toast::say("Link copied, at this moment");
+        toast::say("Link copied with the current time");
     }
 }
 

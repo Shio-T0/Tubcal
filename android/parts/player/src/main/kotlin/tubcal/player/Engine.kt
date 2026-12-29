@@ -246,10 +246,10 @@ object Engine {
                 }
             } else {
                 trouble = when (e.errorCode) {
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The connection broke off."
-                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Its site stopped sending it."
-                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED -> "This phone can't show this kind of video."
-                    else -> "It couldn't be played."
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The connection was lost."
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The site stopped sending this video."
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED -> "This phone can't play this video format."
+                    else -> "This couldn't be played."
                 }
                 waiting = false
             }

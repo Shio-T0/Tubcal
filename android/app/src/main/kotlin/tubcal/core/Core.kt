@@ -60,10 +60,10 @@ suspend fun <T> main(does: suspend CoroutineScope.() -> T): T = withContext(Disp
 /** In words for people. */
 fun Throwable.words(): String = when (this) {
     is Trouble -> message ?: "Something went wrong."
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "There's no connection right now."
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "No connection right now."
     is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "It took too long to answer."
-    is javax.net.ssl.SSLException -> "The connection wasn't secure, so it was dropped."
-    is java.io.IOException -> message?.takeIf { it.length < 120 && !it.contains("Exception") } ?: "The connection broke off."
+    is javax.net.ssl.SSLException -> "The connection wasn't secure, so it was closed."
+    is java.io.IOException -> message?.takeIf { it.length < 120 && !it.contains("Exception") } ?: "The connection was lost."
     else -> "Something went wrong."
 }
 

@@ -58,7 +58,7 @@ import tubcal.ui.press
 fun Still(i: JsonObject, modifier: Modifier, large: Boolean = false) = Picture(if (large) Tube.large(i.vid) else i.s("thumbnail"), modifier) {
     val part = Places.part(i.s("id"))
     val long = i.obj("extra").i("length_seconds") ?: 0
-    val note = if (i.live == "is_live") "Live" else if (i.live == "is_upcoming") "Soon" else if (long > 0) Fmt.clockOf(long.toDouble()) else if (i.obj("extra").b("short")) "Short" else ""
+    val note = if (i.live == "is_live") "Live" else if (i.live == "is_upcoming") "Upcoming" else if (long > 0) Fmt.clockOf(long.toDouble()) else if (i.obj("extra").b("short")) "Short" else ""
     if (note.isNotEmpty()) Text(
         note, Modifier.align(Alignment.BottomEnd).padding(6.dp).background(if (note == "Live") Color(0xFFAD563D) else Color(0xBF000000), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         Color.White, style = Type.tiny.copy(fontWeight = FontWeight.W600),
@@ -118,11 +118,11 @@ private fun Held(i: JsonObject, content: @Composable (() -> Unit) -> Unit) {
         SheetTitle(i.s("title"), i.s("source"))
         val id = i.s("id")
         if (Engine.now != null) {
-            Line("Play it next", R.drawable.ic_list_plus) { close { Engine.queue.add(0, Video(i)); Say.it("It's next") } }
-            Line("Put it in the queue", R.drawable.ic_list_video) { close { Engine.queue.add(Video(i)); Say.it("In the queue") } }
+            Line("Play next", R.drawable.ic_list_plus) { close { Engine.queue.add(0, Video(i)); Say.it("Playing next") } }
+            Line("Add to queue", R.drawable.ic_list_video) { close { Engine.queue.add(Video(i)); Say.it("Added to queue") } }
         }
-        Line(if (Saved.has(id)) "Take it off Saved" else "Save", if (Saved.has(id)) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark) { close { Saved.toggle(i) } }
-        if (i.channel.isNotEmpty()) Line("The channel", R.drawable.ic_user, i.s("source")) { close { Nav.open("channel:${i.channel}") } }
+        Line(if (Saved.has(id)) "Remove from Saved" else "Save", if (Saved.has(id)) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark) { close { Saved.toggle(i) } }
+        if (i.channel.isNotEmpty()) Line("Go to channel", R.drawable.ic_user, i.s("source")) { close { Nav.open("channel:${i.channel}") } }
         Line("Share", R.drawable.ic_share) { close { Window.share(i.s("url"), i.s("title")) } }
         val p = Places[id]
         if (p?.done != true) Line("Mark as watched", R.drawable.ic_check) {
@@ -131,7 +131,7 @@ private fun Held(i: JsonObject, content: @Composable (() -> Unit) -> Unit) {
                 Places.at("videos", i, d, d)
             }
         }
-        if (p != null) Line("Take it out of your history", R.drawable.ic_history) { close { Places.drop(id) } }
+        if (p != null) Line("Remove from history", R.drawable.ic_history) { close { Places.drop(id) } }
     }
 }
 

@@ -126,7 +126,7 @@ export component SetupPage inherits Rectangle {
                                 border-width: 1px;
                                 border-color: Theme.rule;
                                 VerticalLayout {
-                                    if Setup.looking: Loading { label: "Looking at what's on this computer"; }
+                                    if Setup.looking: Loading { label: "Checking this computer"; }
                                     if !Setup.looking: VerticalLayout { for m[i] in Setup.minds: MindLine { m: m; first: i == 0; } }
                                 }
                             }

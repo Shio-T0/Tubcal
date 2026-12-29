@@ -48,7 +48,7 @@ fn call(path: &str) -> Result<Vec<u8>, String> {
         let subject = popup.as_ref().map(|p| p.str(1)).unwrap_or_default();
         let body = popup.as_ref().map(|p| p.str(2)).unwrap_or_default();
         return Err(if subject == "Not Found" {
-            "MANGA Plus doesn't have this any more (a free chapter's time may be up).".into()
+            "This is no longer on MANGA Plus. Free chapters are only up for a while.".into()
         } else if !body.is_empty() {
             format!("MANGA Plus says: {}", body.trim())
         } else {
@@ -233,7 +233,7 @@ pub fn book(id: &str, ttl: i64) -> Result<Book, String> {
         };
         serde_json::to_value(&book).map_err(|_| "MANGA Plus sent something Tubcal can't read.".to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 /// A chapter's pages. Each page's address carries what it takes to fetch
@@ -267,7 +267,7 @@ pub fn chapter(id: &str) -> Result<Content, String> {
         }
         serde_json::to_value(Content::Pages { pages }).map_err(|_| "Couldn't keep the pages.".to_string())
     })?;
-    serde_json::from_value(v).map_err(|_| "The kept copy couldn't be read.".to_string())
+    serde_json::from_value(v).map_err(|_| "The saved copy couldn't be read.".to_string())
 }
 
 /// A page's picture, unscrambled. `rest` is what follows `mplus:`.

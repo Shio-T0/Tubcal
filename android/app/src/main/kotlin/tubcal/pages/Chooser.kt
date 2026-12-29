@@ -105,10 +105,10 @@ fun Chooser(first: Boolean) {
                     Column(Modifier.statusBarsPadding().padding(horizontal = Gap.edge).padding(top = 34.dp), Arrangement.spacedBy(8.dp)) {
                         Glyph(R.drawable.mark, 38.dp, ink.ink)
                         Text("Tubcal", Modifier.semantics { heading() }, style = Type.h1)
-                        Text("Pick what you'd like on this phone. The rest isn't downloaded, and you can change it in Settings.", color = ink.ink2, style = Type.body)
+                        Text("Choose your modules. Only the ones you tick are downloaded, and you can change this in Settings.", color = ink.ink2, style = Type.body)
                     }
                 }
-            } else item("words") { Text("What isn't ticked isn't on this phone.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink2, style = Type.small) }
+            } else item("words") { Text("Only ticked modules are on this phone.", Modifier.padding(horizontal = Gap.edge, vertical = 14.dp), ink.ink2, style = Type.small) }
             if (trouble != null) item("trouble") { Trouble(trouble!!, Modifier.padding(horizontal = Gap.edge).padding(bottom = 12.dp)) { tries++ } }
             items(Catalogue.all, { it.id }) { c ->
                 // what comes with it and isn't chosen by itself adds to its size
@@ -142,39 +142,39 @@ fun Chooser(first: Boolean) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 when {
-                                    on.isEmpty() && first -> "Nothing picked yet"
+                                    on.isEmpty() && first -> "Nothing selected"
                                     add.isEmpty() && gone.isEmpty() -> "Ready"
-                                    add.isEmpty() -> "Takes ${gone.singleOrNull()?.let { Catalogue.of(it)?.name } ?: Fmt.many(gone.size, "module")} off this phone"
+                                    add.isEmpty() -> "Removes ${gone.singleOrNull()?.let { Catalogue.of(it)?.name } ?: Fmt.many(gone.size, "module")} from this phone"
                                     list != null -> "${Fmt.size(list.size(add))} to download"
                                     else -> Fmt.many(on.size, "module")
                                 },
                                 style = Type.strong,
                             )
-                            Text("Tubcal starts again when it's done.", color = ink.ink3, style = Type.small)
+                            Text("Tubcal restarts when it's done.", color = ink.ink3, style = Type.small)
                         }
-                        Button(if (first) "Put in" else if (add.isEmpty() && gone.isNotEmpty()) "Take off" else "Change", on = (on.isNotEmpty() || !first) && changed && (add.isEmpty() || list != null), does = ::go)
+                        Button(if (first) "Install" else if (add.isEmpty() && gone.isNotEmpty()) "Remove" else "Apply", on = (on.isNotEmpty() || !first) && changed && (add.isEmpty() || list != null), does = ::go)
                     }
                 }
             }
         }
     }
     if (asking) Sheet({ asking = false }) { close ->
-        SheetTitle("Android asks you first", note = "Tubcal puts its own modules and new versions in. Android wants your word for that: turn on \u201cAllow from this source\u201d for Tubcal, then come back here.")
-        Button("Open the setting", Modifier.fillMaxWidth().padding(horizontal = Gap.edge, vertical = 8.dp)) { close { runCatching { Window.start(Installer.allow()) } } }
+        SheetTitle("Android needs your permission", note = "Tubcal installs its own modules and updates. Turn on \u201cAllow from this source\u201d for Tubcal, then come back here.")
+        Button("Open settings", Modifier.fillMaxWidth().padding(horizontal = Gap.edge, vertical = 8.dp)) { close { runCatching { Window.start(Installer.allow()) } } }
     }
     going?.let { ids ->
         var forget by remember { mutableStateOf(false) }
         val names = ids.mapNotNull { Catalogue.of(it) }
         Sheet({ going = null }) { close ->
-            SheetTitle(if (names.size == 1) "Take off ${names[0].name}?" else "Take off ${names.size} modules?")
+            SheetTitle(if (names.size == 1) "Remove ${names[0].name}?" else "Remove ${names.size} modules?")
             names.forEach { c -> if (c.keeps.isNotEmpty()) Line(c.name, c.icon, c.keeps) }
             Line(
-                "Delete what they kept, too".takeIf { names.size > 1 } ?: "Delete what it kept, too", note = if (forget) "It can't be brought back." else "Otherwise it's here when you put it back.",
+                "Delete their data too".takeIf { names.size > 1 } ?: "Delete its data too", note = if (forget) "This can't be undone." else "Otherwise it's kept in case you add it again.",
                 end = { Box(Modifier.size(24.dp).border(1.5.dp, if (forget) ink.shu else ink.ruleStrong, RoundedCornerShape(6.dp)).background(if (forget) ink.shu else ink.surface, RoundedCornerShape(6.dp)), Alignment.Center) { if (forget) Glyph(R.drawable.ic_check, 16.dp, ink.bg) } },
             ) { forget = !forget }
             Row(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
-                Button("Not now", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
-                Button("Take off", Modifier.weight(1f), kind = if (forget) Kind.Danger else Kind.Paper, caps = false) { close { put(if (forget) ids else emptyList()) } }
+                Button("Cancel", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
+                Button("Remove", Modifier.weight(1f), kind = if (forget) Kind.Danger else Kind.Paper, caps = false) { close { put(if (forget) ids else emptyList()) } }
             }
         }
     }
@@ -182,7 +182,7 @@ fun Chooser(first: Boolean) {
 
 @Composable
 private fun Tick(c: Choice, on: Boolean, size: Long, active: Boolean, does: () -> Unit) = Row(
-    Modifier.fillMaxWidth().press(on = active, role = Role.Checkbox, does = does).semantics { stateDescription = if (on) "Picked" else "Not picked" }.padding(horizontal = Gap.edge, vertical = 14.dp),
+    Modifier.fillMaxWidth().press(on = active, role = Role.Checkbox, does = does).semantics { stateDescription = if (on) "Selected" else "Not selected" }.padding(horizontal = Gap.edge, vertical = 14.dp),
     Arrangement.spacedBy(16.dp),
 ) {
     Glyph(c.icon, 24.dp, if (on) ink.ink else ink.ink3, Modifier.padding(top = 1.dp))

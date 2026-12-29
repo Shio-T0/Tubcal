@@ -185,7 +185,7 @@ fn unlink() {
                 Ok(_) => {
                     p().set_anilist_name("".into());
                     p().set_anilist_face(Default::default());
-                    toast::say("AniList isn't linked any more");
+                    toast::say("AniList unlinked");
                     status();
                     changed();
                 }

@@ -831,7 +831,7 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
     let long = duration();
     let seek = |t: f64| {
         if long > 0.0 && t >= long {
-            return Err(format!("It's only {} long, so it didn't move.", at(long)));
+            return Err(format!("It's only {} long.", at(long)));
         }
         seek_to(t.max(0.0));
         Ok(format!("It's at {} now.", at(t)))
@@ -851,13 +851,13 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
         }
         Control::Next => {
             next();
-            "The next episode is being looked for, and starts by itself if there is one.".into()
+            "Looking for the next episode. It starts automatically if there is one.".into()
         }
         Control::Again => {
             shell::sounds("podcasts");
             seek_to(0.0);
             set_paused(false);
-            "It plays from the beginning.".into()
+            "Playing from the beginning.".into()
         }
         Control::To(t) => return Some(seek(t)),
         Control::By(d) => return Some(seek(position() + d)),

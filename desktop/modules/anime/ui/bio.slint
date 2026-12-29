@@ -152,7 +152,7 @@ component BioLine inherits VerticalLayout {
     if root.b.kind == "secret": HorizontalLayout {
         alignment: root.b.center ? center : start;
         TextLink {
-            text: root.b.marker == "fold" ? "Folded away. Press to open it." : "A part that gives the story away. Press to read it.";
+            text: root.b.marker == "fold" ? "Collapsed. Press to open." : "Spoiler. Press to read it.";
             tint: root.ink.faint;
             clicked => { root.link("spoilers:" + root.b.show-id); }
         }

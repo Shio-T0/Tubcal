@@ -319,9 +319,9 @@ pub fn warn() {
     let Some(c) = list::card(&key) else { return };
     let waits = engine::live(&account).and_then(|l| l.verified.lock().ok().map(|v| *v == "no")).unwrap_or(false);
     let (words, action) = if c.direct && sure == "changed" {
-        (format!("{} isn’t confirmed any more: their identity is new since you checked, or yours is.", c.name), "Look at it")
+        (format!("{} is no longer verified. Their identity or yours has changed.", c.name), "Review")
     } else if waits && c.encrypted && prefs::prefs().strict {
-        ("Confirm this device before you write here: messages from devices nobody has confirmed aren't sent.".to_string(), "Confirm it")
+        ("Confirm this device to write here. Your settings block messages from unconfirmed devices.".to_string(), "Confirm")
     } else {
         (String::new(), "")
     };
@@ -852,7 +852,7 @@ fn go_on_seeking() {
     }
     if left == 0 || !more {
         with(|o| o.seek = None);
-        toast::say("That message is further back than Tubcal has looked.");
+        toast::say("That message is too far back to jump to.");
         return;
     }
     with(|o| {

@@ -144,9 +144,9 @@ fun EpisodeRow(e: Episode, modifier: Modifier = Modifier, art: Boolean = true, s
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Title(e.title, Type.title.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight), if (e.heard) ink.ink3 else ink.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (e.kept) Glyph(R.drawable.ic_smartphone, 13.dp, ink.moss, label = "On this phone")
-                if (e.marks > 0) Glyph(R.drawable.ic_bookmark, 13.dp, ink.ink3, label = "With moments you marked")
-                Facts(e.show.takeIf { show }, if (going != null) "Fetching ${(going * 100).toInt()}%" else if (e.heard) "Heard" else Fmt.ago(e.at), e.long.takeIf { !e.heard || !show }, modifier = Modifier.weight(1f, false))
+                if (e.kept) Glyph(R.drawable.ic_smartphone, 13.dp, ink.moss, label = "Downloaded")
+                if (e.marks > 0) Glyph(R.drawable.ic_bookmark, 13.dp, ink.ink3, label = "Has marked moments")
+                Facts(e.show.takeIf { show }, if (going != null) "Downloading ${(going * 100).toInt()}%" else if (e.heard) "Played" else Fmt.ago(e.at), e.long.takeIf { !e.heard || !show }, modifier = Modifier.weight(1f, false))
             }
             if (!e.heard && (at >= 5 || live) && long > 0) Wave((at / long).toFloat(), Modifier.padding(top = 2.dp, end = 12.dp), if (live) ink.ink else ink.ink3)
         }
@@ -170,15 +170,15 @@ fun EpisodeSheet(e: Episode, page: Boolean = false, away: () -> Unit) = Sheet(aw
     SheetTitle(e.title, e.show)
     val queued = Desk.queue.any { it.id == e.id }
     if (!queued) Line("Play next", R.drawable.ic_clock_arrow_up) { close { Desk.playNext(e) } }
-    Line(if (queued) "Take it out of the queue" else "Put it in the queue", R.drawable.ic_list_plus) { close { Desk.queue(e) } }
-    if (!page) Line(if (e.id in Keeper.going) "Stop fetching it" else if (e.kept) "Take it off this phone" else "Keep it on this phone", R.drawable.ic_download, note = if (e.kept) Fmt.size(e.bytes) else "") { close { Keeper.press(e) } }
-    Line(if (e.heard) "Mark as not heard" else "Mark as heard", R.drawable.ic_check) { close { Desk.heard(listOf(e), !e.heard) } }
-    if (e.fresh) Line("Set aside", R.drawable.ic_eye_off, note = "It leaves the new ones") { close { Desk.aside(listOf(e)) } }
+    Line(if (queued) "Remove from queue" else "Add to queue", R.drawable.ic_list_plus) { close { Desk.queue(e) } }
+    if (!page) Line(if (e.id in Keeper.going) "Stop downloading" else if (e.kept) "Delete download" else "Download", R.drawable.ic_download, note = if (e.kept) Fmt.size(e.bytes) else "") { close { Keeper.press(e) } }
+    Line(if (e.heard) "Mark as unplayed" else "Mark as played", R.drawable.ic_check) { close { Desk.heard(listOf(e), !e.heard) } }
+    if (e.fresh) Line("Remove from New", R.drawable.ic_eye_off) { close { Desk.aside(listOf(e)) } }
     val saved = Saved.has(Desk.savedId(e.id))
-    Line(if (saved) "Take it off Saved" else "Save", if (saved) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark_plus) { close { Core.scope.launch { Desk.save(e) } } }
-    if (!page) Line("The show", R.drawable.ic_waves) { close { Nav.open("podcast:${e.show_id}") } }
+    Line(if (saved) "Remove from Saved" else "Save", if (saved) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark_plus) { close { Core.scope.launch { Desk.save(e) } } }
+    if (!page) Line("Go to the show", R.drawable.ic_waves) { close { Nav.open("podcast:${e.show_id}") } }
     if (e.link.startsWith("http")) {
-        Line("Its page on the web", R.drawable.ic_external_link) { close { Window.web(e.link) } }
+        Line("Open the episode's page", R.drawable.ic_external_link) { close { Window.web(e.link) } }
         Line("Share", R.drawable.ic_share) { close { Window.share(e.link, e.title) } }
     }
 }
@@ -202,7 +202,7 @@ fun MomentCard(m: Moment, modifier: Modifier = Modifier, where: Boolean = true, 
     if (menu) Sheet({ menu = false }) { close ->
         SheetTitle(Fmt.clockOf(m.at), m.title)
         Line("Play from here", R.drawable.ic_play) { close { Desk.play(m.episode, m.at) } }
-        Line(if (m.note.isEmpty()) "Write a note" else "Change the note", R.drawable.ic_pencil) { close { Writing.of = m } }
+        Line(if (m.note.isEmpty()) "Add a note" else "Edit the note", R.drawable.ic_pencil) { close { Writing.of = m } }
         val words = listOf(m.said, m.note).filter { it.isNotEmpty() }.joinToString("\n\n")
         Line("Copy", R.drawable.ic_copy) { close { Window.copy("${words.ifEmpty { "A moment" }}\n\n${m.title}, ${m.show}, at ${Fmt.clockOf(m.at)}") } }
         Line("Remove", R.drawable.ic_trash_2, danger = true) { close { Desk.drop(m) } }
@@ -215,11 +215,11 @@ fun NoteSheet() {
     val m = Writing.of ?: return
     Sheet({ Writing.of = null }) { close ->
         var words by remember(m.id) { mutableStateOf(m.note) }
-        SheetTitle("The moment at ${Fmt.clockOf(m.at)}", m.title)
+        SheetTitle("Moment at ${Fmt.clockOf(m.at)}", m.title)
         Column(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(14.dp)) {
             if (m.said.isNotEmpty()) Text("“${m.said}”", color = ink.ink2, style = Type.title.copy(fontStyle = FontStyle.Italic, fontWeight = null))
-            Field(words, { words = it }, hint = "What you want to remember of it", lines = 4, open = true)
-            Button("Keep the note", Modifier.fillMaxWidth()) { close { Desk.note(m, words.trim()) } }
+            Field(words, { words = it }, hint = "Your note", lines = 4, open = true)
+            Button("Save", Modifier.fillMaxWidth()) { close { Desk.note(m, words.trim()) } }
         }
     }
 }

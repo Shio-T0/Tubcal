@@ -43,7 +43,7 @@ object Files {
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Download")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val at = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Trouble("Android wouldn't take the file.")
+        val at = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Trouble("Android couldn't save the file.")
         try {
             r.openOutputStream(at)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
             r.update(at, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -86,7 +86,7 @@ object Files {
             }
         } catch (e: Exception) {
             to.delete()
-            throw if (e is SecurityException) Trouble("That file can't be read any more.") else e
+            throw if (e is SecurityException) Trouble("That file can no longer be read.") else e
         }
         to
     }

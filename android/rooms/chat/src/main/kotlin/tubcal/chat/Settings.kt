@@ -52,31 +52,31 @@ internal fun ChatSettings() {
                 Glyph(R.drawable.ic_chevron_right, 16.dp, ink.ink4)
             }
         }
-        Setting(if (accounts.isEmpty()) "Sign in" else "Add an account", if (accounts.isEmpty()) "" else "Every account's conversations are shown together.", R.drawable.ic_plus, does = { Nav.open("chat-sign") })
+        Setting(if (accounts.isEmpty()) "Sign in" else "Add an account", if (accounts.isEmpty()) "" else "", R.drawable.ic_plus, does = { Nav.open("chat-sign") })
     }
     Group("New messages") {
-        Choose("While Tubcal is closed", about = WAYS, options = ways, on = Set.closed.ifEmpty { "15" }) { v -> if (v == "off") Set.closed = v else Window.notices { Set.closed = v } }
-        Choose("Tell me about", options = listOf("people" to "Messages from people, and my name", "all" to "Every message", "none" to "Nothing"), on = Set.notify) { v -> if (v == "none") Set.notify = v else Window.notices { Set.notify = v } }
-        Switch("Show the message in the notice", "Off, a notice says who wrote and where, not what.", Set.words && !Set.lock, Set.notify != "none" && !Set.lock) { Set.words = it }
+        Choose("Check while Tubcal is closed", about = WAYS, options = ways, on = Set.closed.ifEmpty { "15" }) { v -> if (v == "off") Set.closed = v else Window.notices { Set.closed = v } }
+        Choose("Notifications", options = listOf("people" to "Direct messages and mentions", "all" to "Every message", "none" to "None"), on = Set.notify) { v -> if (v == "none") Set.notify = v else Window.notices { Set.notify = v } }
+        Switch("Show message text", about = "When this is off, notifications only show the sender and the room.", value = Set.words && !Set.lock, active = Set.notify != "none" && !Set.lock) { Set.words = it }
     }
-    Group("Private") {
-        Switch("Tell people when you've read their messages", "Off, only your own devices know how far you've read.", Set.receipts) { Set.receipts = it }
-        Switch("Show when you're writing", value = Set.typing) { Set.typing = it }
-        Switch("Take hidden details out of pictures and videos", "Where and when a picture was taken, and with what, are removed before it's sent, and its file name isn't sent either. Formats Tubcal can't clean are marked before you send them.", Set.strip) { Set.strip = it }
-        Switch("Only send to confirmed devices", "A device its owner hasn't confirmed can't read what you write. Off, every device of the people in a room can.", Set.strict) { Set.strict = it }
-        Switch("Show pictures on invitations", "Off, an invitation's picture isn't loaded until you accept.", Set.invites) { Set.invites = it }
-        Switch("Lock Chat", "It opens with this phone's own lock, and shuts a minute after you leave Tubcal. Notices then don't say who wrote.", Set.lock) { on ->
+    Group("Privacy") {
+        Switch("Send read receipts", value = Set.receipts) { Set.receipts = it }
+        Switch("Send typing notifications", value = Set.typing) { Set.typing = it }
+        Switch("Remove metadata from pictures and videos", value = Set.strip, about = "Removes the place, time, camera and file name before sending. You're warned about formats Tubcal can't clean.") { Set.strip = it }
+        Switch("Only send to confirmed devices", value = Set.strict, about = "A person's unconfirmed devices can't read what you write.") { Set.strict = it }
+        Switch("Show pictures on invitations", value = Set.invites, about = "When this is off, the picture loads only after you accept.") { Set.invites = it }
+        Switch("Lock Chat", value = Set.lock, about = "Uses this phone's screen lock. Chat locks a minute after you leave Tubcal, and notifications don't show who wrote.") { on ->
             if (!Door.can) Say.bad("Set a screen lock on this phone first.")
-            else Door.ask(if (on) "Lock Chat" else "Take the lock off") {
+            else Door.ask(if (on) "Lock Chat" else "Turn off the lock") {
                 Door.open = true
                 Set.lock = on
             }
         }
     }
-    Group("How it looks") {
-        Choose("Messages", "Slips of paper on two sides, or one column with the names in its margin.", listOf("auto" to "By kind", "slips" to "Slips", "column" to "A column"), Set.look, "By kind: slips for two people, a column for groups.") { Set.look = it }
-        Slide("Size of the words", Set.size.toFloat(), 11f..22f, 1f, { "${it.toInt()}" }) { Set.size = it.toInt() }
-        Switch("A pond", "Water behind the room, with a ring when a message comes or goes.", Set.pond) { Set.pond = it }
+    Group("Appearance") {
+        Choose("Messages", "", listOf("auto" to "By kind", "slips" to "Bubbles", "column" to "Column"), Set.look, "“By kind” uses bubbles for two people and a column for groups.") { Set.look = it }
+        Slide("Text size", Set.size.toFloat(), 11f..22f, 1f, { "${it.toInt()}" }) { Set.size = it.toInt() }
+        Switch("Pond background", value = Set.pond) { Set.pond = it }
     }
 }
 
@@ -88,7 +88,7 @@ private data class Device(val id: String, val name: String = "", val seen: Strin
 @Composable
 fun AccountPage(e: Entry) {
     val id = e.arg
-    val a = Desk.accounts?.find { it.id == id } ?: return Page("Account") { Empty("This account isn't here any more") }
+    val a = Desk.accounts?.find { it.id == id } ?: return Page("Account") { Empty("This account is no longer here") }
     val devices = e.load { Lib.ask("devices", "account" to id).to<List<Device>>() }
     LaunchedEffect(a.confirmed) { if (devices.value != null) devices.again() }
     var sheet by remember { mutableStateOf("") }
@@ -97,46 +97,46 @@ fun AccountPage(e: Entry) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 Who(a.face, a.user, 92.dp)
                 Text(a.name, Modifier.padding(top = 8.dp), style = Type.h2, textAlign = TextAlign.Center)
-                Text(a.user, Modifier.press(CircleShape, label = "Copy your address") { Window.copy(a.user) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small)
+                Text(a.user, Modifier.press(CircleShape, label = "Copy address") { Window.copy(a.user) }.padding(horizontal = 10.dp, vertical = 4.dp), ink.ink3, style = Type.small)
                 if (a.state.isNotEmpty()) Text(a.state, color = if (a.bad) ink.shu else ink.ink2, style = Type.small, textAlign = TextAlign.Center)
             }
             if (a.out) return@Column Group {
-                Setting("Sign in again", "Its server ended the session.", R.drawable.ic_log_out, does = { Nav.open("chat-sign:${a.user}") })
-                Setting("Take it off this phone", icon = R.drawable.ic_trash_2, does = { sheet = "out" })
+                Setting("Sign in again", "The server ended this session", R.drawable.ic_log_out, does = { Nav.open("chat-sign:${a.user}") })
+                Setting("Remove account", icon = R.drawable.ic_trash_2, does = { sheet = "out" })
             }
             Group("You") {
                 Setting("Your name", a.name, R.drawable.ic_pencil, does = { sheet = "name" })
-                if (a.waits || !a.confirmed) Setting("Confirm this phone", "Until then it can't read your earlier encrypted messages.", R.drawable.ic_shield_alert, does = { Proof.device(id) })
-                else Setting("This phone is confirmed", "It can read your encrypted messages, and other people can be sure it's yours.", R.drawable.ic_shield_check)
+                if (a.waits || !a.confirmed) Setting("Confirm this phone", "Needed to read your earlier encrypted messages", R.drawable.ic_shield_alert, does = { Proof.device(id) })
+                else Setting("This phone is confirmed", icon = R.drawable.ic_shield_check)
                 Setting(
                     "Recovery key", when (a.recovery) {
-                        "off" -> "There isn't one. If you lose every device, your encrypted messages are lost."
-                        "part" -> "Confirm this phone first: until then it doesn't know the keys that go in the backup."
-                        else -> "It opens your encrypted messages if you lose every device."
+                        "off" -> "None. If you lose every device, you lose your encrypted messages."
+                        "part" -> "Confirm this phone first"
+                        else -> "Set up"
                     }, R.drawable.ic_key_round, does = { sheet = "key" })
             }
-            Group("Signed in on") {
+            Group("Devices") {
                 devices.trouble?.let { Trouble(it, Modifier.padding(14.dp)) { devices.again() } }
                 if (devices.value == null && devices.trouble == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Breathing() }
                 devices.value?.forEach { d -> Setting(d.name.ifEmpty { d.id }, listOf(d.seen, if (d.sure) "" else if (d.seen.isEmpty()) "Not confirmed" else "not confirmed").filter { it.isNotEmpty() }.joinToString(" · "), if (d.`this`) R.drawable.ic_smartphone else R.drawable.ic_laptop) { if (d.sure) Glyph(R.drawable.ic_shield_check, 16.dp, ink.moss, label = "Confirmed") } }
             }
-            Group { Setting("Sign out", "Its conversations and keys are deleted from this phone.", R.drawable.ic_log_out, does = { sheet = "out" }) }
+            Group { Setting("Sign out", "Deletes its conversations and keys from this phone", R.drawable.ic_log_out, does = { sheet = "out" }) }
         }
     }
     val away = { sheet = "" }
     when (sheet) {
         "name" -> Sheet(away) { close ->
             var name by remember { mutableStateOf(a.name) }
-            SheetTitle("Your name", note = "Everybody you share a room with sees it.")
+            SheetTitle("Your name", note = "Visible to everyone you share a room with")
             Column(Modifier.padding(horizontal = Gap.edge), Arrangement.spacedBy(10.dp)) {
                 Field(name, { name = it }, open = true)
                 Button("Save", Modifier.fillMaxWidth(), on = name.isNotBlank() && name.trim() != a.name) { close { Desk.act("name", "account" to id, "name" to name.trim()) { Desk.who() } } }
             }
         }
-        "key" -> if (a.recovery == "off") Sure("Make a recovery key?", "It opens your encrypted messages if you lose every device. It's shown once.", "Make it", away, danger = false) { Proof.make(id) }
-        else Sure("Make a new recovery key?", "The one you have stops working. The new one is shown once.", "Make it", away, danger = false) { Proof.make(id) }
+        "key" -> if (a.recovery == "off") Sure("Create a recovery key?", "You need it to read your encrypted messages if you lose every device. It's shown once.", "Create", away, danger = false) { Proof.make(id) }
+        else Sure("Create a new recovery key?", "Your current key stops working. The new one is shown once.", "Create", away, danger = false) { Proof.make(id) }
         "out" -> Sure(
-            "Sign out of ${a.name}?", if (a.recovery != "on" || !a.confirmed) "Its conversations and keys are deleted from this phone. Without a recovery key or another device, earlier encrypted messages can't be read again." else "Its conversations and keys are deleted from this phone. You can sign in again at any time.",
+            "Sign out of ${a.name}?", if (a.recovery != "on" || !a.confirmed) "This deletes its conversations and keys from this phone. Without a recovery key or another device, you can't read your encrypted messages again." else "This deletes its conversations and keys from this phone.",
             "Sign out", away,
         ) {
             Core.scope.launch {
@@ -220,14 +220,14 @@ fun VideoPage(e: Entry) {
                         }
                         p.setOnCompletionListener { on = false; bars = true; at = long }
                         p.setOnErrorListener { _, _, _ ->
-                            Say.bad("This phone can't play that video. It can be saved or shared.")
+                            Say.bad("This phone can't play this video. You can save or share it.")
                             Nav.back()
                             true
                         }
                         runCatching {
                             p.setDataSource(f.path)
                             p.prepareAsync()
-                        }.onFailure { Say.bad("This phone can't play that video. It can be saved or shared.") }
+                        }.onFailure { Say.bad("This phone can't play this video. You can save or share it.") }
                     }
 
                     override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, t: Int) {}
@@ -249,7 +249,7 @@ fun VideoPage(e: Entry) {
                     }
                     Text(Fmt.length(at / 1000.0).ifEmpty { "0:00" }, color = Stage.ink, style = Type.tiny)
                     Canvas(
-                        Modifier.weight(1f).height(38.dp).semantics { contentDescription = "Where you are" }.pointerInput(long) { detectTapGestures { go(it.x, size.width) } }
+                        Modifier.weight(1f).height(38.dp).semantics { contentDescription = "Position" }.pointerInput(long) { detectTapGestures { go(it.x, size.width) } }
                             .pointerInput(long) { detectHorizontalDragGestures { c, _ -> c.consume(); go(c.position.x, size.width) } },
                     ) {
                         val y = size.height / 2

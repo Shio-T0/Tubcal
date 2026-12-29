@@ -95,7 +95,7 @@ internal fun TablePage(e: Entry) {
             Row(Modifier.statusBarsPadding().fillMaxWidth().height(if (wide) 46.dp else 52.dp).padding(horizontal = 6.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
                 RoundButton(R.drawable.ic_arrow_left, "Back", tint = ink.ink) { Nav.back() }
                 Text(Table.kicker.uppercase(), Modifier.weight(1f).padding(horizontal = 4.dp), ink.ink2, style = Type.kicker, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                RoundButton(R.drawable.ic_refresh_cw, "Turn the board round", glyph = 18.dp) { Table.does("turn_round") }
+                RoundButton(R.drawable.ic_refresh_cw, "Flip board", glyph = 18.dp) { Table.does("turn_round") }
                 if (Table.view == "look") RoundButton(R.drawable.ic_ellipsis, "More") { sheet = "more" }
             }
             // there's nothing to show yet, or the page is on its way out
@@ -132,19 +132,19 @@ internal fun TablePage(e: Entry) {
     }
     when (sheet) {
         "resign" -> Sure(
-            if (Table.unanswered) "Take the invitation back?" else "Give up this game?",
+            if (Table.unanswered) "Cancel the invitation?" else "Resign?",
             when {
-                Table.code.isNotEmpty() -> "The code won't open this board any more."
-                Table.unanswered -> "They can't sit down with it any more."
-                else -> "It ends here, and your opponent wins."
+                Table.code.isNotEmpty() -> "The code stops working."
+                Table.unanswered -> "Your friend can no longer accept it."
+                else -> "Your opponent wins the game."
             },
-            if (Table.unanswered) "Take it back" else "Give up", { sheet = "" },
+            if (Table.unanswered) "Cancel invitation" else "Resign", { sheet = "" },
         ) { Table.does("resign") }
-        "delete" -> Sure("Delete this game?", "Its moves and what the computer made of them go from this phone.", "Delete", { sheet = "" }) { Table.does("forget") }
+        "delete" -> Sure("Delete this game?", "This deletes its moves and analysis from this phone.", "Delete", { sheet = "" }) { Table.does("forget") }
         "more" -> Sheet({ sheet = "" }) { close ->
             if (Table.againText.isNotEmpty() && Table.looked) Line(Table.againText, R.drawable.ic_rotate_ccw) { close { Table.does("again") } }
-            Line("Copy as PGN", R.drawable.ic_copy, "The moves as other chess programs read them") { close { Table.does("copy_game") } }
-            Line("Delete this game", R.drawable.ic_trash_2, danger = true) { close { sheet = "delete" } }
+            Line("Copy as PGN", R.drawable.ic_copy, "For other chess programs") { close { Table.does("copy_game") } }
+            Line("Delete game", R.drawable.ic_trash_2, danger = true) { close { sheet = "delete" } }
         }
     }
     Asking()
@@ -186,7 +186,7 @@ private fun Plate(s: Seat, modifier: Modifier, tight: Boolean = false) = Row(mod
     Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(s.name, Modifier.weight(1f, false), style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (s.here > 0) Box(Modifier.size(7.dp).then(if (s.here == 1) Modifier.background(ink.moss, CircleShape) else Modifier.border(1.dp, ink.ink4, CircleShape)).semantics { contentDescription = if (s.here == 1) "They're here" else "They aren't here" })
+            if (s.here > 0) Box(Modifier.size(7.dp).then(if (s.here == 1) Modifier.background(ink.moss, CircleShape) else Modifier.border(1.dp, ink.ink4, CircleShape)).semantics { contentDescription = if (s.here == 1) "Online" else "Offline" })
             if (tight && s.note.isNotEmpty()) Text(s.note, color = ink.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!tight && s.note.isNotEmpty()) Text(s.note, color = ink.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -240,7 +240,7 @@ private fun Asked(words: String, yes: String) = Column(
 ) {
     Text(words, Modifier.padding(horizontal = 2.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.strong)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button("No, thank you", Modifier.weight(1f), kind = Kind.Line, small = true) { Table.does("answer", false) }
+        Button("Decline", Modifier.weight(1f), kind = Kind.Line, small = true) { Table.does("answer", false) }
         Button(yes, Modifier.weight(1f), small = true, caps = false) { Table.does("answer", true) }
     }
 }
@@ -252,10 +252,10 @@ private fun Code() = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(Table.code, style = Type.strong.copy(fontSize = 18.sp, letterSpacing = 0.05.em, fontFamily = Face.mono), maxLines = 1, textAlign = TextAlign.Center)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button("Send it", Modifier.weight(1f), R.drawable.ic_share) { Window.share("Would you like a game of chess? In Tubcal, under Minigames, choose “With a code” and give this one: ${Table.code}") }
+        Button("Share", Modifier.weight(1f), R.drawable.ic_share) { Window.share("Want to play chess? In Tubcal, open Minigames → Chess → “With a code” and enter this code: ${Table.code}") }
         Button(if (Table.copied) "Copied" else "Copy", icon = if (Table.copied) R.drawable.ic_check else R.drawable.ic_copy, kind = Kind.Line) { Table.does("copy_code") }
     }
-    Text("After you leave Tubcal it waits for your friend for half an hour. Come back to it if they need longer.", color = ink.ink3, style = Type.small)
+    Text("After you leave Tubcal, it waits half an hour for your friend. Reopen this game if they need longer.", color = ink.ink3, style = Type.small)
 }
 
 /** A puzzle's words. */
@@ -273,9 +273,9 @@ private fun Riddle() = Column(verticalArrangement = Arrangement.spacedBy(14.dp))
 @Composable
 private fun Course() = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     if (!Table.looked && Table.plies > 1) {
-        if (Table.looking < 0) Button("See where it turned", Modifier.fillMaxWidth(), R.drawable.ic_chart_column, Kind.Soft, caps = false) { Table.does("look") }
+        if (Table.looking < 0) Button("Analyse the game", Modifier.fillMaxWidth(), R.drawable.ic_chart_column, Kind.Soft, caps = false) { Table.does("look") }
         else {
-            Text("The computer is going through the moves.", color = ink.ink3, style = Type.small)
+            Text("Analysing the moves…", color = ink.ink3, style = Type.small)
             Progress(Table.looking, tint = ink.ink3, track = ink.rule, height = 2.dp)
         }
     }
@@ -288,7 +288,7 @@ private fun Course() = Column(verticalArrangement = Arrangement.spacedBy(12.dp))
             if (r.words.isNotEmpty()) Text(r.words, color = ink.ink2, style = Type.small)
             if (r.note.isNotEmpty()) Text(r.note, color = ink.ink3, style = Type.tiny)
         }
-        RoundButton(R.drawable.ic_x, "Put this away", size = 34.dp, glyph = 14.dp) { Table.does("hush") }
+        RoundButton(R.drawable.ic_x, "Dismiss", size = 34.dp, glyph = 14.dp) { Table.does("hush") }
     }
 }
 
@@ -300,7 +300,7 @@ private fun Ridge() {
     val signs = Table.signs
     val ply = Table.ply
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Canvas(Modifier.fillMaxWidth().height(54.dp).semantics { contentDescription = "How the game went, move by move" }.pointerInput(worths.size) {
+    Canvas(Modifier.fillMaxWidth().height(54.dp).semantics { contentDescription = "Advantage, move by move" }.pointerInput(worths.size) {
         var at = -1
         fun go(x: Float) {
             val n = (x / size.width * worths.size).toInt().coerceIn(0, worths.size - 1)
@@ -349,7 +349,7 @@ private fun Moves(tight: Boolean) {
     }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Rule()
-        if (said.isEmpty()) Text("The moves are written here.", Modifier.fillMaxWidth().padding(vertical = 12.dp), ink.ink4, style = Type.small, textAlign = TextAlign.Center)
+        if (said.isEmpty()) Text("No moves yet", Modifier.fillMaxWidth().padding(vertical = 12.dp), ink.ink4, style = Type.small, textAlign = TextAlign.Center)
         else LazyRow(Modifier.fillMaxWidth().height(42.dp), state, PaddingValues(horizontal = Gap.edge - 6.dp), verticalAlignment = Alignment.CenterVertically) {
             itemsIndexed(said, key = { i, _ -> i }) { _, s ->
                 Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -361,11 +361,11 @@ private fun Moves(tight: Boolean) {
         }
         // each move can be pressed, so this goes first where there's little room
         if (Table.plies > 0 && !tight) Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
-            RoundButton(R.drawable.ic_skip_back, "The start", glyph = 17.dp, on = ply > 0) { Table.does("to", 0) }
-            RoundButton(R.drawable.ic_chevron_left, "One move back", Modifier.width(64.dp), glyph = 22.dp, on = ply > 0) { Table.does("to", ply - 1) }
-            Text(if (ply == Table.plies) if (Table.over) "the end" else "now" else "$ply of ${Table.plies}", Modifier.width(84.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
-            RoundButton(R.drawable.ic_chevron_right, "One move on", Modifier.width(64.dp), glyph = 22.dp, on = ply < Table.plies) { Table.does("to", ply + 1) }
-            RoundButton(R.drawable.ic_skip_forward, "Where it stands", glyph = 17.dp, on = ply < Table.plies) { Table.does("to", Table.plies) }
+            RoundButton(R.drawable.ic_skip_back, "First move", glyph = 17.dp, on = ply > 0) { Table.does("to", 0) }
+            RoundButton(R.drawable.ic_chevron_left, "Previous move", Modifier.width(64.dp), glyph = 22.dp, on = ply > 0) { Table.does("to", ply - 1) }
+            Text(if (ply == Table.plies) if (Table.over) "end" else "now" else "$ply of ${Table.plies}", Modifier.width(84.dp), ink.ink3, style = Type.small, textAlign = TextAlign.Center)
+            RoundButton(R.drawable.ic_chevron_right, "Next move", Modifier.width(64.dp), glyph = 22.dp, on = ply < Table.plies) { Table.does("to", ply + 1) }
+            RoundButton(R.drawable.ic_skip_forward, "Latest move", glyph = 17.dp, on = ply < Table.plies) { Table.does("to", Table.plies) }
         }
     }
 }
@@ -406,10 +406,10 @@ private fun Foot(view: String, sheet: (String) -> Unit, tight: Boolean = false) 
             if (Table.canResign) Act(Table.resignText, if (Table.unanswered) R.drawable.ic_x else R.drawable.ic_flag) { sheet("resign") }
         }
         "look" -> if (Table.againText.isNotEmpty() && !Table.looked) Button(Table.againText, Modifier.weight(1f), R.drawable.ic_rotate_ccw, Kind.Line) { Table.does("again") }
-        "puzzle" -> if (Table.found == 2) Button("The next one", Modifier.weight(1f), R.drawable.ic_arrow_right) { Table.does("next") }
+        "puzzle" -> if (Table.found == 2) Button("Next puzzle", Modifier.weight(1f), R.drawable.ic_arrow_right) { Table.does("next") }
         else {
             Button("A hint", Modifier.weight(1f), R.drawable.ic_lightbulb, Kind.Line) { Table.does("hint") }
-            Button("Show me", Modifier.weight(1f), kind = Kind.Quiet) { Table.does("show_me") }
+            Button("Show solution", Modifier.weight(1f), kind = Kind.Quiet) { Table.does("show_me") }
         }
     }
 }

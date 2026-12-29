@@ -196,7 +196,7 @@ pub fn put(body: Value) {
         |res| match res {
             Ok(s) => store::set_settings(s),
             Err(e) => {
-                toast::bad(&format!("That wasn't kept: {e}"));
+                toast::bad(&format!("Couldn't save that: {e}"));
                 pool::bg(|| api().get("/settings"), |res| {
                     if let Ok(s) = res {
                         loaded(s);
@@ -299,7 +299,7 @@ fn about() {
         || folder_size(&crate::images::disk_dir()),
         |(bytes, n)| {
             let note = if n == 0 {
-                "No pictures kept yet.".to_string()
+                "No pictures saved yet.".to_string()
             } else {
                 format!("{} in {} pictures. Each goes after a week.", megabytes(bytes), crate::fmt::count(n as i64))
             };

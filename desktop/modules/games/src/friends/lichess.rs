@@ -207,8 +207,8 @@ async fn trouble(r: Response) -> String {
     let v: Value = serde_json::from_str(&said).unwrap_or(Value::Null);
     let said = [&v["error"], &v["error_description"], &v["global"][0]].iter().find_map(|x| x.as_str()).map(letter_like).unwrap_or_default();
     match status {
-        StatusCode::TOO_MANY_REQUESTS => "Lichess asks for a minute’s pause. Try again after that.".into(),
-        StatusCode::UNAUTHORIZED => "Lichess doesn’t know this sign-in any more. Link the account again in Settings.".into(),
+        StatusCode::TOO_MANY_REQUESTS => "Lichess is limiting requests. Try again in a minute.".into(),
+        StatusCode::UNAUTHORIZED => "Your Lichess sign-in has expired. Link the account again in Settings → Minigames.".into(),
         _ if !said.is_empty() => format!("Lichess says: {said}"),
         s => format!("Lichess answered with an error ({}).", s.as_u16()),
     }
@@ -223,11 +223,11 @@ fn letter_like(s: &str) -> String {
 async fn ask(r: RequestBuilder) -> Result<Value, String> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
-    let r = timeout(Duration::from_secs(25), r.send()).await.ok().and_then(Result::ok).ok_or("Lichess can’t be reached just now.")?;
+    let r = timeout(Duration::from_secs(25), r.send()).await.ok().and_then(Result::ok).ok_or("Can’t reach Lichess right now.")?;
     if !r.status().is_success() {
         return Err(trouble(r).await);
     }
-    let text = timeout(Duration::from_secs(25), r.text()).await.ok().and_then(Result::ok).ok_or("Lichess’s answer was cut off.")?;
+    let text = timeout(Duration::from_secs(25), r.text()).await.ok().and_then(Result::ok).ok_or("Lichess’s answer didn’t arrive completely.")?;
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
@@ -298,7 +298,7 @@ pub fn give_up_linking() {
 }
 
 async fn sign_in() -> Result<Account, String> {
-    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|_| "There’s no port free for the sign-in to come back to.")?;
+    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|_| "The sign-in couldn’t start: no free port.")?;
     let port = door.local_addr().map_err(|e| e.to_string())?.port();
     let back = format!("http://localhost:{port}/");
     let (verifier, state) = (random(), random());
@@ -458,7 +458,7 @@ async fn listen() {
 
 fn signed_out() {
     if !WARNED.with(|w| w.replace(true)) {
-        toast::bad("Lichess doesn’t know this sign-in any more. Link the account again in Settings.");
+        toast::bad("Your Lichess sign-in has expired. Link the account again in Settings → Minigames.");
     }
     if let Ok(mut x) = ACCOUNT.lock() {
         *x = None;
@@ -538,7 +538,7 @@ fn started(game: &str) {
     if fresh == Some(true) {
         let g = keep::game(&id);
         if let Some(g) = g {
-            tell(&id, &format!("{} sat down at the board", words::they(&g)), if g.your_turn() { "It’s your move." } else { "" });
+            tell(&id, &format!("{} joined your game", words::they(&g)), if g.your_turn() { "It’s your move." } else { "" });
         }
     }
 }
@@ -906,7 +906,7 @@ pub fn challenge(to: &str, side: &str, pace: &str, done: impl FnOnce(Result<Stri
                 return;
             }
             _ => {
-                let _ = tx.send(Err("Lichess can’t be reached just now.".into()));
+                let _ = tx.send(Err("Can’t reach Lichess right now.".into()));
                 return;
             }
         };
@@ -928,9 +928,9 @@ pub fn challenge(to: &str, side: &str, pace: &str, done: impl FnOnce(Result<Stri
     });
     let _ = slint::spawn_local(async move {
         done(match rx.await {
-            Ok(Ok(v)) => sent(&v).ok_or_else(|| "Lichess answered in a way this Tubcal doesn’t know.".to_string()),
+            Ok(Ok(v)) => sent(&v).ok_or_else(|| "Lichess sent an answer Tubcal can’t read.".to_string()),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err("Lichess can’t be reached just now.".into()),
+            Err(_) => Err("Can’t reach Lichess right now.".into()),
         });
     });
 }

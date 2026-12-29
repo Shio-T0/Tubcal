@@ -348,7 +348,7 @@ fn leave() {
         ask
     });
     if ask == Some(true) {
-        toast::bad("Your changes aren't saved. Press again to drop them.");
+        toast::bad("Your changes aren't saved. Press again to discard them.");
         return;
     }
     toast::clear();
@@ -401,7 +401,7 @@ fn out() -> Option<Out> {
     }
     let out = at(|o| Some(Out { serial: o.serial, name: o.pic.name.clone(), bytes: o.bytes.clone()?, edit: o.work.as_ref().map(|w| w.now.clone()) })).flatten()?;
     if out.edit == Some(Edit::default()) {
-        toast::say("Nothing is changed yet.");
+        toast::say("No changes yet.");
         return None;
     }
     Some(out)
@@ -451,7 +451,7 @@ fn saved_words(p: &Path) -> String {
 fn save() {
     let Some(o) = out() else { return };
     if o.edit.is_none() && desk::runs_code(&true_name(&o.name, &o.bytes)) {
-        toast::say("This file says it's a picture and isn't one. Choose where it goes.");
+        toast::say("This file isn't really a picture. Choose where to save it.");
         return save_as();
     }
     g().set_busy(o.edit.is_some());
@@ -508,7 +508,7 @@ fn elsewhere() {
     let Some(o) = out().filter(|o| o.edit.is_none()) else { return };
     let name = true_name(&o.name, &o.bytes);
     if desk::runs_code(&name) {
-        toast::say("Files that can run things are saved, not opened from here.");
+        toast::say("This kind of file can run code, so it can only be saved.");
         return save_as();
     }
     use sha2::{Digest, Sha256};

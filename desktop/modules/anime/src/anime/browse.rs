@@ -917,7 +917,7 @@ fn build_results() {
         br.set_results(super::shows(shows));
         br.set_count_note(ss(match (n, more) {
             (0, _) => String::new(),
-            (n, true) => format!("The first {n}, more as you go down"),
+            (n, true) => format!("Showing the first {n}"),
             (1, false) => "The one title AniList has".to_string(),
             (n, false) => format!("All {n} AniList has"),
         }));

@@ -47,23 +47,23 @@ import tubcal.ui.ink
 fun Account() = Group("AniList") {
     val me = AniList.me
     var out by remember { mutableStateOf(false) }
-    if (!AniList.connected) Setting("Connect your account", "Your list, scores and place in every title, kept on AniList.", R.drawable.ic_user_plus, does = { Nav.open("anilist") }) { Glyph(R.drawable.ic_chevron_right, 17.dp, ink.ink3) }
+    if (!AniList.connected) Setting("Connect AniList", "For your list, scores and progress", R.drawable.ic_user_plus, does = { Nav.open("anilist") }) { Glyph(R.drawable.ic_chevron_right, 17.dp, ink.ink3) }
     else Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Face(me?.face, me?.name ?: "", 44.dp)
         Column(Modifier.weight(1f)) {
             Text(me?.name ?: "Signed in", style = Type.strong)
-            Text("Your list and scores are kept there", color = ink.ink3, style = Type.small)
+            Text("Connected", color = ink.ink3, style = Type.small)
         }
         Button("Sign out", kind = Kind.Line, small = true) { out = true }
     }
-    if (out) Sure("Sign out of AniList?", "Your list stays on AniList. This phone forgets the sign-in and the client it was made with.", "Sign out", { out = false }) { AniList.signOut() }
+    if (out) Sure("Sign out of AniList?", "Your list stays on AniList. The sign-in and client details are deleted from this phone.", "Sign out", { out = false }) { AniList.signOut() }
 }
 
 /** What a page shows where your list would be. */
 @Composable
 fun Invitation(words: String, modifier: Modifier = Modifier) = Slip(modifier.fillMaxWidth()) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Title("Your AniList goes here", Type.h3)
+        Title("Connect your AniList account", Type.h3)
         Text(words, color = ink.ink2, style = Type.small)
         Button("Connect AniList") { Nav.open("anilist") }
     }
@@ -102,31 +102,31 @@ internal fun LinkPage() = Page("Connect AniList") {
             item { Account() }
             return@Flow
         }
-        item { Title("Your list, with you", Type.h1, modifier = Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp)) }
+        item { Title("Connect AniList", Type.h1, modifier = Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp)) }
         if (trouble != null) item { Trouble(trouble!!, Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp)) }
         if (Modules.all.any { it.lends }) item {
             Slip(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 18.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Your computer is signed in already", style = Type.strong)
-                    Text("Its sign-in comes over the encrypted link, which nobody else can read.", color = ink.ink2, style = Type.small)
-                    Button("Use the computer's", busy = busy) { go { AniList.borrow() } }
+                    Text("Use your computer's sign-in", style = Type.strong)
+                    Text("It's copied to this phone over the encrypted link.", color = ink.ink2, style = Type.small)
+                    Button("Copy it", busy = busy) { go { AniList.borrow() } }
                 }
             }
         }
         if (AniList.configured) {
             item {
                 Column(Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp), Arrangement.spacedBy(14.dp)) {
-                    Text("AniList asks you in the browser whether Tubcal may use your account. Come back here afterwards.", color = ink.ink2, style = Type.body)
+                    Text("Approve Tubcal in your browser, then come back here.", color = ink.ink2, style = Type.body)
                     Button("Sign in", Modifier.fillMaxWidth(), busy = AniList.waiting) { AniList.signIn() }
-                    Button("Use another client", kind = Kind.Quiet, small = true) { AniList.signOut() }
+                    Button("Use a different client", kind = Kind.Quiet, small = true) { AniList.signOut() }
                 }
             }
             return@Flow
         }
-        item { Text("AniList wants everyone who uses an app like this to register it once. It takes a minute.", Modifier.padding(horizontal = Gap.edge).padding(top = 10.dp), ink.ink2, style = Type.body) }
+        item { Text("AniList requires you to create an API client once.", Modifier.padding(horizontal = Gap.edge).padding(top = 10.dp), ink.ink2, style = Type.body) }
         item {
-            Step(1, "Make a client on AniList") {
-                Text("Under Settings, Developer, press Create New Client. Any name will do. The redirect address has to be exactly this:", color = ink.ink2, style = Type.small)
+            Step(1, "Create a client on AniList") {
+                Text("Under Settings → Developer, press Create New Client. Any name works. The redirect URL must be exactly this:", color = ink.ink2, style = Type.small)
                 Slip(Modifier.fillMaxWidth(), pad = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(AniList.redirect, Modifier.weight(1f), style = Type.small.copy(fontFamily = tubcal.ui.Face.mono))
@@ -137,14 +137,14 @@ internal fun LinkPage() = Page("Connect AniList") {
             }
         }
         item {
-            Step(2, "Bring back its ID and secret") {
+            Step(2, "Enter its ID and secret") {
                 Field(id, { v -> id = v.filter { it.isDigit() } }, hint = "ID", type = KeyboardType.Number)
                 Field(secret, { secret = it }, hint = "Secret", secret = true)
             }
         }
         item {
             Step(3, "Sign in") {
-                Text("AniList asks you in the browser. Come back here afterwards.", color = ink.ink2, style = Type.small)
+                Text("Approve Tubcal in your browser, then come back here.", color = ink.ink2, style = Type.small)
                 Button("Sign in", Modifier.fillMaxWidth(), on = id.isNotBlank() && secret.isNotBlank(), busy = busy || AniList.waiting) {
                     go {
                         AniList.use(id, secret)

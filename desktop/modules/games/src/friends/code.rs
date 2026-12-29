@@ -109,7 +109,7 @@ fn my_key() -> Result<SecretKey, String> {
         return Ok(SecretKey::from_bytes(&b));
     }
     let k = SecretKey::generate();
-    local::write_private(&path, &k.to_bytes(), true).map_err(|e| format!("A key for it couldn’t be kept: {e}"))?;
+    local::write_private(&path, &k.to_bytes(), true).map_err(|e| format!("The key for this couldn’t be saved: {e}"))?;
     Ok(k)
 }
 
@@ -577,7 +577,7 @@ pub fn host(white: bool) -> String {
 /// Knocks on the door a friend's code leads to.
 pub fn join(code: String, done: impl FnOnce(Result<(), String>) + 'static) {
     if keep::with(|k| k.games.iter().any(|g| matches!(&g.foe, Foe::Code { code: c, .. } if *c == code))) {
-        done(Err("That’s the code you made yourself. Send it to your friend.".into()));
+        done(Err("That’s your own code. Send it to your friend.".into()));
         return;
     }
     let key = match my_key() {
@@ -588,7 +588,7 @@ pub fn join(code: String, done: impl FnOnce(Result<(), String>) + 'static) {
         let door = door_key(&code).public();
         let me = key.public();
         // an end of its own: the lasting one opens when there's a game for it
-        let end = Endpoint::builder(presets::N0).secret_key(key).bind().await.map_err(|_| "There’s no connection to be had just now.".to_string())?;
+        let end = Endpoint::builder(presets::N0).secret_key(key).bind().await.map_err(|_| "No connection right now.".to_string())?;
         let out = enter(&end, door, &code, me).await;
         end.close().await;
         out
@@ -599,7 +599,7 @@ pub fn join(code: String, done: impl FnOnce(Result<(), String>) + 'static) {
                 settle();
                 sit_down(&id);
             }),
-            Err(_) => Err("That didn’t work. Try once more.".into()),
+            Err(_) => Err("That didn’t work. Try again.".into()),
         });
     });
 }
@@ -613,7 +613,7 @@ fn go_ask<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static) -> tok
 }
 
 async fn enter(end: &Endpoint, door: EndpointId, code: &str, me: EndpointId) -> Result<String, String> {
-    const NOBODY: &str = "Nobody is waiting with that code. Look it over, and see that your friend has Tubcal open.";
+    const NOBODY: &str = "No game found with that code. Check the code, and that your friend has Tubcal open.";
     let mut conn = None;
     for _ in 0..2 {
         if let Ok(Ok(c)) = timeout(HURRY, end.connect(door, DOOR)).await {
@@ -622,12 +622,12 @@ async fn enter(end: &Endpoint, door: EndpointId, code: &str, me: EndpointId) -> 
         }
     }
     let conn = conn.ok_or(NOBODY)?;
-    let back = exchange(&conn, &Knock { v: 1, proof: proof(code, &me, &door) }).await.ok_or("Your friend’s Tubcal didn’t answer. Try once more.")?;
-    let w: Welcome = serde_json::from_slice(&back).map_err(|_| "Somebody sat down there already. Ask your friend for a new code.")?;
+    let back = exchange(&conn, &Knock { v: 1, proof: proof(code, &me, &door) }).await.ok_or("Your friend’s Tubcal didn’t answer. Try again.")?;
+    let w: Welcome = serde_json::from_slice(&back).map_err(|_| "That code has already been used. Ask your friend for a new one.")?;
     if peer_id(&w.peer).is_none() {
-        return Err("Your friend’s Tubcal said something this one doesn’t know. One of them may need an update.".into());
+        return Err("Your versions of Tubcal don’t match. One of you may need to update.".into());
     }
-    let (id, l) = on_ui(move || sit_with(w)).await.flatten().ok_or("Your friend’s Tubcal said something this one doesn’t know. One of them may need an update.")?;
+    let (id, l) = on_ui(move || sit_with(w)).await.flatten().ok_or("Your versions of Tubcal don’t match. One of you may need to update.")?;
     // from here on the game is kept: what gets lost now is said again later
     if let Some(back) = exchange(&conn, &l).await
         && let Ok(l) = serde_json::from_slice::<Letter>(&back)

@@ -54,12 +54,12 @@ class Waiter : Service() {
         private val who = sortedMapOf<String, String>()
         private var here: Waiter? = null
 
-        private fun notice() = Notices.make(CHANNEL, "Waiting for ${who.values.joinToString(" and ").ifEmpty { "news" }}", "Hold this to put it away: Tubcal goes on waiting.", who.keys.firstOrNull() ?: Nav.TODAY)
+        private fun notice() = Notices.make(CHANNEL, "Waiting for ${who.values.joinToString(" and ").ifEmpty { "news" }}", "Touch and hold to hide this. Tubcal keeps checking.", who.keys.firstOrNull() ?: Nav.TODAY)
             .setOngoing(true).setShowWhen(false).setSilent(true).build()
 
         /** A room waits for something ("new mail"), or doesn't any more. */
         fun want(room: String, what: String, on: Boolean) = Core.ui {
-            Notices.channel(CHANNEL, "Waiting in the background", NotificationManager.IMPORTANCE_MIN)
+            Notices.channel(CHANNEL, "Background connection", NotificationManager.IMPORTANCE_MIN)
             val had = who.toMap()
             if (on) who[room] = what else who.remove(room)
             if (who == had) return@ui

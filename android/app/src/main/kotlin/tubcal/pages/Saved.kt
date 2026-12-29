@@ -113,7 +113,7 @@ object Kept {
     /** Where it lives, else on the web. */
     fun open(x: JsonObject) {
         if (Modules.openSaved(x)) return
-        if (Window.webAddress(x.s("url")) != null) Window.web(x.s("url")) else Say.bad("This was saved on the computer, and there's no room for it on this phone.")
+        if (Window.webAddress(x.s("url")) != null) Window.web(x.s("url")) else Say.bad("This was saved on the computer, and no module on this phone can open it.")
     }
 }
 
@@ -132,11 +132,11 @@ fun SavedPage(e: Entry) {
     }.let { if (done) it.sortedByDescending { x -> x.i("done_at") } else it }
     val groups = shown.groupBy { Fmt.dayLabel(if (done) it.i("done_at") ?: 0 else it.i("saved_at") ?: 0) }
 
-    Page("Saved", actions = { RoundButton(R.drawable.ic_search, "Find in Saved", lit = finding) { finding = !finding; words = "" } }) {
+    Page("Saved", actions = { RoundButton(R.drawable.ic_search, "Search Saved", lit = finding) { finding = !finding; words = "" } }) {
         Column(Modifier.fillMaxSize()) {
             Tabs(listOf(Tab("To do", mine.size.takeIf { !done && it > 0 }?.toString() ?: ""), Tab("Done")), if (done) 1 else 0) { done = it == 1 }
             Flow(e) {
-                if (finding) item("find") { Search(words, { words = it }, "Titles, places and notes", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp), open = true) }
+                if (finding) item("find") { Search(words, { words = it }, "Titles, sources and notes", Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp), open = true) }
                 if (families.size > 1) item("families") {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gap.edge).padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
                         Chip("Everything", family !in families) { family = "" }
@@ -144,9 +144,9 @@ fun SavedPage(e: Entry) {
                     }
                 }
                 if (shown.isEmpty()) item("none") {
-                    if (words.isNotEmpty()) Empty("Nothing by those words", icon = R.drawable.ic_search)
-                    else if (done) Empty("Nothing done yet", "What you tick off goes here.", R.drawable.ic_check_check)
-                    else Empty("Nothing saved", "The bookmark on a video, a book, a film or an article puts it here.", R.drawable.ic_bookmark)
+                    if (words.isNotEmpty()) Empty("Nothing found", icon = R.drawable.ic_search)
+                    else if (done) Empty("Nothing done yet", "Items you mark as done appear here.", R.drawable.ic_check_check)
+                    else Empty("Nothing saved yet", "Tap the bookmark on anything to save it here.", R.drawable.ic_bookmark)
                 }
                 groups.forEach { (day, items) ->
                     item("day$day") { Kicker(day, Modifier.padding(horizontal = Gap.edge).padding(top = 24.dp, bottom = 4.dp).animateItem()) }
@@ -186,14 +186,14 @@ private fun KeptSheet(x: JsonObject, away: () -> Unit) = Sheet(away) { close ->
         Kicker(Kept.of(x).one)
         Title(x.s("title"), Type.name, lines = 4)
         Facts(x.s("source").ifEmpty { x.s("author") }, "saved ${Fmt.ago(x.i("saved_at") ?: 0)}", lines = 2)
-        Field(note, { note = it }, Modifier.padding(top = 10.dp), "A note to yourself", lines = 2)
+        Field(note, { note = it }, Modifier.padding(top = 10.dp), "Add a note", lines = 2)
     }
     Column(Modifier.padding(top = 10.dp)) {
         Line("Open", Kept.of(x).icon) { close { Kept.open(x) } }
         val done = Kept.done(x)
-        Line(if (done) "Put it back among what's to do" else "Done", if (done) R.drawable.ic_undo_2 else R.drawable.ic_check) { close { Saved.change(id, "done_at" to if (done) null else Fmt.now()) } }
+        Line(if (done) "Mark as not done" else "Mark done", if (done) R.drawable.ic_undo_2 else R.drawable.ic_check) { close { Saved.change(id, "done_at" to if (done) null else Fmt.now()) } }
         if (Window.webAddress(x.s("url")) != null) Line("Share", R.drawable.ic_share) { close { Window.share(x.s("url"), x.s("title")) } }
-        Line("Take it off Saved", R.drawable.ic_trash_2) { close { Saved.toggle(x) } }
+        Line("Remove from Saved", R.drawable.ic_trash_2) { close { Saved.toggle(x) } }
     }
 }
 
@@ -201,5 +201,5 @@ private fun KeptSheet(x: JsonObject, away: () -> Unit) = Sheet(away) { close ->
 @Composable
 fun SaveButton(item: JsonObject, modifier: Modifier = Modifier, tint: androidx.compose.ui.graphics.Color? = null, soft: Boolean = false) {
     val here = Saved.has(item.s("id"))
-    RoundButton(if (here) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark, if (here) "Take it off Saved" else "Save", modifier, kind = if (soft) Kind.Soft else Kind.Quiet, tint = tint ?: if (here) ink.ink else null) { Saved.toggle(item) }
+    RoundButton(if (here) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark, if (here) "Remove from Saved" else "Save", modifier, kind = if (soft) Kind.Soft else Kind.Quiet, tint = tint ?: if (here) ink.ink else null) { Saved.toggle(item) }
 }

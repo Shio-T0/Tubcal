@@ -214,15 +214,15 @@ pub fn relist() {
     l.set_waiting(waiting.len() as i32);
     l.set_headline(ss(match waiting.as_slice() {
         [] => "No games waiting".to_string(),
-        [c] if c.asked => format!("{} asks you to a game.", c.name),
+        [c] if c.asked => format!("{} invited you to a game.", c.name),
         [c] => format!("It’s your move in the game with {}.", c.name),
-        v => format!("{} games wait for you.", v.len()),
+        v => format!("{} games waiting for you.", v.len()),
     }));
     let count = going.len();
     let games = match count {
         0 => String::new(),
-        1 => "One game going on".into(),
-        n => format!("{n} games going on"),
+        1 => "1 current game".into(),
+        n => format!("{n} current games"),
     };
     let done_puzzles = match solved {
         0 => String::new(),
@@ -318,7 +318,7 @@ fn settings() {
         ui().global::<GameSet>().set_clearing(false);
         keep::drop_finished();
         relist();
-        toast::say("The finished games are deleted.");
+        toast::say("Finished games deleted.");
     });
     s.on_forget_puzzles(|| {
         keep::change(|k| k.solved.clear());

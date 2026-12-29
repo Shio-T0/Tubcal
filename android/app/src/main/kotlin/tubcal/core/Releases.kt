@@ -61,14 +61,14 @@ object Releases {
     private suspend fun release(version: String): Release {
         val base = "$repo/releases/download/desktop-v$version"
         val list = Net.json("$base/$LIST")
-        if (list.s("version") != version) throw Trouble("The release's list couldn't be read.")
+        if (list.s("version") != version) throw Trouble("The release's file list couldn't be read.")
         return Release(version, list.int("code"), base, list)
     }
 
     suspend fun own(): Release = mine ?: try {
         release(BuildConfig.VERSION_NAME)
     } catch (e: Trouble) {
-        throw Trouble("This version (${BuildConfig.VERSION_NAME}) isn't among Tubcal's releases, so its modules can't be fetched.")
+        throw Trouble("This version (${BuildConfig.VERSION_NAME}) isn't a published release, so its modules can't be downloaded.")
     }.also { mine = it }
 
     private suspend fun fetch(r: Release, parts: Collection<String>, to: File, told: (Float) -> Unit = {}): Map<String, File> {
@@ -81,7 +81,7 @@ object Releases {
                 Net.download(p.url, f) { n, _ -> told((before + n).toFloat() / whole) }
                 if (f.length() != p.size || sha(f) != p.sha256) {
                     f.delete()
-                    throw Trouble("What was downloaded isn't what the release says it is, so it was thrown away.")
+                    throw Trouble("The download didn't match its checksum, so it was deleted.")
                 }
             }
             before += p.size
@@ -116,12 +116,12 @@ object Releases {
         job = Core.scope.launch {
             val dir = File(Core.app.cacheDir, "modules")
             try {
-                work = Work("Reading the list", null)
+                work = Work("Checking the release", null)
                 val files = if (add.isEmpty()) emptyMap() else {
                     val r = own()
                     fetch(r, Catalogue.parts(add).filter { it in add } + (add - Catalogue.parts(add).toSet()), dir) { work = Work("Downloading", it) }
                 }
-                work = Work(if (add.isEmpty()) "Taking it off" else "Putting it in", null)
+                work = Work(if (add.isEmpty()) "Removing" else "Installing", null)
                 for (id in forget) Modules.find(id)?.let { m ->
                     m.forget()
                     io {

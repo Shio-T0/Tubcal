@@ -131,7 +131,7 @@ export component Welcome inherits Rectangle {
             VerticalLayout {
                 spacing: 5px;
                 Text { text: SignIn.home; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
-                Text { text: SignIn.by-password ? "Sign in with your name and password" : "This server signs you in on its own page"; color: Theme.ink-2; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: SignIn.by-password ? "Enter your username and password" : "This server signs you in through your browser"; color: Theme.ink-2; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
             }
             if SignIn.by-password: VerticalLayout {
                 spacing: 12px;
@@ -149,18 +149,18 @@ export component Welcome inherits Rectangle {
         if SignIn.step == "browser": VerticalLayout {
             spacing: 16px;
             Text { text: "Finish in your browser"; font-family: Theme.display; font-size: 25px; color: Theme.ink; horizontal-alignment: center; }
-            Say { text: SignIn.home + " has opened there. Tubcal goes on by itself once you've signed in."; horizontal-alignment: center; font-size: 13px; }
+            Say { text: SignIn.home + " is open there. Come back here once you've signed in."; horizontal-alignment: center; font-size: 13px; }
             if !SignIn.trouble.is-empty: Amiss { text: SignIn.trouble; }
             HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
-                Button { text: "Open it again"; small: true; clicked => { SignIn.browser(); } }
+                Button { text: "Open again"; small: true; clicked => { SignIn.browser(); } }
                 Button { text: "Cancel"; small: true; clicked => { SignIn.back(); } }
             }
         }
         if SignIn.step == "done": VerticalLayout {
             spacing: 14px;
-            Text { text: "Getting your conversations…"; font-family: Theme.display; font-size: 22px; color: Theme.ink; horizontal-alignment: center; }
+            Text { text: "Loading your conversations…"; font-family: Theme.display; font-size: 22px; color: Theme.ink; horizontal-alignment: center; }
         }
     }
 }
@@ -268,7 +268,7 @@ export component SeekSheet inherits Sheet {
         Field {
             first: Seek.view != "group";
             horizontal-stretch: 1;
-            placeholder: Seek.view == "rooms" ? "A subject, or #room:example.org" : "A name, or @somebody:example.org";
+            placeholder: Seek.view == "rooms" ? "Search or enter #room:example.org" : "Name or @user:example.org";
             text <=> Seek.typed;
             focus-tick: Seek.focus-tick;
             edited => { Seek.search(); }
@@ -287,7 +287,7 @@ export component SeekSheet inherits Sheet {
                 width: cl.preferred-width;
                 height: 30px;
                 accessible-role: button;
-                accessible-label: "Take out " + c.name;
+                accessible-label: "Remove " + c.name;
                 clicked => { Seek.choose(c.id); }
                 Rectangle { border-radius: 15px; background: Theme.panel; border-width: 1px; border-color: ct.hovered ? Theme.rule-strong : Theme.rule; }
                 cl := HorizontalLayout {
@@ -352,15 +352,15 @@ export component ProofSheet inherits Sheet {
     w: Proof.view == "compare" ? 560px : 470px;
     closes: Proof.view != "made" || Proof.kept;
     kicker: Proof.whose;
-    title: Proof.view == "ask" ? (Proof.own ? "Is this you?" : Proof.who + " asks to check")
-        : Proof.view == "wait" ? (Proof.own ? "Look at your other device" : "Waiting for " + Proof.who)
+    title: Proof.view == "ask" ? (Proof.own ? "Confirm your device?" : Proof.who + " wants to verify you")
+        : Proof.view == "wait" ? (Proof.own ? "Accept on your other device" : "Waiting for " + Proof.who)
         : Proof.view == "compare" ? "Do these match?"
         : Proof.view == "confirmed" ? "Waiting for the other side"
         : Proof.view == "done" ? (Proof.own ? "This device is confirmed" : "It's really " + Proof.who)
         : Proof.view == "ended" ? "That didn't work out"
         : Proof.view == "device" ? "Confirm this device"
         : Proof.view == "key" ? "Your recovery key"
-        : Proof.view == "made" ? "Keep this key"
+        : Proof.view == "made" ? "Save your recovery key"
         : "Start over with a new identity";
     close => { Proof.close(); }
     if Proof.view == "device": VerticalLayout {
@@ -414,21 +414,21 @@ export component ProofSheet inherits Sheet {
             spacing: 8px;
             alignment: end;
             Button { text: "No"; clicked => { Proof.no(); } }
-            Button { text: "Go on"; kind: ButtonKind.primary; clicked => { Proof.yes(); } }
+            Button { text: "Continue"; kind: ButtonKind.primary; clicked => { Proof.yes(); } }
         }
     }
     if Proof.view == "wait" || Proof.view == "confirmed": VerticalLayout {
         spacing: 22px;
         Say {
             text: Proof.view == "confirmed" ? "The other side has to confirm too."
-                : Proof.own ? "Open Matrix on a device where you're already signed in and accept the request there."
+                : Proof.own ? "Accept the request on a device where you're already signed in."
                 : "They have to accept. Keep the conversation open on both sides.";
         }
         Busy { }
     }
     if Proof.view == "compare": VerticalLayout {
         spacing: 20px;
-        Say { text: Proof.own ? "Your other device should show the same seven pictures in the same order." : Proof.who + " should see the same seven pictures in the same order. Ask over a call or face to face, not in this chat."; }
+        Say { text: Proof.own ? "Your other device should show the same seven pictures in the same order." : Proof.who + " should see the same seven pictures in the same order. Compare them in person or on a call, not in this chat."; }
         HorizontalLayout {
             spacing: 4px;
             for s in Proof.signs: VerticalLayout {

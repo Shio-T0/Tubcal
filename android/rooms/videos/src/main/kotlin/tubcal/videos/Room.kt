@@ -95,7 +95,7 @@ private fun again() {
 }
 
 private fun LazyListScope.nobody(add: () -> Unit) = item("nobody") {
-    Empty("You don't follow anyone yet", "Follow the channels you like, without an account. Their new videos come here.", R.drawable.ic_monitor_play, action = "Follow a channel", does = add)
+    Empty("No channels yet", "Follow a channel to see its videos here. You don't need an account.", R.drawable.ic_monitor_play, action = "Follow a channel", does = add)
 }
 
 private fun going() = Places.of("videos").filter { !it.done && it.part > 0.02f && it.position > 20 }.take(12)
@@ -112,7 +112,7 @@ private fun Now(add: () -> Unit) {
     }
     Flow(null, busy = Follows.busy, again = ::again) {
         if (Follows.ready && Follows.all.isEmpty()) nobody(add)
-        else if (feed?.isEmpty() == true) item("none") { Empty("Nothing to show yet", "The channels you follow haven't put anything up, or couldn't be reached.", R.drawable.ic_monitor_play, action = "Look again", does = ::again) }
+        else if (feed?.isEmpty() == true) item("none") { Empty("No videos", "Your channels have no uploads, or couldn't be reached.", R.drawable.ic_monitor_play, action = "Try again", does = ::again) }
         else if (feed == null) item("wait") { Ghost(Modifier.padding(Gap.edge).fillMaxWidth().aspectRatio(16f / 9f)) }
         val lead = fresh.firstOrNull() ?: feed?.firstOrNull()
         if (lead != null) item("lead") { VideoCard(lead, Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp)) }
@@ -122,7 +122,7 @@ private fun Now(add: () -> Unit) {
         }
         val rest = (if (fresh.size > 1) fresh else feed.orEmpty().take(12)).filter { it.s("id") != lead?.s("id") }
         if (rest.isNotEmpty()) {
-            item("nh") { Heading(if (fresh.size > 1) "New in the last two days" else "Lately") }
+            item("nh") { Heading(if (fresh.size > 1) "Last two days" else "Latest") }
             items(rest.take(20), { it.s("id") }) { VideoRow(it) }
         }
     }
@@ -134,7 +134,7 @@ private fun Latest(add: () -> Unit) {
     Flow(null, busy = Follows.busy, again = ::again) {
         if (Follows.ready && Follows.all.isEmpty()) return@Flow nobody(add)
         val all = Follows.feed ?: return@Flow
-        item("which") { Row(Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp)) { Chip("Hide what I've watched", hide) { hide = !hide } } }
+        item("which") { Row(Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp)) { Chip("Hide watched", hide) { hide = !hide } } }
         days(all.filter { !hide || Places[it.s("id")]?.done != true }) { it.i("published_at") ?: 0 }
     }
 }
@@ -164,13 +164,13 @@ private fun Live() {
     Flow(null, busy = busy, again = { look(true) }) {
         val live = Follows.live
         if (live == null || live.isEmpty() && busy) {
-            item("wait") { Breathing("Asking your channels", Modifier.padding(Gap.edge)) }
+            item("wait") { Breathing("Checking your channels", Modifier.padding(Gap.edge)) }
             return@Flow
         }
-        if (live.isEmpty()) item("none") { Empty("Nobody's live", "Streams from the channels you follow show up here, and the ones that are planned.", R.drawable.ic_radio) }
+        if (live.isEmpty()) item("none") { Empty("No one is live", "No streams or premieres on your channels.", R.drawable.ic_radio) }
         val (on, soon) = live.partition { it.live == "is_live" }
         items(on, { it.s("id") }) { VideoCard(it, Modifier.padding(horizontal = Gap.edge).padding(top = 18.dp)) }
-        if (soon.isNotEmpty()) item("sh") { Heading("Planned") }
+        if (soon.isNotEmpty()) item("sh") { Heading("Upcoming") }
         items(soon, { it.s("id") }) { VideoRow(it) }
     }
 }
@@ -199,7 +199,7 @@ private fun Channels(add: () -> Unit) {
 private fun Watched() {
     val all by remember { derivedStateOf { Places.of("videos").take(300) } }
     Flow(null) {
-        if (all.isEmpty()) item("none") { Empty("Nothing watched yet", "What you play is listed here, on this phone, with your place in it.", R.drawable.ic_history) }
+        if (all.isEmpty()) item("none") { Empty("Nothing watched yet", "", R.drawable.ic_history) }
         val at = all.associate { it.id to it.at }
         days(all.map { it.item }) { at[it.s("id")] ?: 0 }
     }
@@ -228,7 +228,7 @@ private fun AddSheet(away: () -> Unit) = Sheet(away) { close ->
             }
         }
     }
-    SheetTitle("Follow a channel", note = "Its address, its @name, or some words to search for.")
+    SheetTitle("Follow a channel", note = "Enter a link, an @name or a search.")
     Column(Modifier.imePadding().padding(horizontal = Gap.edge), Arrangement.spacedBy(12.dp)) {
         Field(what, { what = it }, hint = "@name", type = KeyboardType.Uri, icon = R.drawable.ic_user_plus, open = true) { add() }
         if (said.isNotEmpty()) Text(said, color = ink.shu, style = Type.small)
@@ -247,16 +247,16 @@ internal fun Slip(new: List<JsonObject>) = Column {
 @Composable
 internal fun VideosSettings() = Column {
     var sure by remember { mutableStateOf(false) }
-    Group("Your channels") {
-        Switch("Shorts among them", "", Set.shorts) { Set.shorts = it }
+    Group("Channels") {
+        Switch("Show Shorts", "", Set.shorts) { Set.shorts = it }
     }
-    LinksHere("Open YouTube's links here", Videos.links)
+    LinksHere("Open YouTube links in Tubcal", Videos.links)
     Group("History") {
-        Setting("Clear what you've watched", "And your place in each video", R.drawable.ic_history, does = { sure = true })
-        Setting("Clear what you've searched for", "", R.drawable.ic_search, does = {
+        Setting("Clear watch history", "Also clears your place in each video", R.drawable.ic_history, does = { sure = true })
+        Setting("Clear search history", "", R.drawable.ic_search, does = {
             Set.words = JsonArray(emptyList())
-            Say.it("Cleared")
+            Say.it("Search history cleared")
         })
     }
-    if (sure) Sure("Clear your history?", "What you've watched on this phone, and your place in each. If it's linked, on the computer too.", "Clear it", { sure = false }) { Places.forget("videos") }
+    if (sure) Sure("Clear watch history?", "This deletes what you've watched and your place in each video. If the phone is linked, it's deleted on the computer too.", "Clear", { sure = false }) { Places.forget("videos") }
 }

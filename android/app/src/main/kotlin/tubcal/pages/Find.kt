@@ -96,19 +96,19 @@ fun FindPage(e: Entry) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = Gap.edge, top = 6.dp, bottom = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             RoundButton(R.drawable.ic_arrow_left, "Back") { Nav.back() }
-            Search(words, { words = it }, "Find in every room", Modifier.weight(1f), open = look.asked.isEmpty(), done = { look.ask(words.trim()) })
+            Search(words, { words = it }, "Search all rooms", Modifier.weight(1f), open = look.asked.isEmpty(), done = { look.ask(words.trim()) })
         }
         val order = look.found.entries.filter { it.value.isNotEmpty() }.sortedByDescending { r -> r.value.maxOf { it.sure } + if (r.key == "saved") 0.5f else 0f }
         Flow(e) {
             // rooms answer one after another, and a better one goes above: the page stays at its top
             item("top") { Spacer(Modifier.height(1.dp)) }
-            if (look.asked.length < 2) item("hint") { Empty("Find something", "By its name: a channel, a show, a film, a book, a podcast, an article, a person you write to.", R.drawable.ic_search) }
+            if (look.asked.length < 2) item("hint") { Empty("Search by name", "Channels, shows, films, books, podcasts, articles and people you write to.", R.drawable.ic_search) }
             for ((id, all) in order) {
                 item("h$id") { Heading(if (id == "saved") "Saved" else tubcal.core.Catalogue.of(id)?.name ?: id) }
                 items(all) { f -> FoundRow(f) }
             }
-            if (look.left > 0) item("left") { Breathing("Looking", Modifier.padding(Gap.edge)) }
-            else if (look.asked.length >= 2 && order.isEmpty()) item("none") { Empty("Nothing by that name", icon = R.drawable.ic_search) }
+            if (look.left > 0) item("left") { Breathing("Searching", Modifier.padding(Gap.edge)) }
+            else if (look.asked.length >= 2 && order.isEmpty()) item("none") { Empty("Nothing found", icon = R.drawable.ic_search) }
         }
     }
 }

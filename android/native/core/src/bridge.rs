@@ -137,7 +137,7 @@ fn kotlin(name: &str, words: &str) -> Option<String> {
 
 /// A secret as it's kept: sealed with a key that never leaves the phone's keystore.
 pub fn seal(secret: &str) -> Result<String, String> {
-    kotlin("seal", secret).ok_or_else(|| "The phone's keystore wouldn't seal it. Try again.".into())
+    kotlin("seal", secret).ok_or_else(|| "Android's keystore couldn't encrypt it. Try again.".into())
 }
 
 pub fn unseal(sealed: &str) -> Option<String> {

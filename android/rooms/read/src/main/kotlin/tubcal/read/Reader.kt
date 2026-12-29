@@ -161,7 +161,7 @@ fun Reader(e: Entry) {
                 t == null && r.trouble != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = 30.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     Text(r.trouble!!, color = p.ink, style = Type.body, textAlign = TextAlign.Center)
                     Button("Try again", kind = Kind.Line, caps = false) { r.load() }
-                    if (r.head.url.isNotEmpty()) Button("Open it on its site", kind = Kind.Quiet, small = true) { Window.web(r.head.url) }
+                    if (r.head.url.isNotEmpty()) Button("Open on its site", kind = Kind.Quiet, small = true) { Window.web(r.head.url) }
                 }
                 t == null -> Breathing(modifier = Modifier.align(Alignment.Center), tint = p.ink3)
                 t.mode == "pages" && Set.turn != "down" -> Leaves(r, t, p, hands)
@@ -186,7 +186,7 @@ private fun Top(r: Reading, p: Paper, set: () -> Unit) = Column(Modifier.fillMax
             Text(listOf(r.head.book, r.head.of).filter { it.isNotEmpty() }.joinToString("  ·  "), color = p.ink3, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RoundButton(R.drawable.ic_list, "Contents", tint = p.ink2) { contents(r.key) }
-        RoundButton(R.drawable.ic_a_large_small, "How it reads", tint = p.ink2, does = set)
+        RoundButton(R.drawable.ic_a_large_small, "Reading options", tint = p.ink2, does = set)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
 }
@@ -201,8 +201,8 @@ private fun Bottom(r: Reading, t: Told?, p: Paper, hands: Hands) = Column(Modifi
     // the line goes the way the pages do
     val back = paged && Set.turn == "rtl"
     Row(Modifier.fillMaxWidth().sides().height(62.dp).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        val prev: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_forward else R.drawable.ic_skip_back, "The chapter before", on = r.head.prev != null, tint = if (r.head.prev != null) p.ink2 else p.rule) { r.step(-1) } }
-        val next: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_back else R.drawable.ic_skip_forward, "The next chapter", on = r.head.next != null, tint = if (r.head.next != null) p.ink2 else p.rule) { r.step(1) } }
+        val prev: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_forward else R.drawable.ic_skip_back, "Previous chapter", on = r.head.prev != null, tint = if (r.head.prev != null) p.ink2 else p.rule) { r.step(-1) } }
+        val next: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_back else R.drawable.ic_skip_forward, "Next chapter", on = r.head.next != null, tint = if (r.head.next != null) p.ink2 else p.rule) { r.step(1) } }
         if (back) next() else prev()
         val n = t?.pages?.size ?: 0
         val at = if (paged) (if (n > 1) r.page / (n - 1f) else 1f) else r.part
@@ -222,7 +222,7 @@ private fun Scrub(value: Float, back: Boolean, p: Paper, modifier: Modifier, say
     Column(modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(say(now), color = if (held != null) p.ink else p.ink3, style = Type.tiny.copy(fontWeight = FontWeight.W600))
         Canvas(
-            Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Where you are"; stateDescription = say(now) }
+            Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Position"; stateDescription = say(now) }
                 .pointerInput(back) { detectTapGestures { tell(at(it.x, size.width)) } }
                 .pointerInput(back) { detectHorizontalDragGestures({ held = at(it.x, size.width) }, { held?.let(tell); held = null }, { held = null }) { c, _ -> c.consume(); held = at(c.position.x, size.width) } },
         ) {
@@ -337,7 +337,7 @@ private fun Leaf(l: Leaf, p: Paper, modifier: Modifier, label: String, align: Al
                 Pictures.forget(l.url)
                 if (f.startsWith("/")) File(f).delete()
                 file = null
-                if (tries == 0) tries = 1 else bad = "This picture couldn't be read."
+                if (tries == 0) tries = 1 else bad = "This picture couldn't be opened."
             },
         )
         if (bad != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -597,8 +597,8 @@ private fun End(r: Reading, p: Paper, modifier: Modifier = Modifier) = Column(mo
         Text("NEXT", color = p.ink3, style = Type.kicker)
         Title(next.name, Type.title, p.ink, lines = 3, align = TextAlign.Center)
         if (h.skipped.isNotEmpty()) Text(h.skipped, color = p.ink3, style = Type.small, textAlign = TextAlign.Center)
-        Button("Read on", Modifier.padding(top = 12.dp).fillMaxWidth(), R.drawable.ic_book_open) { r.step(1) }
-    } else Text(if (h.of.isEmpty()) "That was all of it." else if (h.complete) "That was the last chapter of ${h.book}." else "That's everything that's out. New chapters show up on your desk.", color = p.ink2, style = Type.body, textAlign = TextAlign.Center)
+        Button("Next chapter", Modifier.padding(top = 12.dp).fillMaxWidth(), R.drawable.ic_book_open) { r.step(1) }
+    } else Text(if (h.of.isEmpty()) "The end" else if (h.complete) "You've finished ${h.book}." else "You're up to date. New chapters appear on your desk.", color = p.ink2, style = Type.body, textAlign = TextAlign.Center)
     Button("Contents", Modifier.fillMaxWidth(), R.drawable.ic_list, Kind.Line, caps = false) { contents(r.key) }
 }
 
@@ -606,28 +606,28 @@ private fun End(r: Reading, p: Paper, modifier: Modifier = Modifier) = Column(mo
 
 @Composable
 private fun How(mode: String, away: () -> Unit) = Sheet(away) {
-    SheetTitle("How it reads")
+    SheetTitle("Reading options")
     val side = Modifier.padding(horizontal = Gap.edge).padding(bottom = 16.dp)
     @Composable
     fun name(s: String) = Text(s, Modifier.padding(horizontal = Gap.edge).padding(bottom = 8.dp), ink.ink2, style = Type.small.copy(fontWeight = FontWeight.W600))
-    name("Paper")
-    Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { listOf("auto" to "Auto", "paper" to "Paper", "sepia" to "Sepia", "night" to "Night").forEach { (k, n) -> Swatch(n, tone(k), k == Set.tone, Modifier.weight(1f)) { Set.tone = k } } }
+    name("Theme")
+    Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { listOf("auto" to "Auto", "paper" to "Light", "sepia" to "Sepia", "night" to "Dark").forEach { (k, n) -> Swatch(n, tone(k), k == Set.tone, Modifier.weight(1f)) { Set.tone = k } } }
     if (mode == "text") {
-        name("Size")
-        Pick(listOf(0 to "Small", 1 to "Usual", 2 to "Large", 3 to "Larger"), Set.size, side) { Set.size = it }
-        name("Letters")
+        name("Text size")
+        Pick(listOf(0 to "Small", 1 to "Normal", 2 to "Large", 3 to "Larger"), Set.size, side) { Set.size = it }
+        name("Font")
         Pick(listOf(true to "Serif", false to "Sans"), Set.serif, side) { Set.serif = it }
         name("Margins")
-        Pick(listOf(0 to "Narrow", 1 to "Usual", 2 to "Wide"), Set.margin, side) { Set.margin = it }
-        name("Readings of Japanese words")
-        Pick(listOf("after" to "In brackets", "hide" to "Left out"), Set.ruby, side) { Set.ruby = it }
+        Pick(listOf(0 to "Narrow", 1 to "Normal", 2 to "Wide"), Set.margin, side) { Set.margin = it }
+        name("Furigana")
+        Pick(listOf("after" to "In brackets", "hide" to "Hidden"), Set.ruby, side) { Set.ruby = it }
     }
     if (mode == "pages") {
-        name("Pages turn")
-        Pick(listOf("rtl" to "Right to left", "ltr" to "Left to right", "down" to "Down"), Set.turn, side) { Set.turn = it }
+        name("Page direction")
+        Pick(listOf("rtl" to "Right to left", "ltr" to "Left to right", "down" to "Vertical"), Set.turn, side) { Set.turn = it }
         if (Set.turn != "down") {
             name("Two pages side by side")
-            Pick(listOf("auto" to "Held wide", "double" to "Always", "single" to "Never"), Set.layout, side) { Set.layout = it }
+            Pick(listOf("auto" to "In landscape", "double" to "Always", "single" to "Never"), Set.layout, side) { Set.layout = it }
         }
     }
     Column(Modifier.padding(horizontal = 2.dp)) {

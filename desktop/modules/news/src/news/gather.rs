@@ -281,7 +281,7 @@ pub fn find_feed(input: &str) -> Result<Found, String> {
                     }
                 }
             }
-            Err("That page doesn't name a feed, and none was found in the usual places. Look for an RSS or Atom link on the site.".into())
+            Err("No feed found on that page. Look for an RSS or Atom link on the site.".into())
         }
     }
 }

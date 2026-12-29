@@ -423,7 +423,7 @@ export component FileTile inherits Tap {
             alignment: center;
             IconButton {
                 icon: Icons.close;
-                label: "Take it out";
+                label: "Remove";
                 size: 28px;
                 icon-size: 14px;
                 clicked => { root.remove(); }
@@ -576,7 +576,7 @@ export component LetterCard inherits Rectangle {
                         }
                         IconButton {
                             icon: Icons.ellipsis;
-                            label: "The mail as it came";
+                            label: "View source";
                             size: 30px;
                             icon-size: 15px;
                             clicked => { Mail.show-source(root.l.id); }
@@ -744,7 +744,7 @@ export component LetterCard inherits Rectangle {
             }
             if root.l.draft: HorizontalLayout {
                 alignment: start;
-                Button { text: "Go on writing it"; icon: Icons.square-pen; kind: ButtonKind.soft; small: true; clicked => { Mail.edit-draft(); } }
+                Button { text: "Continue writing"; icon: Icons.square-pen; kind: ButtonKind.soft; small: true; clicked => { Mail.edit-draft(); } }
             }
         }
     }

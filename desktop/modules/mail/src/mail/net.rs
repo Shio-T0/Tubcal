@@ -127,7 +127,7 @@ pub fn tcp(server: &Server) -> Result<TcpStream, MailError> {
     let port = if server.local() { super::door(server.port) } else { server.port };
     #[cfg(not(phone))]
     let port = server.port;
-    let addrs: Vec<_> = (host, port).to_socket_addrs().map_err(|_| MailError::network(format!("No server answers to the name {host}.")))?.collect();
+    let addrs: Vec<_> = (host, port).to_socket_addrs().map_err(|_| MailError::network(format!("No server found at {host}.")))?.collect();
     let mut last = None;
     for a in addrs {
         match TcpStream::connect_timeout(&a, CONNECT) {
@@ -148,7 +148,7 @@ pub fn tcp(server: &Server) -> Result<TcpStream, MailError> {
         }
         Some(e) if e.kind() == io::ErrorKind::TimedOut || e.kind() == io::ErrorKind::WouldBlock => MailError::network(format!("{host} took too long to answer.")),
         Some(_) => MailError::network(format!("{host} didn't answer on port {}.", server.port)),
-        None => MailError::network(format!("No server answers to the name {host}.")),
+        None => MailError::network(format!("No server found at {host}.")),
     })
 }
 
@@ -229,15 +229,15 @@ pub fn tls(tcp: TcpStream, server: &Server, pin: &str) -> Result<Stream, MailErr
             if bad_cert || (!fingerprint.is_empty() && e.kind() == io::ErrorKind::InvalidData) {
                 let local = server.local();
                 let words = if local && cfg!(phone) {
-                    "Bridge has a certificate of its own. Trust it once, and Tubcal will expect that same certificate from then on.".to_string()
+                    "Bridge uses its own certificate. If you trust it, Tubcal only accepts that certificate from now on.".to_string()
                 } else if local {
-                    format!("The server on this computer (port {}) has a certificate of its own. Trust it once, and Tubcal will expect that same certificate from then on.", server.port)
+                    format!("The server on this computer (port {}) uses its own certificate. If you trust it, Tubcal only accepts that certificate from now on.", server.port)
                 } else {
                     format!("{host}'s certificate couldn't be checked, so Tubcal won't send your password to it.")
                 };
                 return Err(MailError::new(Trouble::Certificate { fingerprint, local }, words));
             }
-            return Err(MailError::network(format!("The secure connection to {host} broke off ({e}).")));
+            return Err(MailError::network(format!("The secure connection to {host} failed ({e}).")));
         }
     }
     Ok(Stream::Tls(Box::new(StreamOwned::new(conn, sock))))

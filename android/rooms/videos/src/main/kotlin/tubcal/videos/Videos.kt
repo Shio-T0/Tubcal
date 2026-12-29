@@ -101,7 +101,7 @@ object Follows : Shared {
         val old = find(id) ?: return
         put(all.filter { it.s("id") != id })
         whole = whole?.filter { it.channel != id }
-        Say.offer("${old.s("title")} is off your list", "Undo") {
+        Say.offer("Unfollowed ${old.s("title")}", "Undo") {
             put(all + old)
             Core.scope.launch { look(true) }
         }
@@ -280,7 +280,7 @@ object Videos : Module {
         val text = (if (given) intent.getStringExtra(Intent.EXTRA_TEXT) else intent.dataString) ?: return false
         val url = Regex("https?://\\S+").find(text)?.value ?: return false
         if (!ours(url)) {
-            if (given) Say.bad("That isn't a YouTube address.")
+            if (given) Say.bad("That isn't a YouTube link.")
             return given
         }
         return go(url)
@@ -314,7 +314,7 @@ object Videos : Module {
     suspend fun add(what: String) {
         val c = Tube.channel(what)
         val id = idOf(c)
-        if (Follows.has(id)) throw Trouble("You follow ${c.name} already.")
+        if (Follows.has(id)) throw Trouble("You already follow ${c.name}.")
         Follows.follow(id, c.name, Tube.best(c.avatars))
         Say.it("Following ${c.name}")
     }

@@ -33,8 +33,8 @@ pub enum Away {
 impl std::fmt::Display for Away {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Away::Silent => f.write_str("The computer doesn’t answer. Tubcal has to be open on it. If it is, this phone may have been unlinked there."),
-            Away::Stranger => f.write_str("The computer doesn’t know this phone any more. Link them again."),
+            Away::Silent => f.write_str("The computer doesn’t answer. Open Tubcal on it. If it’s already open, this phone may have been unlinked there."),
+            Away::Stranger => f.write_str("This phone is no longer linked to the computer. Link them again."),
             Away::Trouble(e) => f.write_str(e),
         }
     }
@@ -64,7 +64,7 @@ pub async fn knock(given: &str, me: &SecretKey, name: &str, reach: Reach, at: &[
     res
 }
 
-const NOBODY: &str = "No computer answers to that code. It’s good for ten minutes, while Tubcal on the computer shows it.";
+const NOBODY: &str = "No computer found with that code. A code works for ten minutes, while the computer shows it.";
 
 fn place(id: EndpointId, at: &[SocketAddr]) -> EndpointAddr {
     at.iter().fold(EndpointAddr::new(id), |a, s| a.with_ip_addr(*s))
@@ -104,7 +104,7 @@ impl Caller {
                 Ok(Ok(x)) => return Ok(x),
                 Ok(Err(_)) => {}
                 // it's there, and slow
-                Err(_) if conn.close_reason().is_none() => return Err(Away::Trouble("The computer takes too long to answer.".into())),
+                Err(_) if conn.close_reason().is_none() => return Err(Away::Trouble("The computer took too long to answer.".into())),
                 Err(_) => {}
             }
             // a goodbye can be a moment behind

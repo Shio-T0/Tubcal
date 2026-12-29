@@ -73,7 +73,7 @@ component DrawerBody inherits VerticalLayout {
     if root.key == "tags": VerticalLayout {
         spacing: 10px;
         SearchBox {
-            placeholder: "Find a tag";
+            placeholder: "Search tags";
             text: Browse.tag-filter;
             edited(t) => { Browse.set-tag-filter(t); }
             accepted(t) => {
@@ -274,7 +274,7 @@ component Word inherits Tap {
     height: 34px;
     width: lay.preferred-width;
     accessible-role: button;
-    accessible-label: "Take off " + root.text;
+    accessible-label: "Remove " + root.text;
     lay := HorizontalLayout {
         spacing: 12px;
         if !root.first: Text {
@@ -519,7 +519,7 @@ component Results inherits VerticalLayout {
                 vertical-alignment: center;
             }
             TextLink {
-                text: "start again";
+                text: "reset";
                 size: Theme.t-tiny;
                 tint: Theme.ink-3;
                 clicked => { Browse.clear(); }
@@ -559,7 +559,7 @@ component Results inherits VerticalLayout {
         }
     }
     if Browse.error != "": Trouble { message: Browse.error; }
-    if Browse.loading && Browse.results.length == 0: Loading { label: "Asking AniList"; }
+    if Browse.loading && Browse.results.length == 0: Loading { label: "Loading"; }
     if !Browse.loading && Browse.results.length == 0 && Browse.error == "" && Browse.anything: Empty {
         icon: Icons.compass;
         title: "No titles match";
@@ -745,10 +745,10 @@ component People inherits VerticalLayout {
         title: Browse.faces-title;
     }
     if Browse.error != "": Trouble { message: Browse.error; }
-    if Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0: Loading { label: "Asking AniList"; }
+    if Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0: Loading { label: "Loading"; }
     if !Browse.loading && Browse.faces.length == 0 && Browse.studios.length == 0 && Browse.error == "": Empty {
         icon: Icons.search;
-        title: "Nobody by that name";
+        title: "No users found";
         body: "Try the name in the other order, or only part of it.";
     }
     if Browse.kind != "studios": FaceGrid {
@@ -790,7 +790,7 @@ component KindBar inherits Rectangle {
             picked(k) => { Browse.set-kind(k); }
         }
         Rectangle { horizontal-stretch: 1; }
-        if Browse.loading || Browse.loading-more: Breathing { label: "Asking AniList"; }
+        if Browse.loading || Browse.loading-more: Breathing { label: "Loading"; }
     }
     Rule { y: parent.height - 1px; background: Theme.rule-strong; }
 }

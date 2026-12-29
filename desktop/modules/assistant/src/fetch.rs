@@ -90,7 +90,7 @@ impl<'a> Flow<'a> {
             _ => format!("{host} couldn't be reached. Is this computer online?"),
         })?;
         if self.got > 0 && res.status().as_u16() != 206 {
-            return Err("The download broke off and can't be picked up. Try again.".into());
+            return Err("The download was interrupted and can't be resumed. Try again.".into());
         }
         self.body = Some(Box::new(res.into_body().into_reader()));
         Ok(())
@@ -115,9 +115,9 @@ impl Read for Flow<'_> {
                 Some(b) => {
                     let most = buf.len().min((self.size - self.got) as usize);
                     match b.read(&mut buf[..most]) {
-                        Ok(0) => Err("The download broke off.".to_string()),
+                        Ok(0) => Err("The download was interrupted.".to_string()),
                         Ok(n) => Ok(n),
-                        Err(_) => Err("The download broke off.".to_string()),
+                        Err(_) => Err("The download was interrupted.".to_string()),
                     }
                 }
             };
@@ -185,7 +185,7 @@ fn check(mut flow: Flow, t: &Thing) -> Result<(), String> {
     while flow.read(&mut rest).map_err(|e| e.to_string())? > 0 {}
     let sum: String = flow.hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if flow.got != t.size || sum != t.sha256 {
-        return Err("What came isn't the file Tubcal expects, so it wasn't kept.".into());
+        return Err("The download isn't the file Tubcal expected, so it was deleted.".into());
     }
     Ok(())
 }

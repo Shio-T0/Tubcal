@@ -63,7 +63,7 @@ pub fn is_mine(all: &[Account]) -> impl Fn(&str) -> bool + '_ {
 }
 
 pub fn open() -> Result<(), String> {
-    store::open().map_err(|e| format!("The mail kept on this phone can't be opened ({e})."))?;
+    store::open().map_err(|e| format!("The mail on this phone can't be opened ({e})."))?;
     room().accounts = account::load();
     // files that were opened from mail last time
     let _ = std::fs::remove_dir_all(crate::show::parts());
@@ -352,7 +352,7 @@ pub fn conv_in(account: &str, thread: &str, key: &str, query: &str) -> Option<Co
 pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer {
     let convs: Vec<Conv> = list.as_array().into_iter().flatten().filter_map(|x| conv_in(s(x, "account"), s(x, "thread"), key, query)).collect();
     if convs.is_empty() {
-        return Err("That conversation isn't here any more.".into());
+        return Err("That conversation is no longer here.".into());
     }
     let many = |one: &str| if convs.len() == 1 { one.to_string() } else { format!("{one}: {} conversations", convs.len()) };
     let ids = |v: &[Msg], f: &dyn Fn(&Msg) -> bool| v.iter().filter(|m| f(m)).map(|m| m.id).collect::<Vec<i64>>();
@@ -364,7 +364,7 @@ pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer
                 let which = if on { c.here.first().or(c.all.last()).map(|m| vec![m.id]).unwrap_or_default() } else { ids(&c.all, &|m| m.flags.flagged) };
                 flag(&c.account, &which, "\\Flagged", on);
             }
-            Ok(json!({ "said": many(if on { "Starred" } else { "Star taken off" }) }))
+            Ok(json!({ "said": many(if on { "Starred" } else { "Star removed" }) }))
         }
         "read" | "unread" => {
             for c in &convs {
@@ -374,7 +374,7 @@ pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer
                     flag(&c.account, &c.here.first().map(|m| vec![m.id]).unwrap_or_default(), "\\Seen", false);
                 }
             }
-            Ok(json!({ "said": many(if what == "read" { "Marked read" } else { "Marked unread" }) }))
+            Ok(json!({ "said": many(if what == "read" { "Marked as read" } else { "Marked as unread" }) }))
         }
         "archive" | "junk" | "trash" | "inbox" | "folder" => {
             let mut moves: Vec<Value> = Vec::new();
@@ -404,8 +404,8 @@ pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer
             let said = match what {
                 "archive" => "Archived".to_string(),
                 "junk" => "Moved to spam".into(),
-                "trash" => "Moved to the bin".into(),
-                "inbox" => "Back in the inbox".into(),
+                "trash" => "Moved to bin".into(),
+                "inbox" => "Moved to inbox".into(),
                 _ => format!("Moved to {}", crate::mail::imap::shown_path(to, "/")),
             };
             Ok(json!({ "said": many(&said), "moves": moves }))
@@ -416,17 +416,17 @@ pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer
                 room().hide(c.here.iter());
                 send_job(&c.account, Job::Destroy { ids: all });
             }
-            Ok(json!({ "said": many("Deleted for good") }))
+            Ok(json!({ "said": many("Deleted permanently") }))
         }
         "snooze" => {
-            let until = to.parse::<i64>().ok().filter(|t| *t > fmt::now()).or_else(|| gather::snooze_time(to)).ok_or("When should it come back?")?;
+            let until = to.parse::<i64>().ok().filter(|t| *t > fmt::now()).or_else(|| gather::snooze_time(to)).ok_or("Pick a time to snooze it until.")?;
             store::with(|db| {
                 for c in &convs {
                     if until == 0 { store::unsnooze(db, &c.account, &c.thread) } else { store::snooze(db, &c.account, &c.thread, until) }
                 }
             });
             tell(json!({ "what": "changed", "folders": true }));
-            Ok(json!({ "said": if until == 0 { "Not snoozed any more".to_string() } else { format!("Snoozed until {}", gather::ahead(until)) }, "until": until }))
+            Ok(json!({ "said": if until == 0 { "Snooze removed".to_string() } else { format!("Snoozed until {}", gather::ahead(until)) }, "until": until }))
         }
         "pile" => {
             let pile = to.parse::<i64>().unwrap_or(0);
@@ -438,7 +438,7 @@ pub fn act(what: &str, to: &str, key: &str, query: &str, list: &Value) -> Answer
                 parse::NOTICES => "Notifications",
                 _ => "People",
             };
-            Ok(json!({ "said": format!("Mail from {} goes to {name} from now on", if from.len() == 1 { from[0].clone() } else { "them".into() }) }))
+            Ok(json!({ "said": format!("Mail from {} now goes to {name}", if from.len() == 1 { from[0].clone() } else { "them".into() }) }))
         }
         _ => Err("That can't be done to mail.".into()),
     }
@@ -476,26 +476,26 @@ pub fn empty(key: &str, only: &str) -> Answer {
 pub fn leave(acc: &str, thread: &str) -> Answer {
     let accounts = room().accounts.clone();
     let mine = is_mine(&accounts);
-    let c = conv_in(acc, thread, "", "").ok_or("That conversation isn't here any more.")?;
-    let msg = c.all.iter().rev().find(|m| !m.unsub.is_empty() && !mine(&m.from.addr)).cloned().ok_or("This mail names no way off its list.")?;
+    let c = conv_in(acc, thread, "", "").ok_or("That conversation is no longer here.")?;
+    let msg = c.all.iter().rev().find(|m| !m.unsub.is_empty() && !mine(&m.from.addr)).cloned().ok_or("This mail has no unsubscribe link.")?;
     let ways: Vec<&str> = msg.unsub.split_whitespace().collect();
     let https = ways.iter().find(|u| u.starts_with("https://"));
     let who = msg.from.full();
     if let (Some(url), true) = (https, msg.unsub_post) {
         return match crate::web::post_one_click(url)? {
             200..=299 => Ok(json!({ "said": format!("Unsubscribed from {who}. It can take a few days to stop.") })),
-            code => Err(format!("The sender's site answered {code}. Try its own page from the mail.")),
+            code => Err(format!("The sender's site returned an error ({code}). Try the link in the mail.")),
         };
     }
     if let Some(to) = ways.iter().find(|u| u.starts_with("mailto:")) {
-        let a = account(&msg.account).ok_or("That account is gone.")?;
-        let d = gather::leaving(to, &a, &msg).ok_or("The list's address can't be read.")?;
+        let a = account(&msg.account).ok_or("That account no longer exists.")?;
+        let d = gather::leaving(to, &a, &msg).ok_or("The unsubscribe address can't be read.")?;
         gather::leave(&d, &a)?;
-        return Ok(json!({ "said": format!("Asked {who} to unsubscribe you: a mail went to their list.") }));
+        return Ok(json!({ "said": format!("Sent {who} an unsubscribe request.") }));
     }
     match https {
         Some(url) => Ok(json!({ "said": "", "page": url })),
-        None => Err("This mail names no way off its list.".into()),
+        None => Err("This mail has no unsubscribe link.".into()),
     }
 }
 
@@ -573,8 +573,8 @@ pub fn letter(a: &Value) -> Answer {
 }
 
 pub fn answer(id: i64, how: &str) -> Answer {
-    let (msg, raw) = store::with(|db| Some((store::msg(db, id)?, store::body(db, id)))).flatten().ok_or("That mail isn't here any more.")?;
-    let a = account(&msg.account).ok_or("That account is gone.")?;
+    let (msg, raw) = store::with(|db| Some((store::msg(db, id)?, store::body(db, id)))).flatten().ok_or("That mail is no longer here.")?;
+    let a = account(&msg.account).ok_or("That account no longer exists.")?;
     let p = gather::prefs();
     let mut d = match how {
         "forward" => compose::forward(&a, &msg, raw.as_deref()),
@@ -600,23 +600,23 @@ pub fn draft(id: &str, row: i64, out: i64) -> Answer {
             Some(o)
         })
         .flatten()
-        .ok_or("It has gone already.")?;
+        .ok_or("Already sent.")?;
         if o.state == "sending" {
-            return Err("Too late: it's on its way.".into());
+            return Err("Too late. It's already being sent.".into());
         }
         tell(json!({ "what": "changed", "folders": true }));
         let d = match serde_json::from_str::<Draft>(&o.draft) {
             Ok(d) => d,
-            Err(_) => gather::draft_from(&account(&o.account).ok_or("That account is gone.")?, &o.raw),
+            Err(_) => gather::draft_from(&account(&o.account).ok_or("That account no longer exists.")?, &o.raw),
         };
         store::with(|db| store::put_draft(db, &d.id, &d.account, &serde_json::to_string(&d).unwrap_or_default()));
         return Ok(written(&d, 0));
     }
     if row > 0 {
-        let (m, raw) = store::with(|db| Some((store::msg(db, row)?, store::body(db, row)))).flatten().ok_or("That draft isn't here any more.")?;
+        let (m, raw) = store::with(|db| Some((store::msg(db, row)?, store::body(db, row)))).flatten().ok_or("That draft is no longer here.")?;
         let Some(raw) = raw else {
             send_job(&m.account, Job::Body(row));
-            return Err("Its words aren't here yet. Try again in a moment.".into());
+            return Err("This mail is still downloading. Try again in a moment.".into());
         };
         // the one this phone wrote is whole here, with its files
         let own = store::with(|db| {
@@ -628,11 +628,11 @@ pub fn draft(id: &str, row: i64, out: i64) -> Answer {
         .flatten();
         let d = match own {
             Some(d) => d,
-            None => gather::draft_from(&account(&m.account).ok_or("That account is gone.")?, &raw),
+            None => gather::draft_from(&account(&m.account).ok_or("That account no longer exists.")?, &raw),
         };
         return Ok(written(&d, row));
     }
-    let d = store::with(|db| store::draft(db, id)).flatten().and_then(|(_, j, _)| serde_json::from_str::<Draft>(&j).ok()).ok_or("That draft isn't here any more.")?;
+    let d = store::with(|db| store::draft(db, id)).flatten().and_then(|(_, j, _)| serde_json::from_str::<Draft>(&j).ok()).ok_or("That draft is no longer here.")?;
     Ok(written(&d, 0))
 }
 
@@ -692,20 +692,20 @@ pub fn attach(path: &str, inline: bool) -> Answer {
 
 pub fn send(v: &Value, row: i64, at: i64, sure: bool) -> Answer {
     let d = draft_of(v)?;
-    let a = account(&d.account).ok_or("The account this was to go from is gone. Pick another in From.")?;
+    let a = account(&d.account).ok_or("The sender account no longer exists. Pick another in From.")?;
     if d.everyone().is_empty() {
-        return Err("Who is it to? Add an address.".into());
+        return Err("Add a recipient.".into());
     }
     if let Some(bad) = d.everyone().into_iter().find(|r| !account::plausible(r)) {
-        return Err(format!("\"{bad}\" doesn't look like an address."));
+        return Err(format!("\"{bad}\" isn't a valid address."));
     }
     if !sure && gather::misses_a_file(&d) {
-        return Ok(json!({ "ask": "It mentions an attachment, but there's none." }));
+        return Ok(json!({ "ask": "You mention an attachment, but nothing is attached." }));
     }
     let delay = if at > 0 { (at - fmt::now()).max(0) } else { gather::prefs().undo_send };
     let out = gather::queue(&d, &a, delay)?;
     gone(&d, (row > 0).then_some(row));
-    let said = if at > 0 { format!("It goes {}.", gather::ahead(at)) } else if delay > 0 { format!("Sending in {delay} s.") } else { "Sending.".into() };
+    let said = if at > 0 { format!("Will be sent {}.", gather::ahead(at)) } else if delay > 0 { format!("Sending in {delay} s.") } else { "Sending.".into() };
     Ok(json!({ "out": out, "said": said, "at": fmt::now() + delay }))
 }
 
@@ -745,7 +745,7 @@ pub fn form(id: &str, kind: &str, address: &str) -> Answer {
             }
         }
         k => {
-            let (i, s, sent) = gather::fixed_servers(k).ok_or("Which kind of account?")?;
+            let (i, s, sent) = gather::fixed_servers(k).ok_or("Choose an account type.")?;
             (k, i, s, sent, gather::note_of(k, address))
         }
     };
@@ -769,14 +769,14 @@ fn from_form(v: &Value) -> Result<(Account, Vec<Account>), String> {
 pub fn save(v: &Value) -> Answer {
     let (a, mut all) = from_form(v)?;
     if all.iter().any(|x| x.id != a.id && x.address.eq_ignore_ascii_case(&a.address)) {
-        return Err("That address is already here.".into());
+        return Err("That account is already added.".into());
     }
     let pw = s(v, "password");
     if !pw.is_empty() && !a.oauth() {
         secret::set(&a.id, "password", pw)?;
     }
     if !a.oauth() && secret::get(&a.id, "password").is_none() {
-        return Err("What's the password?".into());
+        return Err("Enter the password.".into());
     }
     match all.iter_mut().find(|x| x.id == a.id) {
         Some(x) => *x = a.clone(),

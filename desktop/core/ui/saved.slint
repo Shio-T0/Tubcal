@@ -399,7 +399,7 @@ component Index inherits Rectangle {
                 padding-bottom: 4px;
                 IconButton {
                     icon: Icons.refresh-cw;
-                    label: "Read Saved again";
+                    label: "Reload Saved";
                     size: 32px;
                     icon-size: 16px;
                     tint: Theme.ink-3;
@@ -453,7 +453,7 @@ component Index inherits Rectangle {
         if Saved.families.length > 0: Families { bare: root.narrow; }
         search := SearchBox {
             text <=> Saved.query;
-            placeholder: "Find in Saved";
+            placeholder: "Search Saved";
             hint-key: "/";
             edited(t) => { Saved.search(t); }
             accepted => { Saved.done-writing(); }
@@ -835,7 +835,7 @@ component Note inherits Rectangle {
                 vertical-alignment: center;
             }
             if Saved.note-state == "failed": Text {
-                text: "Not kept";
+                text: "Not saved";
                 color: Theme.shu;
                 font-size: Theme.t-tiny;
                 vertical-alignment: center;
@@ -931,7 +931,7 @@ component Actions inherits HorizontalLayout {
         alignment: center;
         IconButton {
             icon: Icons.trash-2;
-            label: "Take it off Saved";
+            label: "Remove from Saved";
             clicked => { Saved.remove(); }
         }
     }

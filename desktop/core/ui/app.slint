@@ -385,7 +385,7 @@ component GroupHead inherits Rectangle {
             }
             if root.named: MenuLine {
                 icon: root.g.folded ? Icons.chevron-down : Icons.chevron-right;
-                text: root.g.folded ? "Unfold" : "Fold it away";
+                text: root.g.folded ? "Unfold" : "Collapse";
                 clicked => { Arrangement.fold(root.index); }
             }
             if !root.named: MenuLine {
@@ -409,7 +409,7 @@ component GroupHead inherits Rectangle {
             if Arrangement.shown-groups > 1: MenuRule { }
             if Arrangement.shown-groups > 1: MenuLine {
                 icon: Icons.trash-2;
-                text: root.named ? "Take the group away" : "Take the line away";
+                text: root.named ? "Remove group" : "Remove line";
                 bad: true;
                 clicked => { Arrangement.remove-group(root.index); }
             }

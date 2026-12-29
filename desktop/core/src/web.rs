@@ -108,8 +108,8 @@ fn words_for(e: &ureq::Error) -> String {
 fn status_words(status: u16) -> String {
     match status {
         401 | 403 => "The site won't let Tubcal in.".into(),
-        404 | 410 => "There's nothing at that address any more.".into(),
-        429 => "The site asks Tubcal to come back later.".into(),
+        404 | 410 => "There's no longer anything at that address.".into(),
+        429 => "The site is limiting requests. Try again later.".into(),
         500..=599 => format!("The site is having trouble ({status})."),
         _ => format!("The site answered {status}."),
     }
@@ -142,7 +142,7 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str, etag: &str, modified: &str,
         .as_reader()
         .take(max + 1)
         .read_to_end(&mut body)
-        .map_err(|_| "The answer broke off.".to_string())?;
+        .map_err(|_| "The connection dropped before the answer was complete.".to_string())?;
     if body.len() as u64 > max {
         return Err("It's too big to read.".into());
     }
@@ -223,7 +223,7 @@ pub fn post_one_click(url: &str) -> Result<u16, String> {
     let u = web_address(url).filter(|u| u.scheme() == "https").ok_or_else(|| "That unsubscribe address isn't a secure web address.".to_string())?;
     match pages().post(u.as_str()).send_form([("List-Unsubscribe", "One-Click")]) {
         Ok(r) => Ok(r.status().as_u16()),
-        Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => Err("That unsubscribe address isn't on the open internet.".into()),
+        Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => Err("That unsubscribe address isn't a public web address.".into()),
         Err(_) => Err("The sender's site didn't answer.".into()),
     }
 }

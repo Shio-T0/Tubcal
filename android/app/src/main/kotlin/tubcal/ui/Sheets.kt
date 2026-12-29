@@ -105,7 +105,7 @@ fun Line(
 fun Sure(title: String, words: String, yes: String, away: () -> Unit, danger: Boolean = true, does: () -> Unit) = Sheet(away) { close ->
     SheetTitle(title, note = words)
     Row(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(top = 6.dp, bottom = 8.dp), Arrangement.spacedBy(10.dp)) {
-        Button("Not now", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
+        Button("Cancel", Modifier.weight(1f), kind = Kind.Line, caps = false) { close {} }
         Button(yes, Modifier.weight(1f), kind = if (danger) Kind.Danger else Kind.Paper, caps = false) { close(does) }
     }
 }
@@ -118,7 +118,7 @@ internal fun RoomsSheet(away: () -> Unit) = Sheet(away) { close ->
     if (rooms.isNotEmpty()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Gap.edge).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Rooms", Modifier.weight(1f), style = Type.h3)
-            if (rooms.size > 3) Text("Hold one to put it on the bar", color = ink.ink3, style = Type.tiny)
+            if (rooms.size > 3) Text("Touch and hold one to add it to the bar", color = ink.ink3, style = Type.tiny)
         }
         Column(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp)) {
             rooms.chunked(3).forEach { row ->
@@ -132,7 +132,7 @@ internal fun RoomsSheet(away: () -> Unit) = Sheet(away) { close ->
     Column(Modifier.padding(top = 14.dp)) {
         Rule(Modifier.padding(horizontal = Gap.edge))
         Spacer(Modifier.size(6.dp))
-        Line("Find", R.drawable.ic_search, "In every room, and in Saved") { close { Nav.open("find") } }
+        Line("Search", R.drawable.ic_search) { close { Nav.open("find") } }
         Line("Saved", R.drawable.ic_bookmark) { close { Nav.open("saved") } }
         Line("Settings", R.drawable.ic_settings) { close { Nav.open("settings") } }
     }
@@ -149,7 +149,7 @@ private fun RoomTile(r: Choice, modifier: Modifier, does: () -> Unit) {
             .press(shape, long = {
                 if (!on) {
                     Prefs.bar = (listOf(r.id) + Modules.bar.map { it.id }).take(3).joinToString(",")
-                    Say.it("${r.name} is on the bar")
+                    Say.it("${r.name} added to the bar")
                 }
             }, does = does).padding(14.dp),
         Arrangement.spacedBy(12.dp),

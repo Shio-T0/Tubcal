@@ -209,7 +209,7 @@ fn stories_model(rows: Vec<NewsStory>) -> ModelRc<NewsStory> {
 pub fn init() {
     let n = nw();
     n.set_every_options(ModelRc::from(Rc::new(VecModel::from(
-        [("15", "Every 15 minutes"), ("30", "Every half hour"), ("60", "Every hour"), ("180", "Every three hours"), ("never", "Only when I ask")]
+        [("15", "Every 15 minutes"), ("30", "Every half hour"), ("60", "Every hour"), ("180", "Every three hours"), ("never", "Manually")]
             .iter()
             .map(|(k, l)| Choice { key: ss(k), label: ss(l), ..Default::default() })
             .collect::<Vec<_>>(),
@@ -459,7 +459,7 @@ fn side() {
     }));
     n.set_next_look(ss(match next {
         Some(nx) => format!("Tubcal looks again at {}.", fmt::clock_at(nx.max(fmt::now() + 60))),
-        None => "Press r to look for new stories.".to_string(),
+        None => "Press r to check for new stories.".to_string(),
     }));
     n.set_nameplate(ss(nameplate()));
     n.set_date_line(ss(chrono::Local::now().format("%A %-d %B %Y").to_string()));
@@ -750,7 +750,7 @@ pub fn open_saved(item: &Value) -> bool {
 
 fn show_story(id: &str) {
     let Some((s, feed)) = find(id) else {
-        toast::say("That story isn't here any more.");
+        toast::say("That story is no longer here.");
         if !nav::back() {
             nav::go("news");
         }
@@ -904,7 +904,7 @@ fn show_article(s: &store::Story, a: Article) {
     if a.from == "feed" && !a.excerpt.is_empty() {
         n.set_reader_note(ss(format!("The page couldn't be read ({}). This is what the feed carries.", a.excerpt.trim_end_matches('.'))));
     } else if a.from == "feed" && prefs().whole == Whole::Short && a.words > 0 && a.words < article::SHORT && !s.link.is_empty() {
-        n.set_reader_note(ss("This is what the feed carries. The whole article is where it was published."));
+        n.set_reader_note(ss("The feed only has part of this article. Read the rest on the site."));
     }
     if blocks.is_empty() {
         n.set_reader_error(ss(if s.link.is_empty() { "This story has no text." } else { "There's no text here to show. It may be a picture, a video, or a page that only works in a browser." }));
@@ -1019,7 +1019,7 @@ fn next_unread() {
             with(|d| d.context.push(n.clone()));
             open(&n);
         }
-        None => toast::say("That's everything new."),
+        None => toast::say("No more unread stories."),
     }
 }
 
@@ -1071,7 +1071,7 @@ fn item_of(id: &str) -> Option<Value> {
 fn toggle_save(id: &str) {
     let Some(item) = item_of(id) else { return };
     if item.get("url").and_then(Value::as_str).is_none_or(str::is_empty) {
-        toast::say("This story has no address to keep.");
+        toast::say("This story has no link to save.");
         return;
     }
     crate::store::remember(&item);
@@ -1103,7 +1103,7 @@ fn mark_all_read() {
     store::save_kept();
     changed(false);
     let back = ids.clone();
-    toast::offer(&format!("{} marked read", fmt::plural_of(ids.len(), "story", "stories")), "Undo", move || {
+    toast::offer(&format!("{} marked as read", fmt::plural_of(ids.len(), "story", "stories")), "Undo", move || {
         {
             let mut st = store::lock();
             for id in &back {
@@ -1206,9 +1206,9 @@ fn add(input: String) {
     let looking = if input.starts_with('/') || input.starts_with("~/") || input.contains('\\') {
         format!("Reading {}…", expand_home(&input).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
     } else if !host_of(&input).is_empty() {
-        format!("Looking at {}…", host_of(&input))
+        format!("Checking {}…", host_of(&input))
     } else {
-        format!("Looking at {}…", input.split('/').next().unwrap_or(&input))
+        format!("Checking {}…", input.split('/').next().unwrap_or(&input))
     };
     n.set_add_note(ss(looking));
     let keep = prefs().keep;
@@ -1308,7 +1308,7 @@ fn remove(id: &str) {
     };
     store::save_kept();
     store::save_stories();
-    toast::say(&format!("{name} is off your list"));
+    toast::say(&format!("{name} removed from your list"));
     changed(true);
 }
 
