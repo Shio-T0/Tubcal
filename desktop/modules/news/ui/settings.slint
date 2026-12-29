@@ -176,8 +176,9 @@ export component NewsPage inherits Column {
             }
         }
         Row {
-            label: "Read ahead";
-            about: "Fetches the newest articles of headline-only feeds before you open them. Those sites see the visit when Tubcal makes it.";
+            label: "Load articles in advance";
+            hint: "Their sites see a visit even if you never open them.";
+            about: "Fetches the newest articles of headline-only feeds before you open them.";
             Switch {
                 on: News.ahead;
                 toggled(v) => { News.set-ahead(v); }

@@ -137,7 +137,7 @@ fun ColumnScope.NewsSettings() {
     Group("Stories") {
         Choose("Check feeds", "", listOf(15 to "Every 15 minutes", 30 to "Every 30 minutes", 60 to "Every hour", 180 to "Every 3 hours", 0 to "Manually"), Set.every, "Android may check less often while Tubcal is closed.") { Set.every = it }
         Choose("Full articles", "", listOf("short" to "When the feed is short", "always" to "Always", "never" to "Never"), Set.whole, "Many feeds only carry a headline or a few lines. Tubcal can fetch the article's page for its text and pictures.") { Set.whole = it }
-        Switch("Load articles in advance", value = Set.ahead, about = "Fetches the newest articles before you open them. Those sites see the visit when Tubcal makes it.") { Set.ahead = it }
+        Switch("Load articles in advance", words = "Their sites see a visit even if you never open them.", value = Set.ahead, about = "Fetches the newest articles before you open them.") { Set.ahead = it }
         Choose("Keep stories for", "", listOf(7 to "1 week", 30 to "1 month", 90 to "3 months"), Set.keep, "How long to keep a story after it leaves its feed. Saved stories stay.") { Set.keep = it }
     }
     Group("Import and export") {
