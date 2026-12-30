@@ -184,6 +184,7 @@ internal fun ConvRow(c: Conv, modifier: Modifier = Modifier) {
             Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                     Text(c.name, Modifier.weight(1f, fill = false), style = Type.title.copy(fontWeight = if (c.new) FontWeight.W600 else FontWeight.W500), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (c.calling) Glyph(R.drawable.ic_phone, 13.dp, ink.moss, label = "A call goes on")
                     if (!c.encrypted) Glyph(R.drawable.ic_lock_open, 12.dp, ink.ink4, label = "Not encrypted")
                     if (c.ring == "never") Glyph(R.drawable.ic_volume_x, 13.dp, ink.ink4, label = "Muted")
                 }

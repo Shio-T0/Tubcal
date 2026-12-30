@@ -26,7 +26,7 @@ data class Head(
     val encrypted: Boolean = false, val public: Boolean = false, val space: Boolean = false, val under: String = "", val line: String = "", val column: Boolean = false, val asked: String = "", val topic: String = "",
     val alias: String? = null, val moved: String? = null, val closed: String = "", val closed_act: String = "", val warning: String = "", val warning_act: String = "", val held: Boolean = false,
     val sure: String = "", val ring: String = "all", val pinned: Boolean = false, val new: Boolean = false, val lock: String = "", val lock_note: String = "", val joined: Int = 0,
-    val hint: String = "", val may: May = May(), val typing: String = "",
+    val hint: String = "", val may: May = May(), val typing: String = "", val call: String = "",
 )
 
 @Serializable

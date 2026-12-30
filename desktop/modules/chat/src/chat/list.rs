@@ -85,6 +85,7 @@ pub fn row(c: &Card, many: bool) -> ChatRow {
             Going::Failed => 2,
         },
         draft: draft.is_some(),
+        calling: calls::going(&k).is_some(),
         account: if many { ss(&c.account) } else { ss("") },
         account_crest: super::whose(&c.account).map(|a| a.crest).unwrap_or_default(),
         asker: ss(asked(c)),

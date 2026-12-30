@@ -8,7 +8,7 @@ use crate::matrix::engine::{self, Event, Line_, Notice, Rules};
 use crate::matrix::letters::Letter;
 use crate::matrix::rooms::{Card, Going, Ring, Space};
 use crate::matrix::verify::{Check, Stage};
-use crate::matrix::{account, media, send, vault};
+use crate::matrix::{account, calls, media, send, vault};
 use crate::{show, talk};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -19,6 +19,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 struct Here {
     cards: HashMap<String, Vec<Card>>,
     spaces: HashMap<String, Vec<Space>>,
+    /// The calls that go on, by account. A phone only says so: it can't be in one yet.
+    calls: HashMap<String, Vec<calls::Going>>,
     check: Option<Check>,
     /// What's been written and not sent, by conversation.
     drafts: HashMap<String, String>,
@@ -79,6 +81,7 @@ pub fn on_event(e: Event) {
             x.cards.retain(|k, _| ids.contains(k));
             x.spaces.retain(|k, _| ids.contains(k));
             x.faces.retain(|k, _| ids.contains(k));
+            x.calls.retain(|k, _| ids.contains(k));
             drop(x);
             told("accounts");
         }
@@ -91,6 +94,13 @@ pub fn on_event(e: Event) {
             h().spaces.insert(a, l);
             told("list");
         }
+        Event::Calls(a, l) => {
+            h().calls.insert(a, l);
+            talk::card_came();
+            told("list");
+        }
+        Event::Ring(r) => rang(r),
+        Event::Quiet(_) => {}
         Event::Lines { talk, lines, more, loading } => talk::came(talk, lines, more, loading),
         Event::Typing { talk, names } => talk::typing(talk, &names),
         Event::Ripple { talk, mine } => {
@@ -115,6 +125,31 @@ pub fn on_event(e: Event) {
 
 pub fn letter(l: &Letter) -> Value {
     json!({ "key": key(&l.account, &l.room), "who": l.sender, "name": l.name, "mine": l.mine, "at": l.at, "body": l.body })
+}
+
+/// Who's in the call that goes on in a conversation.
+pub fn in_call(k: &str) -> String {
+    let Some((a, r)) = gather::split(k) else { return String::new() };
+    let me = engine::live(&a).map(|l| l.user.to_string()).unwrap_or_default();
+    let x = h();
+    let Some(g) = x.calls.get(&a).and_then(|l| l.iter().find(|g| g.room == r)) else { return String::new() };
+    let names: Vec<String> = g.people.iter().filter(|p| p.id != me).map(|p| p.name.clone()).collect();
+    gather::in_call(&names, g.elsewhere)
+}
+
+/// Somebody calls: it's told of like a message, whatever its words may show.
+fn rang(r: calls::Ring) {
+    if chosen().notify == "none" {
+        return;
+    }
+    let words = match (r.direct, r.video) {
+        (true, false) => "Is calling you. Answer on your computer.",
+        (true, true) => "Is calling you, with video. Answer on your computer.",
+        _ => "Started a call. Join it on your computer.",
+    };
+    let me = whose(&r.account).map(|m| format!(" · {m}")).unwrap_or_default();
+    let title = if r.direct { format!("{}{me}", r.who.name) } else { format!("{} · {}{me}", r.who.name, r.room_name) };
+    bridge::tell(json!({ "what": "notice", "key": key(&r.account, &r.room), "title": title, "words": words, "who": r.who.name, "direct": r.direct, "invite": false, "room": r.room_name, "shown": true }));
 }
 
 fn notice(n: Notice) {
@@ -266,17 +301,18 @@ pub fn ring_word(r: Ring) -> &'static str {
     }
 }
 
-fn row(c: &Card, drafts: &HashMap<String, String>) -> Value {
+fn row(c: &Card, x: &Here) -> Value {
     let k = key(&c.account, &c.id);
     let (who, words) = gather::newest(c);
-    let draft = drafts.get(&k);
+    let draft = x.drafts.get(&k);
+    let calling = x.calls.get(&c.account).is_some_and(|l| l.iter().any(|g| g.room == c.id));
     json!({
         "key": k, "name": c.name, "face": show::face(&c.account, c.avatar.as_deref()), "crest": show::crest_of(c),
         "who": who, "words": draft.unwrap_or(&words), "draft": draft.is_some(), "when": gather::when(c.at), "at": c.at,
         "unread": c.unread, "mentions": c.mentions, "loud": gather::loud(c), "new": gather::is_new(c), "marked": c.marked,
         "pinned": c.favourite, "low": c.low, "ring": ring_word(c.ring), "direct": c.direct, "encrypted": c.encrypted,
         "going": match c.going { Going::Here => 0, Going::Sending => 1, Going::Failed => 2 },
-        "whose": whose(&c.account).unwrap_or_default(), "people": c.joined,
+        "whose": whose(&c.account).unwrap_or_default(), "people": c.joined, "calling": calling,
     })
 }
 
@@ -311,7 +347,7 @@ pub fn list(a: &Value) -> Answer {
     }
     spaces.sort_by_key(|s| s["name"].as_str().unwrap_or("").to_lowercase());
     Ok(json!({
-        "rows": l.iter().map(|c| row(c, &x.drafts)).collect::<Vec<_>>(),
+        "rows": l.iter().map(|c| row(c, &x)).collect::<Vec<_>>(),
         "asks": asks.iter().map(|c| json!({ "key": key(&c.account, &c.id), "name": c.name, "face": show::face(&c.account, c.avatar.as_deref()), "crest": show::crest_of(c), "words": asked(c), "topic": c.topic, "direct": c.direct, "space": c.space, "whose": whose(&c.account).unwrap_or_default() })).collect::<Vec<_>>(),
         "spaces": spaces, "known": known,
         "unread": x.cards.values().flatten().filter(|c| c.invite.is_none() && c.moved.is_none() && gather::is_new(c)).count(),

@@ -76,6 +76,11 @@ pub enum Event {
     Notice(Notice),
     /// From another module here to the same one at a friend's, or back.
     Letters(Vec<super::letters::Letter>),
+    /// The calls going on in an account's conversations, all of them each time.
+    Calls(String, Vec<super::calls::Going>),
+    /// Somebody calls; and a call that rang doesn't any more.
+    Ring(super::calls::Ring),
+    Quiet(String),
     /// One of yours couldn't go out, and why.
     Unsent { account: String, room: String, why: String },
     Say(String),
@@ -109,6 +114,9 @@ pub struct Live {
     /// A room followed as closely as the open one: a check goes on in it.
     pub also: Mutex<Option<OwnedRoomId>>,
     pub looking: Mutex<Option<OwnedRoomId>>,
+    /// The one you're in a call in.
+    pub calling: Mutex<Option<OwnedRoomId>>,
+    pub calls: super::calls::Board,
     /// Rung each time the connection is there again.
     pub back: tokio::sync::Notify,
     pub recovery: Mutex<&'static str>,
@@ -158,10 +166,22 @@ impl Live {
         self.look().await;
     }
 
+    #[cfg(not(phone))]
+    pub async fn calls_in(&self, room: Option<OwnedRoomId>) {
+        if let Ok(mut l) = self.calling.lock() {
+            *l = room;
+        }
+        self.look().await;
+    }
+
     async fn look(&self) {
-        let of = |m: &Mutex<Option<OwnedRoomId>>| m.lock().ok().and_then(|l| l.clone());
-        let (a, b) = (of(&self.looking), of(&self.also).filter(|b| of(&self.looking).as_ref() != Some(b)));
-        let rooms: Vec<&matrix_sdk::ruma::RoomId> = a.iter().chain(&b).map(|r| &**r).collect();
+        let mut rooms: Vec<OwnedRoomId> = vec![];
+        for m in [&self.looking, &self.also, &self.calling] {
+            if let Some(r) = m.lock().ok().and_then(|l| l.clone()).filter(|r| !rooms.contains(r)) {
+                rooms.push(r);
+            }
+        }
+        let rooms: Vec<&RoomId> = rooms.iter().map(|r| &**r).collect();
         if let Some(s) = self.sync.lock().await.as_ref() {
             s.room_list_service().set_room_subscriptions(&rooms).await;
         }

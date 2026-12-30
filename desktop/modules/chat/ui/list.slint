@@ -116,6 +116,10 @@ component Row inherits Rectangle {
                         font-weight: root.new ? 600 : 400;
                         overflow: elide;
                     }
+                    if root.r.calling: VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.phone; size: 12px; tint: Theme.moss; accessible-label: "A call goes on"; }
+                    }
                     if root.r.pinned: VerticalLayout {
                         alignment: center;
                         Icon { source: Icons.pin; size: 11px; tint: Theme.ink-4; }

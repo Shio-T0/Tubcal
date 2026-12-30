@@ -160,6 +160,11 @@ export component ChatSettings inherits Column {
             label: "Show message text";
             Switch { on: ChatSet.notify-words; toggled(v) => { ChatSet.set("notify_words", v); } }
         }
+        Row {
+            label: "Ring for calls";
+            about: "Off, you get a notification when somebody calls, and nothing rings.";
+            Switch { on: ChatSet.ring; toggled(v) => { ChatSet.set("ring", v); } }
+        }
     }
     Group {
         title: "APPEARANCE";

@@ -11,6 +11,7 @@ pub mod api;
 mod appimage;
 pub mod ask;
 pub mod blocks;
+pub mod calls;
 pub mod catalogue;
 pub mod desk;
 #[cfg(debug_assertions)]

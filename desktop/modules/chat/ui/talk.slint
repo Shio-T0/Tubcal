@@ -48,9 +48,37 @@ component Head inherits Rectangle {
         if Talk.asked.is-empty: VerticalLayout {
             alignment: center;
             HorizontalLayout {
+                if Talk.can-call: IconButton { icon: Icons.phone; label: "Call"; on: Talk.call-here; clicked => { Talk.call(false); } }
+                if Talk.can-call: IconButton { icon: Icons.video; label: "Call with video"; clicked => { Talk.call(true); } }
                 IconButton { icon: Icons.search; label: "Search this conversation"; on: Talk.finding; clicked => { if (Talk.finding) { Talk.close-find(); } else { Talk.open-find(); } } }
                 IconButton { icon: Icons.info; label: "About it"; on: About.shown; clicked => { About.toggle(); } }
             }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+}
+
+// A call goes on here.
+component CallBar inherits Rectangle {
+    height: 46px;
+    background: Theme.surface.with-alpha(70%);
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                Icon { source: Icons.phone; size: 14px; tint: Theme.moss; }
+            }
+        }
+        Text { text: Talk.call-words; color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if !Talk.call-since.is-empty: Text { text: "since " + Talk.call-since; color: Theme.ink-3; font-size: 11.5px; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Button { text: Talk.call-here ? "Show" : "Join"; small: true; kind: ButtonKind.outline; clicked => { Talk.call(false); } }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
@@ -448,6 +476,7 @@ export component TalkPane inherits Rectangle {
     TouchArea { }
     VerticalLayout {
         Head { alone: root.alone; }
+        if !Talk.call-words.is-empty && Talk.asked.is-empty: CallBar { }
         if Talk.finding: FindBar { }
         Rectangle {
             vertical-stretch: 1;

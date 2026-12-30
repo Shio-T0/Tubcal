@@ -177,6 +177,17 @@ pub const ROOMS: &[Choice] = &[
         kept: Kept { state: &["chat"], data: &[], cache: &["chat", "chat-open"], choices: &["chat", "chat_emoji"], sql: &[] },
     },
     Choice {
+        id: "calls",
+        name: "Calls",
+        words: "Voice and video calls in Chat, encrypted, with your screen if you share it. The server that carries a call sees your IP address.",
+        icon: |i| i.get_phone(),
+        home: "",
+        needs: &["chat"],
+        parts: &[],
+        keeps: "",
+        kept: Kept { state: &[], data: &[], cache: &[], choices: &["calls"], sql: &[] },
+    },
+    Choice {
         id: "games",
         name: "Minigames",
         words: "Chess with friends or against the computer, and puzzles.",
@@ -221,11 +232,11 @@ pub fn choice(id: &str) -> Option<&'static Choice> {
     ROOMS.iter().find(|r| r.id == id)
 }
 
-/// Where a module stands among the others. The player comes last: what it lays
-/// over the window covers the rest.
+/// Where a module stands among the others. What the last ones lay over the window
+/// covers the rest: the player, and over it a call.
 pub fn place(id: &str) -> usize {
     // what's laid over what: a sheet of the mail under Videos', and so on
-    const ORDER: [&str; 14] = ["anilist", "phone", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant"];
+    const ORDER: [&str; 15] = ["anilist", "phone", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant", "calls"];
     ORDER.iter().position(|x| *x == id).unwrap_or(ORDER.len())
 }
 
@@ -313,7 +324,7 @@ mod tests {
     #[test]
     fn every_choice_is_known_to_the_rest() {
         for c in ROOMS {
-            assert!(place(c.id) < 14, "{} has a place", c.id);
+            assert!(place(c.id) < 15, "{} has a place", c.id);
             assert!(c.needs.iter().all(|n| choice(n).is_some()));
             assert!(c.home.is_empty() || SECTIONS.iter().any(|s| s.key == c.id), "{}'s settings", c.id);
         }

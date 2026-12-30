@@ -277,6 +277,8 @@ pub fn card_changed() {
         rebuild();
     }
     about::card_came(&c);
+    calls::bar();
+    g.set_can_call(c.invite.is_none() && c.moved.is_none() && c.joined > 1);
     closed();
     warn();
     if id == 0 && g.get_opening() {

@@ -21,6 +21,7 @@ export struct ChatRow {
     pinned: bool,
     going: int,             // the last words: 0 there, 1 on their way, 2 stuck
     draft: bool,
+    calling: bool,          // a call goes on there
     account: string,        // whose it is, when you have several
     account-crest: image,
     asker: string,          // who invites you
@@ -202,6 +203,11 @@ export global Talk {
     in property <string> trouble;
     in property <string> asked;             // an invitation: who from
     in property <string> closed;            // why you can't write here
+    in property <bool> can-call;
+    in property <string> call-words;        // the call that goes on here
+    in property <string> call-since;
+    in property <bool> call-here;           // you're in it, on this computer
+    callback call(bool);                    // with the camera
     in property <string> closed-action;
     in property <string> warning;           // something to know before you write
     in property <string> warning-action;
@@ -525,6 +531,7 @@ export global ChatSet {
     in property <string> notify: "all";
     in property <[Choice]> notifies;
     in property <bool> notify-words;
+    in property <bool> ring;                // calls ring
     in property <bool> pond: true;
     in property <string> look: "auto";
     in property <[Choice]> looks;
@@ -553,4 +560,23 @@ export global ChatSet {
     callback set-pass();
     callback drop-pass();
     callback lock-now();
+}
+
+// Somebody calls: a card over the window, wherever you are in Tubcal.
+export global Ringing {
+    in property <bool> shown;
+    in property <string> id;
+    in property <string> name;
+    in property <string> line;
+    in property <string> to;                // which of your accounts, when you have several
+    in property <image> face;
+    in property <image> crest;
+    in property <bool> video;
+    in property <bool> open-to-all;         // the conversation isn't encrypted
+    in property <bool> here;                // there's something here to answer with
+    in property <bool> busy;                // you're in another call
+    callback answer(bool);                  // with the camera
+    callback decline();
+    callback hush();
+    callback get-it();
 }

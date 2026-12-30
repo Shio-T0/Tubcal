@@ -38,7 +38,7 @@ declare -A SETUP=(
   [ubuntu24]="$apt_install"
   [fedora]="dnf install -y -q $RPM xvfb-run >/dev/null 2>&1 || dnf install -y -q $RPM >/dev/null"
   [leap]="zypper -q -n install --no-recommends xvfb-run xorg-x11-server-Xvfb xauth Mesa-dri Mesa-libEGL1 \
-Mesa-libGL1 fuse3 procps curl fontconfig libfreetype6 libfribidi0 libharfbuzz0 libasound2 libpulse0 \
+Mesa-libGL1 fuse3 procps curl fontconfig libfreetype6 libfribidi0 libharfbuzz0 libgio-2_0-0 libasound2 libpulse0 \
 libxkbcommon0 libxkbcommon-x11-0 libX11-xcb1 libXcursor1 libXi6 libXrandr2 >/dev/null"
   [arch]="pacman -Syu --noconfirm -q xorg-server-xvfb xorg-xauth mesa fuse3 procps-ng curl fontconfig \
 freetype2 fribidi harfbuzz alsa-lib libpulse libxkbcommon libxkbcommon-x11 libxcursor libxi libxrandr \

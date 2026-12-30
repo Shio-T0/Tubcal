@@ -1,0 +1,493 @@
+import { Button, ButtonKind, Choice, Icon, IconButton, Icons, Info, Scroller, Tap, Theme } from "@TcCore";
+import { Calls, Thing, Tile } from "data.slint";
+import { Marks, Place, Portrait, Ripples, Round } from "parts.slint";
+
+// The night the call is in: the open veranda while you wait, the lake once
+// somebody's there.
+component Night inherits Rectangle {
+    in property <bool> outside;
+    background: Theme.stage;
+    clip: true;
+    Image {
+        source: @image-url("art/veranda.jpg");
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        vertical-alignment: center;
+        opacity: root.outside ? 0 : 1;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.still ? 0ms : 1400ms; easing: ease-in-out; }
+        accessible-role: none;
+    }
+    Image {
+        source: @image-url("art/night.jpg");
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        opacity: root.outside ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.still ? 0ms : 1400ms; easing: ease-in-out; }
+        accessible-role: none;
+    }
+}
+
+// One kind of device, and which of them.
+component Kind inherits VerticalLayout {
+    in property <string> name;
+    in property <string> none;
+    in property <image> icon;
+    in property <[Choice]> options;
+    in property <string> current;
+    callback picked(string);
+    alignment: start;
+    spacing: 2px;
+    HorizontalLayout {
+        padding-left: 10px;
+        height: 28px;
+        spacing: 9px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 14px; tint: Theme.stage-ink-3; } }
+        Text { text: root.name; color: Theme.stage-ink-3; font-size: Theme.t-tiny; vertical-alignment: center; horizontal-stretch: 1; }
+    }
+    if root.options.length == 0: HorizontalLayout { padding-left: 33px; height: 30px; Text { text: root.none; color: Theme.stage-ink-3; font-size: Theme.t-small; vertical-alignment: center; } }
+    for o in root.options: one := Tap {
+        height: 32px;
+        accessible-role: list-item;
+        accessible-label: o.label;
+        accessible-item-selected: o.key == root.current;
+        clicked => { root.picked(o.key); }
+        Rectangle { border-radius: Theme.radius; background: one.hovered || one.has-focus ? #ffffff12 : transparent; }
+        HorizontalLayout {
+            padding-left: 33px;
+            padding-right: 10px;
+            spacing: 8px;
+            Text {
+                text: o.label;
+                horizontal-stretch: 1;
+                overflow: elide;
+                color: o.key == root.current ? Theme.stage-ink : Theme.stage-ink-2;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            if o.key == root.current: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 14px; tint: Theme.stage-ink; } }
+        }
+    }
+}
+
+component Devices inherits Rectangle {
+    width: 340px;
+    height: min(root.most, lay.preferred-height);
+    in property <length> most;
+    border-radius: Theme.radius-xl;
+    background: #17181bf5;
+    border-width: 1px;
+    border-color: Theme.stage-rule;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000080;
+    drop-shadow-offset-y: 8px;
+    TouchArea { }
+    Scroller {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        lay := VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            Kind { name: "Microphone"; none: "None is plugged in"; icon: Icons.mic; options: Calls.mics; current: Calls.mic-is; picked(k) => { Calls.pick("mic", k); } }
+            Kind { name: "Loudspeaker"; none: "None is plugged in"; icon: Icons.volume-2; options: Calls.speakers; current: Calls.speaker-is; picked(k) => { Calls.pick("speaker", k); } }
+            Kind { name: "Camera"; none: "None is plugged in"; icon: Icons.video; options: Calls.cameras; current: Calls.camera-is; picked(k) => { Calls.pick("camera", k); } }
+        }
+    }
+}
+
+// A line over the picture that has to be read.
+component Notice inherits Rectangle {
+    in property <string> text;
+    in property <image> icon: Icons.triangle-alert;
+    height: said.preferred-height + 18px;
+    width: min(root.most, said.preferred-width + 58px);
+    in property <length> most;
+    border-radius: Theme.radius-l;
+    background: #17181bf0;
+    border-width: 1px;
+    border-color: Theme.stage-rule;
+    Icon { x: 14px; source: root.icon; size: 14px; tint: Theme.stage-shu; }
+    said := Text {
+        x: 40px;
+        width: min(self.preferred-width, root.most - 58px);
+        text: root.text;
+        color: Theme.stage-ink;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
+    }
+}
+
+component Controls inherits HorizontalLayout {
+    alignment: center;
+    spacing: 10px;
+    in property <bool> before;
+    Round {
+        icon: Calls.mic ? Icons.mic : Marks.mic-off;
+        label: Calls.mic ? "Mute" : "Unmute";
+        off: !Calls.mic;
+        clicked => { Calls.toggle-mic(); }
+    }
+    Round {
+        icon: Calls.camera ? Icons.video : Marks.video-off;
+        label: "Camera";
+        off: !Calls.camera;
+        clicked => { Calls.toggle-camera(); }
+    }
+    if !root.before: Round {
+        icon: Marks.monitor-up;
+        label: Calls.screen ? "Stop sharing" : "Share";
+        lit: Calls.screen;
+        clicked => { Calls.toggle-screen(); }
+    }
+    Round {
+        icon: Icons.sliders-horizontal;
+        label: "Devices";
+        clicked => { Calls.open-panel(Calls.panel == "devices" ? "" : "devices"); }
+    }
+    if !root.before: Round {
+        icon: Marks.phone-off;
+        label: "Leave";
+        end: true;
+        clicked => { Calls.leave(); }
+    }
+}
+
+// Who carries the call, and what they can see of it.
+component Carried inherits HorizontalLayout {
+    alignment: center;
+    spacing: 8px;
+    height: 20px;
+    VerticalLayout { alignment: center; Icon { source: Calls.sealed ? Icons.lock : Icons.lock-open; size: 13px; tint: Calls.sealed ? Theme.stage-ink-3 : Theme.stage-shu; } }
+    Text {
+        text: (Calls.sealed ? "Encrypted." : "Not encrypted, like this conversation.")
+            + (Calls.server.is-empty ? "" : " " + Calls.server + " carries it and sees your IP address.");
+        color: Calls.sealed ? Theme.stage-ink-3 : Theme.stage-ink-2;
+        font-size: Theme.t-tiny;
+        vertical-alignment: center;
+    }
+    Info {
+        tint: Theme.stage-ink-3;
+        tint-over: Theme.stage-ink;
+        text: Calls.sealed ? "Sound and pictures are encrypted on your device and opened on theirs. The server that passes them on sees who is in the call, for how long, and everybody’s IP address."
+            : "This conversation isn’t encrypted, so the server that passes the call on could listen to it.";
+    }
+}
+
+// Before a call: you see yourself, and nothing has gone out yet.
+export component Before inherits Rectangle {
+    Night { width: parent.width; height: parent.height; }
+    Rectangle { background: @radial-gradient(circle, #0e0f1000 0%, #0e0f1059 60%, #0e0f10a6 100%); }
+    TouchArea { }
+
+    IconButton {
+        x: parent.width - self.width - 22px;
+        y: 22px;
+        icon: Icons.x;
+        label: "Not now";
+        on-stage: true;
+        tint: Theme.stage-ink-2;
+        hover-bg: #ffffff14;
+        clicked => { Calls.leave(); }
+    }
+
+    property <length> own-h: min(300px, max(120px, root.height - 470px));
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-top: max(26px, parent.height * 0.075);
+        padding-bottom: 24px;
+        alignment: space-between;
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: Calls.name;
+                color: Theme.stage-ink;
+                font-family: Theme.display;
+                font-size: 38px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: Calls.line;
+                color: Theme.stage-ink-2;
+                font-size: Theme.t-body;
+                horizontal-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            if Calls.camera: Rectangle {
+                width: root.own-h * 16 / 9;
+                height: root.own-h;
+                border-radius: 14px;
+                clip: true;
+                background: #17181b;
+                if Calls.has-own: Image { source: Calls.own; width: parent.width; height: parent.height; image-fit: cover; }
+                if !Calls.has-own: Text { text: "Your camera is starting"; color: Theme.stage-ink-3; font-size: Theme.t-small; }
+                Rectangle { border-radius: 14px; border-width: 1px; border-color: #ffffff1f; }
+            }
+            if !Calls.camera: Rectangle {
+                width: root.own-h * 16 / 9;
+                height: root.own-h;
+                Portrait { size: min(148px, root.own-h * 0.8); source: Calls.face; crest: Calls.crest; room: !Calls.direct; }
+            }
+        }
+        VerticalLayout {
+            spacing: 22px;
+            Controls { before: true; }
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: Calls.going ? "Join" : Calls.direct ? "Call" : "Start the call";
+                    icon: Icons.phone;
+                    kind: ButtonKind.primary;
+                    big: true;
+                    on-stage: true;
+                    clicked => { Calls.go(); }
+                }
+            }
+            Carried { }
+        }
+    }
+    if !Calls.word.is-empty: Notice { y: 20px; most: root.width - 160px; text: Calls.word; }
+    if Calls.panel == "devices": Rectangle {
+        TouchArea { clicked => { Calls.open-panel(""); } }
+        Devices { most: root.height - 60px; y: max(30px, root.height - self.height - 210px); }
+    }
+}
+
+component ThingCard inherits Tap {
+    in property <Thing> t;
+    height: 156px;
+    accessible-role: button;
+    accessible-label: t.name;
+    Rectangle { border-radius: Theme.radius-l; background: root.hovered || root.has-focus ? #ffffff14 : transparent; animate background { duration: Theme.quick; } }
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: 112px;
+        border-radius: 7px;
+        clip: true;
+        background: #0b0c0d;
+        if t.picture.width > 0: Image { source: t.picture; width: parent.width; height: parent.height; image-fit: contain; }
+        if t.picture.width == 0: Icon { source: t.window ? Marks.window : Marks.monitor; size: 24px; tint: #4a4a48; }
+        Rectangle { border-radius: 7px; border-width: 1px; border-color: #ffffff12; }
+    }
+    Text { x: 10px; y: 126px; width: parent.width - 20px; height: 22px; text: t.name; color: root.hovered ? Theme.stage-ink : Theme.stage-ink-2; font-size: Theme.t-tiny; overflow: elide; vertical-alignment: center; }
+}
+
+// What to share.
+component Sharing inherits Rectangle {
+    background: #0e0f10b3;
+    TouchArea { clicked => { Calls.open-panel(""); } }
+    sheet := Rectangle {
+        property <int> across: max(1, floor((self.width - 32px) / 214px));
+        width: min(720px, parent.width - 40px);
+        height: min(620px, parent.height - 60px);
+        border-radius: Theme.radius-xl;
+        background: Theme.stage-panel;
+        border-width: 1px;
+        border-color: Theme.stage-rule;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000099;
+        TouchArea { }
+        Text { x: 26px; y: 22px; text: "Share a screen or a window"; color: Theme.stage-ink; font-family: Theme.display; font-size: 22px; }
+        Text { x: 26px; y: 54px; text: "Everybody in the call sees what you choose, until you stop."; color: Theme.stage-ink-2; font-size: Theme.t-small; }
+        IconButton { x: parent.width - self.width - 16px; y: 16px; icon: Icons.x; label: "Share nothing"; on-stage: true; tint: Theme.stage-ink-2; hover-bg: #ffffff14; clicked => { Calls.open-panel(""); } }
+        Scroller {
+            x: 16px;
+            y: 86px;
+            width: parent.width - 32px;
+            height: parent.height - 86px - 14px;
+            clip: true;
+            Rectangle {
+                height: ceil(Calls.things.length / sheet.across) * 164px;
+                for t[i] in Calls.things: ThingCard {
+                    t: t;
+                    width: (sheet.width - 32px) / sheet.across;
+                    x: mod(i, sheet.across) * self.width;
+                    y: floor(i / sheet.across) * 164px;
+                    clicked => { Calls.share(t.key); }
+                }
+            }
+        }
+        if Calls.things.length == 0: Text {
+            text: Calls.looking ? "Looking…" : "There’s nothing to share here.";
+            color: Theme.stage-ink-3;
+            font-size: Theme.t-small;
+        }
+    }
+}
+
+// In it.
+export component During inherits Rectangle {
+    Night { width: parent.width; height: parent.height; outside: !Calls.alone; }
+    if Calls.alone: Rectangle { background: @radial-gradient(circle, #0e0f1000 0%, #0e0f1059 60%, #0e0f10a6 100%); }
+    TouchArea { }
+
+    // a thin line of what this is
+    HorizontalLayout {
+        x: 26px;
+        y: 14px;
+        width: parent.width - 48px;
+        height: 36px;
+        spacing: 12px;
+        Text { text: Calls.name; color: Theme.stage-ink; font-family: Theme.display; font-size: 19px; vertical-alignment: center; overflow: elide; max-width: root.width * 0.4; }
+        VerticalLayout { alignment: center; Icon { source: Calls.sealed ? Icons.lock : Icons.lock-open; size: 13px; tint: Calls.sealed ? Theme.stage-ink-3 : Theme.stage-shu; } }
+        Text { text: Calls.time; color: Theme.stage-ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+        Text { text: Calls.alone ? "" : Calls.line; color: Theme.stage-ink-3; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.minimize; label: "Make it small"; on-stage: true; tint: Theme.stage-ink-2; hover-bg: #ffffff14; icon-size: 16px; clicked => { Calls.shrink(); } }
+        }
+    }
+
+    // everybody
+    room := Rectangle {
+        x: 20px;
+        y: 60px;
+        width: parent.width - 40px;
+        height: max(80px, parent.height - 60px - 112px);
+        changed width => { Calls.placed(self.width, self.height); }
+        changed height => { Calls.placed(self.width, self.height); }
+        init => { Calls.placed(self.width, self.height); }
+        for t in Calls.tiles: Place {
+            t: t;
+            x: t.x;
+            y: t.y;
+            width: t.w;
+            height: t.h;
+            visible: t.w > 1px;
+            clicked => { Calls.pin(t.id); }
+            animate x, y, width, height { duration: Theme.slow; easing: ease-in-out; }
+        }
+        if Calls.more > 0: Text {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height;
+            text: "and " + Calls.more + " more";
+            color: Theme.stage-ink-3;
+            font-size: Theme.t-tiny;
+        }
+        // nobody yet
+        if Calls.alone: Rectangle {
+            property <length> size: min(148px, parent.height * 0.34);
+            y: parent.height * 0.36 - self.height / 2;
+            width: self.size;
+            height: self.size;
+            Ripples { width: parent.width; height: parent.height; from: parent.size; each: 5200ms; ink: 0.36; }
+            Portrait { size: parent.size; source: Calls.face; crest: Calls.crest; room: !Calls.direct; }
+        }
+        if Calls.alone: Text {
+            y: parent.height * 0.36 + min(148px, parent.height * 0.34) / 2 + 34px;
+            width: parent.width;
+            text: Calls.line;
+            color: Theme.stage-ink;
+            font-family: Theme.display;
+            font-size: 21px;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+    }
+
+    Controls { x: 0; y: parent.height - self.height - 18px; width: parent.width; height: 72px; }
+
+    VerticalLayout {
+        x: 0;
+        y: 58px;
+        width: parent.width;
+        alignment: start;
+        spacing: 8px;
+        if !Calls.word.is-empty: HorizontalLayout { alignment: center; Notice { most: root.width - 80px; text: Calls.word; } }
+        if Calls.strangers: HorizontalLayout {
+            alignment: center;
+            Notice { most: root.width - 80px; icon: Icons.shield-alert; text: "Somebody is connected to this call who isn’t in it by the conversation’s account. They aren’t played" + (Calls.sealed ? ", and can’t hear you." : "."); }
+        }
+    }
+
+    if Calls.panel == "devices": Rectangle {
+        TouchArea { clicked => { Calls.open-panel(""); } }
+        Devices { most: root.height - 160px; y: root.height - self.height - 110px; }
+    }
+    if Calls.panel == "share": Sharing { width: parent.width; height: parent.height; }
+}
+
+// It ended, and that needs a word.
+export component After inherits Rectangle {
+    Night { width: parent.width; height: parent.height; }
+    Rectangle { background: #0e0f1080; }
+    TouchArea { }
+    VerticalLayout {
+        width: min(520px, parent.width - 60px);
+        y: parent.height * 0.3;
+        height: self.preferred-height;
+        spacing: 16px;
+        Text { text: Calls.name; color: Theme.stage-ink; font-family: Theme.display; font-size: 34px; horizontal-alignment: center; overflow: elide; }
+        Text { text: Calls.line; color: Theme.stage-ink-2; font-size: Theme.t-lead; horizontal-alignment: center; wrap: word-wrap; }
+        Rectangle { height: 6px; }
+        HorizontalLayout { alignment: center; Button { text: "Close"; on-stage: true; big: true; clicked => { Calls.leave(); } } }
+    }
+}
+
+// In it, while you look at something else.
+export component Small inherits Rectangle {
+    property <bool> film: Calls.main.filmed;
+    width: 288px;
+    height: root.film ? 162px + 58px : 72px;
+    border-radius: Theme.radius-xl;
+    background: #17181b;
+    border-width: 1px;
+    border-color: Theme.stage-rule;
+    drop-shadow-blur: 28px;
+    drop-shadow-color: #00000073;
+    drop-shadow-offset-y: 8px;
+    clip: false;
+    accessible-role: groupbox;
+    accessible-label: "The call: " + Calls.name;
+    animate height { duration: Theme.calm; easing: ease-out; }
+    TouchArea { mouse-cursor: pointer; clicked => { Calls.grow(); } }
+    if root.film: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 161px;
+        border-top-left-radius: 15px;
+        border-top-right-radius: 15px;
+        clip: true;
+        background: #0b0c0d;
+        Image { source: Calls.main.film; width: parent.width; height: parent.height; image-fit: Calls.main.whole ? contain : cover; }
+    }
+    HorizontalLayout {
+        y: root.film ? 162px : 0px;
+        width: parent.width;
+        height: root.film ? 58px : 72px;
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 11px;
+        if !root.film: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                if Calls.main.speaking: Ripples { width: parent.width; height: parent.height; from: 42px; ink: 0.4; }
+                Portrait { size: 42px; source: Calls.face; crest: Calls.crest; room: !Calls.direct; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: Calls.name; color: Theme.stage-ink; font-size: Theme.t-small; overflow: elide; }
+            Text { text: Calls.time.is-empty ? Calls.line : Calls.time + (Calls.screen ? " · sharing your screen" : ""); color: Theme.stage-ink-2; font-size: Theme.t-tiny; overflow: elide; }
+        }
+        VerticalLayout { alignment: center; Round { bare: true; size: 36px; icon: Calls.mic ? Icons.mic : Marks.mic-off; label: Calls.mic ? "Mute" : "Unmute"; off: !Calls.mic; clicked => { Calls.toggle-mic(); } } }
+        VerticalLayout { alignment: center; Round { bare: true; size: 36px; icon: Marks.phone-off; label: "Leave"; end: true; clicked => { Calls.leave(); } } }
+    }
+}

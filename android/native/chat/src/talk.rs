@@ -238,7 +238,7 @@ pub fn head(c: &Card) -> Value {
         "ring": room::ring_word(c.ring), "pinned": c.favourite, "new": gather::is_new(c), "lock": lock, "lock_note": lock_note, "joined": c.joined,
         "hint": match room::whose(&c.account) { Some(me) => format!("Write to {} as {me}", c.name), None => format!("Write to {}", c.name) },
         "may": { "name": may.name, "invite": may.invite, "remove": may.remove, "encrypt": may.encrypt && !c.encrypted && !c.public },
-        "typing": typing,
+        "typing": typing, "call": room::in_call(&k),
     })
 }
 

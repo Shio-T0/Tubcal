@@ -1,0 +1,85 @@
+// What the call's window shows, and what you do there.
+import { Choice } from "@TcCore";
+
+// Somebody, or a screen somebody shares, and where on the window.
+export struct Tile {
+    id: string,
+    name: string,
+    face: image,
+    crest: image,
+    room: bool,
+    film: image,
+    filmed: bool,        // the picture is here
+    whole: bool,         // a screen: all of it is seen
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    small: bool,         // in the row beside a large one, or in the corner
+    mine: bool,
+    here: bool,
+    mic: bool,
+    speaking: bool,
+    weak: bool,
+    pinned: bool,
+    trouble: string,
+}
+
+// A screen or a window you could share.
+export struct Thing {
+    key: string,
+    name: string,
+    picture: image,
+    window: bool,
+}
+
+export global Calls {
+    // "": there's none · ask: before it · on: in it · small: in it, and you look at
+    // something else · over: it ended, and why
+    in property <string> view;
+    in property <string> name;
+    in property <image> face;
+    in property <image> crest;
+    in property <bool> direct;
+    in property <bool> going;            // others are in it already
+    in property <string> line;           // "Ringing…", "2 people", why it ended
+    in property <string> time;           // "12:04"
+    in property <bool> alone;            // nobody else is there yet
+    in property <bool> sealed;
+    in property <string> server;         // who carries it, once that's known
+
+    in property <bool> mic: true;
+    in property <bool> camera;
+    in property <bool> screen;
+    in property <string> word;           // what went wrong with something of yours
+    in property <bool> strangers;
+
+    in property <[Tile]> tiles;
+    in property <int> more;              // those there's no room for
+    in property <image> own;             // your picture, before the call
+    in property <bool> has-own;
+    in property <Tile> main;             // whoever the small card shows
+
+    in property <string> panel;          // "" · devices · share
+    in property <[Choice]> mics;
+    in property <[Choice]> speakers;
+    in property <[Choice]> cameras;
+    in property <string> mic-is;
+    in property <string> speaker-is;
+    in property <string> camera-is;
+    in property <[Thing]> things;
+    in property <bool> looking;          // the list of things to share is on its way
+
+    callback placed(length, length);     // the room there is for everybody
+    callback go();
+    callback leave();
+    callback toggle-mic();
+    callback toggle-camera();
+    callback toggle-screen();
+    callback open-panel(string);
+    callback pick(string, string);       // mic | speaker | camera, and which
+    callback share(string);
+    callback pin(string);
+    callback shrink();
+    callback grow();
+}

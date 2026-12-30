@@ -16,6 +16,8 @@ pub struct Prefs {
     /// all | people | none
     pub notify: String,
     pub notify_words: bool,
+    /// Calls ring.
+    pub ring: bool,
     pub pond: bool,
     /// auto | slips | column
     pub look: String,
@@ -37,6 +39,7 @@ impl Default for Prefs {
             invite_pictures: false,
             notify: "all".into(),
             notify_words: false,
+            ring: true,
             pond: true,
             look: "auto".into(),
             side: "left".into(),
@@ -60,6 +63,7 @@ impl Prefs {
             invite_pictures: b("invite_pictures", d.invite_pictures),
             notify: s("notify", &["all", "people", "none"], &d.notify),
             notify_words: b("notify_words", d.notify_words),
+            ring: b("ring", d.ring),
             pond: b("pond", d.pond),
             look: s("look", &["auto", "slips", "column"], &d.look),
             side: s("side", &["left", "right"], &d.side),
@@ -72,7 +76,7 @@ impl Prefs {
     fn write(&self) -> Value {
         json!({
             "receipts": self.receipts, "typing": self.typing, "strict": self.strict, "strip": self.strip,
-            "invite_pictures": self.invite_pictures, "notify": self.notify, "notify_words": self.notify_words,
+            "invite_pictures": self.invite_pictures, "notify": self.notify, "notify_words": self.notify_words, "ring": self.ring,
             "pond": self.pond, "look": self.look, "side": self.side, "size": self.size, "filter": self.filter, "later": self.later,
         })
     }
@@ -105,6 +109,7 @@ fn apply() {
     s.set_invite_pictures(p.invite_pictures);
     s.set_notify(ss(&p.notify));
     s.set_notify_words(p.notify_words);
+    s.set_ring(p.ring);
     s.set_pond(p.pond);
     s.set_look(ss(&p.look));
     s.set_side(ss(&p.side));
@@ -134,6 +139,7 @@ pub fn init() {
             "strip" => p.strip = v,
             "invite_pictures" => p.invite_pictures = v,
             "notify_words" => p.notify_words = v,
+            "ring" => p.ring = v,
             "pond" => p.pond = v,
             _ => {}
         });

@@ -96,6 +96,40 @@ brings news to `chat::on_event`.
   a file that can run code; Mail uses it too. `shell::sounds(who)` keeps one sound at
   a time between rooms. macOS needs `desktop/macos/Info.plist` for the microphone.
 
+### Calls (`desktop/modules/calls/`, and `matrix/calls/` in Chat)
+
+Voice, camera and screens in a Matrix conversation, over MatrixRTC and the server's LiveKit. It's
+in two halves that meet in `core/src/calls.rs`: **Chat has the Matrix half** (who's in, the keys, the
+pass for the media server, ringing), **Calls has the media half** (LiveKit with WebRTC, the microphone, the
+camera, the screen, the pages). Chat works without Calls, shows who's calling and offers the module.
+- `matrix/calls/`: `wire.rs` is everything that's written to others, pure and tested, as Element Call
+  writes it (its code and lk-jwt-service's are AGPL: read them, copy nothing). `keys.rs` says when there's a
+  new key and who gets it, `passes.rs` asks for the way in, `session.rs` is one call, an actor on Chat's
+  runtime. Membership is a room state event (`org.matrix.msc3401.call.member`); the Matrix 2.0 form with
+  sticky events isn't read, nor are the old calls (`m.call.invite`), which only leave a line.
+- **One server, one connection of yours.** LiveKit throws out the first when the same name comes in
+  again, and the two then do it to each other for ever. Your own way is made before the others are looked at, and
+  `one_way` joins two that turn out to go to the same address.
+- Nothing goes out before it's sealed: `seats` before `key`, tracks are published muted and opened once
+  the key is in (`engine.rs`). `Rules.strict` (Settings → Chat) keeps the key from devices nobody confirmed; the
+  tile says so.
+- An address somebody else wrote in a room is only spoken to when it's on the open internet (`passes::fit`).
+- A group made elsewhere may let only its moderators into calls: `wires::shut` and "Allow them".
+- WebRTC is Google's, prebuilt by LiveKit and linked in whole: `bundle.py webrtc <folder>` gets the pinned one,
+  `LK_CUSTOM_WEBRTC` tells the build. Without it webrtc-sys downloads the same one, unpinned. It wants clang++ and glib's headers on
+  Linux, `CXXFLAGS=/MT` on Windows, `-ObjC` on macOS (`build.rs`). `screen.rs`'s `xtest` has two empty
+  functions it asks for and never calls; `ldd -r` on the library must list nothing undefined.
+- Wayland shares through the desktop's portal, X11, Windows and macOS through WebRTC's own list.
+- `ring.slint` and `bell.rs` are the wind chime; `bell.rs` makes its sound, there's no file. The paintings are in
+  `modules/calls/ui/art`.
+- Try it: `TUBCAL_DRIVE` takes `chat call [video|answer|decline|hush|state|pose]` and
+  `calls go|mic|camera|screen|share <n>|devices|small|large|pin <n>|leave|state`. `TUBCAL_CAMERA=drawn` is a camera that's drawn: use it
+  always, or the real one films. Sound only on a PipeWire of its own, as for the Assistant. It needs Synapse with
+  `msc4143_enabled`, `max_event_delay_duration` and `matrix_rtc.transports`, a LiveKit server and
+  lk-jwt-service, all in containers. A call with Element Call in a headless browser (`--use-fake-device-for-media-stream`) is
+  the check that matters after a change to `wire.rs`, `keys.rs` or the engine's keys; its device isn't confirmed, so `strict`
+  has to be off.
+
 ### Minigames (`desktop/modules/games/`)
 
 Chess for now. `src/chess/` is the game, `src/friends/` the three ways to play

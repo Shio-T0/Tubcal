@@ -10,8 +10,8 @@
 #   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
 # Modules: videos, anime, films, p2p (streams from other people's computers,
-# with films), read, podcasts, news, mail, chat, games, assistant, phone (links Tubcal for
-# Android). Only the ones you name are compiled and installed. Run it again with another list
+# with films), read, podcasts, news, mail, chat, calls (voice and video, with chat), games,
+# assistant, phone (links Tubcal for Android). Only the ones you name are compiled and installed. Run it again with another list
 # to add some or take some off; without --modules it keeps the ones you have.
 #
 # It installs:
@@ -21,7 +21,7 @@
 #   ~/.local/share/icons/hicolor/256x256/apps/tubcal-desktop.png
 #
 # Videos, Anime, Films, Podcasts and Chat play through your own libmpv, and YouTube needs
-# yt-dlp and Node from PATH. Building needs Rust (cargo).
+# yt-dlp and Node from PATH. Building needs Rust (cargo), and Calls clang and glib's headers.
 #
 # The released AppImage needs none of this. It takes a list too:
 #   ./Tubcal-Linux.AppImage --modules videos,news
@@ -35,7 +35,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
 ICON_DIR="$ICONS/256x256/apps"
-MODULES=(videos anime films p2p read podcasts news mail chat games assistant phone)
+MODULES=(videos anime films p2p read podcasts news mail chat calls games assistant phone)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -88,6 +88,7 @@ IFS=', ' read -r -a asked <<<"$LIST"
 for m in "${asked[@]}"; do
   [[ " ${MODULES[*]} " == *" $m "* ]] || die "there's no module called $m (there are: ${MODULES[*]})"
   [[ $m = p2p && " ${asked[*]} " != *" films "* ]] && wanted+=(films)
+  [[ $m = calls && " ${asked[*]} " != *" chat "* ]] && wanted+=(chat)
   [[ " ${wanted[*]-} " == *" $m "* ]] || wanted+=("$m")
 done
 ((${#wanted[@]})) || die "no modules named"
@@ -103,6 +104,11 @@ for m in "${wanted[@]}"; do case $m in anime|read) libraries+=(anilist); break ;
 TARGET=${CARGO_TARGET_DIR:-$ROOT/desktop/target}/install
 if ((BUILD)); then
   has cargo || die "cargo isn't installed. Install Rust (https://rustup.rs or your distro's rust package), then run this again."
+  if [[ " ${wanted[*]} " == *" calls "* ]]; then
+    has clang++ || die "clang isn't installed. Calls is built with it: install your distro's clang package, or leave calls out."
+    export LK_CUSTOM_WEBRTC=$TARGET/webrtc
+    python3 "$ROOT/desktop/bundle.py" webrtc "$LK_CUSTOM_WEBRTC"
+  fi
   packages=(-p tubcal-desktop -p tubcal-core)
   for m in "${libraries[@]}"; do packages+=(-p "tubcal_$m"); done
   echo "Building Tubcal with ${wanted[*]} (the first build takes a few minutes)…"

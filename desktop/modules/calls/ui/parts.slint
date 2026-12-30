@@ -1,0 +1,224 @@
+import { FocusRing, Icon, Icons, Tap, Theme } from "@TcCore";
+import { Tile } from "data.slint";
+
+export global Marks {
+    out property <image> phone-off: @image-url("icons/phone-off.svg");
+    out property <image> mic-off: @image-url("icons/mic-off.svg");
+    out property <image> video-off: @image-url("icons/video-off.svg");
+    out property <image> monitor-up: @image-url("icons/monitor-up.svg");
+    out property <image> monitor: @image-url("icons/monitor.svg");
+    out property <image> window: @image-url("icons/app-window.svg");
+}
+
+// A round button of the call, with its word under it.
+export component Round inherits Tap {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> off;              // what it's for is switched off
+    in property <bool> lit;              // on, and worth remembering: your screen is seen
+    in property <bool> end;              // it ends the call
+    in property <bool> bare;             // without its word
+    in property <length> size: 50px;
+    width: root.bare ? size : max(size, 66px);
+    height: root.bare ? size : size + 22px;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        border-radius: self.width / 2;
+        background: root.end ? (root.hovered ? #b4604a : #9c4f3b)
+            : root.lit ? Theme.stage-ink
+            : root.off ? #0e0f1066
+            : root.hovered ? #ebe6db2b : #ebe6db1c;
+        border-width: root.end || root.lit ? 0px : 1px;
+        border-color: root.off ? #ebe6db3d : #ebe6db1f;
+        animate background, border-color { duration: Theme.quick; }
+        Icon {
+            source: root.icon;
+            size: root.size * 0.4;
+            tint: root.end ? #f6efe4 : root.lit ? Theme.stage : root.off ? Theme.stage-ink-2 : Theme.stage-ink;
+        }
+        FocusRing { shown: root.has-focus; radius: parent.height / 2; border-color: Theme.stage-ink; }
+    }
+    if !root.bare: Text {
+        y: root.size + 8px;
+        width: parent.width;
+        text: root.label;
+        color: root.hovered ? Theme.stage-ink : Theme.stage-ink-2;
+        font-size: Theme.t-tiny;
+        horizontal-alignment: center;
+        animate color { duration: Theme.quick; }
+    }
+}
+
+// Rings going out from somebody's face, as from a drop on still water.
+export component Ripples inherits Rectangle {
+    in property <length> from;           // how large the face is
+    in property <duration> each: 3200ms;
+    in property <float> ink: 0.5;
+    property <float> t: Theme.still ? 0.3 : mod(animation-tick() / root.each, 1);
+    for i in 3: Rectangle {
+        property <float> p: mod(root.t + i / 3, 1);
+        width: root.from * (1 + self.p * 0.85);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.stage-ink;
+        opacity: (1 - self.p) * (1 - self.p) * root.ink;
+    }
+}
+
+// Somebody's picture, or the crest that stands for them, on the dark stage.
+export component Portrait inherits Rectangle {
+    in property <image> source;
+    in property <image> crest;
+    in property <length> size;
+    in property <bool> room;
+    width: size;
+    height: size;
+    border-radius: root.room ? size * 0.24 : size / 2;
+    background: #26282c;
+    clip: true;
+    accessible-role: none;
+    if root.source.width == 0: Image {
+        source: root.crest;
+        width: root.size * (root.room ? 0.7 : 0.76);
+        height: self.width;
+        colorize: #b5b0a6;
+        image-fit: contain;
+    }
+    if root.source.width > 0: Image { source: root.source; width: parent.width; height: parent.height; image-fit: cover; }
+    Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: #ffffff1a; }
+}
+
+// A person in the call, or a screen.
+export component Place inherits Tap {
+    in property <Tile> t;
+    property <length> face: min(148px, min(root.width, root.height) * (t.small ? 0.5 : 0.42));
+    accessible-role: button;
+    accessible-label: t.whole ? "The screen " + t.name + " shares" : t.name + (t.mic ? "" : ", muted");
+    cursor: MouseCursor.default;
+
+    if t.whole || t.filmed: Rectangle {
+        border-radius: t.small ? 8px : 12px;
+        background: t.whole ? #0b0c0d : #1b1c1f;
+        clip: true;
+        if t.filmed: Image {
+            source: t.film;
+            width: parent.width;
+            height: parent.height;
+            image-fit: t.whole ? contain : cover;
+        }
+        // so that a name can be read on any picture
+        if !t.whole: Rectangle {
+            y: parent.height - self.height;
+            height: min(64px, parent.height * 0.5);
+            background: @linear-gradient(180deg, #00000000 0%, #0000008a 100%);
+        }
+        if t.whole && !t.filmed: Text {
+            text: "The screen " + t.name + " shares is on its way";
+            color: Theme.stage-ink-3;
+            font-size: Theme.t-small;
+        }
+    }
+    // no picture: a face over the water
+    if !t.whole && !t.filmed: Rectangle {
+        if t.small: Rectangle { border-radius: 8px; background: #17181bcc; border-width: 1px; border-color: #ffffff0f; }
+        property <length> up: t.small ? 4px : 16px;
+        if t.speaking: Ripples {
+            width: root.face;
+            height: root.face;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 - parent.up;
+            from: root.face;
+        }
+        Portrait {
+            y: (parent.height - self.height) / 2 - parent.up;
+            size: root.face;
+            source: t.face;
+            crest: t.crest;
+            room: t.room;
+            opacity: t.here ? 1 : 0.45;
+            animate opacity { duration: Theme.slow; }
+        }
+        if !t.small: Text {
+            y: parent.height / 2 + root.face / 2 + 2px;
+            width: parent.width;
+            text: t.name;
+            color: Theme.stage-ink;
+            font-family: Theme.display;
+            font-size: 19px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if !t.small: Text {
+            y: parent.height / 2 + root.face / 2 + 28px;
+            width: parent.width;
+            text: !t.here ? "Connecting" : !t.mic ? "Muted" : "";
+            color: Theme.stage-ink-3;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: center;
+        }
+    }
+    // the line around whoever speaks
+    if (t.filmed || t.small) && !t.whole: Rectangle {
+        border-radius: t.small ? 8px : 12px;
+        border-width: 1.5px;
+        border-color: t.speaking ? #ebe6dbcc : #ebe6db00;
+        animate border-color { duration: Theme.calm; }
+    }
+    // the name, where there's a picture
+    if t.filmed || t.small || t.whole: HorizontalLayout {
+        x: t.small ? 9px : 14px;
+        y: parent.height - self.height - (t.small ? 7px : 12px);
+        width: min(self.preferred-width, parent.width - 2 * self.x);
+        height: 18px;
+        spacing: 6px;
+        if !t.whole && !t.mic: VerticalLayout { alignment: center; Icon { source: Marks.mic-off; size: t.small ? 11px : 13px; tint: Theme.stage-ink-2; } }
+        if t.whole: VerticalLayout { alignment: center; Icon { source: Marks.monitor; size: 13px; tint: Theme.stage-ink-2; } }
+        Text {
+            text: t.name;
+            color: Theme.stage-ink;
+            font-size: t.small ? Theme.t-tiny : Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if t.weak: VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 12px; tint: Theme.stage-shu; } }
+    }
+    // what's wrong between you stays in sight
+    if !t.trouble.is-empty: Rectangle {
+        y: 10px;
+        x: 10px;
+        width: parent.width - 20px;
+        height: why.preferred-height + 12px;
+        border-radius: 6px;
+        background: #0e0f10d9;
+        why := Text {
+            x: 10px;
+            width: parent.width - 20px;
+            text: t.trouble;
+            color: Theme.stage-ink-2;
+            font-size: Theme.t-tiny;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+    if root.hovered && !t.small: Rectangle {
+        x: parent.width - self.width - 10px;
+        y: t.trouble.is-empty ? 10px : 10px + 44px;
+        width: 30px;
+        height: 30px;
+        pin := Tap {
+            accessible-role: button;
+            accessible-label: t.pinned ? "Back to everybody" : "Make " + t.name + " large";
+            clicked => { root.clicked(); }
+            Rectangle { border-radius: 15px; background: pin.hovered ? #0e0f10e6 : #0e0f1099; }
+            Icon { source: t.pinned ? Icons.minimize : Icons.maximize; size: 14px; tint: Theme.stage-ink; }
+        }
+    }
+}

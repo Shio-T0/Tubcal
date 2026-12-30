@@ -1,0 +1,40 @@
+[package]
+name = "tubcal_calls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Calls in Chat: the microphone, the camera, the screen, and the window they're seen in"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+tubcal-core.workspace = true
+futures-util.workspace = true
+livekit.workspace = true
+serde_json.workspace = true
+slint.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+zune-jpeg.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-av-foundation = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-foundation = "0.3.2"
+
+[dev-dependencies]
+zune-jpeg.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

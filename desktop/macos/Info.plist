@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- What Velopack writes by itself, and why the microphone is used: macOS ends a
-     program that opens it without saying so. The workflow fills in the version. -->
+<!-- What Velopack writes by itself, and why the microphone and the camera are used:
+     macOS ends a program that opens one without saying so. The workflow fills in the version. -->
 <plist version="1.0">
   <dict>
     <key>CFBundleName</key>
@@ -25,6 +25,8 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Tubcal listens only while you record a voice message in Chat.</string>
+    <string>Tubcal listens only in a call, while you record a voice message, and when you talk to the Assistant.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Tubcal uses the camera only in a call, once you turn it on.</string>
   </dict>
 </plist>

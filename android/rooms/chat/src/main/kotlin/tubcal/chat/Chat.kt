@@ -57,7 +57,7 @@ data class Banner(val kind: String = "", val account: String = "", val user: Str
 data class Conv(
     val key: String, val name: String = "", val face: String = "", val crest: String = "", val who: String = "", val words: String = "", val draft: Boolean = false,
     @SerialName("when") val time: String = "", val at: Long = 0, val unread: Int = 0, val mentions: Int = 0, val loud: Int = 0, val new: Boolean = false, val marked: Boolean = false,
-    val pinned: Boolean = false, val low: Boolean = false, val ring: String = "all", val direct: Boolean = false, val encrypted: Boolean = false, val going: Int = 0, val whose: String = "", val people: Int = 0,
+    val pinned: Boolean = false, val low: Boolean = false, val ring: String = "all", val direct: Boolean = false, val encrypted: Boolean = false, val going: Int = 0, val whose: String = "", val people: Int = 0, val calling: Boolean = false,
 ) {
     fun open() = Nav.open("chat-talk:$key")
 }

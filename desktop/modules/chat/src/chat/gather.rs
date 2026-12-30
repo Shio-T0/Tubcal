@@ -437,6 +437,18 @@ pub const GROUPS: [(&str, &str, &str, &[Group]); 8] = [
 pub const USUAL: [&str; 24] =
     ["👍", "❤️", "😂", "😊", "🙏", "👏", "🎉", "😮", "😢", "🤔", "👀", "🔥", "✨", "😅", "🥲", "😌", "🌸", "🍵", "🌙", "☀️", "✅", "👋", "💮", "🍀"];
 
+/// Who's in the call that goes on, besides you.
+pub fn in_call(names: &[String], elsewhere: bool) -> String {
+    match (names, elsewhere) {
+        ([], _) => "You’re in a call here, on another device".into(),
+        ([a], false) => format!("{a} is in a call here"),
+        ([a, b], false) => format!("{a} and {b} are in a call here"),
+        ([a, b, rest @ ..], false) => format!("{a}, {b} and {} are in a call here", if rest.len() == 1 { "one other".into() } else { format!("{} others", rest.len()) }),
+        ([a], true) => format!("In a call with {a}, on another device"),
+        (l, true) => format!("In a call with {} others, on another device", l.len()),
+    }
+}
+
 /// How well an emoji answers to a word: its short name first.
 pub fn emoji_fits(e: &emojis::Emoji, want: &str) -> Option<u8> {
     let codes = || e.shortcodes();

@@ -5,6 +5,8 @@
 
 pub mod knows;
 mod about;
+mod bell;
+mod calls;
 mod crest;
 mod emoji;
 mod gather;
@@ -93,6 +95,7 @@ pub fn init() {
     proof::init();
     look::init();
     letters::init();
+    calls::init();
     let g = ui().global::<Chat>();
     g.on_unlock(|p| unlock(p.to_string()));
     g.on_try_again(|| {
@@ -176,6 +179,7 @@ fn lock() {
     voice::stop();
     look::clear_files();
     list::only(&[]);
+    calls::only(&[]);
     STARTED.with(|s| s.set(false));
     write::forget();
     engine::ask(
@@ -202,6 +206,7 @@ pub fn shutdown() {
     voice::scrap();
     voice::stop();
     pond::hide();
+    calls::shutdown();
     look::clear_files();
     engine::shutdown();
 }
@@ -242,6 +247,9 @@ pub fn on_event(e: Event) {
         }
         Event::Notice(n) => notice::came(n),
         Event::Letters(l) => letters::came(l),
+        Event::Calls(a, l) => calls::came(a, l),
+        Event::Ring(r) => calls::rang(r),
+        Event::Quiet(id) => calls::quiet(&id),
         Event::Unsent { account, room, why } => letters::unsent(&account, &room, &why),
         Event::Say(s) => toast::say(&s),
     }
@@ -256,6 +264,7 @@ fn accounts() {
     let known = vault::accounts();
     let ids: Vec<String> = known.iter().map(|a| a.id.clone()).collect();
     list::only(&ids);
+    calls::only(&ids);
     let rows: Vec<ChatAccount> = known
         .iter()
         .map(|a| {
@@ -588,6 +597,7 @@ pub fn drive(arg: &str) {
         }
         "ripple" => pond::ripple(rest == "mine"),
         "line" => talk::drive(rest),
+        "call" => calls::drive(rest),
         "sign" => sign::drive(rest),
         "proof" => proof::drive(rest),
         "seek" => seek::open(rest),

@@ -1,0 +1,33 @@
+// The Calls module: a window over the window. The room it belongs to is Chat's.
+
+import { AppState, Theme } from "@TcCore";
+import { Calls } from "data.slint";
+import { After, Before, During, Small } from "call.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the call's shapes, and tells the window what changed.
+export component Host inherits Window {
+    out property <string> note: "";
+    out property <bool> side: false;
+    out property <bool> strip: false;
+    out property <string> state: Calls.view == "on" || Calls.view == "small" ? "In a call" : "";
+    out property <string> state-2: "";
+    callback told();
+    changed state => { root.told(); }
+}
+
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    Rectangle {
+        if Calls.view == "ask": Before { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Calls.view == "on": During { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Calls.view == "over": After { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Calls.view == "small": Small {
+            x: parent.width - self.width - 22px;
+            y: parent.height - self.height - 22px - AppState.strip - AppState.foot;
+        }
+    }
+}

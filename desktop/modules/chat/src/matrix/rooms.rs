@@ -375,8 +375,8 @@ async fn watch_notices(l: Arc<Live>) {
                         out.invite = true;
                     }
                     E::Sync(raw) => {
-                        // whoever opens the letter tells of it
-                        if super::letters::for_another(raw.json().get()) {
+                        // whoever opens the letter tells of it, and calls ring
+                        if super::letters::for_another(raw.json().get()) || super::calls::is_ours(raw.json().get()) {
                             return;
                         }
                         let Ok(ev) = raw.deserialize() else { return };
@@ -394,7 +394,7 @@ async fn watch_notices(l: Arc<Live>) {
                             let id = e.event_id().to_owned();
                             engine::go(async move {
                                 match opened(&room, &id).await {
-                                    Some((m, true)) if !super::letters::for_another(&m.1) => out.words = said(&m.0),
+                                    Some((m, true)) if !super::letters::for_another(&m.1) && !super::calls::is_ours(&m.1) => out.words = said(&m.0),
                                     // read now, and it isn't worth telling
                                     Some(_) => return,
                                     None => out.words = "Sent a message this device can’t read".into(),

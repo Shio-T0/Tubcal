@@ -6,6 +6,7 @@ module is made of, which Tubcal downloads when someone picks that module
 
     bundle.py mpv DIR      get libmpv for Windows or macOS
     bundle.py speech DIR   get what the Assistant hears and speaks with
+    bundle.py webrtc DIR   get the WebRTC that Calls is built with
     bundle.py stage ...    OUT/core    what the installer puts on a computer
                            OUT/parts   Tubcal-<version>-<system>-<part>.zip, and
                                        the list of them with sizes and SHA-256
@@ -40,6 +41,9 @@ YTDLP_VERSION = "2026.12.06"
 # what the Assistant hears and speaks with. Its `sys.rs` holds the shapes of this
 # version's C API: a newer one means looking those up again
 SHERPA_VERSION = "2.0.4"
+# LiveKit's build of WebRTC, linked into Calls: the one `webrtc-sys-build` in Cargo.lock
+# names (WEBRTC_TAG in its src/lib.rs), which would fetch it without a checksum
+WEBRTC = "https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-{}-release.zip"
 
 PINS = {
     "windows": {
@@ -58,6 +62,7 @@ PINS = {
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp.exe",
             "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
         ),
+        "webrtc": (WEBRTC.format("win-x64"), "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c"),
         "speech": (
             f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
             f"sherpa-onnx-v{SHERPA_VERSION}-win-x64-shared-MT-Release-lib.tar.bz2",
@@ -80,6 +85,7 @@ PINS = {
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp_macos",
             "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
         ),
+        "webrtc": (WEBRTC.format("mac-arm64"), "60a360bf5789ba95d3291b5f6686c4356cf64592f4bd41373ee59c6f45044546"),
         "speech": (
             f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
             f"sherpa-onnx-v{SHERPA_VERSION}-osx-arm64-shared-lib.tar.bz2",
@@ -95,6 +101,7 @@ PINS = {
             f"https://github.com/yt-dlp/yt-dlp/releases/download/{YTDLP_VERSION}/yt-dlp_linux",
             "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
         ),
+        "webrtc": (WEBRTC.format("linux-x64"), "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa"),
         "speech": (
             f"https://github.com/k2-fsa/sherpa-onnx/releases/download/v{SHERPA_VERSION}/"
             f"sherpa-onnx-v{SHERPA_VERSION}-linux-x64-shared-lib.tar.bz2",
@@ -147,6 +154,8 @@ LINUX_SYSTEM_LIBS = {
     "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1",
     "libstdc++.so.6", "ld-linux-x86-64.so.2", "libz.so.1", "libasound.so.2", "libpulse.so.0",
     "libfreetype.so.6", "libfribidi.so.0", "libharfbuzz.so.0", "libfontconfig.so.1",
+    # Calls, to ask the desktop which screen or window to share
+    "libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0",
 }
 LINUX_GLIBC = (2, 28)
 
@@ -250,6 +259,30 @@ def cmd_speech(args):
     out.mkdir(parents=True, exist_ok=True)
     speech(out, args.os)
     say(f"{', '.join(SPEECH[args.os])} in {out}")
+
+
+# ── webrtc ────────────────────────────────────────────────────────────────────
+
+
+def cmd_webrtc(args):
+    """The build of Calls takes it from here when LK_CUSTOM_WEBRTC names the folder."""
+    out = Path(args.out).resolve()
+    stamp = out / ".from"
+    pin = PINS[args.os]["webrtc"][1]
+    if stamp.is_file() and stamp.read_text() == pin:
+        return say(f"webrtc is in {out}")
+    if out.exists() and any(out.iterdir()) and not stamp.is_file():
+        sys.exit(f"bundle: {out} has something else in it")
+    path = fetch(args.os, "webrtc")
+    shutil.rmtree(out, ignore_errors=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp, zipfile.ZipFile(path) as z:
+        z.extractall(tmp)
+        # one folder, named after the system
+        inside, = Path(tmp).iterdir()
+        inside.rename(out)
+    stamp.write_text(pin)
+    say(f"webrtc: {out}")
 
 
 # ── mpv, unpacked ─────────────────────────────────────────────────────────────
@@ -560,6 +593,11 @@ def cmd_stage(args):
                     settle_macos(folder / src.name)
                 elif os_name == "windows":
                     runtime |= pe_needs(folder / src.name)
+                if part == "calls":
+                    # the licences of what's linked into it, in full, as they ask
+                    with zipfile.ZipFile(fetch(os_name, "webrtc")) as z:
+                        text, = (n for n in z.namelist() if n.endswith("-release/LICENSE.md"))
+                        (folder / "WEBRTC-LICENSES.md").write_bytes(z.read(text))
             file = parts / f"{name}-{part}.zip"
             unpacked = pack(folder, file)
             listed[part] = {"file": file.name, "sha256": sha256(file), "size": file.stat().st_size, "unpacked": unpacked}
@@ -658,7 +696,7 @@ def cmd_check(args):
     with tempfile.TemporaryDirectory() as tmp:
         # what's asked for, what should be on the computer then
         for asked, wanted in (("none", set()), ("news", {"news"}), ("podcasts", {"podcasts", "mpv"}),
-                              ("chat", {"chat", "mpv"}), ("games", {"games"}), ("phone", {"phone"}),
+                              ("chat", {"chat", "mpv"}), ("calls", {"chat", "calls", "mpv"}), ("games", {"games"}), ("phone", {"phone"}),
                               ("assistant", {"assistant", "speech"}), ("all", set(everything)), ("mail", None)):
             home = Path(tmp, "home")
             store, data = home / "modules", home / f"data-{asked}"
@@ -690,6 +728,9 @@ def main():
     v = sub.add_parser("speech")
     v.add_argument("out")
     v.add_argument("--os", choices=sorted(TARGETS), default=HERE)
+    w = sub.add_parser("webrtc")
+    w.add_argument("out")
+    w.add_argument("--os", choices=sorted(TARGETS), default=HERE)
     s = sub.add_parser("stage")
     s.add_argument("--build", required=True, help="Cargo's release folder")
     s.add_argument("--std", help="the folder of Rust's standard library (default: rustc's)")
@@ -700,7 +741,7 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("stage")
     args = ap.parse_args()
-    {"mpv": cmd_mpv, "speech": cmd_speech, "stage": cmd_stage, "check": cmd_check}[args.cmd](args)
+    {"mpv": cmd_mpv, "speech": cmd_speech, "webrtc": cmd_webrtc, "stage": cmd_stage, "check": cmd_check}[args.cmd](args)
 
 
 if __name__ == "__main__":

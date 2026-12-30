@@ -3,6 +3,21 @@
 What changed in each version of Tubcal, on computers and phones. Versions before 1.21.0
 are on the [releases page](https://github.com/Shio-T0/Tubcal/releases).
 
+## 1.23.0 (2026-12-30)
+
+### Calls
+
+- You can call people in Chat, by voice or video, with one person or a group, and share your screen or
+  a window. In an encrypted conversation the call is encrypted from end to end. These are
+  the same calls as in Element Call, which Element X uses, on Matrix servers that offer them.
+- Calls is a module of its own: pick it in **Settings → Modules**. Without it, Chat still
+  tells you who's calling.
+- An incoming call rings with a wind chime. You can answer, decline, or stop the ringing without telling
+  anybody. **Settings → Chat → Ring for calls** turns the sound and the card off.
+- Conversations with a call going on have a mark in the list. On the phone Chat shows this too,
+  but you can't join from there yet.
+- When somebody calls from an app whose calls Tubcal can't take, it tells you.
+
 ## 1.22.0 (2026-12-30)
 
 ### Read

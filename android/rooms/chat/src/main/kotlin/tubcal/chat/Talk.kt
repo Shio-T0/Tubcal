@@ -227,6 +227,10 @@ private fun Invited(t: Talking, h: Head) = Column(Modifier.fillMaxSize().padding
 /** Where you write, or why you can't. */
 @Composable
 private fun Foot(t: Talking, h: Head, sent: () -> Unit) = Column(Modifier.background(ink.bg.copy(alpha = 0.86f))) {
+    if (h.call.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().background(ink.panel, RoundedCornerShape(Round.m)).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_phone, 17.dp, ink.moss)
+        Text("${h.call}. Join on your computer.", Modifier.weight(1f), style = Type.small)
+    }
     if (h.warning.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().background(ink.shuSoft, RoundedCornerShape(Round.m)).padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Glyph(R.drawable.ic_shield_alert, 18.dp, ink.shu)
         Text(h.warning, Modifier.weight(1f), style = Type.small)

@@ -10,7 +10,7 @@ exclude = ["vendor"]
 default-members = ["app", "core", "modules/*"]
 
 [workspace.package]
-version = "1.22.0"
+version = "1.23.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -57,10 +57,18 @@ librqbit = { version = "9.1.0", default-features = false, features = [
   "rust-tls",
   "disable-upload",
 ] }
+# calls: LiveKit's client, with Google's WebRTC inside it (Calls)
+livekit = { version = "0.15.0", default-features = false, features = [
+  "native",
+  "rustls-tls-webpki-roots",
+  "glib-main-loop",
+] }
 mail-builder = "0.4"
 matrix-sdk = { version = "0.21.0", default-features = false, features = [
   "e2e-encryption",
   "automatic-room-key-forwarding",
+  # a call's keys go from device to device (Chat)
+  "experimental-send-custom-to-device",
   "sqlite",
   "rustls-aws-lc-rs",
   "markdown",
@@ -123,6 +131,8 @@ velopack = "=1.2.161"
 webpki-roots = "1.0"
 zeroize = "1.9"
 zip = { version = "8.6", default-features = false, features = ["deflate"] }
+# a camera's pictures often come as JPEG (Calls)
+zune-jpeg = "0.5"
 
 # Slint's compiler, patched so a component can be made inside a window that
 # another library owns (vendor/i-slint-compiler.patch; reapply it when Slint

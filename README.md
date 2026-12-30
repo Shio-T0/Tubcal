@@ -33,6 +33,7 @@ ones you want and it downloads those.
 | News | Feeds laid out as a paper, with a reader | |
 | Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
 | Chat | Encrypted conversations over Matrix, on any server | libmpv |
+| Calls | Voice and video calls in Chat, for two or a group, with your screen if you share it | Chat |
 | Minigames | Chess with friends, against the computer, and puzzles | |
 | Assistant | A local AI to write or talk to, which can search your other modules | its speech library; the model you pick |
 | Phone | Links Tubcal on your phone, to sync the two and use the Assistant from the phone | |
@@ -56,7 +57,7 @@ downloads them, removes any others and ends without opening a window:
 ```
 
 The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news`,
-`mail`, `chat`, `games`, `assistant` and `phone`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
+`mail`, `chat`, `calls`, `games`, `assistant` and `phone`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
 on a Mac `/Applications/Tubcal.app/Contents/MacOS/Tubcal`.
 
 Modules are kept outside the program, in the folder below. Each comes from the
@@ -158,7 +159,7 @@ signed with.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
   `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `phone` links a phone;
-  `p2p` adds to Films & Series; `player` and
+  `p2p` adds to Films & Series and `calls` to Chat; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
   (`core/src/player.rs`, `shell::all()`).
@@ -255,8 +256,21 @@ move the list of conversations to the right.
 - To verify someone, open their profile and compare seven pictures with them,
   in person or on a call. If their identity changes later, Tubcal warns you and
   holds your messages to them until you have reviewed the change.
-- There are no voice or video calls, and replies in a thread are shown in the
-  conversation itself.
+- Replies in a thread are shown in the conversation itself.
+
+**Calls** is a module of its own. With it, the phone and the camera at the top of a
+conversation start a voice or a video call, with one person or a group, and you can share
+your screen or a window. Without it, Chat still says who's calling.
+
+- Your account's server has to offer calls (it needs LiveKit beside it). matrix.org and several
+  others do; if yours doesn't, Tubcal says so.
+- The others can use Tubcal, Element X, or Element on the web with Element Call. Tubcal doesn't take the
+  older kind of call that Element also had, but tells you when somebody tries one. Somebody whose Element
+  Call is set to its experimental Matrix 2.0 mode isn't in the same call as you.
+- In an encrypted conversation the call is encrypted from end to end. Somebody whose device isn't
+  confirmed by its owner can't hear you, and Tubcal says who, unless you allow such devices in
+  **Settings → Chat**.
+- Tubcal on Android shows that a call is going on, but can't join it yet.
 
 Chat encrypts your messages, keys and sign-ins on this computer. Your own Matrix
 address can still be read in its files. The key is in the desktop's keyring or
@@ -545,6 +559,10 @@ lookup for videos identified as private, unlisted, or restricted.
   camera from the pictures and videos it can clean, makes no link previews, and
   leaves the message out of notifications. A file you open goes to a private temporary
   folder until Tubcal closes.
+- A call goes through the LiveKit server your Matrix server names, and through the ones the
+  others in it use. These see your network address, who is in the call and when, and
+  how much is sent. In an encrypted conversation they can't hear or see the call itself. The camera and
+  the microphone are only opened in a call, and the camera only once you turn it on.
 - A chess game with a code is an encrypted connection between the two computers.
   Your friend can see your network address. To find each other, both use the
   public servers of [iroh](https://iroh.computer), which see your address and

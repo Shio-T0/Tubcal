@@ -3,6 +3,7 @@
 //! `chat::on_event` on the interface thread, as plain values.
 
 pub mod account;
+pub mod calls;
 pub mod engine;
 pub mod find;
 pub mod kept;

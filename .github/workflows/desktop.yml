@@ -83,6 +83,13 @@ jobs:
       - name: mpv
         run: python desktop/bundle.py mpv build/mpv
 
+      - name: WebRTC, for Calls
+        run: |
+          python desktop/bundle.py webrtc build/webrtc
+          echo "LK_CUSTOM_WEBRTC=$(cygpath -m "$PWD/build/webrtc")" >> "$GITHUB_ENV"
+          # its C++ uses the static C runtime, as Rust does here; the glue has to too
+          echo "CXXFLAGS=/MT" >> "$GITHUB_ENV"
+
       - name: Tubcal and its modules
         working-directory: desktop
         run: cargo build --release --locked
@@ -157,6 +164,11 @@ jobs:
       - name: mpv
         run: python desktop/bundle.py mpv build/mpv
 
+      - name: WebRTC, for Calls
+        run: |
+          python desktop/bundle.py webrtc build/webrtc
+          echo "LK_CUSTOM_WEBRTC=$PWD/build/webrtc" >> "$GITHUB_ENV"
+
       - name: Tubcal and its modules
         working-directory: desktop
         run: cargo build --release --locked
@@ -177,7 +189,7 @@ jobs:
           export HOME="$RUNNER_TEMP/window" TUBCAL_UPDATES=0
           export TUBCAL_MODULES_DIR="$HOME/modules" TUBCAL_MODULES_FROM="$PWD/build/stage/parts"
           mkdir -p -m 700 "$HOME"
-          build/stage/core/Tubcal --modules podcasts,news,films,chat,games,assistant,phone
+          build/stage/core/Tubcal --modules podcasts,news,films,chat,calls,games,assistant,phone
           build/stage/core/Tubcal >"$HOME/log" 2>&1 &
           app=$!
           sleep 20
@@ -455,7 +467,7 @@ jobs:
 
           ## Installing it
 
-          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films & Series, P2P streams, Read, Podcasts, News, Mail, Chat, Minigames, Assistant, Phone) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
+          The installers bring only Tubcal's core. The first time it opens, Tubcal lists its modules (Videos, Anime, Films & Series, P2P streams, Read, Podcasts, News, Mail, Chat, Calls, Minigames, Assistant, Phone) with their sizes, and downloads the ones you pick. Add or remove them later in **Settings → Modules**. The other files below are those modules; Tubcal gets the ones it needs by itself.
 
           **Windows** (10 and 11, 64-bit): download **Tubcal-Setup.exe** and open it. Tubcal installs for your account (no administrator needed), adds itself to the Start menu and the desktop, and opens. The installer isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 

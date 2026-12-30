@@ -684,8 +684,8 @@ fn note(c: &TimelineItemContent, who: &str, sender: &str, name: &dyn Fn(&UserId)
             S::RoomHistoryVisibility(_) => "changed who can read earlier messages".into(),
             _ => return None,
         },
-        TimelineItemContent::CallInvite => "is calling. Tubcal has no calls; answer in another app.".into(),
-        TimelineItemContent::RtcNotification { .. } => "started a call. Tubcal has no calls; join in another app.".into(),
+        TimelineItemContent::CallInvite => "called from an app whose calls Tubcal can’t take.".into(),
+        TimelineItemContent::RtcNotification { .. } => "started a call".into(),
         _ => return None,
     })
 }

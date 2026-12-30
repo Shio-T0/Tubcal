@@ -33,7 +33,8 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` a
 `desktop/Cargo.lock` list them all). Some are only in the module that uses them,
 so only on a computer that has it: librqbit and Tokio in P2P streams,
 dom_smoothie in News, the mail libraries in Mail, the Matrix ones in Chat,
-shakmaty and iroh in Minigames, Sumidoku in Read, and sonora in the Assistant.
+shakmaty and iroh in Minigames, Sumidoku in Read, LiveKit and WebRTC in Calls, and
+sonora in the Assistant.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
 - Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
   Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
@@ -103,6 +104,18 @@ shakmaty and iroh in Minigames, Sumidoku in Read, and sonora in the Assistant.
   [ogg](https://github.com/RustAudio/ogg) (BSD-3-Clause) for voice messages;
   [emojis](https://github.com/rossmacarthur/emojis) (MIT or Apache-2.0, with Unicode data under Unicode-3.0); zeroize
   (Apache-2.0 or MIT).
+- For Calls: the [LiveKit Rust SDK](https://github.com/livekit/rust-sdks) (Apache-2.0),
+  with LiveKit's build of [WebRTC](https://webrtc.org) (BSD-3-Clause) and what that has
+  in it, among others [libvpx](https://chromium.googlesource.com/webm/libvpx),
+  [libaom](https://aomedia.googlesource.com/aom) (BSD-2-Clause),
+  [Opus](https://opus-codec.org) and [OpenH264](https://github.com/cisco/openh264) (BSD),
+  and FFmpeg (LGPL-2.1 or later). The licences of all of it come with the module, in
+  `WEBRTC-LICENSES.md`. Also [zune-jpeg](https://github.com/etemesi254/zune-image) (MIT,
+  Apache-2.0 or Zlib), and [windows](https://github.com/microsoft/windows-rs) and
+  [objc2](https://github.com/madsmtm/objc2) (MIT or Apache-2.0) for the cameras of Windows
+  and Macs. How a call is written down in a Matrix room follows the Matrix proposals for
+  MatrixRTC (MSC4143 and those beside it) and what
+  [matrix-js-sdk](https://github.com/matrix-org/matrix-js-sdk) (Apache-2.0) does.
 - For the Minigames room: [shakmaty](https://github.com/niklasf/shakmaty)
   (GPL-3.0-or-later) for the rules of chess;
   [iroh](https://github.com/n0-computer/iroh) (MIT or Apache-2.0, with parts under BSD-3-Clause)

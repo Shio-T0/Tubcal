@@ -1,6 +1,7 @@
 //! Finding people and rooms, and what's done to a room: made, joined, named,
 //! left.
 
+use super::calls;
 use super::engine::{self, http_words, words};
 use super::rooms::{Ring, clean, person};
 use super::verify;
@@ -258,6 +259,10 @@ pub async fn create(account: String, p: Plan) -> Result<String, String> {
     }
     let r = l.client.create_room(q).await.map_err(|e| words(&e))?;
     let id = r.room_id().to_owned();
+    if !p.open {
+        // the room is there without it too
+        let _ = calls::let_in(&l, id.clone()).await;
+    }
     if let Some(s) = p.space
         && let Ok(s) = matrix_sdk::ruma::RoomId::parse(s)
         && let Some(sv) = l.spaces.get()

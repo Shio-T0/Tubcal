@@ -23,6 +23,10 @@ pub fn handle(text: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
     if ui().global::<Modules>().get_choosing() {
         return false;
     }
+    // a call covers everything, the player's stage too
+    if let Some(e) = crate::calls::engine().filter(|e| e.covers()) {
+        return e.key(text, ctrl);
+    }
     // what's on top was placed last, but a sheet takes its keys before the
     // stage under it
     if let Some(taken) = shell::all().iter().find_map(|m| m.grab(text, ctrl, shift)) {

@@ -50,7 +50,7 @@ static ENTRY: tokio::sync::Mutex<Option<Entry>> = tokio::sync::Mutex::const_new(
 static WAIT: Mutex<Option<tokio::task::AbortHandle>> = Mutex::new(None);
 
 /// A server on this computer may be spoken to without TLS; no other may.
-fn on_this_computer(u: &Url) -> bool {
+pub(super) fn on_this_computer(u: &Url) -> bool {
     match u.host() {
         Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost"),
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
@@ -77,21 +77,23 @@ pub fn server_of(typed: &str) -> String {
     t.trim_end_matches('/').to_string()
 }
 
-fn http(loopback: bool) -> Result<matrix_sdk::reqwest::Client, String> {
+/// What every request from here has in common.
+pub(super) fn plain(loopback: bool) -> Result<matrix_sdk::reqwest::ClientBuilder, String> {
     let b = matrix_sdk::reqwest::Client::builder();
     // Android's own list of authorities is only reached through Java
     #[cfg(phone)]
     let b = b.tls_backend_preconfigured(crate::tls()?);
     #[cfg(not(phone))]
     let b = b.tls_version_min(matrix_sdk::reqwest::tls::Version::TLS_1_2);
-    b.user_agent(DEVICE)
-        .https_only(!loopback)
-        .referer(false)
+    Ok(b.user_agent(DEVICE).https_only(!loopback).referer(false).connect_timeout(Duration::from_secs(20)))
+}
+
+fn http(loopback: bool) -> Result<matrix_sdk::reqwest::Client, String> {
+    plain(loopback)?
         .http2_keep_alive_interval(Duration::from_secs(30))
         .http2_keep_alive_timeout(Duration::from_secs(15))
         // a phone's radio sleeps when nothing is asked
         .http2_keep_alive_while_idle(cfg!(not(phone)))
-        .connect_timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())
 }
@@ -480,6 +482,8 @@ async fn run(a: Account, client: Client) -> Result<Arc<Live>, String> {
         verified: Mutex::new(""),
         also: Mutex::new(None),
         looking: Mutex::new(None),
+        calling: Mutex::new(None),
+        calls: Default::default(),
         back: tokio::sync::Notify::new(),
         recovery: Mutex::new(""),
     });
@@ -487,6 +491,7 @@ async fn run(a: Account, client: Client) -> Result<Arc<Live>, String> {
     super::media::keep_tidy(&live);
     rooms::watch(&live);
     super::letters::watch(&live);
+    super::calls::watch(&live);
     verify::watch(&live).await;
     signed_out(&live);
     keep_sending(&live);
@@ -662,6 +667,8 @@ async fn later(l: Arc<Live>) {
 }
 
 pub async fn stop(l: &Arc<Live>) {
+    #[cfg(not(phone))]
+    super::calls::session::end(&l.id).await;
     if let Some(s) = l.sync.lock().await.take() {
         s.stop().await;
     }

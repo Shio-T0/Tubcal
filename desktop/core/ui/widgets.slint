@@ -157,12 +157,14 @@ export component Button inherits Tap {
     in property <bool> busy;
     in property <bool> on-stage;         // on the player's dark stage, whatever the colours
     property <color> fg: !root.active ? (root.on-stage ? Theme.stage-ink-3 : Theme.ink-4)
-        : root.on-stage ? (root.kind == ButtonKind.soft || root.hovered ? Theme.stage-ink : Theme.stage-ink-2)
+        : root.on-stage ? (root.kind == ButtonKind.primary ? Theme.stage : root.kind == ButtonKind.soft || root.hovered ? Theme.stage-ink : Theme.stage-ink-2)
         : root.kind == ButtonKind.primary ? Theme.paper-ink
         : root.kind == ButtonKind.danger ? Theme.shu
         : root.kind == ButtonKind.soft || root.on || root.hovered ? Theme.ink
         : Theme.ink-2;
-    property <color> bg: root.on-stage ? (root.kind == ButtonKind.soft
+    property <color> bg: root.on-stage ? (root.kind == ButtonKind.primary
+            ? (!root.active ? #ffffff1f : root.down ? Theme.stage-ink-2 : root.hovered ? #f7f3ea : Theme.stage-ink)
+            : root.kind == ButtonKind.soft
             ? (root.down ? #ffffff38 : root.hovered ? #ffffff2e : #ffffff1f)
             : (root.down ? #ffffff24 : root.hovered && root.active ? #ffffff14 : transparent))
         : root.kind == ButtonKind.primary ? (!root.active ? Theme.rule : root.down ? Theme.paper-2 : root.hovered ? Theme.paper.mix(Theme.paper-2, 50%) : Theme.paper)
