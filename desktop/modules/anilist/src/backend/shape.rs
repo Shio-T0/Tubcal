@@ -65,7 +65,7 @@ pub(super) fn card(m: &Value) -> Value {
         "year":m["seasonYear"],"start_year":sd["year"],"start_date":date(sd),"end_date":date(&m["endDate"]),"country":m["countryOfOrigin"],
         "studios":studios.iter().map(|s|s.s("name")).collect::<Vec<_>>(),"studio_refs":studios,
         "next_episode":m["nextAiringEpisode"]["episode"],"next_airing_at":m["nextAiringEpisode"]["airingAt"],"list_entry":entry(&m["mediaListEntry"]),
-        "is_favourite":m["isFavourite"],"streams":streams,"start_exact":sd.i("day").is_some(),"start_month":sd.i("month").is_some()});
+        "is_favourite":m["isFavourite"],"streams":streams,"start_exact":sd.i("day").is_some(),"start_month":sd.i("month").is_some(),"end_month":m["endDate"].i("month").is_some()});
     for k in [
         "description",
         "format",
@@ -90,12 +90,13 @@ pub(super) fn card(m: &Value) -> Value {
         row["year"] = sd["year"].clone();
         row["synonyms"] = json!(m.list("synonyms"));
         row["links"] = json!(refs);
+        row["site_url"] = m["siteUrl"].clone();
         row["entry"] = entry(&m["mediaListEntry"]);
         row["authors"] = Value::Array(
             m["staff"]
                 .list("edges")
                 .iter()
-                .map(|e| json!({"name":e["node"]["name"].s("full"),"role":e.s("role")}))
+                .map(|e| json!({"name":e["node"]["name"].s("full"),"native":e["node"]["name"].s("native"),"role":e.s("role")}))
                 .collect(),
         );
     }
@@ -148,7 +149,7 @@ pub(super) fn detail(m: &Value) -> Value {
         m["staff"]
             .list("edges")
             .iter()
-            .map(|e| json!({"id":e["node"]["id"],"name":e["node"]["name"]["userPreferred"],"image":e["node"]["image"]["large"],"role":e["role"]}))
+            .map(|e| json!({"id":e["node"]["id"],"name":e["node"]["name"]["userPreferred"],"native":e["node"]["name"]["native"],"image":e["node"]["image"]["large"],"role":e["role"]}))
             .collect(),
     );
     row["rankings"] = m["rankings"].clone();

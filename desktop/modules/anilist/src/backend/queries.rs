@@ -263,19 +263,42 @@ query ($id:Int) {
 "#,
     read_media_fields!(),
     r#"
- description(asHtml:false) tags { name rank isMediaSpoiler }
-    staff(sort:[RELEVANCE, ID], perPage:6) {
+ description(asHtml:false) favourites source siteUrl endDate { year month day }
+    tags { name rank isMediaSpoiler }
+    rankings { rank type year allTime }
+    characters(sort:[ROLE, RELEVANCE, ID], perPage:24) {
       edges {
         role node {
-          id name { full native }
+          id name { userPreferred full native }
+          image { large }
+        }
+      }
+    }
+    staff(sort:[RELEVANCE, ID], perPage:12) {
+      edges {
+        role node {
+          id name { userPreferred full native }
+          image { large }
         }
       }
     }
     relations {
       edges {
         relationType node {
-          id type format title { romaji english native }
-          coverImage { large }
+          id type format status chapters episodes countryOfOrigin isAdult
+          title { romaji english native }
+          coverImage { large extraLarge }
+          startDate { year month day }
+        }
+      }
+    }
+    recommendations(sort:[RATING_DESC], perPage:12) {
+      nodes {
+        rating mediaRecommendation {
+          id type format status chapters countryOfOrigin isAdult
+          title { romaji english native }
+          coverImage { large extraLarge }
+          startDate { year month day }
         }
       }
     }

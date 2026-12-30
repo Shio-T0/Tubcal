@@ -13,7 +13,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.core.Choices
 import tubcal.core.Core
 import tubcal.core.Entry
@@ -41,6 +40,7 @@ import tubcal.core.of
 import tubcal.core.s
 import tubcal.core.text
 import tubcal.core.texts
+import tubcal.core.to
 import tubcal.player.Engine
 import tubcal.player.Mark as Chapter
 
@@ -50,7 +50,6 @@ object Lib : Rust("podcasts") {
     external override fun call(what: String, body: String): String
 }
 
-internal inline fun <reified T> JsonElement.to(): T = Loose.decodeFromJsonElement(this)
 
 @Serializable
 data class Show(
@@ -142,12 +141,13 @@ object Desk {
     suspend fun lay() {
         val l = Lib.ask("lists")
         val s = Lib.ask("shows").to<List<Show>>()
+        val (new, begun, next, here) = listOf("fresh", "started", "queue", "kept").map { l.list(it).to<List<Episode>>() }
         main {
             shows = s
-            fresh = l.list("fresh").to()
-            started = l.list("started").to<List<Episode>>().sortedByDescending { it.played }
-            queue = l.list("queue").to()
-            kept = l.list("kept").to()
+            fresh = new
+            started = begun.sortedByDescending { it.played }
+            queue = next
+            kept = here
             ready = true
             turn++
             Track.follow()

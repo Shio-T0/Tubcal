@@ -18,7 +18,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
-    buildTypes { release { proguardFiles("keep.pro") } }
+    buildTypes {
+        release { proguardFiles("keep.pro") }
+        create("daily") { initWith(getByName("release")) }
+    }
     buildFeatures { compose = true }
 }
 

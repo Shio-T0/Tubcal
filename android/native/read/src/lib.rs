@@ -1,6 +1,6 @@
-//! Read on Android: the desktop room's sites, chapters and desk, and the calls
-//! Kotlin makes to them (rooms/read). AniList is a library of its own here
-//! (native/anilist): Kotlin asks it and brings what it says.
+//! Read on Android: the desktop room's titles, sources and desk, and the calls Kotlin
+//! makes to them (rooms/read). AniList is a library of its own here (native/anilist):
+//! Kotlin asks it and brings what it says.
 #![allow(dead_code)]
 
 use tubcal_core::*;
@@ -17,10 +17,10 @@ mod api {
 
     impl Api {
         pub fn get(&self, _: &str) -> Result<Value, String> {
-            Err("AniList is asked elsewhere.".into())
+            Err("AniList couldn't be reached.".into())
         }
         pub fn post(&self, _: &str, _: &Value) -> Result<Value, String> {
-            Err("AniList is asked elsewhere.".into())
+            Err("AniList couldn't be reached.".into())
         }
     }
 
@@ -32,28 +32,26 @@ mod api {
 #[path = "../../../../desktop/modules/read/src/read"]
 mod read {
     pub mod anilist;
-    pub mod ao3;
+    pub mod built_in;
+    pub mod cache;
     pub mod gather;
-    pub mod kakuyomu;
     pub mod kept_pages;
-    pub mod mangaplus;
     pub mod model;
-    pub mod narou;
-    pub mod net;
-    pub mod proto;
-    pub mod royalroad;
+    pub mod seek;
     pub mod share;
-    pub mod source;
+    pub mod shops;
     pub mod store;
+    pub mod sumidoku;
     pub mod text;
-    pub mod webtoon;
+    pub mod title;
+    pub mod works;
 }
 
 use bridge::{Answer, n, s, yes};
 use read::anilist::Media;
 use read::gather::*;
 use read::model::{Book, Card, Chapter, Content, Kind};
-use read::{anilist, kept_pages, net, share, source, store};
+use read::{anilist, cache, kept_pages, seek, share, shops, store, sumidoku, title, works};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -63,7 +61,7 @@ phone!("tubcal/read/Lib", open, call);
 fn open() -> Result<(), String> {
     // your desk is there in a private session too: it only isn't written
     store::reload();
-    net::prune();
+    cache::prune();
     kept_pages::prune();
     Ok(())
 }
@@ -87,7 +85,7 @@ fn the_book(key: &str) -> Result<Arc<Book>, String> {
     if let Some(b) = OPEN.lock().unwrap().iter().find(|b| b.key == key) {
         return Ok(b.clone());
     }
-    source::book(key, 6 * 3600).map(remember)
+    works::book(key, 6 * cache::HOUR).map(remember)
 }
 
 fn list(a: &Value, k: &str) -> Vec<String> {
@@ -96,21 +94,19 @@ fn list(a: &Value, k: &str) -> Vec<String> {
 
 // ── as Kotlin has them ──────────────────────────────────────────────────────
 
-fn base(key: &str, title: &str, native: &str, author: &str, cover: &str, kind: Kind) -> Value {
-    let (seal, site) = source::split(key).map(|(s, _)| (s.seal, s.name)).unwrap_or(("AL", "AniList"));
+fn base(c: &Card) -> Value {
     json!({
-        "key": key, "title": title, "native": if native == title { "" } else { native }, "author": author, "cover": cover,
-        "kind": kind.key(), "word": kind.word(), "seal": seal, "site": site,
+        "key": c.key, "title": c.title, "native": if c.native == c.title { "" } else { &c.native }, "author": c.author, "cover": c.cover,
+        "kind": c.kind.key(), "line": c.line, "adult": c.adult, "own": store::media_of(&c.key) == 0,
     })
 }
 
 fn kept_row(k: &store::Kept) -> Value {
-    let mut b = base(&k.key, &k.title, &k.native, &k.author, &k.cover, k.kind);
+    let mut b = base(&Card { key: k.key.clone(), title: k.title.clone(), native: k.native.clone(), author: k.author.clone(), cover: k.cover.clone(), kind: k.kind, line: String::new(), adult: k.adult });
     let progress = if k.chapters > 0 { (k.read.len() as f32 / k.chapters as f32).min(1.0) } else { 0.0 };
     b["note"] = json!(place_note(k));
     b["progress"] = json!(progress);
     b["fresh"] = json!(k.fresh);
-    b["adult"] = json!(k.adult);
     b["kept"] = json!(true);
     b["done"] = json!(k.done);
     b["at"] = json!(k.place.as_ref().map(|p| p.at).unwrap_or(0));
@@ -121,48 +117,33 @@ fn kept_row(k: &store::Kept) -> Value {
 }
 
 fn card_row(c: &Card) -> Value {
-    let kept = store::read(|s| s.get(&c.key).cloned());
-    let mut b = match &kept {
-        Some(k) => kept_row(k),
-        None => base(&c.key, &c.title, &c.native, &c.author, &c.cover, c.kind),
-    };
-    if s(&b, "cover").is_empty() {
-        b["cover"] = json!(c.cover);
+    match store::read(|s| s.get(&c.key).map(kept_row)) {
+        Some(mut b) => {
+            b["line"] = json!(c.line);
+            b
+        }
+        None => base(c),
     }
-    b["line"] = json!(c.line);
-    b["summary"] = json!(c.summary.chars().take(400).collect::<String>());
-    b["adult"] = json!(c.adult);
-    b
 }
 
 fn media_row(m: &Media) -> Value {
-    let key = book_key_for(m);
-    let mut b = base(&key, &m.title, &m.native(), &m.author_line(), &m.cover(), m.kind());
+    let mut b = card_row(&Card { line: title::line(m), ..m.card() });
     b["media"] = json!(m.id);
+    b["score"] = json!(m.score.unwrap_or(0));
     if let Some(e) = &m.entry {
         let total = m.chapters.unwrap_or(0);
-        let note = match (e.progress, total) {
+        b["status"] = json!(anilist::status_word(&e.status));
+        b["entry"] = json!({ "progress": e.progress, "total": total });
+        // the list has its own word for how far you are
+        b["note"] = json!(match (e.progress, total) {
             (0, _) => String::new(),
             (p, 0) => fmt::plural_of(p as usize, "chapter read", "chapters read"),
             (p, t) => format!("Chapter {p} of {t}"),
-        };
-        b["status"] = json!(anilist::status_word(&e.status));
-        b["note"] = json!(note);
+        });
         b["progress"] = json!(if total > 0 { (e.progress as f32 / total as f32).min(1.0) } else { 0.0 });
         b["at"] = json!(e.updated_at);
     }
-    b["line"] = json!(m.genres.iter().take(3).cloned().collect::<Vec<_>>().join(" · "));
-    b["summary"] = json!(clean_description(m.description.as_deref().unwrap_or("")).chars().take(400).collect::<String>());
-    b["adult"] = json!(m.adult);
-    if let Some(k) = store::read(|s| s.get(&key).cloned()) {
-        b["kept"] = json!(true);
-        b["fresh"] = json!(k.fresh);
-    }
     b
-}
-
-fn media_of(v: &Value) -> Result<Media, String> {
-    serde_json::from_value(v.clone()).map_err(|_| "AniList's answer couldn't be read.".to_string())
 }
 
 /// A story in one piece: its only chapter has the book's own name, which is said once.
@@ -183,23 +164,15 @@ fn start(b: &Book, kept: Option<&store::Kept>) -> Value {
     let (label, note) = match (kept.and_then(|k| k.place.as_ref()), again) {
         (_, true) => ("Read it again".to_string(), String::new()),
         (Some(p), _) if p.chapter == c.id => (format!("Continue: {brief}"), kept.map(place_note).unwrap_or_default()),
-        (Some(_), _) => (format!("Next: {brief}"), if brief == name { String::new() } else { name }),
-        (None, _) => ("Start reading".to_string(), name),
+        (at, _) if at.is_some() || kept.is_some_and(|k| !k.read.is_empty()) => (format!("Next: {brief}"), if brief == name { String::new() } else { name }),
+        _ => ("Start reading".to_string(), name),
     };
     json!({ "id": c.id, "label": label, "note": note })
 }
 
 fn book_page(b: &Book, before: i64) -> Value {
     let kept = store::read(|s| s.get(&b.key).cloned());
-    let mut v = base(&b.key, &b.title, &b.native, &b.author, &b.cover, b.kind);
-    let locked = locked_words(b);
-    let mut stats: Vec<String> = Vec::new();
-    if !b.stats.is_empty() {
-        stats.push(b.stats.clone());
-    }
-    if let Some(latest) = b.open_chapters().map(|c| c.at).max().filter(|t| *t > 0) {
-        stats.push(format!("latest {}", fmt::ago(latest)));
-    }
+    let mut v = base(&Card { key: b.key.clone(), title: b.title.clone(), native: b.native.clone(), author: b.author.clone(), cover: b.cover.clone(), kind: b.kind, line: String::new(), adult: b.adult });
     let here = kept.as_ref().and_then(|k| k.place.as_ref()).map(|p| p.chapter.clone()).unwrap_or_default();
     let chapters: Vec<Value> = b
         .chapters
@@ -208,62 +181,52 @@ fn book_page(b: &Book, before: i64) -> Value {
             let read = kept.as_ref().is_some_and(|k| k.read.contains(&c.id));
             json!({
                 "id": c.id, "title": if c.title.is_empty() { chapter_name(b.kind, c.number, "") } else { c.title.clone() }, "number": number_text(c.number),
-                "at": c.at, "part": c.part, "read": read, "locked": c.locked, "fresh": before > 0 && c.at > before && !read && !c.locked,
+                "at": c.at, "part": c.part, "read": read, "locked": c.locked, "fresh": before > 0 && c.at > before && !read && !c.locked, "here": b.downloaded.contains(&c.id),
             })
         })
         .collect();
+    let latest = b.open_chapters().map(|c| c.at).max().filter(|t| *t > 0);
+    v["from"] = json!(b.from);
+    v["source"] = json!(b.source);
     v["summary"] = json!(story_part(&b.summary));
     v["state"] = json!(b.status);
-    v["stats"] = json!(stats.join(" · "));
     v["tags"] = json!(b.tags.iter().take(16).collect::<Vec<_>>());
-    // MANGA Plus's own words say what the locked note does
-    v["about"] = json!(if b.key.starts_with("mplus:") && !locked.is_empty() { "" } else { b.note.as_str() });
-    v["locked"] = json!(locked);
+    v["locked"] = json!(locked_words(b));
+    v["latest"] = json!(latest.map(|t| format!("Latest {}", fmt::ago(t))).unwrap_or_default());
     v["url"] = json!(b.url);
-    v["lang"] = json!(b.lang);
-    v["adult"] = json!(b.adult);
     v["open"] = json!(b.open_chapters().count());
     v["kept"] = json!(kept.is_some());
-    v["media"] = json!(store::read(|s| s.media_for(&b.key)));
+    v["downloads"] = download_offers(b, kept.as_ref()).into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    v["media"] = json!(works::media_for(&b.key));
     v["here"] = json!(here);
     v["start"] = start(b, kept.as_ref());
     v["chapters"] = json!(chapters);
+    v["seen"] = json!(before);
     v
 }
 
-/// A title on AniList that isn't matched to a site's book.
-fn title_page(m: &Media) -> Value {
-    let mut v = media_row(m);
-    let status = match m.status.as_deref() {
-        Some("FINISHED") => "Complete",
-        Some("RELEASING") => "Ongoing",
-        Some("HIATUS") => "On hiatus",
-        Some("NOT_YET_RELEASED") => "Not released yet",
-        _ => "",
-    };
-    let mut stats = Vec::new();
-    if let Some(n) = m.chapters {
-        stats.push(fmt::plural_of(n as usize, "chapter", "chapters"));
+fn offer_row(o: &seek::Offer) -> Value {
+    let mut line = vec![if o.chapters == 0 { "No chapters".to_string() } else { chapters_of(o.chapters) }];
+    if o.latest > 0.0 && o.latest.floor() as usize != o.chapters {
+        line.push(format!("up to {}", number_text(o.latest)));
     }
-    if let Some(n) = m.volumes {
-        stats.push(fmt::plural_of(n as usize, "volume", "volumes"));
+    if o.lang != sumidoku::my_language() && !o.lang.is_empty() {
+        line.push(shops::language(&o.lang));
     }
-    if let Some(y) = m.year {
-        stats.push(format!("from {y}"));
-    }
-    if let Some(n) = m.score.filter(|s| *s > 0) {
-        stats.push(format!("{n}% on AniList"));
-    }
-    v["key"] = json!(format!("anilist:{}", m.id));
-    v["seal"] = json!("AL");
-    v["site"] = json!("AniList");
-    v["summary"] = json!(clean_description(m.description.as_deref().unwrap_or("")));
-    v["state"] = json!(status);
-    v["stats"] = json!(stats.join(" · "));
-    v["tags"] = json!(m.genres);
-    v["about"] = json!(sold(m));
-    v["url"] = json!(format!("https://anilist.co/manga/{}", m.id));
-    v
+    json!({ "from": o.from, "title": o.title, "author": o.author, "cover": o.cover, "source": o.source, "chapters": o.chapters, "line": line.join(" · ") })
+}
+
+fn opened(o: works::Opened, seen: i64) -> Value {
+    let book = o.book.map(|b| {
+        let before = store::read(|s| s.get(&b.key).map(|k| k.opened).unwrap_or(0));
+        let b = remember(b);
+        if store::read(|s| s.get(&b.key).is_some()) {
+            store::change(|s| s.keep(&b).visit());
+        }
+        // `seen` is when the page was first opened: what's new stays marked while it's up
+        book_page(&b, if seen > 0 { seen } else { before })
+    });
+    json!({ "state": o.state, "book": book, "offers": o.offers.iter().map(offer_row).collect::<Vec<_>>(), "asked": o.asked, "silent": o.silent, "said": o.said, "old": o.old })
 }
 
 /// The chapter's name, and the ones either side.
@@ -275,7 +238,7 @@ fn head(b: &Book, id: &str) -> Value {
     let prev = at.and_then(|i| i.checked_sub(1)).and_then(|i| open.get(i));
     let skipped = next.map(|n| b.chapters[i + 1..].iter().take_while(|c| c.id != n.id).filter(|c| c.locked).count()).unwrap_or(0);
     let side = |c: Option<&&Chapter>| c.map(|c| json!({ "id": c.id, "name": chapter_name(b.kind, c.number, &c.title) }));
-    let note = if skipped > 0 { format!("{} in between aren't free to read here.", fmt::plural_of(skipped, "chapter", "chapters")) } else { String::new() };
+    let note = if skipped > 0 { format!("{} in between {} locked.", chapters_of(skipped), if skipped == 1 { "is" } else { "are" }) } else { String::new() };
     let one = sole(b, &this.title);
     let name = if one { b.title.clone() } else { chapter_name(b.kind, this.number, &this.title) };
     let of = at.filter(|_| !one).map(|i| format!("{} of {}", i + 1, open.len())).unwrap_or_default();
@@ -283,77 +246,204 @@ fn head(b: &Book, id: &str) -> Value {
         "book": if one { &b.author } else { &b.title }, "cover": b.cover, "author": b.author, "kind": b.kind.key(), "lang": b.lang, "number": this.number,
         "name": name, "of": of,
         "url": if this.url.is_empty() { b.url.clone() } else { this.url }, "next": side(next), "prev": side(prev), "skipped": note,
-        "complete": b.status == "Complete",
+        "complete": b.status == "Complete", "ltr": b.ltr,
     })
 }
 
-/// Books from their sites again: each site on a thread of its own, one book after another.
-fn look(keys: Vec<String>, ttl: i64) -> usize {
-    let mut by_site: HashMap<String, Vec<String>> = HashMap::new();
-    for k in keys {
-        by_site.entry(k.split(':').next().unwrap_or("").to_string()).or_default().push(k);
-    }
-    let res: Vec<(String, Result<Book, String>)> = std::thread::scope(|t| {
-        let each: Vec<_> = by_site.into_values().map(|keys| t.spawn(move || keys.into_iter().map(|k| (k.clone(), source::book(&k, ttl))).collect::<Vec<_>>())).collect();
-        each.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    take(res)
+fn done(res: Result<(), String>) -> Answer {
+    res.map(|()| Value::Null)
 }
 
 fn call(what: &str, a: Value) -> Answer {
     let key = s(&a, "key");
     match what {
+        // the phone's language, for sources that have several
+        "speak" => {
+            sumidoku::speak(s(&a, "lang"));
+            Ok(Value::Null)
+        }
         // what a private session read is forgotten with it
         "private" => {
             if !yes(&a, "on") {
                 store::reload();
+                cache::forget();
             }
             Ok(Value::Null)
         }
         "desk" => Ok(json!(store::read(|s| s.books.iter().map(kept_row).collect::<Vec<_>>()))),
-        "sources" => Ok(json!(
-            source::SOURCES
+
+        // ── the sources ──
+        "sources" => Ok(json!(sumidoku::sources()?)),
+        "stock" => Ok(json!({ "here": shops::installed()?, "lists": shops::lists()? })),
+        "stock_offers" => Ok(json!(shops::offers(s(&a, "q"), s(&a, "lang"))?)),
+        "stock_languages" => Ok(shops::languages_offered()?.iter().map(|l| json!({ "code": l.code, "name": l.name })).collect()),
+        "stock_list_add" => done(shops::add_list(s(&a, "address"))),
+        "stock_list_drop" => done(shops::drop_list(n(&a, "id"))),
+        "stock_lists_read" => done(shops::read_lists()),
+        "stock_install" => done(shops::install(n(&a, "list"), key).map(|_| ())),
+        "stock_update" => done(shops::update(n(&a, "id"))),
+        "stock_remove" => done(shops::remove(n(&a, "id"))),
+        "stock_switch" => done(shops::switch(n(&a, "id"), yes(&a, "on"))),
+        "stock_files" => Ok(json!(shops::own_folder()?.to_string_lossy())),
+        // the book they are, put on the desk: who picks files wants to read them
+        "stock_files_changed" => {
+            let b = works::book(&shops::own_folder_changed(s(&a, "name"))?, 0)?;
+            store::change(|s| s.keep(&b).visit());
+            Ok(json!(b.key))
+        }
+        "stock_files_titles" => Ok(json!(shops::own_titles()?.into_iter().map(|(name, size)| json!({ "name": name, "size": size })).collect::<Vec<_>>())),
+        "stock_files_drop" => done(shops::own_drop(s(&a, "name"))),
+        // one that a title is read from is that title
+        "files" => Ok(json!({
+            "books": sumidoku::own_files()?.into_iter().map(|c| card_row(&Card { key: works::title_for(&c.key), ..c })).collect::<Vec<_>>(),
+            "scanning": shops::scanning(),
+        })),
+        "files_scan" => done(shops::scan_all()),
+        // one source's settings
+        "knobs" => Ok(json!(shops::settings(n(&a, "id"))?)),
+        "knob_set" => done(shops::set(n(&a, "id"), key, s(&a, "value"))),
+        "knob_press" => done(shops::press(n(&a, "id"), key)),
+        "knob_sign_in" => done(shops::sign_in(n(&a, "id"), key, s(&a, "name"), s(&a, "secret"))),
+        "knob_page" => Ok(json!(shops::sign_in_page(n(&a, "id"), key)?)),
+        "knob_page_done" => done(shops::signed_in_at(n(&a, "id"), key, s(&a, "words"))),
+        "knob_cookies" => done(shops::sign_in_with(n(&a, "id"), key, s(&a, "words"))),
+        "knob_sign_out" => done(shops::sign_out(n(&a, "id"), key)),
+
+        // ── downloads ──
+        "downloads" => Ok(json!(
+            sumidoku::downloads()?
                 .iter()
-                .map(|x| {
-                    let lists: Vec<Value> = x.lists.iter().map(|(k, name)| json!({ "id": k, "name": name })).collect();
-                    json!({ "id": x.id, "name": x.name, "seal": x.seal, "about": x.about, "lists": lists })
+                .map(|l| {
+                    let mut v = json!(l);
+                    let key = works::title_for(&l.from);
+                    if let Some(k) = store::read(|s| s.get(&key).cloned()) {
+                        v["title"] = json!(k.title);
+                        v["cover"] = json!(k.cover);
+                    }
+                    v["key"] = json!(key);
+                    v
                 })
                 .collect::<Vec<_>>()
         )),
-        "browse" => Ok(json!(source::browse(s(&a, "site"), s(&a, "list"))?.iter().map(card_row).collect::<Vec<_>>())),
-        "search" => Ok(json!(source::search(s(&a, "site"), s(&a, "q"))?.iter().map(card_row).collect::<Vec<_>>())),
-        // an address of one of the sites: its book
-        "key_of" => Ok(json!(source::key_of_url(s(&a, "url")))),
+        "download" => {
+            let (b, what) = (the_book(key)?, s(&a, "what"));
+            if what == "delete" {
+                let gone: Vec<String> = b.downloaded.iter().cloned().collect();
+                sumidoku::undownload(&b, &gone)?;
+                return Ok(json!("Deleted"));
+            }
+            let kept = store::read(|s| s.get(key).cloned());
+            let mut ids = list(&a, "ids");
+            if ids.is_empty() {
+                ids = downloads_wanted(&b, kept.as_ref(), what);
+            }
+            let n = sumidoku::download(&b, &ids)?;
+            store::change(|s| s.keep(&b).visit());
+            Ok(json!(queued_words(n)))
+        }
+        "undownload" => {
+            sumidoku::undownload(&*the_book(key)?, &list(&a, "ids"))?;
+            Ok(Value::Null)
+        }
+        "download_again" => done(sumidoku::download_again(s(&a, "from"))),
+        "undownload_all" => done(sumidoku::undownload_all(s(&a, "from"))),
 
-        // ── a book ──
-        "known" => Ok(store::read(|s| s.get(key).map(kept_row)).unwrap_or(Value::Null)),
-        "book" => {
-            let before = store::read(|s| s.get(key).map(|k| k.opened).unwrap_or(0));
-            let b = remember(source::book(key, if yes(&a, "force") { 60 } else { 30 * 60 })?);
-            store::change(|s| {
-                if let Some(k) = s.get_mut(&b.key) {
-                    k.refresh(&b);
-                    k.opened = fmt::now();
-                    k.fresh = 0;
-                }
-            });
-            // `seen` is when the page was first opened: what's new stays marked while it's up
-            let seen = n(&a, "seen");
-            let seen = if seen > 0 { seen } else { before };
-            let mut v = book_page(&b, seen);
-            v["seen"] = json!(seen);
+        // ── AniList, as Kotlin brings it ──
+        // what to ask it for a wall or a search
+        "wall" => Ok(json!(anilist::wall_query(s(&a, "wall"), s(&a, "q"), s(&a, "genre"), n(&a, "page"), fmt::year_now()).into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>())),
+        "walls" => Ok(json!({ "walls": anilist::WALLS.map(|(id, name)| json!({ "id": id, "name": name })), "genres": anilist::GENRES })),
+        "titles" => {
+            let all = anilist::shaped::<Vec<Media>>(a["items"].clone())?;
+            works::glimpse(&all);
+            Ok(json!(all.iter().map(media_row).collect::<Vec<_>>()))
+        }
+        "lists" => {
+            let lists: Vec<anilist::List> = anilist::shaped(a["lists"].clone())?;
+            let manga = |l: &anilist::List| l.entries.iter().filter(|m| m.kind() != Kind::Novel).cloned().collect::<Vec<_>>();
+            Ok(json!(
+                lists
+                    .iter()
+                    .map(|l| {
+                        let all = manga(l);
+                        works::glimpse(&all);
+                        json!({ "status": l.status, "books": all.iter().map(media_row).collect::<Vec<_>>() })
+                    })
+                    .collect::<Vec<_>>()
+            ))
+        }
+        // all of a title's page that isn't its chapters
+        "sheet" => {
+            let m = anilist::shaped::<Media>(a["media"].clone())?;
+            works::meet(&m);
+            let t = title::sheet(&m);
+            let mut v = json!(t);
+            // its own title as it stands on a book's spine, sign under sign
+            v["signs"] = json!(if t.upright { t.native.chars().map(|c| title::upright(c).to_string()).collect::<Vec<_>>() } else { Vec::new() });
             Ok(v)
         }
-        // the same page after a mark or a chapter, without asking the site
+        // the title a book of your own files is, among what AniList found (0: none of them)
+        "match" => {
+            let b = the_book(key)?;
+            let id = anilist::best_match(&b.title, &b.native, Kind::Manga, &anilist::shaped::<Vec<Media>>(a["found"].clone())?).map(|m| m.id).unwrap_or(-1);
+            works::matched(key, id);
+            Ok(json!(id.max(0)))
+        }
+        // books from the sites Read had before: their titles are asked for one by one
+        "moving" => Ok(works::moving().map(|k| json!({ "key": k.key, "title": k.title, "native": k.native, "novel": k.kind == Kind::Novel })).unwrap_or(Value::Null)),
+        // the ones that are known but have no cover yet: "sheet" gives them one
+        "undressed" => Ok(json!(works::undressed())),
+        "moved" => {
+            let k = works::moving().filter(|k| k.key == key).ok_or("That one is done.")?;
+            works::moved(key, anilist::best_match(&k.title, &k.native, k.kind, &anilist::shaped::<Vec<Media>>(a["found"].clone())?).as_ref());
+            Ok(Value::Null)
+        }
+
+        // ── a book ──
+        // what's known of it here, to show before anybody is asked
+        "known" => {
+            let facts = works::known(store::media_of(key));
+            let whole = facts.as_ref().is_some_and(|f| f.whole);
+            Ok(match store::read(|s| s.get(key).map(kept_row)).or_else(|| facts.map(|f| base(&f.card))) {
+                // enough to look for it in the sources, before AniList answers
+                Some(mut b) => {
+                    b["whole"] = json!(whole);
+                    b
+                }
+                None => Value::Null,
+            })
+        }
+        // what the sources that were slower than the others have said since
+        "late" => Ok(seek::known(store::media_of(key)).map_or(Value::Null, |s| json!({ "offers": s.offers.iter().map(offer_row).collect::<Vec<_>>(), "silent": s.silent }))),
+        "book" => {
+            let settled = sumidoku::settle(key)?;
+            Ok(opened(works::open(&settled, if yes(&a, "force") { 60 } else { 30 * 60 }, yes(&a, "again"))?, n(&a, "seen")))
+        }
+        // the same page after a mark or a chapter, without asking its source
         "page" => {
-            let mut v = book_page(&*the_book(key)?, n(&a, "seen"));
-            v["seen"] = json!(n(&a, "seen"));
-            Ok(v)
+            let b = the_book(key)?;
+            // a download changes what's here
+            let b = if yes(&a, "fresh") { works::book(key, i64::MAX - 1).map(remember)? } else { b };
+            Ok(book_page(&b, n(&a, "seen")))
+        }
+        // what the sources have by another name, and the one you chose
+        "by_name" => {
+            let (offers, silent) = seek::by_name(s(&a, "q"), &sumidoku::sources()?);
+            Ok(json!({ "offers": offers.iter().map(|o| json!({ "from": o.from, "title": o.title, "author": o.author, "cover": o.cover, "source": o.source, "chapters": 0, "line": "" })).collect::<Vec<_>>(), "silent": silent }))
+        }
+        "choose" => {
+            seek::choose(store::media_of(key), s(&a, "from"))?;
+            Ok(opened(works::open(key, 30 * 60, false)?, n(&a, "seen")))
         }
         "keep" => {
             if yes(&a, "on") {
-                let b = the_book(key)?;
-                store::change(|s| s.keep(&b).opened = fmt::now());
+                match the_book(key) {
+                    Ok(b) => store::change(|s| s.keep(&b).visit()),
+                    // a title no source has can wait on your desk
+                    Err(e) => {
+                        let f = works::known(store::media_of(key)).ok_or(e)?;
+                        store::change(|s| s.put(&f.card));
+                    }
+                }
                 return Ok(Value::Null);
             }
             let was = store::read(|s| s.get(key).cloned());
@@ -381,62 +471,14 @@ fn call(what: &str, a: Value) -> Answer {
             })))
         }
 
-        // ── AniList, as Kotlin brings it ──
-        "lists" => {
-            let lists: Vec<anilist::List> = serde_json::from_value(a["lists"].clone()).map_err(|_| "AniList's list couldn't be read.")?;
-            // AniList's own links to a site match a title to its book
-            let links: Vec<(i64, String)> = lists.iter().flat_map(|l| l.entries.iter()).filter_map(|m| m.book_key().map(|k| (m.id, k))).collect();
-            if store::read(|s| links.iter().any(|(id, key)| s.book_for(*id).is_none() && s.media_for(key) == 0)) {
-                store::change(|s| {
-                    for (id, key) in &links {
-                        if s.book_for(*id).is_none() && s.media_for(key) == 0 {
-                            s.link(*id, key);
-                        }
-                    }
-                });
-            }
-            let out: Vec<Value> = lists.iter().map(|l| json!({ "status": l.status, "books": l.entries.iter().map(media_row).collect::<Vec<_>>() })).collect();
-            Ok(json!(out))
-        }
-        "title" => Ok(title_page(&media_of(&a["media"])?)),
-        // where it can be read, by its names
-        "elsewhere" => {
-            let m = media_of(&a["media"])?;
-            let off = list(&a, "off");
-            let mut asked = asks(&m);
-            asked.retain(|(site, _)| !off.iter().any(|x| x == site));
-            Ok(json!(elsewhere(&m, asked).iter().map(card_row).collect::<Vec<_>>()))
-        }
-        // the title a book is, among what AniList found (0: none of them)
-        "match" => {
-            let b = the_book(key)?;
-            let found: Vec<Media> = serde_json::from_value(a["found"].clone()).map_err(|_| "AniList's answer couldn't be read.")?;
-            let m = anilist::best_match(&b.title, &b.native, b.kind, &found);
-            store::change(|s| match &m {
-                Some(m) => s.link(m.id, key),
-                None => {
-                    if let Some(k) = s.get_mut(key) {
-                        k.anilist = -1;
-                    }
-                }
-            });
-            Ok(json!(m.map(|m| m.id).unwrap_or(0)))
-        }
-        "link" => {
-            store::change(|s| s.link(n(&a, "media"), key));
-            Ok(Value::Null)
-        }
-        "book_for" => Ok(json!(store::read(|s| s.book_for(n(&a, "media"))))),
-
         // ── reading ──
         "head" => Ok(head(&*the_book(key)?, s(&a, "chapter"))),
         "chapter" => {
             let (b, id) = (the_book(key)?, s(&a, "chapter"));
-            let c = source::chapter(&b, id)?;
+            let c = works::chapter(&b, id)?;
             let place = store::change(|s| {
                 let k = s.keep(&b);
-                k.opened = fmt::now();
-                k.fresh = 0;
+                k.visit();
                 k.place.clone()
             });
             // a finished chapter opened again starts at its start
@@ -458,19 +500,19 @@ fn call(what: &str, a: Value) -> Answer {
             Ok(v)
         }
         // the next chapter, fetched while this one is read: its first pictures
-        "ahead" => Ok(json!(match source::chapter(&*the_book(key)?, s(&a, "chapter"))? {
+        "ahead" => Ok(json!(match works::chapter(&*the_book(key)?, s(&a, "chapter"))? {
             Content::Pages { pages } => pages.into_iter().take(3).map(|p| p.url).collect::<Vec<_>>(),
             Content::Text { .. } => Vec::new(),
         })),
         // a page's picture as a file, or the address again when any reader of pictures can have it
         "picture" => {
             let url = s(&a, "url");
-            if !net::is_picture_host(url) {
+            if !sumidoku::is_picture(url) {
                 return Ok(json!(url));
             }
             let path = kept_pages::path(url);
             if !path.exists() {
-                let bytes = net::picture(url)?;
+                let bytes = sumidoku::picture(url)?;
                 local::write_private(&path, &bytes, false).map_err(|_| "This phone is out of storage for the picture.")?;
             }
             Ok(json!(path))
@@ -487,28 +529,23 @@ fn call(what: &str, a: Value) -> Answer {
         "finished" => {
             let (b, id) = (the_book(key)?, s(&a, "chapter"));
             let c = b.chapter(id).map(|(_, c)| c.clone()).ok_or("This chapter is no longer listed.")?;
-            let media = store::change(|s| {
+            store::change(|s| {
                 let k = s.keep(&b);
                 k.read.insert(id.to_string());
                 k.refresh(&b);
-                s.media_for(key)
             });
-            Ok(json!({ "media": media, "number": c.number.floor() as i64, "name": chapter_name(b.kind, c.number, "") }))
+            Ok(json!({ "media": works::media_for(key), "number": c.number.floor() as i64, "name": chapter_name(b.kind, c.number, "") }))
         }
 
         // ── new chapters ──
         "look" => {
-            let (every, off, force) = (n(&a, "every"), list(&a, "off"), yes(&a, "force"));
-            let now = fmt::now();
-            let keys: Vec<String> = store::read(|s| {
-                let on = |k: &&store::Kept| !off.iter().any(|x| k.key.starts_with(&format!("{x}:")));
-                s.books.iter().filter(|k| !k.done).filter(on).filter(|k| force || (every > 0 && now - k.looked >= every)).map(|k| k.key.clone()).collect()
-            });
+            let (every, force) = (n(&a, "every"), yes(&a, "force"));
+            let keys = works::due(every, force);
             if keys.is_empty() {
                 return Ok(json!({ "new": 0, "books": [] }));
             }
             let had: HashMap<String, usize> = store::read(|s| s.books.iter().map(|k| (k.key.clone(), k.fresh)).collect());
-            let new = look(keys, if force { 120 } else { (every - 120).max(120) });
+            let new = works::look(keys, if force { 120 } else { (every - 120).max(120) });
             let books: Vec<Value> = store::read(|s| s.books.iter().filter(|k| k.fresh > had.get(&k.key).copied().unwrap_or(0)).map(kept_row).collect());
             Ok(json!({ "new": new, "books": books }))
         }

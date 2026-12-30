@@ -2,6 +2,8 @@
 // field is an empty one.
 package tubcal.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 val Loose = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
@@ -34,6 +37,9 @@ fun JsonArray.objs(): List<JsonObject> = filterIsInstance<JsonObject>()
 fun JsonArray.texts(): List<String> = map { it.text() }.filter { it.isNotEmpty() }
 
 fun parse(s: String): JsonElement = runCatching { Loose.parseToJsonElement(s) }.getOrDefault(JsonNull)
+
+/** Read as a T, and never on the main thread: some hundred rows take longer than a frame. */
+suspend inline fun <reified T> JsonElement.to(): T = withContext(Dispatchers.Default) { Loose.decodeFromJsonElement<T>(this@to) }
 
 fun of(vararg p: Pair<String, Any?>): JsonObject = buildJsonObject { p.forEach { (k, v) -> set(k, v) } }
 

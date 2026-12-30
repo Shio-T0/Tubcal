@@ -10,7 +10,8 @@ tasks.register<RustTask>("rust") {
     abis = Tubcal.abis(project)
     sdk = sdkDir
     release = providers.gradleProperty("tubcal.release").map { it.toBoolean() }.orElse(false)
-    out = layout.buildDirectory.dir("rust")
+    // each kind apart: the script copies what is newer, and a slow library could stay in a quick build
+    out = release.flatMap { layout.buildDirectory.dir(if (it) "rust" else "rust-debug") }
 }
 
 // The modules are signed with the app's key, and Gradle only looks at the key's path:

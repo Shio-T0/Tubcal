@@ -164,14 +164,15 @@ internal class Writing(private val arg: String, private val scope: CoroutineScop
         }
     }
 
-    private fun lay(v: JsonElement) {
+    private suspend fun lay(v: JsonElement) {
         val d = v.obj("draft")
+        val (a, b, c) = listOf("to", "cc", "bcc").map { d.list(it).to<List<Person>>() }
         row = v.i("row") ?: 0
         account = d.s("account")
         from = d.s("from")
-        to += d.list("to").to<List<Person>>()
-        cc += d.list("cc").to<List<Person>>()
-        bcc += d.list("bcc").to<List<Person>>()
+        to += a
+        cc += b
+        bcc += c
         copies = cc.isNotEmpty() || bcc.isNotEmpty()
         subject = d.s("subject")
         text = TextFieldValue(d.s("text"))

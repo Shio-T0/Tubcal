@@ -1,0 +1,558 @@
+// A title's page. What it is, from AniList: its cover, its name with the Japanese one set
+// upright beside it like on a book's spine, who made it, what it's about. Under that its
+// chapters, from the source that has it; its characters and what belongs to it. At the side
+// the facts, like the last page of a Japanese book.
+
+import { Breathing, Button, ButtonKind, FocusRing, Icon, IconButton, Icons, Kicker, Page, Rule, SearchBox, Select, Tabs, Tap, Theme, Trouble } from "@TcCore";
+import { BookFact, BookNear, BookOffer, BookPerson, BookSheet, Read } from "data.slint";
+import { ChapterLine, Cover } from "parts.slint";
+
+// ── the head ────────────────────────────────────────────────────────────────
+
+// Its state as a seal: 連載中, 完結.
+component Stamp inherits Rectangle {
+    width: 25px;
+    height: BookSheet.stamp.length * 15px + 12px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Theme.shu;
+    accessible-role: image;
+    accessible-label: BookSheet.status;
+    VerticalLayout {
+        alignment: center;
+        for s in BookSheet.stamp: Text {
+            height: 15px;
+            text: s;
+            color: Theme.shu;
+            font-family: Theme.serif;
+            font-weight: 600;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Its own title, upright, and the seal under it.
+component Spine inherits VerticalLayout {
+    in property <length> tall: 330px;
+    property <length> sign: min(27px, (root.tall - 90px) / max(1, BookSheet.upright.length) / 1.14);
+    width: 44px;
+    alignment: start;
+    spacing: 18px;
+    VerticalLayout {
+        for s in BookSheet.upright: Text {
+            height: root.sign * 1.14;
+            text: s;
+            color: Theme.ink-2;
+            font-family: Theme.serif;
+            font-weight: 500;
+            font-size: root.sign;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if BookSheet.stamp.length > 0: HorizontalLayout {
+        alignment: center;
+        Stamp { }
+    }
+}
+
+component Maker inherits VerticalLayout {
+    in property <BookPerson> p;
+    spacing: 2px;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 9px;
+        name := Tap {
+            width: words.preferred-width;
+            height: words.preferred-height;
+            accessible-role: button;
+            accessible-label: root.p.name;
+            clicked => { BookSheet.open-person("person:" + root.p.id); }
+            words := Text { text: root.p.name; color: name.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-body; }
+            FocusRing { shown: name.has-focus; radius: 4px; }
+        }
+        if !root.p.native.is-empty: Text { text: root.p.native; color: Theme.ink-3; font-family: Theme.serif; font-size: Theme.t-small; vertical-alignment: center; }
+    }
+    if !root.p.role.is-empty: Text { text: root.p.role; color: Theme.ink-3; font-size: Theme.t-tiny; }
+}
+
+component Actions inherits VerticalLayout {
+    spacing: 11px;
+    FlexboxLayout {
+        spacing: 10px;
+        cross-axis-alignment: center;
+        if BookSheet.can-start || BookSheet.reading == "looking": Button {
+            text: BookSheet.can-start ? BookSheet.start-label : "Start reading";
+            icon: Icons.book-open;
+            kind: ButtonKind.primary;
+            big: true;
+            active: BookSheet.can-start;
+            busy: !BookSheet.can-start;
+            clicked => { BookSheet.start(); }
+        }
+        if BookSheet.mine == "known" || BookSheet.mine == "out": Select {
+            height: 44px;
+            options: BookSheet.shelves;
+            current: BookSheet.shelf;
+            text: BookSheet.shelf-name;
+            heading: "ON ANILIST";
+            picked(k) => { BookSheet.pick-shelf(k); }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                text: BookSheet.kept ? "On your desk" : "Keep on desk";
+                icon: BookSheet.kept ? Icons.check : Icons.plus;
+                on: BookSheet.kept;
+                kind: ButtonKind.soft;
+                big: true;
+                clicked => { BookSheet.toggle-keep(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: BookSheet.saved ? Icons.bookmark-fill : Icons.bookmark;
+                    label: BookSheet.saved ? "Remove from Saved" : "Save";
+                    size: 38px;
+                    clicked => { BookSheet.toggle-save(); }
+                }
+            }
+        }
+    }
+    if !BookSheet.start-note.is-empty || !BookSheet.shelf-line.is-empty: Text {
+        text: BookSheet.start-note + (BookSheet.start-note.is-empty || BookSheet.shelf-line.is-empty ? "" : "   ·   ") + BookSheet.shelf-line;
+        color: Theme.ink-3;
+        font-size: Theme.t-small;
+        overflow: elide;
+    }
+}
+
+component Head inherits HorizontalLayout {
+    in property <bool> roomy;
+    property <length> cover-w: root.roomy ? 220px : 148px;
+    spacing: root.roomy ? 44px : 28px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: root.cover-w;
+            height: root.cover-w * 1.5;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
+            border-radius: 3px;
+            background: Theme.sunken;
+            Cover { picture: BookSheet.book.cover; name: BookSheet.book.title; author: BookSheet.book.author; hue: BookSheet.book.hue; }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        spacing: 20px;
+        VerticalLayout {
+            spacing: 9px;
+            HorizontalLayout {
+                spacing: 10px;
+                Kicker { text: BookSheet.over.to-uppercase(); }
+                if !BookSheet.status.is-empty: Kicker { text: BookSheet.status.to-uppercase(); color: Theme.shu; }
+                if BookSheet.book.adult: Kicker { text: "18+"; color: Theme.shu; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: BookSheet.book.title;
+                color: Theme.ink;
+                font-family: Theme.serif;
+                font-weight: 600;
+                font-size: root.roomy ? 34px : Theme.t-h2;
+                wrap: word-wrap;
+            }
+            if !BookSheet.romaji.is-empty: Text { text: BookSheet.romaji; color: Theme.ink-3; font-size: Theme.t-body; wrap: word-wrap; }
+            if !BookSheet.native.is-empty && !(root.roomy && BookSheet.upright.length > 0): Text { text: BookSheet.native; color: Theme.ink-3; font-family: Theme.serif; font-size: Theme.t-body; wrap: word-wrap; }
+        }
+        if BookSheet.makers.length > 0: FlexboxLayout {
+            spacing-horizontal: 34px;
+            spacing-vertical: 10px;
+            for p in BookSheet.makers: Maker { p: p; }
+        }
+        if BookSheet.makers.length == 0 && !BookSheet.book.author.is-empty: Text { text: BookSheet.book.author; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+        if !BookSheet.summary.is-empty: VerticalLayout {
+            spacing: 6px;
+            Rectangle {
+                height: BookSheet.long && !BookSheet.whole ? 4 * 23px : about.preferred-height;
+                clip: true;
+                about := Text {
+                    y: 0;
+                    width: min(parent.width, 700px);
+                    x: 0;
+                    height: BookSheet.long && !BookSheet.whole ? parent.height : self.preferred-height;
+                    text: BookSheet.summary;
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+            if BookSheet.long: HorizontalLayout {
+                alignment: start;
+                more := Tap {
+                    width: more-words.preferred-width;
+                    height: 22px;
+                    accessible-role: button;
+                    accessible-label: more-words.text;
+                    clicked => { BookSheet.whole = !BookSheet.whole; }
+                    more-words := Text { text: BookSheet.whole ? "Less" : "More"; color: more.hovered ? Theme.ink : Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                    FocusRing { shown: more.has-focus; radius: 4px; }
+                }
+            }
+        }
+        if BookSheet.state == "ready": Actions { }
+        if BookSheet.state == "loading": HorizontalLayout { alignment: start; Breathing { } }
+    }
+    if root.roomy && (BookSheet.upright.length > 0 || BookSheet.stamp.length > 0): Spine { }
+}
+
+// ── at the side ─────────────────────────────────────────────────────────────
+
+component Labelled inherits VerticalLayout {
+    in property <string> label;
+    spacing: 7px;
+    Text { text: root.label; color: Theme.ink-3; font-size: Theme.t-tiny; }
+    @children
+}
+
+component FactLine inherits VerticalLayout {
+    in property <BookFact> f;
+    in property <bool> first;
+    if !root.first: Rule { }
+    HorizontalLayout {
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Text { width: 72px; text: root.f.label; color: Theme.ink-3; font-size: Theme.t-tiny; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.f.value; color: Theme.ink; font-size: Theme.t-small; wrap: word-wrap; }
+            if !root.f.sub.is-empty: Text { text: root.f.sub; color: Theme.ink-3; font-size: Theme.t-tiny; wrap: word-wrap; }
+        }
+    }
+}
+
+component Word inherits Tap {
+    in property <string> text;
+    in property <bool> away;
+    width: lay.preferred-width;
+    height: 20px;
+    accessible-role: button;
+    accessible-label: root.text;
+    lay := HorizontalLayout {
+        spacing: 6px;
+        Text { text: root.text; color: root.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+        if root.away: VerticalLayout { alignment: center; Icon { source: Icons.external-link; size: 11px; tint: root.hovered ? Theme.ink-2 : Theme.ink-4; } }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+component Colophon inherits VerticalLayout {
+    alignment: start;
+    spacing: 22px;
+    VerticalLayout {
+        for f[i] in BookSheet.facts: FactLine { f: f; first: i == 0; }
+    }
+    if BookSheet.genres.length > 0: Labelled {
+        label: "Genres";
+        FlexboxLayout {
+            spacing-horizontal: 14px;
+            spacing-vertical: 2px;
+            for g in BookSheet.genres: Word { text: g; clicked => { BookSheet.open-genre(g); } }
+        }
+    }
+    if !BookSheet.themes.is-empty: Labelled {
+        label: "Themes";
+        Text { text: BookSheet.themes; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+    }
+    if !BookSheet.aka.is-empty: Labelled {
+        label: "Also known as";
+        Text { text: BookSheet.aka; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+    }
+    if BookSheet.links.length > 0: Labelled {
+        label: "On the web";
+        FlexboxLayout {
+            spacing-horizontal: 14px;
+            spacing-vertical: 2px;
+            for l in BookSheet.links: Word { text: l.label; away: true; clicked => { BookSheet.open-link(l.key); } }
+        }
+    }
+}
+
+// ── the chapters ────────────────────────────────────────────────────────────
+
+component OfferLine inherits Tap {
+    in property <BookOffer> o;
+    height: 74px;
+    accessible-role: button;
+    accessible-label: root.o.title + ", " + root.o.line;
+    clicked => { BookSheet.choose(root.o.key); }
+    Rectangle { border-radius: Theme.radius; background: root.hovered ? Theme.hover : transparent; }
+    FocusRing { shown: root.has-focus; radius: Theme.radius; }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 16px;
+        Cover { width: 39px; picture: root.o.cover; name: root.o.title; hue: root.o.hue; radius: 2px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: root.o.title; color: Theme.ink; font-family: Theme.serif; font-size: Theme.t-body; overflow: elide; }
+            Text { text: root.o.line; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+    }
+}
+
+// Looked for by a name of yours, when the sources call it something else.
+component Naming inherits VerticalLayout {
+    spacing: 10px;
+    init => { box.focus-it(); }
+    HorizontalLayout {
+        spacing: 10px;
+        box := SearchBox {
+            horizontal-stretch: 1;
+            text <=> BookSheet.other-name;
+            placeholder: "Its name in your sources";
+            accepted(t) => { BookSheet.look-for(t); }
+            escaped => { BookSheet.naming = false; }
+        }
+        Button { text: "Search"; kind: ButtonKind.outline; busy: BookSheet.offers-busy; clicked => { BookSheet.look-for(BookSheet.other-name); } }
+        Button { text: "Close"; clicked => { BookSheet.naming = false; } }
+    }
+    VerticalLayout {
+        for o in BookSheet.offers: OfferLine { o: o; }
+    }
+    if !BookSheet.offers-note.is-empty: Text { text: BookSheet.offers-note; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+}
+
+component Nowhere inherits VerticalLayout {
+    padding-top: 14px;
+    spacing: 14px;
+    Text {
+        text: BookSheet.reading == "none" ? "Not in your sources" : BookSheet.reading == "bare" ? "No sources yet" : BookSheet.reading == "novel" ? "A novel" : "Its source didn’t answer";
+        color: Theme.ink;
+        font-family: Theme.display;
+        font-size: Theme.t-h3;
+    }
+    if !BookSheet.said.is-empty: Text { text: BookSheet.said; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+    if !BookSheet.silent.is-empty: Text { text: BookSheet.silent; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+    if BookSheet.reading != "novel": FlexboxLayout {
+        spacing: 8px;
+        if BookSheet.reading != "bare" && !BookSheet.naming: Button { text: "Search under another name"; icon: Icons.search; small: true; kind: ButtonKind.outline; clicked => { BookSheet.naming = true; } }
+        if BookSheet.reading != "bare": Button { text: "Look again"; icon: Icons.refresh-cw; small: true; kind: ButtonKind.outline; clicked => { BookSheet.look-again(); } }
+        Button { text: BookSheet.reading == "bare" ? "Add a source" : "Sources"; icon: Icons.layers; small: true; kind: ButtonKind.outline; clicked => { Read.pick-view("sources"); } }
+    }
+}
+
+component Chapters inherits VerticalLayout {
+    in property <bool> tight;
+    spacing: 12px;
+    if BookSheet.reading == "looking": VerticalLayout {
+        padding-top: 26px;
+        HorizontalLayout { alignment: start; Breathing { label: BookSheet.looking-line; } }
+    }
+    if BookSheet.reading != "looking" && BookSheet.reading != "ready": Nowhere { }
+    if BookSheet.reading == "ready": HorizontalLayout {
+        spacing: 12px;
+        if BookSheet.sources.length > 0: Select {
+            options: BookSheet.sources;
+            current: BookSheet.source;
+            text: BookSheet.source-name;
+            heading: "READ FROM";
+            picked(k) => { BookSheet.pick-source(k); }
+        }
+        Text { text: BookSheet.count; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        if BookSheet.seeking && !root.tight: Breathing { }
+        Rectangle { horizontal-stretch: 1; }
+        if BookSheet.downloads.length > 0: Select {
+            width: root.tight ? 130px : 176px;
+            options: BookSheet.downloads;
+            text: BookSheet.coming.is-empty ? "Download" : BookSheet.coming;
+            heading: "DOWNLOAD";
+            picked(k) => { BookSheet.download(k); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.tight ? "" : BookSheet.newest-first ? "Newest first" : "Oldest first";
+                accessible-label: BookSheet.newest-first ? "Newest first" : "Oldest first";
+                icon: Icons.list-ordered;
+                small: true;
+                clicked => { BookSheet.set-newest-first(!BookSheet.newest-first); }
+            }
+        }
+    }
+    if BookSheet.naming && BookSheet.reading != "looking": Naming { }
+    if BookSheet.reading == "ready" && !BookSheet.locked-note.is-empty: Text { text: BookSheet.locked-note; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+    if BookSheet.reading == "ready" && BookSheet.stretches.length > 1: HorizontalLayout {
+        spacing: 6px;
+        Select {
+            options: BookSheet.stretches;
+            current: BookSheet.stretch;
+            text: BookSheet.stretch-name;
+            heading: "CHAPTERS";
+            picked(k) => { BookSheet.pick-stretch(k); }
+        }
+        IconButton { icon: Icons.chevron-left; label: "The ones before"; active: BookSheet.has-earlier; tint: self.active ? Theme.ink-2 : Theme.ink-4; clicked => { BookSheet.step(-1); } }
+        IconButton { icon: Icons.chevron-right; label: "The ones after"; active: BookSheet.has-later; tint: self.active ? Theme.ink-2 : Theme.ink-4; clicked => { BookSheet.step(1); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if BookSheet.reading == "ready": VerticalLayout {
+        for c[i] in BookSheet.chapters: ChapterLine { c: c; first: i == 0; }
+    }
+    if BookSheet.reading == "ready" && BookSheet.stretches.length > 1: HorizontalLayout {
+        padding-top: 10px;
+        spacing: 10px;
+        Button { text: "Before"; icon: Icons.chevron-left; small: true; kind: ButtonKind.outline; visible: BookSheet.has-earlier; clicked => { BookSheet.step(-1); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "After"; icon: Icons.chevron-right; small: true; kind: ButtonKind.outline; visible: BookSheet.has-later; clicked => { BookSheet.step(1); } }
+    }
+}
+
+// ── who's in it, and what belongs to it ─────────────────────────────────────
+
+component PersonLine inherits Tap {
+    in property <BookPerson> p;
+    height: 93px;
+    accessible-role: button;
+    accessible-label: root.p.name;
+    clicked => { BookSheet.open-person("character:" + root.p.id); }
+    HorizontalLayout {
+        spacing: 14px;
+        Rectangle {
+            width: 62px;
+            border-radius: 3px;
+            clip: true;
+            background: Theme.sunken;
+            Image { width: parent.width; height: parent.height; source: root.p.image; image-fit: cover; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: root.p.name; color: root.hovered ? Theme.ink : Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; overflow: elide; max-height: 2 * 21px; }
+            if !root.p.native.is-empty: Text { text: root.p.native; color: Theme.ink-3; font-family: Theme.serif; font-size: Theme.t-tiny; overflow: elide; }
+            if !root.p.role.is-empty: Text { text: root.p.role; color: Theme.ink-3; font-size: Theme.t-tiny; }
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+component People inherits Rectangle {
+    property <length> gap: 24px;
+    property <int> columns: max(1, floor((self.width + root.gap) / (200px + root.gap)));
+    property <length> tile: (self.width - (root.columns - 1) * root.gap) / root.columns;
+    property <int> rows: ceil(BookSheet.characters.length / root.columns);
+    height: root.rows * 93px + max(0, root.rows - 1) * 20px;
+    for p[i] in BookSheet.characters: PersonLine {
+        p: p;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * 113px;
+        width: root.tile;
+    }
+}
+
+component NearTile inherits Tap {
+    in property <BookNear> n;
+    height: root.width * 1.5 + 82px;
+    accessible-role: button;
+    accessible-label: root.n.title + ", " + root.n.line;
+    clicked => { BookSheet.open-near(root.n.key); }
+    VerticalLayout {
+        alignment: start;
+        spacing: 4px;
+        Cover { height: root.width * 1.5; picture: root.n.cover; name: root.n.title; hue: root.n.hue; hovered: root.hovered; }
+        Rectangle { height: 4px; }
+        if !root.n.relation.is-empty: Text { text: root.n.relation; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        Text { text: root.n.title; color: root.hovered ? Theme.ink : Theme.ink-2; font-family: Theme.serif; font-size: Theme.t-small; wrap: word-wrap; overflow: elide; max-height: 36px; }
+        Text { text: root.n.line; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+    }
+    FocusRing { shown: root.has-focus; radius: 4px; }
+}
+
+component Nears inherits Rectangle {
+    in property <[BookNear]> items;
+    property <length> gap: 20px;
+    property <int> columns: max(2, floor((self.width + root.gap) / (112px + root.gap)));
+    property <length> tile: (self.width - (root.columns - 1) * root.gap) / root.columns;
+    property <length> tall: root.tile * 1.5 + 82px;
+    property <int> rows: ceil(root.items.length / root.columns);
+    height: root.rows * root.tall + max(0, root.rows - 1) * 18px;
+    for n[i] in root.items: NearTile {
+        n: n;
+        x: mod(i, root.columns) * (root.tile + root.gap);
+        y: floor(i / root.columns) * (root.tall + 18px);
+        width: root.tile;
+    }
+}
+
+component Group inherits VerticalLayout {
+    in property <string> title;
+    spacing: 14px;
+    Text { text: root.title; color: Theme.ink; font-family: Theme.display; font-size: Theme.t-h3; }
+    @children
+}
+
+component Related inherits VerticalLayout {
+    spacing: 34px;
+    padding-top: 10px;
+    if BookSheet.related.length > 0: Group { title: "Same series"; Nears { items: BookSheet.related; } }
+    if BookSheet.liked.length > 0: Group { title: "Readers also like"; Nears { items: BookSheet.liked; } }
+}
+
+export component BookPage inherits Page {
+    // room for the facts at the side; else they're one of the tabs
+    property <bool> roomy: root.width >= 880px;
+    property <string> tab: BookSheet.tab == "details" && root.roomy ? "chapters" : BookSheet.tab;
+    top: Theme.s7;
+    if BookSheet.state == "failed": Trouble { message: BookSheet.error; action: "Try again"; act => { Read.refresh(); } }
+    if BookSheet.state != "failed" || !BookSheet.book.title.is-empty: Head { roomy: root.roomy; }
+    if BookSheet.state == "ready" && BookSheet.from-files: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: Icons.folder; size: 15px; tint: Theme.ink-3; } }
+        Text { text: "From your own files. The details are AniList’s."; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+        Button { text: "It’s another title"; small: true; clicked => { BookSheet.not-this(); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if BookSheet.state == "ready": HorizontalLayout {
+        spacing: 56px;
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+            Rectangle {
+                height: 41px;
+                Rule { y: parent.height - 1px; }
+                HorizontalLayout {
+                    alignment: start;
+                    Tabs {
+                        options: root.roomy ? BookSheet.tabs : BookSheet.tabs-narrow;
+                        current: root.tab;
+                        picked(k) => { BookSheet.tab = k; }
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            if root.tab == "chapters": Chapters { tight: root.width < 700px; }
+            if root.tab == "characters": People { }
+            if root.tab == "related": Related { }
+            if root.tab == "details": Colophon { }
+        }
+        if root.roomy && BookSheet.facts.length > 0: VerticalLayout {
+            width: 232px;
+            alignment: start;
+            padding-top: 4px;
+            Colophon { }
+        }
+    }
+}

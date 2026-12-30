@@ -9,6 +9,7 @@
 //! stopping for data.
 
 mod ambient;
+mod pace;
 pub mod steady;
 mod subtitles;
 
@@ -24,6 +25,7 @@ use steady::{Look, Steady, Verdict};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -68,6 +70,7 @@ struct Live {
     speed: f64,
     dw: i64,
     dh: i64,
+    dropped: i64,
     changed: bool,
 }
 
@@ -229,6 +232,11 @@ struct State {
     last_tab: String,
     retried: Option<(String, Instant)>,
     steady: Steady,
+    /// The shader for episodes.
+    upscaler: Option<PathBuf>,
+    /// mpv has it now, and this is the filter it made pictures smaller with before.
+    upscaling: Option<String>,
+    pace: pace::Pace,
     /// The height Auto stepped down to, and when.
     auto_cap: Option<(i64, Instant)>,
     /// The subtitle to keep when the same episode opens again (a new size).
@@ -300,6 +308,9 @@ thread_local! {
         last_tab: String::new(),
         retried: None,
         steady: Steady::new(Instant::now()),
+        upscaler: None,
+        upscaling: None,
+        pace: pace::Pace::default(),
         auto_cap: None,
         keep_sub: None,
         sub_wish: None,
@@ -344,6 +355,7 @@ pub fn init() {
                 ("speed", PropFormat::Double),
                 ("dwidth", PropFormat::Int),
                 ("dheight", PropFormat::Int),
+                ("frame-drop-count", PropFormat::Int),
             ] {
                 m.observe(0, name, f);
             }
@@ -365,6 +377,7 @@ pub fn init() {
     pl.on_toggle_mute(toggle_mute);
     pl.on_set_speed(|s| set_speed(s as f64));
     pl.on_pick_quality(|k| pick_quality(&k));
+    pl.on_toggle_upscaling(toggle_upscaling);
     pl.on_pick_subtitle(|k| pick_subtitle(&k));
     pl.on_next(|| {
         next();
@@ -469,6 +482,7 @@ impl Painter for Picture {
         if vw < 8.0 || vh < 8.0 {
             return;
         }
+        S.with(|s| s.borrow_mut().pace.painted());
         let made = RENDER.with(|r| r.borrow_mut().as_mut().map(|r| r.draw(vw.round() as u32, vh.round() as u32)));
         if let Some(px) = RENDER.with(|r| r.borrow_mut().as_mut().and_then(|r| r.take_sample())) {
             if let Some(img) = ambient::glow(&px, render::SAMPLE_W as usize, render::SAMPLE_H as usize) {
@@ -572,6 +586,10 @@ impl Service for It {
     fn set_episode_quality(&self, want: Want) {
         set_episode_quality(want);
     }
+    fn upscale_episodes(&self, shader: Option<PathBuf>) {
+        S.with(|s| s.borrow_mut().upscaler = shader);
+        use_upscaler();
+    }
     fn restyle_subtitles(&self) {
         restyle_subtitles();
     }
@@ -636,6 +654,7 @@ fn listen(m: Arc<Mpv>) {
                     "speed" => l.speed = num.unwrap_or(1.0),
                     "dwidth" => l.dw = num.unwrap_or(0.0) as i64,
                     "dheight" => l.dh = num.unwrap_or(0.0) as i64,
+                    "frame-drop-count" => l.dropped = num.unwrap_or(0.0) as i64,
                     _ => {}
                 }
                 l.changed = true;
@@ -867,6 +886,7 @@ fn tick() {
 
     sleep_tick();
     keep_steady();
+    keep_pace();
     warm_next();
 
     // keep the volume you set, between runs
@@ -968,6 +988,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
     if replacing {
         let _ = m.command(&["stop"]);
     }
+    use_upscaler();
     let pl = p();
     // the player's keys go to the player, not to a field left focused under it
     crate::take_keys();
@@ -1538,6 +1559,77 @@ fn keep_steady() {
             reopen_here();
         }
         Verdict::Smaller(ratio) => smaller(ratio),
+    }
+}
+
+// ── upscaling ───────────────────────────────────────────────────────────────
+
+/// Give mpv the shader for an episode, and take it away for anything else.
+/// The shader doubles the video, so it's nearly always made smaller again after,
+/// and mpv's own filter for that is a soft one.
+fn use_upscaler() {
+    let Some(m) = mpv() else { return };
+    let (shader, had) = S.with(|s| {
+        let s = s.borrow();
+        let episode = s.playing.as_ref().is_some_and(|p| p.kind == Kind::Anime);
+        (s.upscaler.clone().filter(|_| episode), s.upscaling.clone())
+    });
+    let done = match (shader, had) {
+        (Some(path), None) => {
+            let before = m.get_str("dscale").unwrap_or_default();
+            S.with(|s| s.borrow_mut().upscaling = Some(before));
+            // added as one path: a whole list would be cut at every ":"
+            m.set_str("dscale", "spline36").and(m.command(&["change-list", "glsl-shaders", "append", &path.to_string_lossy()]))
+        }
+        (None, Some(before)) => {
+            S.with(|s| s.borrow_mut().upscaling = None);
+            m.set_str("dscale", &before).and(m.command(&["change-list", "glsl-shaders", "clr", ""]))
+        }
+        _ => return,
+    };
+    if let Err(e) = done {
+        eprintln!("tubcal: mpv didn't take the upscaling shader: {e}");
+    }
+}
+
+/// The video's height and the picture's on the screen, when that's larger.
+fn enlarged() -> Option<(i64, i64)> {
+    let (w, h) = LIVE.lock().unwrap().as_ref().map(|l| (l.dw, l.dh)).filter(|(w, h)| *w > 0 && *h > 0)?;
+    let pl = p();
+    let scale = ui().window().scale_factor();
+    let by = (pl.get_view_width() * scale / w as f32).min(pl.get_view_height() * scale / h as f32);
+    let shown = (h as f32 * by).round() as i64;
+    (shown > h).then_some((h, shown))
+}
+
+/// The player's button, or its key.
+pub fn toggle_upscaling() {
+    if !S.with(|s| s.borrow().playing.as_ref().is_some_and(|p| p.kind == Kind::Anime)) {
+        return;
+    }
+    let prefs = ui().global::<crate::Prefs>();
+    let on = !prefs.get_anime_upscale();
+    prefs.invoke_set_anime_upscale(on);
+    if prefs.get_anime_upscale() != on {
+        return;
+    }
+    toast::say(&match enlarged().filter(|_| p().get_has_frame()) {
+        _ if !on => "Upscaling off".to_string(),
+        Some((from, to)) => format!("Upscaling on: {from}p to {to}p"),
+        None => "Upscaling on".to_string(),
+    });
+}
+
+/// Ten times a second: can this computer draw the upscaled picture in time?
+fn keep_pace() {
+    let pl = p();
+    let (waiting, dropped) = LIVE.lock().unwrap().as_ref().map(|l| (l.buffering, l.dropped)).unwrap_or((false, 0));
+    let moving = pl.get_has_frame() && !pl.get_paused() && !pl.get_ended() && !waiting;
+    let working = moving && S.with(|s| s.borrow().upscaling.is_some() && s.borrow().loaded);
+    if S.with(|s| s.borrow_mut().pace.look(Instant::now(), working, dropped)) {
+        if let Some(w) = watcher() {
+            w.upscaling_too_slow();
+        }
     }
 }
 
@@ -2860,7 +2952,11 @@ pub fn probe() -> String {
     let g = |k: &str| m.get_str(k).unwrap_or_else(|| "-".into());
     let pl = p();
     format!(
-        "related={} more={} loading={} note={:?} autoplay={} queue={} next={:?} title={:?} cursor={} controls={} over={} in={} paused={} glow-b={} clock={:?} ends={:?} left={:?} quality={} label={:?} options={} height={} sid={} hls-bitrate={} pos={} cache-end={} buffering={} path={}",
+        "upscaling={:?} dscale={} dropped={} shaders={} related={} more={} loading={} note={:?} autoplay={} queue={} next={:?} title={:?} cursor={} controls={} over={} in={} paused={} glow-b={} clock={:?} ends={:?} left={:?} quality={} label={:?} options={} height={} sid={} hls-bitrate={} pos={} cache-end={} buffering={} path={}",
+        S.with(|s| s.borrow().upscaling.is_some()).then(enlarged),
+        g("dscale"),
+        g("frame-drop-count"),
+        g("glsl-shaders"),
         S.with(|s| s.borrow().related.len()),
         pl.get_related_more(),
         pl.get_related_loading(),

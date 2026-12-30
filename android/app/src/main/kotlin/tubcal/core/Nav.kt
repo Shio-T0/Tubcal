@@ -33,9 +33,9 @@ class Entry(val route: String, val id: Long = ids.incrementAndGet()) {
     fun <T> load(key: String = "", fetch: suspend (again: Boolean) -> T): Load<T> = keep(key) { Load(it, fetch) }
 
     internal fun close() {
+        // what it kept stays: it's still drawn while it leaves, and would ask for everything again
         going?.cancel()
         kept.values.forEach { (it as? AutoCloseable)?.close() }
-        kept.clear()
     }
 
     companion object {

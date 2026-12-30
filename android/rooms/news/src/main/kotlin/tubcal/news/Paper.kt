@@ -36,12 +36,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.R
 import tubcal.core.Core
 import tubcal.core.Entry
 import tubcal.core.Fmt
-import tubcal.core.Loose
 import tubcal.core.Nav
 import tubcal.core.Saved
 import tubcal.pages.RoomHead
@@ -126,7 +124,7 @@ private fun Front(p: Paper?, add: () -> Unit) = Flow(null, busy = Desk.busy.isNo
         item { none(add) }
         return@Flow
     }
-    val all = listOfNotNull(p.lede) + p.brief + p.parts.flatMap { listOfNotNull(it.lead) + it.rest + it.under }
+    val all = p.every
     if (all.isEmpty()) item { if (Desk.busy.isNotEmpty()) Breathing(Desk.busy, Modifier.padding(Gap.edge)) else Empty("No stories", "Your feeds have no stories right now.", R.drawable.ic_newspaper) }
     if (p.lede != null) item("lede") { Lede(p.lede, all) }
     if (p.brief.isNotEmpty()) {
@@ -135,8 +133,9 @@ private fun Front(p: Paper?, add: () -> Unit) = Flow(null, busy = Desk.busy.isNo
     }
     p.parts.forEach { part ->
         item("h" + part.feed.id) { Heading(part.feed.name, note = if (part.feed.unread > 0) "${part.feed.unread} new" else "") { Nav.open("feed:${part.feed.id}") } }
-        if (part.lead != null) item("l" + part.lead.id) { Lead(part.lead, all) }
-        items(part.rest + part.under, { "s" + it.id }) { s -> StoryRow(s, all, source = false) }
+        if (part.lead != null) item("l${part.feed.id} ${part.lead.id}") { Lead(part.lead, all) }
+        // the same story can be in two feeds
+        items(part.rest + part.under, { "s${part.feed.id} ${it.id}" }) { s -> StoryRow(s, all, source = false) }
     }
 }
 
@@ -215,13 +214,12 @@ private fun WithMenu(s: Story, content: @Composable (() -> Unit) -> Unit) {
 @Composable
 private fun Latest(feed: String, add: () -> Unit = {}) {
     var unread by rememberSaveable { mutableStateOf(false) }
-    var all by remember { mutableStateOf<List<Story>?>(null) }
-    LaunchedEffect(Desk.turn, unread) { all = Loose.decodeFromJsonElement(Lib.ask("list", "feed" to feed, "unread" to unread)) }
-    val list = all
+    var list by remember { mutableStateOf(Desk.last(feed, unread)) }
+    LaunchedEffect(Desk.turn, unread, Core.today) { list = Desk.list(feed, unread) }
     Flow(null, busy = Desk.busy.isNotEmpty(), again = Desk::again) { stories(list, unread, feed, add) { unread = it } }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.stories(list: List<Story>?, unread: Boolean, feed: String, add: () -> Unit, change: (Boolean) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.stories(list: Days?, unread: Boolean, feed: String, add: () -> Unit, change: (Boolean) -> Unit) {
     if (Desk.paper?.feeds?.isEmpty() == true) {
         item { none(add) }
         return
@@ -234,10 +232,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.stories(list: List<St
         }
     }
     if (list == null) return
-    if (list.isEmpty()) item("none") { Empty(if (unread) "All read" else "Nothing here", icon = R.drawable.ic_leaf) }
-    list.groupBy { Fmt.dayLabel(it.at) }.forEach { (day, of) ->
+    if (list.all.isEmpty()) item("none") { Empty(if (unread) "All read" else "Nothing here", icon = R.drawable.ic_leaf) }
+    list.days.forEach { (day, of) ->
         item("d$day") { Kicker(day, Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp, bottom = 6.dp)) }
-        items(of, { it.id }) { StoryRow(it, list, source = feed.isEmpty()) }
+        items(of, { it.id }) { StoryRow(it, list.all, source = feed.isEmpty()) }
     }
 }
 
@@ -245,9 +243,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.stories(list: List<St
 fun FeedPage(e: Entry) {
     val f = Desk.paper?.feeds?.find { it.id == e.arg }
     var unread by rememberSaveable { mutableStateOf(false) }
-    var all by remember { mutableStateOf<List<Story>?>(null) }
+    var all by remember { mutableStateOf(Desk.last(e.arg, unread)) }
     var menu by remember { mutableStateOf(false) }
-    LaunchedEffect(Desk.turn, unread) { all = Loose.decodeFromJsonElement(Lib.ask("list", "feed" to e.arg, "unread" to unread)) }
+    LaunchedEffect(Desk.turn, unread, Core.today) { all = Desk.list(e.arg, unread) }
     val state = rememberLazyListState()
     Column {
         TopBar(f?.name ?: "", scrolled(state, 40.dp)) { RoundButton(R.drawable.ic_ellipsis, "More") { menu = true } }

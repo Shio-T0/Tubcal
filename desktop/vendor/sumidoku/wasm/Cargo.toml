@@ -1,0 +1,38 @@
+[package]
+name = "aidoku-wasm"
+version = "1.24.0"
+description = "Aidoku WASM source runtime for Sumidoku"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+aidoku = { path = "../aidoku" }
+# sources come as compiled .wasm, never as text
+wasmi = { version = "2.0", default-features = false, features = ["stable", "std", "validate", "memory64", "auto-dispatch"] }
+image = "0.25"
+postcard = { version = "1.1", features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+tracing = "0.1"
+chrono = "0.4"
+chrono-tz = "0.10"
+# chrono::Local cannot provide the IANA name, and parse_date must resolve the local timezone as chrono_tz::Tz
+iana-time-zone = "0.1"
+ego-tree = "0.11"
+# Origin of the types in scraper's public signatures (Element::new/Attribute/QualName), needed for attr writes
+html5ever = "0.40"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "http2"] }
+encoding_rs = "0.8"
+# full HTML5 named + numeric character reference decoding for the html.unescape host import
+html-escape = "0.3"
+scraper = { version = "0.29", features = ["atomic"] }
+regex = "1"
+url = "2.5"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+boa_engine = "0.22"
+tiny-skia = "0.12"
+fontdb = "0.24"
+ttf-parser = "0.25"

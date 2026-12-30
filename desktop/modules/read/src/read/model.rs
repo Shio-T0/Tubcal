@@ -1,18 +1,18 @@
-//! What the room reads, the same shape whatever site it came from: a book
-//! (a manga, a webtoon, a novel) with its chapters, and a chapter's content,
-//! either pictures (pages, or a webtoon's strip) or text (blocks).
+//! What the room reads: a title with its chapters, and a chapter's content, which is
+//! pictures (pages, or a webtoon's strip) and with some sources words (blocks).
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
     #[default]
     Manga,
+    /// Read down one long strip.
     Webtoon,
-    /// A light novel: a published novel (AniList's NOVEL format).
+    /// A novel you had here from before Read was for manga only.
+    #[serde(alias = "WebNovel")]
     Novel,
-    /// A novel posted chapter by chapter on a site, by its author.
-    WebNovel,
 }
 
 impl Kind {
@@ -21,34 +21,27 @@ impl Kind {
             Kind::Manga => "manga",
             Kind::Webtoon => "webtoon",
             Kind::Novel => "novel",
-            Kind::WebNovel => "webnovel",
         }
     }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Kind::Manga => "Manga",
-            Kind::Webtoon => "Webtoon",
-            Kind::Novel => "Light novel",
-            Kind::WebNovel => "Web novel",
-        }
-    }
-
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Chapter {
-    /// The site's own id for it.
+    /// By its number (`c12`, `c12.5`, `v2c1`, `~extra`), so that it's the same chapter in
+    /// every source and on every device. Never with a `:` in it.
     pub id: String,
+    /// The source's own, to ask for it.
+    #[serde(default)]
+    pub sid: i64,
     pub title: String,
     /// Its number, for AniList (0: it has none, an extra or a notice).
     pub number: f64,
     /// When it came out (unix seconds; 0 unknown).
     pub at: i64,
-    /// The part it's in (an arc, a volume): a heading in the contents.
+    /// The volume it's in: a heading in the contents.
     #[serde(default)]
     pub part: String,
-    /// Listed, but not free to read here (MANGA Plus's middle chapters).
+    /// Listed, but the site wants to be paid for it.
     #[serde(default)]
     pub locked: bool,
     /// Its page on the site.
@@ -58,9 +51,16 @@ pub struct Chapter {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Book {
-    /// `<source>:<the site's id>`: `mplus:100020`, `webtoon:95`, `rr:21220`,
-    /// `ao3:42653307`, `narou:n1765nd`, `kakuyomu:1177354054881165840`.
+    /// `anilist:30013`, or `sumi:<tag>-<id>` for a book of your own files.
     pub key: String,
+    /// The source's book its chapters are from: `sumi:<tag>-<id>`.
+    #[serde(default)]
+    pub from: String,
+    /// What that source is called, and its id.
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub source_id: i64,
     pub title: String,
     /// The title in its own script, when that's another one.
     #[serde(default)]
@@ -86,15 +86,21 @@ pub struct Book {
     pub lang: String,
     #[serde(default)]
     pub adult: bool,
-    /// Something the site says about reading it ("the latest 3 chapters are free").
-    #[serde(default)]
-    pub note: String,
-    /// A line of figures ("4.83 · 17,965 ratings", "1.4M likes").
-    #[serde(default)]
-    pub stats: String,
     /// Oldest first, as a contents page reads.
     #[serde(default)]
     pub chapters: Vec<Chapter>,
+    /// The chapters that are on this device.
+    #[serde(default)]
+    pub downloaded: HashSet<String>,
+    /// Its pages are read left to right.
+    #[serde(default)]
+    pub ltr: bool,
+    /// Its source says it has pages, not one long strip.
+    #[serde(default)]
+    pub paged: bool,
+    /// Its files are your own: there's nothing to download.
+    #[serde(default)]
+    pub local: bool,
 }
 
 impl Book {
@@ -124,25 +130,7 @@ pub struct Card {
     #[serde(default)]
     pub line: String,
     #[serde(default)]
-    pub summary: String,
-    #[serde(default)]
     pub adult: bool,
-}
-
-impl From<&Book> for Card {
-    fn from(b: &Book) -> Card {
-        Card {
-            key: b.key.clone(),
-            title: b.title.clone(),
-            native: b.native.clone(),
-            author: b.author.clone(),
-            cover: b.cover.clone(),
-            kind: b.kind,
-            line: b.stats.clone(),
-            summary: b.summary.clone(),
-            adult: b.adult,
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -158,13 +146,9 @@ pub struct Page {
 pub enum Block {
     /// A paragraph: Markdown, and the same words plain.
     P { md: String, plain: String },
-    /// A blank line the author left (Japanese web novels pace with them).
-    Gap,
     Head { text: String },
     Picture { url: String },
     Rule,
-    /// The author's note, before or after the chapter.
-    Note { md: String, plain: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -181,7 +165,7 @@ impl Content {
             Content::Text { blocks } => blocks
                 .iter()
                 .map(|b| match b {
-                    Block::P { plain, .. } | Block::Note { plain, .. } => count_words(plain),
+                    Block::P { plain, .. } => count_words(plain),
                     Block::Head { text } => count_words(text),
                     _ => 0,
                 })

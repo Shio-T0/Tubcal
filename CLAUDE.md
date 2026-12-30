@@ -272,6 +272,15 @@ Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. O
   Notifications, Download, Search, Sync), "tap" for "press", and as few words as will do. What a module
   answers the Assistant's model (`Hands.kt`, the replies in `Module.play` and `control`) isn't interface text:
   leave it exact.
+- **The main thread:** Android closes an app that holds it for five seconds, and that's what a "crash" of Tubcal's
+  turned out to be (`adb shell dumpsys activity exit-info <id>`, `dumpsys dropbox --print data_app_anr`).
+  Things by their key go in a `core/Ledger.kt`, never a `mutableStateMapOf`, which compares the whole map at every
+  change of an entry. JSON becomes objects with `JsonElement.to()`, which leaves the main thread. What the bar, a tab or
+  Today works out from a list is a `derivedStateOf` in the room's object, with `Core.minute` or `Core.today` when it
+  depends on the time.
+- `Pull` (`ui/Pages.kt`) asks the heading (`Fold`) before the box for refreshing: that one takes all a list leaves of a drag.
+  An endless animation (`Turning`, `Ghost`, `Breathing`) draws for as long as it's composed, seen or not: leave it out
+  while it's hidden. `dumpsys gfxinfo <id>` counts the frames; on a page that stands still there should be none.
 - **On a phone:** what writes something kept (a score, a vote) is behind a press on "Edit…" or
   a second one, never a drag in a page that scrolls. A list doesn't move under a finger. A button with only an
   icon has a label. Try pages at 360 × 640 dp with text at 130 %.
@@ -282,6 +291,7 @@ Build and try (Android SDK, the NDK in `buildSrc/src/main/kotlin/Tubcal.kt`):
 cd android
 ./gradlew assembleDebug -Ptubcal.abis=arm64-v8a      # Rust too
 tools/put.sh                                         # installs it with every module (ANDROID_SERIAL)
+./gradlew assembleDaily -Ptubcal.release=true -Ptubcal.abis=arm64-v8a && BUILD=daily tools/put.sh  # to use, not to work on: Android never compiles a debug build
 ./gradlew :app:lintDebug -Ptubcal.abis=x86_64        # calls newer than Android 10
 tools/bundle.py release OUT && tools/bundle.py check OUT
 ```
@@ -946,64 +956,61 @@ header of each file in `src/films/` says what it does; what isn't obvious:
   `Showing`, `Title.kt` the title page and what's under the picture (`Under`), `Pieces.kt` the lists of
   streams and episodes. `tubcal.player.WordsList` is the list of subtitles for every room.
 
-## The desktop app's Read room (`desktop/src/read/`)
+## The desktop app's Read room (`desktop/modules/read/`)
 
-Read fetches books and chapters directly from their publishers. It shares
-image handling, Saved and the AniList account with the embedded backend.
-- **Only legal, free sources** (the user's choice; no scanlation sites, as in Films):
-  MANGA Plus (Shueisha: the first chapters and the latest three of each title are
-  free; the rest need its paid membership), WEBTOON (Originals' free episodes, and
-  CANVAS), Royal Road, Archive of Our Own, Syosetu and Kakuyomu. Light novels proper
-  have no free source: they come in through AniList (NOVEL), and many began on Syosetu
-  or Kakuyomu, which "where to read it" searches.
-- `net.rs` uses one ureq agent for HTTPS requests and identifies Tubcal in
-  the User-Agent. Publisher errors apply to the individual request. Reader
-  responses are cached in `cache/read/` for offline use.
-- One file per site (`mangaplus.rs` protobuf through `proto.rs`, a SESSION-TOKEN, pages
-  XOR-unscrambled with their key; `webtoon.rs` episode list page + the mobile JSON,
-  pictures want its Referer, episodes numbered in order since titles restart each
-  season; `royalroad.rs` `window.chapters`; `ao3.rs` the work's download page, one
-  request for every chapter; `narou.rs` the API + contents pages of 100;
-  `kakuyomu.rs` `__NEXT_DATA__`'s Apollo state). `source.rs` dispatches by key
-  (`mplus:`, `webtoon:` / `webtoon:c<no>` for CANVAS, `rr:`, `ao3:`, `narou:`,
-  `kakuyomu:`) and maps AniList's site links to keys (`key_of_url`).
-- `model.rs`: `Book`, `Chapter` (`locked`: listed but not free here), `Content` =
-  `Pages` or `Text` of `Block`s. `text.rs` turns a page into blocks (English through
-  News' `blocks.rs`; Japanese a block per line, blank lines kept, ruby as private-use
-  marks shown in brackets or left out by setting). Every character from a page is
-  escaped before it becomes Slint Markdown.
-- `store.rs`: `state/read.json` (0600): the books on your desk, your place in each
-  (chapter, page or fraction), the chapters read, the AniList entry matched (-1 = none).
-  It names what you read, so it never goes to the server. A private session keeps nothing.
-- `anilist.rs`: your MANGA/NOVEL lists (custom lists skipped), a title by id, search,
-  matching a site's book to an entry by its names (`best_match`; AniList's own site
-  links first), and `advance`: finishing a numbered chapter moves progress to it,
-  never back; Planning/Paused/Dropped become Current. Setting `sync` turns it off.
-- `pages.rs`: the reader's pictures, apart from `images.rs`: 36 decoded in memory,
-  files in `cache/read-pages/` for 14 days (a MANGA Plus page by its address without
-  the view token). A queued fetch for a chapter you've left is dropped (`chapter()`).
-- `mod.rs`: routes `read` (your desk: where you stopped, new chapters, shelves by
-  kind), `read-find` (a site's lists, or one search over every site), `read-list` (your
-  AniList list by shelf), `book:<key>` (a contents page, 100 chapters a page, opening
-  on your stretch; `book:anilist:<id>` for a title with no site: "where to read it"),
-  `reading:<key>:<chapter>` (the reader; chapter to chapter is `nav::replace`, so Back
-  goes to the contents). New chapters of the books on your desk are looked for every
-  `every` minutes.
-- The reader (`ui/pages/reader.slint`) covers the whole window, sidebar included. Its
-  bars hide 2.6 s after the mouse stops or a key is pressed. Pages: one or two side by
-  side (auto by the window's shape; the first page and wide pages alone), right to left
-  by default, click a half or the wheel to turn. A strip (webtoons): one column, only
-  the pictures within a few screens of the window are kept. Text: a column at 560/680/800
-  px, serif, Japanese without gaps between lines. Paper, sepia or night (auto follows
-  the app). A turn made while a chapter is still loading is ignored (it once marked the
-  chapter read and skipped it). The end card offers the next chapter on Space.
-- UI: `ui/pages/read.slint`, `ui/read/{data,parts}.slint`, Settings → Read (08; Mail
-  is 09, Keys and About 10 and 11: `0` opens the tenth, `-` the eleventh), the sidebar's READING. Keys: `g r`,
-  1–3, `/`, `r`; on a book Space/Enter reads on, `[ ]` the contents' pages, `s` save,
-  `o` the site; reading: Space, arrows (the book's way), j/k, d/u, `[ ]` chapters, `d`
-  spread, `R` direction, `+ -` text, `t` colour, `f` full screen, Esc.
-- Tests: `cargo test --bin tubcal-desktop read::` (the live ones, one per site, with
-  `-- --ignored`; AO3's can hit its rate limit).
+Manga and webtoons (rebuilt 2026-12-30; before it had six publishers' sites of its own). What there is to read
+and what's known of it is AniList's; the chapters come from sources the user adds, or their own files.
+The header of each file in `src/read/` says what it does; what isn't obvious:
+- **Keys.** `anilist:<id>` is a title, and what the desk, the places, Saved and the phone's sync go by.
+  `sumi:<tag>-<id>` is a source's book: only a title from the user's own files is opened by it. `tag` stands
+  for this device's sources, so a key of another device is never taken for one of this one. A book
+  only seen in a list is `sumi:<tag>-new~<source>~<its key>` until `settle` asks for its number.
+- **Where a title is read from.** `seek.rs` asks every source for it by its names at once; `fits` says how
+  surely a book is the title (8 and more by the same name, 5 to 7 is offered, 0 isn't it) and `sort`
+  puts the best first. `store`'s `linked` is the one the user picked. What was found is kept, and asked
+  again behind the page when it's old or the sources have changed. A source that answers late is in the menu
+  the next time. Novels aren't looked for.
+- **What was read** goes by a title and a chapter's number (`store.rs`, `state/read.json`), never by a
+  source's chapter, so changing the source keeps it. The sources are never told.
+- **The title page**: `title.rs` has its words and their order, for the computer and the phone. `anilist.rs` asks
+  the backend; the phone's Kotlin asks through `parts/anilist` with the same shapes.
+- **Tubcal ships and suggests no list of sources** (the user's choice: only legal, free ones built in).
+  A list warns that others make it (`ui/sources.slint`).
+- **The old sites' books** (`store::is_gone`) are looked for on AniList by their names at the
+  first start; what isn't there leaves the desk. `read-before.json` is the file as it was.
+- **The server.** `desktop/vendor/sumidoku` is a cut-down copy of the user's Sumidoku; `vendor/README.md` says
+  what was taken out and how to take over a newer one. Never change `~/Projects/Sumidoku` for Tubcal.
+  - `built_in.rs` starts it at the first question (`used()` says whether it ever was) and asks its
+    router directly (`oneshot`): no port, no sign-in. `state/sumidoku` has its database and sources,
+    `sumidoku` in Tubcal's data the downloads (on the phone in the first), `cache/sumidoku` the covers.
+    A lock keeps a second Tubcal out.
+  - Its migrations are the original's, all of them: a database that's there has to keep opening.
+  - `shops.rs` is its sources: lists, folders, a source's settings (`Knob`) and sign-ins. `remove`
+    deletes a source's downloads first: the server would leave the files. On the phone, files you
+    pick are copied (`own_folder`) and scanned at once (`own_folder_changed`).
+  - It uses the core's SQLite: `vendor/sqlx-sqlite`, and `SQLITE` in `core/build.rs` has the names sqlx asks
+    for. `rustls` has two providers in such a build, so the core installs aws-lc before anything connects.
+  - Pages come without a size and are measured as they load.
+  - Sources, lists, sites and comic files are strangers' (`vendor/README.md` has what holds them). A new request goes
+    through `source/web.rs` or `imports/net.rs`, never a client of its own; a new setting's words say `typed=` only when
+    the user wrote them; what a source makes the host keep is counted in `held.rs`; and words of theirs go through
+    `sumidoku::clean`. A full stack or memory can't be caught: it ends the app.
+- Its sources and downloads aren't shared with a linked phone (`share.rs`); the desk and the places are.
+- The reader (`ui/reader.slint`) covers the whole window. A turn made while a chapter is still loading is
+  ignored (it once marked the chapter read and skipped it). A queued picture of a chapter you've left is
+  dropped (`pages::chapter`).
+- A `max-width` on something inside a page narrows the whole page: don't.
+- Keys: `g r`, 1–5 the pages, `/`, `r`; on a title Space/Enter reads on, `[ ]` the chapters' pages, `s` save,
+  `o` AniList; reading: Space, arrows (the book's way), j/k, d/u, `[ ]` chapters, `d` spread, `R` direction,
+  `+ -` text, `t` colour, `f` full screen, Esc.
+- The phone's room (`android/rooms/read`): `Opening.kt` a title that's open, `Book.kt` its page,
+  `Stock.kt` the sources.
+- Tests: `cargo test --workspace --no-run`, then the `tubcal_read` and `phone_read` binaries it names.
+  `built_in_tests.rs` reads a folder of comics through the whole server, in a process of its own.
+- Try it: `TUBCAL_DRIVE` takes `read folder <path>|list <address>|search <words>` (the window that asks for
+  a folder can't be driven). Sources to try are the fixtures in Sumidoku's repository
+  (`crates/wasm/tests/fixtures`), packed as `.aix` with an `index.json` on a local web server;
+  `TUBCAL_ANILIST_AT` points a debug build at a stand-in for AniList.
 
 ## The desktop app's Mail room (`desktop/src/mail/`)
 

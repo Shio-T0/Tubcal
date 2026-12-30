@@ -103,7 +103,7 @@ private fun going() = Places.of("videos").filter { !it.done && it.part > 0.02f &
 @Composable
 private fun Now(add: () -> Unit) {
     val feed = Follows.feed
-    val fresh by remember { derivedStateOf { Videos.fresh() } }
+    val fresh = Follows.fresh
     val going by remember { derivedStateOf { going() } }
     // once you've had a look, what's here isn't new any more
     LaunchedEffect(Unit) {
@@ -131,15 +131,16 @@ private fun Now(add: () -> Unit) {
 @Composable
 private fun Latest(add: () -> Unit) {
     var hide by rememberSaveable { mutableStateOf(false) }
+    val left by remember { derivedStateOf { if (hide) Follows.days.map { (d, l) -> d to l.filter { Places[it.s("id")]?.done != true } }.filter { it.second.isNotEmpty() } else Follows.days } }
     Flow(null, busy = Follows.busy, again = ::again) {
         if (Follows.ready && Follows.all.isEmpty()) return@Flow nobody(add)
-        val all = Follows.feed ?: return@Flow
+        if (Follows.feed == null) return@Flow
         item("which") { Row(Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp)) { Chip("Hide watched", hide) { hide = !hide } } }
-        days(all.filter { !hide || Places[it.s("id")]?.done != true }) { it.i("published_at") ?: 0 }
+        days(left)
     }
 }
 
-private fun LazyListScope.days(all: List<JsonObject>, at: (JsonObject) -> Long) = all.groupBy { Fmt.dayLabel(at(it)) }.forEach { (day, list) ->
+private fun LazyListScope.days(all: List<Pair<String, List<JsonObject>>>) = all.forEach { (day, list) ->
     item("d$day") { Kicker(day, Modifier.padding(horizontal = Gap.edge).padding(top = 22.dp, bottom = 6.dp)) }
     items(list, { it.s("id") }) { VideoRow(it) }
 }
@@ -177,7 +178,7 @@ private fun Live() {
 
 @Composable
 private fun Channels(add: () -> Unit) {
-    val last by remember { derivedStateOf { Follows.feed.orEmpty().groupBy { it.channel }.mapValues { it.value.first() } } }
+    val last = Follows.last
     Flow(null) {
         if (Follows.ready && Follows.all.isEmpty()) return@Flow nobody(add)
         item("n") { Text(Fmt.many(Follows.all.size, "channel"), Modifier.padding(horizontal = Gap.edge).padding(top = 16.dp, bottom = 6.dp), ink.ink3, style = Type.small) }
@@ -197,11 +198,17 @@ private fun Channels(add: () -> Unit) {
 
 @Composable
 private fun Watched() {
-    val all by remember { derivedStateOf { Places.of("videos").take(300) } }
+    val all by remember {
+        derivedStateOf {
+            Core.today
+            val l = Places.of("videos").take(300)
+            val at = l.associate { it.id to it.at }
+            l.map { it.item }.days { at[it.s("id")] ?: 0 }
+        }
+    }
     Flow(null) {
         if (all.isEmpty()) item("none") { Empty("Nothing watched yet", "", R.drawable.ic_history) }
-        val at = all.associate { it.id to it.at }
-        days(all.map { it.item }) { at[it.s("id")] ?: 0 }
+        days(all)
     }
 }
 

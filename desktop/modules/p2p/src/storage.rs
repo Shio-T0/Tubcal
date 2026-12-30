@@ -1,5 +1,6 @@
 //! Map only pieces covering the video and small subtitles into one anonymous
 //! file. Torrent names never become filesystem paths.
+use crate::torrent::Because;
 use anyhow::{Context, Result, ensure};
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
@@ -37,9 +38,14 @@ impl StorageFactory for VideoStorage {
                 size += end - start;
             }
         }
+        let (free, needs) = (fs4::available_space(&self.dir)?, size + RESERVE);
         ensure!(
-            fs4::available_space(&self.dir)? >= size + RESERVE,
-            "Not enough space"
+            free >= needs,
+            Because(format!(
+                "This needs {:.1} GB of disk space, and there's {:.1} GB free. Try a smaller stream.",
+                needs as f64 / 1e9,
+                free as f64 / 1e9
+            ))
         );
         Ok(Pieces {
             dir: self.dir.clone(),

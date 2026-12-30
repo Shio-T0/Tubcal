@@ -1,4 +1,4 @@
-//! Read: manga, webtoons and web novels from their publishers' own sites (`read`).
+//! Read: manga and webtoons, found on AniList and read from sources of your own (`read`).
 
 slint::include_modules!();
 use tubcal_core::*;
@@ -13,8 +13,8 @@ tubcal_core::host!("read");
 
 static INFO: Info = Info {
     id: "read",
-    pages: &["read", "read-find", "read-list", "book", "reading"],
-    tabs: &["read", "read-find", "read-list"],
+    pages: &["read", "read-find", "read-list", "read-downloads", "read-sources", "read-source", "read-files", "book", "reading"],
+    tabs: &["read", "read-find", "read-list", "read-downloads", "read-sources"],
     letters: &[("r", "read", "Read")],
     settings: &["read"],
 };
@@ -31,9 +31,6 @@ impl Module for It {
     }
     fn start(&self) {
         read::start();
-    }
-    fn minute(&self) {
-        read::minute();
     }
     fn page(&self) -> ComponentFactory {
         view!(PageView)
@@ -59,9 +56,6 @@ impl Module for It {
     fn show(&self, route: &str, again: bool) {
         read::show(route, again);
     }
-    fn left(&self) {
-        read::left();
-    }
     fn settings_shown(&self, _section: &str) {
         read::settings_shown();
     }
@@ -80,8 +74,15 @@ impl Module for It {
         }
     }
     fn pictures(&self) -> Option<images::Source> {
-        // some sites want their own Referer
-        Some(images::Source { is_mine: read::net::is_picture_host, fetch: |url| read::net::picture(url).ok(), local: false })
+        // covers and pages from your sources
+        Some(images::Source { is_mine: read::sumidoku::is_picture, fetch: |url| read::sumidoku::picture(url).ok(), local: false })
+    }
+    #[cfg(debug_assertions)]
+    fn drive(&self, cmd: &str, arg: &str) -> bool {
+        cmd == "read" && {
+            read::drive(arg);
+            true
+        }
     }
 }
 

@@ -1,0 +1,12 @@
+[package]
+name = "aidoku"
+version = "0.3.0"
+description = "The data Aidoku and its sources exchange"
+repository = "https://github.com/Aidoku/aidoku-rs"
+authors = ["skitty"]
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

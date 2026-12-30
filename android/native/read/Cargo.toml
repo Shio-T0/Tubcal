@@ -12,10 +12,15 @@ crate-type = ["cdylib"]
 
 [dependencies]
 tubcal-core = { package = "phone-core", path = "../core" }
-chrono.workspace = true
 dom_query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-ureq.workspace = true
 url.workspace = true
+sumidoku-server.workspace = true
+axum = { version = "0.8", default-features = false }
+tokio.workspace = true
+tower.workspace = true
+
+[dev-dependencies]
+image.workspace = true

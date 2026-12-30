@@ -228,7 +228,7 @@ private const val SHEET = 50
 private fun LazyListScope.episodes(e: Entry, m: Media, w: Where) {
     val known = Desk.found[m.id]
     item("epstate") {
-        val going = Desk.finding.containsKey(m.id)
+        val going = m.id in Desk.finding
         val lost = Desk.lost[m.id]
         val now = Set.audioOf(m.id)
         Column(Modifier.padding(horizontal = Gap.edge).padding(top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp)) {

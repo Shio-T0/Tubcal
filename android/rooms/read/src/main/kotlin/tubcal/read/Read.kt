@@ -1,24 +1,25 @@
-// The Read room: manga, webtoons and novels from their publishers' own sites. Its Rust
-// half (native/read) is the desktop room's own: the sites, the chapters and what's on
-// your desk. AniList is asked by the part rooms share (parts/anilist).
+// The Read room: manga and webtoons. A title is AniList's, its chapters are from the
+// sources you added or your own files. Its Rust half (native/read) is the desktop room's
+// own: the sources, the chapters and what's on your desk. AniList is asked by the part
+// rooms share (parts/anilist).
 package tubcal.read
 
 import androidx.annotation.Keep
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.anilist.AniList
 import tubcal.core.*
-import tubcal.ui.Window
 
 @Keep
 object Lib : Rust("read") {
@@ -26,32 +27,32 @@ object Lib : Rust("read") {
     external override fun call(what: String, body: String): String
 }
 
-internal inline fun <reified T> JsonElement.to(): T = Loose.decodeFromJsonElement(this)
-
-/** A book as a shelf or a list has it. */
+/** A title as a shelf or a list has it. */
 @Serializable
 data class Book(
-    /** `rr:21220`: its site and the site's own number; or `anilist:30013`, on no site yet. */
-    val key: String, val title: String = "", val native: String = "", val author: String = "", val cover: String = "", val kind: String = "", val word: String = "", val seal: String = "",
-    val site: String = "", val note: String = "", val progress: Float = 0f, val fresh: Int = 0, val adult: Boolean = false, val kept: Boolean = false, val done: Boolean = false,
-    val at: Long = 0, val added: Long = 0,
+    /** `anilist:30013`; a book of your own files that AniList doesn't have goes by its own, `sumi:…`. */
+    val key: String, val title: String = "", val native: String = "", val author: String = "", val cover: String = "", val kind: String = "", val line: String = "", val adult: Boolean = false,
+    /** From your files, with no title on AniList. */
+    val own: Boolean = false,
+    val note: String = "", val progress: Float = 0f, val fresh: Int = 0, val kept: Boolean = false, val done: Boolean = false, val at: Long = 0, val added: Long = 0,
     /** Where you stopped, if you hadn't finished that chapter. */
     val chapter: String = "",
-    val line: String = "", val summary: String = "", val status: String = "", val media: Long = 0,
+    val media: Long = 0, val score: Int = 0, val status: String = "",
+    /** All that a title's page needs is known already. */
+    val whole: Boolean = false,
 ) {
-    /** "WEB NOVEL · ROYAL ROAD"; WEBTOON's webtoons say it once. */
-    val origin get() = origin(word, site)
-
     fun open() = Nav.open("book:$key")
 
-    /** Straight back to where you stopped; after a finished chapter, the contents. */
+    /** Straight back to where you stopped; after a finished chapter, its page. */
     fun on() = Nav.open(if (chapter.isNotEmpty()) "reading:$key:$chapter" else "book:$key")
 }
 
-internal fun origin(word: String, site: String) = listOf(word, site).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.joinToString("  ·  ")
-
 @Serializable
-data class Chapter(val id: String, val title: String = "", val number: String = "", val at: Long = 0, val part: String = "", val read: Boolean = false, val locked: Boolean = false, val fresh: Boolean = false) {
+data class Chapter(
+    val id: String, val title: String = "", val number: String = "", val at: Long = 0, val part: String = "", val read: Boolean = false, val locked: Boolean = false, val fresh: Boolean = false,
+    /** Downloaded. */
+    val here: Boolean = false,
+) {
     /** Its name, beside a number that's already there: "Chapter 12: The Heart" is "The Heart". */
     val short: String by lazy { if (number.isEmpty()) title else title.replace(numbered, "").ifEmpty { title } }
 }
@@ -61,28 +62,59 @@ private val numbered = Regex("^(?:(?:chapter|episode|ep\\.?|ch\\.?)\\s*)?#?\\d+(
 @Serializable
 data class Start(val id: String, val label: String, val note: String = "")
 
-/** A book's own page. */
-@Serializable
-data class Contents(
-    val key: String, val title: String = "", val native: String = "", val author: String = "", val cover: String = "", val kind: String = "", val word: String = "", val seal: String = "", val site: String = "",
-    val summary: String = "", val state: String = "", val stats: String = "", val tags: List<String> = emptyList(), val about: String = "", val locked: String = "", val url: String = "",
-    val adult: Boolean = false, val open: Int = 0, val kept: Boolean = false, val here: String = "", val start: Start? = null, val chapters: List<Chapter> = emptyList(), val seen: Long = 0,
-    /** Its title on AniList: 0 not looked for, -1 none. */
-    val media: Long = 0,
-) {
-    /** As Saved keeps it, here and on the computer. */
-    fun item(): JsonObject = of(
-        "id" to "read:$key", "platform" to "read", "title" to title, "url" to url, "thumbnail" to cover.ifEmpty { null }, "source" to author.ifEmpty { site },
-        "summary" to if (summary.length <= 300) summary else summary.take(300).substringBeforeLast(' ') + "…",
-        "extra" to of("kind" to "book", "key" to key, "book_kind" to kind, "site" to site, "author" to author, "native" to native),
-    )
-}
-
 @Serializable
 data class Listing(val id: String, val name: String)
 
+/** A title's chapters, from the source it's read from. */
 @Serializable
-data class Site(val id: String, val name: String, val seal: String, val about: String, val lists: List<Listing>)
+data class Contents(
+    val key: String, val title: String = "", val native: String = "", val author: String = "", val cover: String = "", val kind: String = "", val adult: Boolean = false,
+    /** The source's own book, and the source's name. */
+    val from: String = "", val source: String = "",
+    val summary: String = "", val state: String = "", val tags: List<String> = emptyList(), val locked: String = "", val latest: String = "", val url: String = "", val open: Int = 0,
+    val kept: Boolean = false, val downloads: List<Listing> = emptyList(), val here: String = "", val start: Start? = null, val chapters: List<Chapter> = emptyList(), val seen: Long = 0,
+    /** Its title on AniList: 0 not looked for, -1 none. */
+    val media: Long = 0,
+)
+
+/** A source that has a title, and how much of it. */
+@Serializable
+data class Offer(val from: String, val title: String = "", val author: String = "", val cover: String = "", val source: String = "", val chapters: Int = 0, val line: String = "")
+
+/** What the sources said of a title. */
+@Serializable
+data class Opened(
+    /** ready, none (no source has it), bare (there are no sources), novel or trouble. */
+    val state: String = "", val book: Contents? = null, val offers: List<Offer> = emptyList(), val asked: Int = 0, val silent: List<String> = emptyList(), val said: String = "",
+    /** It's what they said a while ago. */
+    val old: Boolean = false,
+)
+
+@Serializable
+data class Late(val offers: List<Offer> = emptyList(), val silent: List<String> = emptyList())
+
+@Serializable
+data class Fact(val label: String, val value: String, val sub: String = "")
+
+@Serializable
+data class Someone(val id: Long, val name: String, val native: String = "", val image: String = "", val role: String = "")
+
+@Serializable
+data class Neighbour(val key: String, val relation: String = "", val title: String = "", val cover: String = "", val line: String = "", val adult: Boolean = false)
+
+@Serializable
+data class Web(val name: String, val url: String)
+
+/** What AniList says of a title. */
+@Serializable
+data class About(
+    val key: String = "", val id: Long = 0, val title: String = "", val romaji: String = "", val native: String = "",
+    /** Its own title sign by sign, when it can stand upright as on a book's spine. */
+    val signs: List<String> = emptyList(),
+    val cover: String = "", val over: String = "", val status: String = "", val stamp: String = "", val makers: List<Someone> = emptyList(), val summary: String = "", val facts: List<Fact> = emptyList(),
+    val genres: List<String> = emptyList(), val themes: List<String> = emptyList(), val aka: List<String> = emptyList(), val characters: List<Someone> = emptyList(),
+    val related: List<Neighbour> = emptyList(), val liked: List<Neighbour> = emptyList(), val links: List<Web> = emptyList(), val site: String = "", val adult: Boolean = false, val novel: Boolean = false,
+)
 
 @Serializable
 data class Shelf(val status: String? = null, val books: List<Book> = emptyList())
@@ -99,7 +131,6 @@ object Set {
     var margin by c("margin", 1)
     var serif by c("serif", true)
     var tone by c("tone", "auto")
-    var ruby by c("ruby", "after")
     var awake by c("awake", true)
     var keys by c("keys", false)
     var sync by c("sync", true)
@@ -108,31 +139,23 @@ object Set {
     /** Minutes between looks for new chapters; 0 is only when asked. */
     var every by c("every", 180)
     var notices by c("notices", false)
-
-    /** The sites that are switched off, with a comma between. */
-    private var without by c("off", "")
-    var off: List<String>
-        get() = without.split(',').filter { it.isNotEmpty() }
-        set(v) {
-            without = v.joinToString(",")
-        }
 }
 
 /** The books on your desk, and what's new in them. */
 object Desk {
     private var all by mutableStateOf<List<Book>?>(null)
     val laid get() = all != null
-    val books: List<Book> get() = all.orEmpty().filter { Set.adult || !it.adult }
+    val books: List<Book> by derivedStateOf { all.orEmpty().filter { Set.adult || !it.adult } }
     var busy by mutableStateOf(false)
         private set
 
-    /** Goes up when a place or a mark changes: a book's page reads itself again. */
+    /** Goes up when a place or a mark changes: a title's page reads itself again. */
     var turn by mutableIntStateOf(0)
         private set
 
     /** What you're in the middle of, the last read first. */
-    val going get() = books.filter { it.at > 0 && !it.done }.sortedByDescending { it.at }
-    val fresh get() = books.filter { it.fresh > 0 }
+    val going by derivedStateOf { books.filter { it.at > 0 && !it.done }.sortedByDescending { it.at } }
+    val fresh by derivedStateOf { books.filter { it.fresh > 0 } }
 
     suspend fun lay() {
         val now = Lib.ask("desk").to<List<Book>>()
@@ -142,12 +165,12 @@ object Desk {
         }
     }
 
-    /** Whether the sites have new chapters. The books that do. */
+    /** Whether there are new chapters. The books that have some. */
     suspend fun look(force: Boolean): List<Book> {
         if (busy) return emptyList()
         main { busy = true }
         try {
-            val v = Lib.ask("look", "force" to force, "every" to Set.every * 60, "off" to Set.off)
+            val v = Lib.ask("look", "force" to force, "every" to Set.every * 60)
             lay()
             return v.list("books").to()
         } finally {
@@ -180,10 +203,23 @@ object Desk {
     }.let {}
 }
 
+/** The sources, as far as the other pages need them. */
+object Sources {
+    /** How many there are; null until it's known. */
+    var count by mutableStateOf<Int?>(null)
+        private set
+    val bare get() = count == 0
+
+    suspend fun look() {
+        val n = Lib.ask("sources").asList.size
+        main { count = n }
+    }
+}
+
 /** Where a title of yours stands on AniList. */
 class Spot(val status: String, val progress: Long)
 
-/** Your manga and novels on AniList. */
+/** Your manga on AniList, and what it says of any title. */
 object Lists {
     var shelves by mutableStateOf<List<Shelf>>(emptyList())
         private set
@@ -194,7 +230,7 @@ object Lists {
     private var at = 0L
 
     /** What AniList said of a title, for its page and for where you are in it. */
-    private val media = HashMap<Long, JsonObject>()
+    private val media = Ledger<Long, JsonObject>()
 
     fun of(status: String) = shelves.filter { it.status == status }.flatMap { it.books }.filter { Set.adult || !it.adult }
     val reading get() = of("CURRENT") + of("REPEATING")
@@ -207,8 +243,10 @@ object Lists {
             if (force) AniList.forget()
             val raw = AniList.get("/anime/reading").list("lists")
             val now = Lib.ask("lists", "lists" to raw).to<List<Shelf>>()
+            // a title whose page was open is known better than from a list
+            val entries = raw.objs().flatMap { it.list("entries").objs() }.mapNotNull { m -> m.i("id")?.let { id -> id to (media[id]?.with("entry" to m.obj("entry")) ?: m) } }.toMap()
             main {
-                raw.objs().flatMap { it.list("entries").objs() }.forEach { m -> m.i("id")?.let { media[it] = m } }
+                media.putAll(entries)
                 shelves = now
                 trouble = null
                 at = Fmt.now()
@@ -231,16 +269,56 @@ object Lists {
         return m
     }
 
-    /** The title a book is on AniList: matched before, or looked for by its name. */
-    suspend fun match(b: Contents): JsonObject? {
-        if (b.media < 0) return null
-        if (b.media > 0) return title(b.media)
-        val format = if (b.kind == "novel" || b.kind == "webnovel") "NOVEL" else null
-        suspend fun search(q: String): JsonArray = AniList.get("/anime/reading/search", "q" to q, "format" to format).list("items")
-        var found = search(b.native.ifEmpty { b.title })
-        if (found.isEmpty() && b.native.isNotEmpty()) found = search(b.title)
-        val id = Lib.ask("match", "key" to b.key, "found" to found).text().toLongOrNull() ?: 0
-        return if (id > 0) title(id) else null
+    /** Its page: all that isn't its chapters. */
+    suspend fun about(id: Long): About = Lib.ask("sheet", "media" to title(id)).to()
+
+    /** What AniList has by this name: in its own script first, that's the surer one. */
+    suspend fun search(title: String, native: String, novel: Boolean = false): JsonArray {
+        val format = if (novel) "NOVEL" else null
+        suspend fun ask(q: String): JsonArray = AniList.get("/anime/reading/search", "q" to q, "format" to format).list("items")
+        val found = ask(native.ifEmpty { title })
+        return if (found.isEmpty() && native.isNotEmpty() && title.isNotEmpty()) ask(title) else found
+    }
+
+    /** The title a book of your own files is: matched before, or looked for by its name. 0: none. */
+    suspend fun match(b: Contents): Long = when {
+        b.media != 0L -> b.media.coerceAtLeast(0)
+        else -> Lib.ask("match", "key" to b.key, "found" to search(b.title, b.native)).text().toLongOrNull() ?: 0
+    }
+
+    /** A wall of titles, or what's found by a name: a page of it, and whether there's another. */
+    suspend fun wall(wall: String, q: String, genre: String, page: Int): Pair<List<Book>, Boolean> {
+        val asks = Lib.ask("wall", "wall" to wall, "q" to q, "genre" to genre, "page" to page).asList.map { p -> p.asList.let { it[0].text() to it[1].text() } }
+        val v = AniList.get("/anime/reading/search", *asks.toTypedArray())
+        return Lib.ask("titles", "items" to v.list("items")).to<List<Book>>() to v.b("has_next")
+    }
+
+    /** Books from the sites Read had before find their titles, one after the other. */
+    suspend fun moveIn() {
+        var any = false
+        // AniList answers thirty times a minute, to every room together
+        suspend fun rest() {
+            any = true
+            delay(2000)
+        }
+        try {
+            for (id in Lib.ask("undressed").asList) {
+                about(id.text().toLong())
+                rest()
+            }
+            while (true) {
+                val k = Lib.ask("moving").asObj
+                if (k.s("key").isEmpty()) break
+                Lib.ask("moved", "key" to k.s("key"), "found" to search(k.s("title"), k.s("native"), k.b("novel")))
+                rest()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // the rest of them another time
+            android.util.Log.w("tubcal", "read", e)
+        }
+        if (any) Desk.lay()
     }
 
     /** `n` chapters in, if that's further than your list has it: never back. What to say about it. */
@@ -266,18 +344,25 @@ object Lists {
         at = 0
     }
 
-    val words = listOf("CURRENT" to "Reading", "PLANNING" to "Planning", "COMPLETED" to "Finished", "PAUSED" to "Paused", "DROPPED" to "Dropped", "REPEATING" to "Rereading")
+    val words = listOf("CURRENT" to "Reading", "PLANNING" to "Planned", "COMPLETED" to "Finished", "PAUSED" to "Paused", "DROPPED" to "Dropped", "REPEATING" to "Rereading")
     fun word(status: String) = words.firstOrNull { it.first == status }?.second ?: ""
 }
 
 object Read : Module {
     override val id = "read"
-    override val pages = setOf("read", "read-find", "book", "reading")
+    override val pages = setOf("read", "read-find", "read-files", "read-sources", "read-source", "book", "reading")
     override val note get() = Desk.fresh.size.takeIf { it > 0 }?.toString() ?: ""
+
+    override fun pictures(to: coil3.ComponentRegistry.Builder) {
+        to.covers()
+    }
 
     override suspend fun start() {
         Desk.lay()
         try {
+            Lib.ask("speak", "lang" to java.util.Locale.getDefault().language)
+            Sources.look()
+            Lists.moveIn()
             Desk.look(false)
         } catch (e: CancellationException) {
             throw e
@@ -298,9 +383,12 @@ object Read : Module {
 
     @Composable
     override fun Page(entry: Entry) = when (entry.page) {
-        "book" -> if (entry.arg.startsWith("anilist:")) TitlePage(entry) else BookPage(entry)
+        "book" -> BookPage(entry)
         "reading" -> Reader(entry)
         "read-find" -> FindPage(entry)
+        "read-files" -> FilesPage(entry)
+        "read-sources" -> SourcesPage(entry)
+        "read-source" -> SourcePage(entry)
         else -> Room(entry)
     }
 
@@ -311,17 +399,17 @@ object Read : Module {
 
     override fun resumes(): List<Resume> = Desk.going.filter { it.chapter.isNotEmpty() }.take(6).map { b ->
         val where = b.note.split(" · ", limit = 2)
-        Resume(id, where[0], b.title, where.getOrElse(1) { b.author }, b.cover.ifEmpty { null }, b.progress, b.at, tall = true, verb = "Read", referer = referer(b.cover)) { b.on() }
+        Resume(id, where[0], b.title, where.getOrElse(1) { b.author }, b.cover.ifEmpty { null }, b.progress, b.at, tall = true, verb = "Read") { b.on() }
     }
 
     override suspend fun find(words: String): List<Found> {
         val w = words.lowercase().split(' ').filter { it.isNotEmpty() }
         val mine = Desk.books.filter { b -> w.all { it in b.title.lowercase() || it in b.author.lowercase() || it in b.native } }.take(4)
-        val there = listOf("mplus", "webtoon", "rr").filter { it !in Set.off }.flatMap { s -> runCatching { Lib.ask("search", "site" to s, "q" to words).to<List<Book>>() }.getOrDefault(emptyList()).filter { Set.adult || !it.adult }.take(2) }
+        val there = runCatching { Lists.wall("", words, "", 1).first.filter { Set.adult || !it.adult }.take(4) }.getOrDefault(emptyList())
         return mine.map { found(it, 1.4f) } + there.filter { t -> mine.none { it.key == t.key } }.map { found(it, 0.8f) }
     }
 
-    private fun found(b: Book, sure: Float) = Found(b.title, listOf(b.word, b.site).joinToString(" · "), b.cover, tall = true, sure = sure) { b.open() }
+    private fun found(b: Book, sure: Float) = Found(b.title, listOf(if (b.kept) "On your desk" else b.line, b.author).firstOrNull { it.isNotEmpty() } ?: "", b.cover, tall = true, sure = sure) { b.open() }
 
     override fun openSaved(item: JsonObject): Boolean {
         val key = item.obj("extra").s("key")
@@ -333,11 +421,13 @@ object Read : Module {
     override fun shows(page: String, words: String): Boolean {
         when (page) {
             "Read" -> Nav.tab(id, "Your desk")
-            "Reading list" -> Nav.tab(id, "AniList")
-            "Find books" -> {
+            "Reading list" -> Nav.tab(id, "Your list")
+            "Manga downloads" -> Nav.tab(id, "Downloads")
+            "Manga sources" -> Nav.tab(id, "Sources")
+            "Find manga" -> {
                 // "manga about …": what kind isn't part of a name
-                val w = words.split(' ').filter { it.lowercase() !in setOf("manga", "novel", "novels", "book", "books", "webtoon", "webtoons") }.joinToString(" ").trim()
-                if (w.isEmpty()) Nav.tab(id, "Find") else Nav.open("read-find:$w")
+                val w = words.split(' ').filter { it.lowercase() !in setOf("manga", "book", "books", "webtoon", "webtoons") }.joinToString(" ").trim()
+                if (w.isEmpty()) Nav.tab(id, "Search") else Nav.open("read-find:$w")
             }
             else -> return false
         }
@@ -351,30 +441,15 @@ object Read : Module {
         val b = Desk.books.find { it.key == key }
         if (episode == null || episode == 0) {
             main { b?.on() ?: Nav.open("book:$key") }
-            return if (b != null && b.chapter.isNotEmpty()) "${b.title} is open where you stopped." else "Its contents are on the screen, to pick a chapter from."
+            return if (b != null && b.chapter.isNotEmpty()) "${b.title} is open where you stopped." else "Its page is on the screen, to pick a chapter from."
         }
-        val c = Lib.ask("book", "key" to key, "force" to false, "seen" to 0).to<Contents>()
-        val ch = c.chapters.find { it.number.toDoubleOrNull() == episode.toDouble() } ?: throw Trouble("${c.title} has no chapter $episode here.")
-        if (ch.locked) throw Trouble("Chapter $episode of ${c.title} isn't free to read on ${c.site}.")
-        main { Nav.open("reading:$key:${ch.id}") }
+        val o = Lib.ask("book", "key" to key, "force" to false, "seen" to 0).to<Opened>()
+        val c = o.book ?: throw Trouble(o.said)
+        val ch = c.chapters.find { it.number.toDoubleOrNull() == episode.toDouble() } ?: throw Trouble("${c.source} has no chapter $episode of ${c.title}.")
+        if (ch.locked) throw Trouble("Chapter $episode of ${c.title} is locked on the site it comes from.")
+        main { Nav.open("reading:${c.key}:${ch.id}") }
         return "Chapter $episode of ${c.title} is on the screen."
     }
-
-    private val hosts = setOf("mangaplus.shueisha.co.jp", "webtoons.com", "m.webtoons.com", "royalroad.com", "archiveofourown.org", "ncode.syosetu.com", "kakuyomu.jp")
-
-    override fun address(url: String): Boolean {
-        if (Fmt.host(url) !in hosts) return false
-        Core.scope.launch {
-            val key = Lib.ask("key_of", "url" to url).text()
-            if (key.isEmpty()) Window.web(url) else Nav.open("book:$key")
-        }
-        return true
-    }
-
-    /** Links to the sites it reads, from other apps. */
-    val links by lazy { tubcal.ui.Links("tubcal.read.Links") }
-
-    override fun link(intent: android.content.Intent): Boolean = intent.action == android.content.Intent.ACTION_VIEW && address(intent.dataString ?: "")
 
     override val shares: List<Shared> = listOf(Half("read.books", "books"), Half("read.places", "places"))
 
@@ -386,6 +461,3 @@ object Read : Module {
         }
     }
 }
-
-/** WEBTOON's pictures are only for pages of its own. */
-internal fun referer(url: String): String? = if ("webtoon" in Fmt.host(url)) "https://www.webtoons.com/" else null

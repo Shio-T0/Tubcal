@@ -16,6 +16,7 @@ chrono.workspace = true
 dom_query.workspace = true
 encoding_rs.workspace = true
 jni = { version = "0.21.1", default-features = false }
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slint = { package = "phone-slint", path = "../slint" }

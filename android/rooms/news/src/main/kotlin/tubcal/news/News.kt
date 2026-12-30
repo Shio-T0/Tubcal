@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -16,13 +17,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.core.Choices
 import tubcal.core.Core
 import tubcal.core.Entry
 import tubcal.core.Fmt
 import tubcal.core.Found
-import tubcal.core.Loose
 import tubcal.core.Module
 import tubcal.core.Nav
 import tubcal.core.Prefs
@@ -33,11 +32,13 @@ import tubcal.core.Waiting
 import tubcal.core.asList
 import tubcal.core.asObj
 import tubcal.core.int
+import tubcal.core.io
 import tubcal.core.obj
 import tubcal.core.of
 import tubcal.core.s
 import tubcal.core.text
 import tubcal.core.texts
+import tubcal.core.to
 import tubcal.core.words
 
 @Keep
@@ -65,7 +66,13 @@ data class Feed(val id: String, val url: String = "", val name: String = "", val
 data class Part(val feed: Feed, val lead: Story? = null, val rest: List<Story> = emptyList(), val under: List<Story> = emptyList())
 
 @Serializable
-data class Paper(val lede: Story? = null, val brief: List<Story> = emptyList(), val parts: List<Part> = emptyList(), val feeds: List<Feed> = emptyList(), val unread: Int = 0, val stories: Int = 0)
+data class Paper(val lede: Story? = null, val brief: List<Story> = emptyList(), val parts: List<Part> = emptyList(), val feeds: List<Feed> = emptyList(), val unread: Int = 0, val stories: Int = 0) {
+    /** Every story in it, in order: what the reader goes on through. */
+    val every: List<Story> by lazy { listOfNotNull(lede) + brief + parts.flatMap { listOfNotNull(it.lead) + it.rest + it.under } }
+}
+
+/** A list of stories, under the days they're from. */
+class Days(val all: List<Story>, val days: List<Pair<String, List<Story>>>, internal val turn: Int, internal val day: LocalDate)
 
 object Set {
     private val c = Choices("news")
@@ -100,7 +107,7 @@ object Desk {
     fun isRead(s: Story) = read[s.id] ?: s.read
 
     suspend fun lay() {
-        val p = Loose.decodeFromJsonElement<Paper>(Lib.ask("paper"))
+        val p = Lib.ask("paper").to<Paper>()
         read = emptyMap()
         paper = p
         turn++
@@ -109,8 +116,7 @@ object Desk {
     /** Pictures and first lines that reading ahead found, without moving anything. */
     private suspend fun fill() {
         val p = paper ?: return
-        val all = listOfNotNull(p.lede) + p.brief + p.parts.flatMap { listOfNotNull(it.lead) + it.rest + it.under }
-        val now = Loose.decodeFromJsonElement<List<Story>>(Lib.ask("rows", "ids" to all.map { it.id })).associateBy { it.id }
+        val now = Lib.ask("rows", "ids" to p.every.map { it.id }).to<List<Story>>().associateBy { it.id }
         fun List<Story>.now() = map { now[it.id] ?: it }
         paper = p.copy(lede = p.lede?.let { now[it.id] ?: it }, brief = p.brief.now(), parts = p.parts.map { x -> x.copy(lead = x.lead?.let { now[it.id] ?: it }, rest = x.rest.now(), under = x.under.now()) })
         turn++
@@ -143,8 +149,20 @@ object Desk {
     }
 
     private suspend fun counts() {
-        val feeds = Loose.decodeFromJsonElement<List<Feed>>(Lib.ask("feeds"))
+        val feeds = Lib.ask("feeds").to<List<Feed>>()
         paper = paper?.copy(feeds = feeds, unread = feeds.sumOf { it.unread })
+    }
+
+    /** The lists as they were last shown: a tab you come back to has its own at once. */
+    private val lists = HashMap<String, Days>()
+    fun last(feed: String, unread: Boolean): Days? = lists["$feed $unread"]?.takeIf { it.day == Core.today }
+
+    suspend fun list(feed: String, unread: Boolean): Days {
+        val turn = turn
+        last(feed, unread)?.takeIf { it.turn == turn }?.let { return it }
+        val all = Lib.ask("list", "feed" to feed, "unread" to unread).to<List<Story>>()
+        // some hundred stories, each with its day: not on the main thread
+        return io { Days(all, all.groupBy { Fmt.dayLabel(it.at) }.toList(), turn, LocalDate.now()) }.also { lists["$feed $unread"] = it }
     }
 
     fun markAll(feed: String = "") {
@@ -218,7 +236,7 @@ object News : Module {
     }
 
     override suspend fun find(words: String): List<Found> = Lib.ask("list", "words" to words).asList.take(6).map {
-        val s = Loose.decodeFromJsonElement<Story>(it)
+        val s = it.to<Story>()
         Found(s.title, "${s.source} · ${Fmt.ago(s.at)}", s.image.ifEmpty { null }) { open(s) }
     }
 

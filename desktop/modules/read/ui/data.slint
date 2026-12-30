@@ -1,44 +1,40 @@
 // The Read room's shapes, and what its pages ask the host to do. The host
-// (src/read) keeps the truth: the sites' answers, your desk and your places,
-// on this computer; your list on AniList.
+// (src/read) keeps the truth: what a title is comes from AniList, its chapters from
+// your sources, your desk and your places are on this computer.
 
 import { Choice } from "@TcCore";
 
-// A book wherever it's listed.
+// A title wherever it's listed.
 export struct ReadBook {
-    key: string,            // "mplus:100020", or "anilist:30013" for an AniList entry not matched to a site
+    key: string,            // "anilist:30013", or "sumi:…" for a book of your own files
     title: string,
     native: string,         // its title in Japanese (or Korean), when that's another
     author: string,
     cover: image,
     cover-url: string,
-    kind: string,           // manga | webtoon | novel | webnovel
-    kind-word: string,      // "Manga"
-    seal: string,           // its site's mark: "M+"
-    source: string,         // "MANGA Plus"
-    line: string,           // genre, figures
+    line: string,           // "Manga · 1997 · Action, Adventure"
     note: string,           // where you are: "Chapter 12 · page 8 of 19"
-    summary: string,
+    status: string,         // your AniList shelf: "Reading"
     progress: float,        // chapters read of those out, 0..1
     fresh: int,             // chapters out since you last looked
-    status: string,         // your AniList shelf: "Reading"
     adult: bool,
     kept: bool,             // on your desk
     done: bool,
     hue: int,               // a steady tint for a book with no cover (0..5)
 }
 
-// A line of a book's contents.
+// A chapter in a title's list.
 export struct ReadChapter {
     id: string,
     title: string,
     number: string,         // "12", or "" for one without a number
     when: string,           // "3 days ago", "12 Mar 2024"
-    part: string,           // the part it begins, shown as a heading above it
+    part: string,           // the volume it begins, shown as a heading above it
     read: bool,
     here: bool,             // where you stopped
     locked: bool,           // listed, not free to read here
     fresh: bool,            // out since your last visit
+    loaded: bool,           // on this computer
 }
 
 // A page of pictures (a manga page, a piece of a webtoon's strip).
@@ -50,7 +46,7 @@ export struct ReadPage {
 
 // A piece of a chapter's text.
 export struct ReadBlock {
-    kind: string,           // p | gap | head | picture | rule | note
+    kind: string,           // p | head | picture | rule
     text: styled-text,
     plain: string,
     picture: image,
@@ -58,7 +54,6 @@ export struct ReadBlock {
     ratio: float,
 }
 
-// A list of books from one site (Find), or a shelf on the desk.
 export struct ReadShelf {
     key: string,
     title: string,
@@ -66,55 +61,65 @@ export struct ReadShelf {
     books: [ReadBook],
 }
 
-// A site, in Find and Settings.
-export struct ReadSource {
-    id: string,
-    name: string,
-    seal: string,
-    about: string,
-    on: bool,
-    lists: [Choice],
+// A title with chapters on this computer, or on their way.
+export struct ReadLoad {
+    from: string,           // the source's book
+    title: string,
+    line: string,           // "12 chapters · 3 to come"
+    cover: image,
+    cover-url: string,
+    coming: bool,
+    failed: bool,
+    through: float,
+    hue: int,
 }
+
+export struct BookFact { label: string, value: string, sub: string }
+export struct BookPerson { id: string, name: string, native: string, role: string, image: image, image-url: string }
+export struct BookNear { key: string, relation: string, title: string, line: string, cover: image, cover-url: string, hue: int }
+// A source's book, for you to say that it's the one.
+export struct BookOffer { key: string, title: string, line: string, cover: image, cover-url: string, hue: int }
 
 export global Read {
     // the room as a whole
-    in property <string> view: "desk";        // desk | find | list
+    in property <string> view: "desk";        // desk | find | list | downloads | sources | source | files
     in property <bool> busy;
     in property <string> error;
-    in property <int> fresh-count;            // books with new chapters, for the sidebar
+    in property <int> fresh-count;            // titles with new chapters, for the sidebar
     in property <[ReadBook]> side;            // the sidebar: what you're reading
+    in property <bool> bare;                  // there isn't one source
     callback pick-view(string);
-    callback open(string);                    // a book's page, by key
-    callback resume(string);                  // a book, from where you stopped
+    callback open(string);                    // a title's page, by key
+    callback resume(string);                  // a title, from where you stopped
     callback refresh();
 
     // the desk
     in property <[ReadBook]> going;           // where you stopped
     in property <[ReadBook]> fresh;           // with new chapters
-    in property <[ReadShelf]> shelves;        // by kind
-    in property <string> desk-line;           // "4 books on your desk · 2 with new chapters"
+    in property <[ReadShelf]> shelves;
+    in property <string> desk-line;           // "4 titles on the go · 2 with new chapters"
     in property <bool> linked;                // an AniList account to sync with
     in property <string> list-note;           // AniList trouble, said once
+    callback open-shelf(string);
 
-    // find
-    in property <[ReadSource]> sources;
-    in property <string> source: "mplus";
-    in property <string> list: "hottest";
-    in property <[Choice]> lists;             // the site's lists
-    in property <string> source-name;
-    in property <string> source-about;
+    // search (AniList)
     in-out property <string> query;
     in-out property <int> focus-search;
+    in property <bool> searching;             // what's shown answers a search
+    in property <[Choice]> walls;
+    in property <string> wall: "trending";
+    in property <[Choice]> genres;
+    in property <string> genre;
+    in property <string> genre-name: "Every genre";
     in property <[ReadBook]> found;
-    in property <[ReadShelf]> results;        // a search: a row per site
     in property <bool> found-busy;
     in property <string> found-error;
-    in property <bool> searching;             // results are a search's
-    in property <string> hidden-note;         // "2 adult works left out"
-    callback pick-source(string);
-    callback pick-list(string);
+    in property <string> hidden-note;         // "2 adult titles left out"
+    callback pick-wall(string);
+    callback pick-genre(string);
     callback search(string);
     callback clear-search();
+    callback next();                          // more of the same
 
     // your list (AniList)
     in property <string> shelf: "CURRENT";
@@ -123,44 +128,20 @@ export global Read {
     in property <string> listed-line;
     in property <bool> list-busy;
     callback pick-shelf(string);
-    callback link-account();                   // Settings, where AniList is linked
+    callback link-account();                  // Settings, where AniList is linked
 
-    // a book's page
-    in property <ReadBook> book;
-    in property <string> book-state;          // "" | loading | ready | failed
-    in property <string> book-error;
-    in property <string> book-summary;
-    in property <string> book-status;         // "Ongoing"
-    in property <string> book-stats;
-    in property <string> book-note;           // what the site says about reading it
-    in property <[string]> book-tags;
-    in property <string> book-where;          // "On MANGA Plus · in English"
-    in property <string> book-url;
-    in property <[ReadChapter]> chapters;     // this page of the contents
-    in property <int> chapter-count;
-    in property <int> contents-page;          // 0-based
-    in property <int> contents-pages;
-    in property <bool> newest-first;
-    in property <string> start-label;         // "Start reading" | "Go on: Chapter 13"
-    in property <string> start-note;          // "Chapter 13 · page 4"
-    in property <bool> can-start;
-    in property <string> locked-note;         // "Chapters 4 to 1197 aren't free on MANGA Plus"
-    in property <string> anilist-line;        // "On AniList: Reading · chapter 12 of 120"
-    in property <string> anilist-state;       // "" | looking | linked | none | off
-    in property <bool> saved;
-    in property <[ReadBook]> elsewhere;       // an AniList entry: where it can be read
-    in property <bool> elsewhere-busy;
-    callback start();
-    callback read-chapter(string);
-    callback toggle-read(string);
-    callback contents-step(int);
-    callback set-newest-first(bool);
-    callback toggle-keep();
-    callback toggle-save();
-    callback open-site();
-    callback anilist-unlink();
-    callback anilist-plan();
-    callback look-elsewhere();
+    // downloads
+    in property <[ReadLoad]> loads;
+    in property <bool> loads-known;
+    in property <string> loads-error;
+    callback open-load(string);
+    callback load-again(string);
+    callback drop-load(string);
+
+    // your own files
+    in property <[ReadBook]> files;
+    in property <bool> files-known;
+    in property <string> files-error;
 
     // the reader
     in property <string> mode;                // pages | strip | text
@@ -183,10 +164,7 @@ export global Read {
     in-out property <length> strip-y;
     in property <int> strip-jump;             // go to jump-fraction of the way down the strip
     in property <[ReadBlock]> blocks;
-    in property <bool> japanese;              // text: Japanese pacing (no gaps between paragraphs)
     in property <int> text-size: 1;           // 0..3
-    in property <int> text-width: 1;          // 0..2
-    in property <bool> text-serif: true;
     in property <string> tone: "paper";       // paper | sepia | night
     in-out property <length> text-y;
     in property <int> text-jump;
@@ -194,7 +172,7 @@ export global Read {
     in property <float> through;              // how far into the chapter, 0..1
     in property <bool> at-end;
     in property <string> next-title;          // "Chapter 13: …"
-    in property <string> next-note;           // "Not free on MANGA Plus" when it's locked
+    in property <string> next-note;           // "2 chapters between are locked"
     in property <bool> has-next;
     in property <bool> has-prev;
     in property <string> end-note;            // "Chapter 12 is marked read · AniList moved to 12"
@@ -211,39 +189,176 @@ export global Read {
     callback reader-settings();
 }
 
+// A title's page.
+export global BookSheet {
+    in property <ReadBook> book;
+    in property <string> state;               // loading | ready | failed
+    in property <string> error;
+
+    // what AniList says of it
+    in property <string> over;                // "Manga · Japan · 1997 –"
+    in property <string> romaji;
+    in property <string> native;
+    in property <[string]> upright;           // its own title a sign at a time, when it can stand
+    in property <string> status;              // "Ongoing"
+    in property <[string]> stamp;             // 連, 載, 中
+    in property <[BookPerson]> makers;
+    in property <string> summary;
+    in property <bool> long;                  // too long to be shown whole at first
+    in-out property <bool> whole;
+    in property <[BookFact]> facts;
+    in property <[string]> genres;
+    in property <string> themes;
+    in property <string> aka;
+    in property <[Choice]> links;             // key: the address
+    in property <[BookPerson]> characters;
+    in property <[BookNear]> related;
+    in property <[BookNear]> liked;
+    in-out property <string> tab: "chapters"; // chapters | characters | related | details
+    in property <[Choice]> tabs;
+    in property <[Choice]> tabs-narrow;       // with the facts among them
+    in property <bool> from-files;            // a book of your own files, with a title's facts
+    callback open-person(string);
+    callback open-near(string);
+    callback open-genre(string);
+    callback open-link(string);
+
+    // reading it
+    in property <bool> can-start;
+    in property <string> start-label;         // "Start reading" | "Continue"
+    in property <string> start-note;          // "Chapter 13 · page 4 of 19"
+    in property <bool> kept;
+    in property <bool> saved;
+    callback start();
+    callback toggle-keep();
+    callback toggle-save();
+
+    // AniList and you
+    in property <string> mine;                // "" | off | none | known | out (not on the list)
+    in property <[Choice]> shelves;
+    in property <string> shelf;
+    in property <string> shelf-name;
+    in property <string> shelf-line;          // "12 of 120 chapters read"
+    callback pick-shelf(string);
+    callback not-this();                      // a file's title was taken for another
+
+    // its chapters
+    in property <string> reading: "looking";  // looking | ready | none | bare | novel | trouble
+    in property <string> looking-line;        // "Looking in 4 sources"
+    in property <string> said;                // why there's nothing to read
+    in property <string> silent;              // which sources didn't answer
+    in property <[Choice]> sources;           // the ones that have it
+    in property <string> source;
+    in property <string> source-name;
+    in property <bool> seeking;               // they're being asked again
+    in property <[ReadChapter]> chapters;     // this stretch of them
+    in property <string> count;               // "1,128 chapters"
+    in property <[Choice]> stretches;         // a hundred at a time
+    in property <string> stretch;
+    in property <string> stretch-name;
+    in property <bool> has-earlier;
+    in property <bool> has-later;
+    in property <bool> newest-first;
+    in property <string> locked-note;
+    in property <[Choice]> downloads;         // what can be asked of them
+    in property <string> coming;              // "3 on their way"
+    callback pick-source(string);
+    callback look-again();
+    callback read-chapter(string);
+    callback toggle-read(string);
+    callback pick-stretch(string);
+    callback step(int);
+    callback set-newest-first(bool);
+    callback download(string);
+
+    // looked for under another name
+    in-out property <bool> naming;
+    in-out property <string> other-name;
+    in property <[BookOffer]> offers;
+    in property <bool> offers-busy;
+    in property <string> offers-note;
+    callback look-for(string);
+    callback choose(string);
+}
+
+// The sources: the ones here, the lists they come from, and a source's own settings.
+export struct SourceHere { id: string, name: string, line: string, on: bool, newer: bool }
+export struct SourceList { id: string, name: string, line: string, failed: bool }
+export struct SourceOffer { key: string, name: string, line: string, here: bool }
+export struct SourceKnob {
+    key: string,
+    kind: string,       // head | note | switch | choose | many | step | text | secret | list | button | link | signin | cookies | web | signed
+    label: string,
+    hint: string,
+    about: string,      // what it does, where Tubcal knows it
+    value: string,
+    on: bool,
+    named: string,      // what's chosen, in words
+    choices: [Choice],  // of a "many", note "✓": it's one of them
+    least: bool,        // it can't go lower, or higher
+    most: bool,
+}
+export global SourceShelf {
+    in property <[SourceHere]> here;
+    in property <[SourceList]> lists;
+    in property <[SourceOffer]> offers;
+    in property <string> offers-note;
+    in property <[Choice]> languages;
+    in property <string> language;
+    in property <string> language-name: "Every language";
+    in property <bool> searching;             // what's offered answers a search, or one language
+    in property <bool> busy;
+    in property <string> working;             // what's being done: a source's id, an offer's key, list | lists | folder
+    in property <string> error;
+    in-out property <string> query;
+    in-out property <string> typed-list;
+    callback search(string);
+    callback pick-language(string);
+    callback add-list(string);
+    callback drop-list(string);
+    callback read-lists();
+    callback install(string);
+    callback update(string);
+    callback remove(string);
+    callback switch(string, bool);
+    callback set-up(string);
+    callback add-folder();
+
+    // the settings of one
+    in property <string> name;
+    in property <bool> loaded;
+    in property <[SourceKnob]> knobs;
+    callback set(string, string);
+    callback flip(string, string);            // of a "many": this one
+    callback step(string, int);
+    callback press(string);
+    callback open-link(string);
+    callback sign-in(string, string, string);
+    callback sign-in-page(string);
+    callback sign-in-with(string, string);    // the cookies, or the address it ended on
+    callback sign-out(string);
+}
+
 // Settings → Read
 export global ReadPrefs {
     in property <bool> rtl: true;
     in property <string> layout: "auto";      // auto | single | double
     in property <string> webtoon-width: "medium";
-    in property <int> text-size: 1;
-    in property <int> text-width: 1;
-    in property <bool> serif: true;
     in property <string> tone: "auto";        // auto | paper | sepia | night
-    in property <string> ruby: "after";       // after | hide
     in property <bool> sync: true;
-    in property <bool> adult;                 // show works marked adult
+    in property <bool> adult;                 // show titles marked adult
     in property <string> every: "180";
     in property <[Choice]> every-options;
     in property <[Choice]> layout-options;
     in property <[Choice]> width-options;
     in property <[Choice]> tone-options;
-    in property <[Choice]> ruby-options;
-    in property <[Choice]> size-options;
-    in property <[Choice]> measure-options;
-    in property <[ReadSource]> sources;
     in property <string> linked;              // "" | linked | not
     callback set-rtl(bool);
     callback set-layout(string);
     callback set-webtoon-width(string);
-    callback set-text-size(int);
-    callback set-text-width(int);
-    callback set-serif(bool);
     callback set-tone(string);
-    callback set-ruby(string);
     callback set-sync(bool);
     callback set-adult(bool);
     callback set-every(string);
-    callback set-source(string, bool);
     callback link-account();
 }

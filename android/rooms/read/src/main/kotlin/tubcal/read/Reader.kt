@@ -164,7 +164,7 @@ fun Reader(e: Entry) {
                     if (r.head.url.isNotEmpty()) Button("Open on its site", kind = Kind.Quiet, small = true) { Window.web(r.head.url) }
                 }
                 t == null -> Breathing(modifier = Modifier.align(Alignment.Center), tint = p.ink3)
-                t.mode == "pages" && Set.turn != "down" -> Leaves(r, t, p, hands)
+                t.mode == "pages" && Way.of(r) != "down" -> Leaves(r, t, p, hands)
                 t.mode == "text" -> Text(r, t, p, hands)
                 else -> Strip(r, t, p, hands)
             }
@@ -172,7 +172,7 @@ fun Reader(e: Entry) {
             AnimatedVisibility(r.bars && t != null, Modifier.align(Alignment.BottomCenter), slideInVertically(Calm.easy()) { it } + fadeIn(), slideOutVertically(Calm.easy()) { it } + fadeOut()) { Bottom(r, t, p, hands) }
         }
     }
-    if (set) How(t?.mode ?: "text") { set = false }
+    if (set) How(r, t?.mode ?: "text") { set = false }
 }
 
 // ── the bars ────────────────────────────────────────────────────────────────
@@ -197,9 +197,9 @@ private fun contents(key: String) = if (Nav.before?.route == "book:$key") Nav.ba
 @Composable
 private fun Bottom(r: Reading, t: Told?, p: Paper, hands: Hands) = Column(Modifier.fillMaxWidth().background(p.ground).pointerInput(Unit) { detectTapGestures { } }) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
-    val paged = t?.mode == "pages" && Set.turn != "down"
+    val paged = t?.mode == "pages" && Way.of(r) != "down"
     // the line goes the way the pages do
-    val back = paged && Set.turn == "rtl"
+    val back = paged && Way.of(r) == "rtl"
     Row(Modifier.fillMaxWidth().sides().height(62.dp).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         val prev: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_forward else R.drawable.ic_skip_back, "Previous chapter", on = r.head.prev != null, tint = if (r.head.prev != null) p.ink2 else p.rule) { r.step(-1) } }
         val next: @Composable () -> Unit = { RoundButton(if (back) R.drawable.ic_skip_back else R.drawable.ic_skip_forward, "Next chapter", on = r.head.next != null, tint = if (r.head.next != null) p.ink2 else p.rule) { r.step(1) } }
@@ -243,9 +243,10 @@ private fun Scrub(value: Float, back: Boolean, p: Paper, modifier: Modifier, say
 private fun Leaves(r: Reading, t: Told, p: Paper, hands: Hands) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val upright = t.pages.count { !it.wide } * 2 > t.pages.size
     val two = Set.layout == "double" || Set.layout == "auto" && maxWidth > maxHeight && upright
-    val groups = if (two && t.spreads.isNotEmpty()) t.spreads else t.pages.indices.map { listOf(it) }
+    // a wide page is shown alone, also when only its picture said so
+    val groups = if (two && t.spreads.isNotEmpty()) t.spreads.flatMap { g -> if (g.size > 1 && g.any { (Pictures.shape(t.pages[it].url) ?: 0f) > 1f }) g.map { listOf(it) } else listOf(g) } else t.pages.indices.map { listOf(it) }
     // turned on its side, the phone shows the same page
-    key(two) {
+    key(two, groups.size) {
         val pager = rememberPagerState(groups.indexOfFirst { r.page in it }.coerceAtLeast(0)) { groups.size + 1 }
         Turning(r, t, p, hands, groups, pager)
     }
@@ -255,7 +256,7 @@ private fun Leaves(r: Reading, t: Told, p: Paper, hands: Hands) = BoxWithConstra
 private fun Turning(r: Reading, t: Told, p: Paper, hands: Hands, groups: List<List<Int>>, pager: PagerState) {
     val scope = rememberCoroutineScope()
     val still = LocalStill.current
-    val back = Set.turn == "rtl"
+    val back = Way.of(r) == "rtl"
     var close by remember { mutableFloatStateOf(1f) }
     fun to(i: Int) = scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i, animationSpec = tween(240, easing = Calm.ease)) }
     fun turn(by: Int) {
@@ -331,7 +332,10 @@ private fun Leaf(l: Leaf, p: Paper, modifier: Modifier, label: String, align: Al
         if (f != null) AsyncImage(
             // whole, so that it's still sharp when you come closer
             remember(f, tries) { ImageRequest.Builder(context).data(if (f.startsWith("/")) File(f) else f).size(coil3.size.Size.ORIGINAL).crossfade(160).build() }, label, Modifier.fillMaxSize(), contentScale = fit, alignment = align,
-            onSuccess = { drawn = true },
+            onSuccess = {
+                drawn = true
+                if (l.w == 0) it.result.image.let { i -> if (i.height > 0) Pictures.measured(l.url, i.width.toFloat() / i.height) }
+            },
             onError = {
                 // a file Android cleared away, or one cut short: once more from the site
                 Pictures.forget(l.url)
@@ -487,7 +491,8 @@ private fun Follow(r: Reading, s: LazyListState, along: Along, hands: Hands) {
         onDispose { }
     }
     LaunchedEffect(along) {
-        along.go(s, r.part)
+        // the first time to where you were; after that it's only the sizes that are known better
+        if (!ready) along.go(s, r.part)
         ready = true
         snapshotFlow { along.part(s) }.collect { v ->
             r.at(0, v)
@@ -511,25 +516,21 @@ private suspend fun LazyListState.animateScroll(by: Float) {
 @Composable
 private fun Strip(r: Reading, t: Told, p: Paper, hands: Hands) {
     val s = rememberLazyListState()
-    val along = remember(t) { Along(t.pages.map { 1f / it.shape }, 0) }
+    val shapes = t.pages.map { l -> if (l.w > 0) l.shape else Pictures.shape(l.url) ?: l.shape }
+    val along = remember(shapes) { Along(shapes.map { 1f / it }, 0) }
     val gap = if (t.mode == "pages") 10.dp else 0.dp
     Follow(r, s, along, hands)
     LaunchedEffect(t) {
         snapshotFlow { s.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collectLatest { i -> (i + 1..i + 5).mapNotNull(t.pages::getOrNull).forEach { runCatching { Pictures.file(it.url) }.onFailure { x -> if (x is CancellationException) throw x } } }
     }
     LazyColumn(Modifier.fillMaxSize().pointerInput(t) { detectTapGestures(onTap = { r.bars = !r.bars }, onLongPress = { at -> s.layoutInfo.visibleItemsInfo.firstOrNull { at.y >= it.offset && at.y < it.offset + it.size }?.index?.let { if (it < t.pages.size) show(t, it) } }) }, s, horizontalAlignment = Alignment.CenterHorizontally) {
-        itemsIndexed(t.pages, { i, _ -> i }) { i, l -> Leaf(l, p, Modifier.widthIn(max = 760.dp).fillMaxWidth().aspectRatio(l.shape).then(if (gap > 0.dp) Modifier.padding(bottom = gap) else Modifier), "Picture ${i + 1}", fit = ContentScale.FillWidth) }
+        itemsIndexed(t.pages, { i, _ -> i }) { i, l -> Leaf(l, p, Modifier.widthIn(max = 760.dp).fillMaxWidth().aspectRatio(shapes[i]).then(if (gap > 0.dp) Modifier.padding(bottom = gap) else Modifier), "Picture ${i + 1}", fit = ContentScale.FillWidth) }
         item("end") { End(r, p, Modifier.padding(top = 60.dp, bottom = 60.dp + foot() + 62.dp)) }
     }
 }
 
 private val sizes = listOf(15.5f, 18f, 20.5f, 23.5f)
 private val margins = listOf(14, 24, 40)
-private const val OPEN = '\uE000'
-private const val SHUT = '\uE001'
-
-/** The small readings over Japanese words, after them in brackets or left out. */
-private fun ruby(s: String, show: Boolean): String = if (OPEN !in s) s else if (show) s.replace(OPEN, '（').replace(SHUT, '）') else s.replace(Regex("$OPEN[^$SHUT]*$SHUT?"), "")
 
 @Composable
 private fun Text(r: Reading, t: Told, p: Paper, hands: Hands) {
@@ -544,7 +545,6 @@ private fun Text(r: Reading, t: Told, p: Paper, hands: Hands) {
         lineHeightStyle = if (ja) LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None) else null,
         localeList = if (ja) Face.japanese else null, lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph, color = p.ink,
     )
-    val show = Set.ruby == "after"
     val side = Modifier.sides().widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = margins[Set.margin.coerceIn(0, 2)].dp)
     // the lines keep clear of the clock, and go under it only as they leave
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { r.bars = !r.bars } }) {
@@ -558,7 +558,7 @@ private fun Text(r: Reading, t: Told, p: Paper, hands: Hands) {
                         Box(Modifier.padding(top = 10.dp).size(34.dp, 1.dp).background(p.ink3))
                     }
                 }
-                itemsIndexed(t.blocks, { i, _ -> i }) { _, b -> Block(b, p, style, show, ja, side) }
+                itemsIndexed(t.blocks, { i, _ -> i }) { _, b -> Block(b, p, style, ja, side) }
                 item("end") { androidx.compose.foundation.text.selection.DisableSelection { End(r, p, Modifier.padding(top = 60.dp, bottom = 60.dp + foot() + 62.dp)) } }
             }
         }
@@ -566,17 +566,17 @@ private fun Text(r: Reading, t: Told, p: Paper, hands: Hands) {
 }
 
 @Composable
-private fun Block(b: JsonObject, p: Paper, style: TextStyle, show: Boolean, ja: Boolean, side: Modifier) {
+private fun Block(b: JsonObject, p: Paper, style: TextStyle, ja: Boolean, side: Modifier) {
     val gap = if (ja) 0.dp else (style.fontSize.value * 0.72f).dp
     when (b.s("k")) {
-        "P" -> if (b.s("md").isNotEmpty()) MarkedText(remember(b, show) { ruby(b.s("md"), show) }, style, side.padding(bottom = gap), p.ink, tint = if (p.dark) Evening.shu else Day.shu) else Text(ruby(b.s("plain"), show), side.padding(bottom = gap), style = style)
+        "P" -> if (b.s("md").isNotEmpty()) MarkedText(b.s("md"), style, side.padding(bottom = gap), p.ink, tint = if (p.dark) Evening.shu else Day.shu) else Text(b.s("plain"), side.padding(bottom = gap), style = style)
         "Gap" -> Spacer(Modifier.height((style.lineHeight.value).dp))
-        "Head" -> Text(ruby(b.s("text"), show), side.padding(top = 26.dp, bottom = 12.dp), style = style.copy(fontSize = style.fontSize * 1.2f, lineHeight = style.lineHeight * 1.12f, fontWeight = FontWeight.W600))
+        "Head" -> Text(b.s("text"), side.padding(top = 26.dp, bottom = 12.dp), style = style.copy(fontSize = style.fontSize * 1.2f, lineHeight = style.lineHeight * 1.12f, fontWeight = FontWeight.W600))
         "Rule" -> Text("＊", side.padding(vertical = 18.dp), p.ink3, style = style, textAlign = TextAlign.Center)
         "Note" -> Box(side.padding(bottom = 22.dp)) {
             Column(Modifier.fillMaxWidth().border(1.dp, p.rule, RoundedCornerShape(Round.m)).padding(14.dp), Arrangement.spacedBy(6.dp)) {
                 Text("FROM THE AUTHOR", color = p.ink3, style = Type.kicker)
-                Text(ruby(b.s("plain"), show), color = p.ink2, style = style.copy(fontSize = style.fontSize * 0.84f, lineHeight = style.lineHeight * 0.84f))
+                Text(b.s("plain"), color = p.ink2, style = style.copy(fontSize = style.fontSize * 0.84f, lineHeight = style.lineHeight * 0.84f))
             }
         }
         "Picture" -> Leaf(Leaf(b.s("url")), p, side.padding(vertical = 16.dp).heightIn(min = 120.dp, max = 620.dp), "Picture")
@@ -605,7 +605,7 @@ private fun End(r: Reading, p: Paper, modifier: Modifier = Modifier) = Column(mo
 // ── how it reads ────────────────────────────────────────────────────────────
 
 @Composable
-private fun How(mode: String, away: () -> Unit) = Sheet(away) {
+private fun How(r: Reading, mode: String, away: () -> Unit) = Sheet(away) {
     SheetTitle("Reading options")
     val side = Modifier.padding(horizontal = Gap.edge).padding(bottom = 16.dp)
     @Composable
@@ -619,13 +619,11 @@ private fun How(mode: String, away: () -> Unit) = Sheet(away) {
         Pick(listOf(true to "Serif", false to "Sans"), Set.serif, side) { Set.serif = it }
         name("Margins")
         Pick(listOf(0 to "Narrow", 1 to "Normal", 2 to "Wide"), Set.margin, side) { Set.margin = it }
-        name("Furigana")
-        Pick(listOf("after" to "In brackets", "hide" to "Hidden"), Set.ruby, side) { Set.ruby = it }
     }
     if (mode == "pages") {
         name("Page direction")
-        Pick(listOf("rtl" to "Right to left", "ltr" to "Left to right", "down" to "Vertical"), Set.turn, side) { Set.turn = it }
-        if (Set.turn != "down") {
+        Pick(listOf("rtl" to "Right to left", "ltr" to "Left to right", "down" to "Vertical"), Way.of(r), side) { Way.turn(r, it) }
+        if (Way.of(r) != "down") {
             name("Two pages side by side")
             Pick(listOf("auto" to "In landscape", "double" to "Always", "single" to "Never"), Set.layout, side) { Set.layout = it }
         }

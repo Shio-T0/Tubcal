@@ -40,6 +40,7 @@ import tubcal.core.Core
 import tubcal.core.Entry
 import tubcal.core.Nav
 import tubcal.core.words
+import tubcal.core.to
 import tubcal.pages.RoomHead
 import tubcal.ui.Breathing
 import tubcal.ui.Button

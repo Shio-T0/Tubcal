@@ -67,6 +67,8 @@ fn give(env: &mut JNIEnv, s: &str) -> jstring {
 extern "system" fn open(mut env: JNIEnv, this: JObject, context: JObject, state: JString, cache: JString) -> jstring {
     let (state, cache) = (string(&mut env, &state), string(&mut env, &cache));
     std::panic::set_hook(Box::new(|p| log(6, &p.to_string())));
+    // as in the desktop's core: whoever doesn't say which library to encrypt with gets this one
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     crate::local::open(&state, &cache);
     if let Ok(r) = env.new_global_ref(this) {
         let _ = LIB.set(r);

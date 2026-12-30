@@ -29,11 +29,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.R
 import tubcal.core.Entry
 import tubcal.core.Fmt
-import tubcal.core.Loose
 import tubcal.core.Modules
 import tubcal.core.Nav
 import tubcal.core.asObj
@@ -42,6 +40,7 @@ import tubcal.core.list
 import tubcal.core.objs
 import tubcal.core.of
 import tubcal.core.s
+import tubcal.core.to
 import tubcal.pages.SaveButton
 import tubcal.ui.Viewer
 import tubcal.ui.BlockView
@@ -76,7 +75,7 @@ private val DATED = Regex("[\\s,|·]*(?:January|February|March|April|May|June|Ju
 @Composable
 fun Reader(e: Entry) {
     val first = remember { Desk.among.find { it.id == e.arg } }
-    val story = e.load("story") { first ?: Loose.decodeFromJsonElement<Story>(Lib.ask("story", "id" to e.arg)) }
+    val story = e.load("story") { first ?: Lib.ask("story", "id" to e.arg).to<Story>() }
     val s = story.value ?: return TopBar("")
     val text = e.load("text") { Lib.ask("article", "id" to s.id, "link" to s.link, "title" to s.title, "whole" to Set.whole).asObj }
     val among = e.keep("among") { Desk.among }

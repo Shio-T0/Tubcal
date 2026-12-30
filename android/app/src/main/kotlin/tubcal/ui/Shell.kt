@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.launch
@@ -210,7 +211,7 @@ private fun Bar(more: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().height(62.dp)) {
             val slot = maxWidth / (bar.size + 2)
             val x by animateDpAsState(slot * at + slot / 2 - 11.dp, Calm.easy(), label = "stroke")
-            Box(Modifier.offset(x = x).size(22.dp, 2.5.dp).background(c.ink, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
+            Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.size(22.dp, 2.5.dp).background(c.ink, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
             Row(Modifier.fillMaxSize()) {
                 Slot("Today", hourIcon(), at == 0, "", Modifier.weight(1f)) { Nav.go(Nav.TODAY) }
                 bar.forEachIndexed { i, r -> Slot(r.short, r.icon, at == i + 1, Modules.find(r.id)?.note.orEmpty(), Modifier.weight(1f)) { Nav.go(r.id) } }

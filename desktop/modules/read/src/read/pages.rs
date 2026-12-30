@@ -5,7 +5,6 @@
 //! a page or two, or reopening a chapter, costs the site nothing.
 
 use super::kept_pages::path;
-pub use super::kept_pages::prune;
 use crate::pool;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
@@ -119,10 +118,10 @@ pub fn want(urls: &[String]) {
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    if url.starts_with("mplus:") || super::net::is_picture_host(url) {
-        super::net::picture(url)
+    if super::sumidoku::is_picture(url) {
+        super::sumidoku::picture(url)
     } else {
-        // a novel's illustration, from wherever the author put it: through
+        // a picture between a chapter's words, from wherever its author put it: through
         // the backend's guarded picture door, as the rest of the app does
         crate::api::api().bytes(&format!("/img{}", crate::api::query(&[("u", url)])))
     }

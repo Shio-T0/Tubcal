@@ -28,7 +28,7 @@ ones you want and it downloads those.
 | Anime | What's airing, your AniList, episodes | the player, libmpv, the AniList account |
 | Films & Series | Films and series from Stremio add-ons, free films, your own files | the player, libmpv |
 | P2P streams | Films and series from other people's computers (BitTorrent) | Films & Series |
-| Read | Manga, webtoons and web novels | the AniList account |
+| Read | Manga and webtoons: found on AniList, read from [sources you add](#where-read-gets-its-manga) or your own files | the AniList account |
 | Podcasts | The shows you follow, marks, episodes kept offline | libmpv |
 | News | Feeds laid out as a paper, with a reader | |
 | Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
@@ -420,8 +420,9 @@ title you already chose one for.
 
 - Tubcal finds others through the public DHT, ignores the trackers a stream names, and
   doesn't upload.
-- It needs room for the video and 128 MiB more. The file is temporary and goes when you
-  close the player or play something else.
+- It needs room for the video and 128 MiB more on the disk that has Tubcal's cache folder.
+  A 4K film can be 80 GB. The file is temporary and goes when you close the player or
+  play something else.
 - Private torrents don't play.
 
 ### Free films and your files
@@ -440,6 +441,33 @@ Files in the folders you add in **Settings → Films & Series** are matched by n
   too.
 - Tubcal fetches only from public addresses, and checks the addresses inside HLS
   playlists as well.
+
+## Where Read gets its manga
+
+Read finds titles on [AniList](https://anilist.co), and that's where a title's page has its
+description, authors, dates, characters and related titles from. No account is needed. With one linked,
+Read shows your list and updates your progress as you read.
+
+AniList has no chapters. When you open a title, Read looks for it in the sources you added, and tells you
+if none has it. If several do, it takes the one that matches best and has the most chapters. A
+menu on the title's page has the others, and Read remembers what you pick for that title. If a source
+has it under another name, you can search under that name.
+
+You add sources in **Read → Sources**:
+
+- **Lists of sources** are made by other people, in the Aidoku format. You type a list's address and
+  install the sources you want from it. Tubcal comes with no list, and doesn't suggest or check any.
+  Sources run in a sandbox (WebAssembly) without access to your files.
+- **Your own files**: on the computer, a folder with a folder for each title (CBZ, ZIP, EPUB or
+  folders of pictures in it). On the phone you pick files, and Tubcal copies them.
+
+You can download chapters to read without a connection. Removing a source also deletes its downloads.
+The computer and the phone each have their own sources and downloads. A linked phone shares your desk and
+your place in each title, but not those.
+
+The part that runs the sources is a cut-down copy of
+[Sumidoku](https://github.com/Sumidoku/Sumidoku), a manga server. It runs inside Tubcal and doesn't
+listen on the network, so it has no address and no password.
 
 ## Optional YouTube sign-in
 
@@ -492,10 +520,15 @@ lookup for videos identified as private, unlisted, or restricted.
   or a five-minute timeout. Mail uses its own account settings.
 - The backend checks HTTPS destinations and redirects, rejects private network
   targets, and limits response sizes and timeouts. Its yt-dlp invocation
-  ignores user configuration and plugins. The reader and Wikimedia clients
+  ignores user configuration and plugins. The News and Wikimedia clients
   also check the public addresses they connect to over HTTPS. If you have
   configured a proxy for these clients, the proxy resolves destinations.
   News can read a local feed you add.
+- A search in Read goes to AniList. When you open a title, its names go to every source you added
+  and switched on. Sources connect to their own sites, which see your IP address, and can also reach
+  addresses on your own network. What you read, your downloads and the sign-ins you give sources
+  are in folders only your account can open; they aren't encrypted there. In a private session
+  your place isn't recorded, but titles you look at stay in the sources' database.
 - A search in Podcasts sends its words and your chosen country to Apple's
   podcast directory, without an account or key. Feeds, pictures, transcripts
   and episodes come from each show's own hosts, which can see your network

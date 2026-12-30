@@ -45,6 +45,7 @@ fn pressed(pl: &Player<'static>, text: &str, ctrl: bool) -> bool {
         }
         "z" => cycle_sleep(),
         "q" => player::close(),
+        "u" if pl.get_kind() == "anime" => player::toggle_upscaling(),
         // an episode's opening or ending, while the button offers it
         "s" => {
             let w = crate::ui().global::<crate::Watching>();

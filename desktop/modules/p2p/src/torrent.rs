@@ -41,10 +41,27 @@ impl Sidecar {
     }
 }
 
+/// Why a film can't play, in words for whoever chose it. Any other error is only
+/// "could not open".
+#[derive(Debug)]
+pub(crate) struct Because(pub String);
+impl std::fmt::Display for Because {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Because {}
+
+fn because(words: &str) -> Because {
+    Because(words.into())
+}
+
 /// The module: every transfer's stop hangs from `all`.
-#[derive(Default)]
 pub struct Films {
     all: Mutex<CancellationToken>,
+    /// Where a film is while it plays. Never the system's temporary folder: that's
+    /// often in memory, and smaller than a film.
+    folder: PathBuf,
 }
 
 /// One film's transfer, as the player holds it.
@@ -130,6 +147,26 @@ impl Peers for Films {
 }
 
 impl Films {
+    /// Films wait in `folder`, on a disk with room for them.
+    pub fn new(folder: PathBuf) -> Self {
+        // A film's own folder goes with it, unless Tubcal was ended first. A new one
+        // can be another copy's, which is playing now.
+        let old = |f: &std::fs::DirEntry| {
+            let made = f.metadata().and_then(|m| m.modified()).ok();
+            made.and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60))
+        };
+        for f in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            if f.file_name().to_string_lossy().starts_with("tubcal-film-") && old(&f) {
+                let _ = std::fs::remove_dir(f.path());
+            }
+        }
+        Self {
+            all: Default::default(),
+            folder,
+        }
+    }
+
     fn start(
         &self,
         app: &Backend,
@@ -137,6 +174,7 @@ impl Films {
         local_peer: Option<SocketAddr>,
     ) -> (Arc<Hold>, Opener) {
         let app = app.clone();
+        let folder = self.folder.clone();
         let stop = self.all.lock().unwrap().child_token();
         let slot = Arc::new(OnceLock::new());
         let hold = Arc::new(Hold {
@@ -159,13 +197,17 @@ impl Films {
             };
             let runtime = runtime().map_err(|_| "Could not start the streaming service.")?;
             let result = runtime.block_on(async {
-                let open = Torrent::open(input, file_index, stop.child_token(), local_peer);
+                let open =
+                    Torrent::open(&folder, input, file_index, stop.child_token(), local_peer);
                 stop.run_until_cancelled(timeout(Duration::from_secs(60), open))
                     .await
             });
             let transfer = result.ok_or("Stream cancelled.")?
                 .map_err(|_| "Timed out waiting for peers. Try another stream.")?
-                .map_err(|_| "Could not open this torrent. Check its availability and free disk space, or try another stream.")?;
+                .map_err(|e| match e.downcast::<Because>() {
+                    Ok(Because(words)) => words,
+                    Err(_) => "Could not open this torrent. Try another stream.".into(),
+                })?;
             let ext = transfer.ext.clone();
             let _ = slot.set(transfer);
             app.media()
@@ -269,10 +311,11 @@ impl Torrent {
                 return Ok(meta);
             }
         }
-        bail!("No available metadata")
+        bail!(because("No one sharing this answered. Try another stream."))
     }
 
     async fn open(
+        folder: &Path,
         input: AddTorrent<'_>,
         file_index: Option<usize>,
         stop: CancellationToken,
@@ -285,7 +328,8 @@ impl Torrent {
             use std::os::unix::fs::PermissionsExt;
             builder.permissions(std::fs::Permissions::from_mode(0o700));
         }
-        let dir = builder.tempdir()?;
+        std::fs::create_dir_all(folder)?;
+        let dir = builder.tempdir_in(folder)?;
         // librqbit takes its peer filter as a URL. Use only a bundled local
         // list and remove the file as soon as the session has read it.
         let list = tempfile::NamedTempFile::new_in(dir.path())?;
@@ -312,7 +356,10 @@ impl Torrent {
         let session = Session::new_with_opts(dir.path().into(), options).await?;
         drop(list);
         let meta = Self::metadata(&session, input, dir.path(), &stop, local_peer).await?;
-        ensure!(!meta.info.info().private, "Private torrent");
+        ensure!(
+            !meta.info.info().private,
+            because("Private torrents don't play in Tubcal.")
+        );
         ensure!(
             meta.info.lengths().total_length() <= 256 * 1024 * 1024 * 1024
                 && (1..=64 * 1024 * 1024).contains(&meta.info.info().piece_length),
@@ -357,15 +404,19 @@ impl Torrent {
                 chosen = Some((i, file.len, ext));
             }
         }
-        let (index, len, ext) = chosen.context("No matching video")?;
-        ensure!(len <= 64 * 1024 * 1024 * 1024, "Film too large");
+        let (index, len, ext) = chosen.ok_or_else(|| because("There's no video in this torrent that Tubcal can play."))?;
+        // a 4K disc is up to 100 GB. Whether there's room for it is the storage's to say
+        ensure!(
+            len <= 128 * 1024 * 1024 * 1024,
+            because("This video is too large for Tubcal. Try a smaller stream.")
+        );
         let mut selected = vec![index];
         selected.extend(captions.iter().map(|s| s.index));
         selected.sort_unstable();
         let options = AddTorrentOptions {
             storage_factory: Some(
                 storage::VideoStorage {
-                    dir: dir.path().into(),
+                    dir: folder.into(),
                     selected: selected.clone(),
                 }
                 .boxed(),
@@ -488,7 +539,13 @@ mod tests {
     }
     /// The module as the app has it, for the parts only the core can start.
     fn installed() {
-        set_peers(Some(Arc::new(Films::default())));
+        set_peers(Some(Arc::new(films())));
+    }
+    fn films() -> Films {
+        Films::new(folder())
+    }
+    fn folder() -> PathBuf {
+        std::env::temp_dir().join("tubcal-p2p-test")
     }
     fn content(hash: &str) -> PeerSource {
         PeerSource::Content(hash.into(), None)
@@ -528,7 +585,7 @@ mod tests {
             MovieStream::parse(&link, true),
             MovieStream::parse(&format!("magnet:?xt=urn:btih:{hash}"), true)
         );
-        assert_eq!(Films::default().content_id(hash).as_deref(), Some(hash));
+        assert_eq!(films().content_id(hash).as_deref(), Some(hash));
         assert!(
             MovieStream::parse("magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", true)
                 .unwrap()
@@ -607,7 +664,7 @@ mod tests {
         });
         let source = PeerSource::Content(torrent.info_hash().as_string(), index);
         let (guard, open) =
-            Films::default().start(&backend, source, Some(seed.listen_addr().unwrap()));
+            films().start(&backend, source, Some(seed.listen_addr().unwrap()));
         let url = open().unwrap();
         let transfer = guard.slot.get().unwrap();
         let selected = transfer.handle.only_files().unwrap();
@@ -653,7 +710,7 @@ mod tests {
         let tmp = Temp::new();
         let backend = tmp.open();
         let hash = "0123456789012345678901234567890123456789";
-        let films = Films::default();
+        let films = films();
         let (queued, open) = films.start(&backend, content(hash), None);
         films.set_off(true);
         assert!(queued.stop.is_cancelled());
@@ -682,7 +739,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let tmp = Temp::new();
         let backend = tmp.open();
-        let films = Films::default();
+        let films = films();
         let (guard, open) = films.start(
             &backend,
             content("0123456789012345678901234567890123456789"),
@@ -751,6 +808,88 @@ mod tests {
             assert!(url.ends_with(".mkv"));
             assert_eq!(request(url, "").1, vec![2; 32768]);
         });
+    }
+
+    /// A torrent that says it holds one film of this size. Nobody has it.
+    fn claims(len: u64) -> Vec<u8> {
+        let piece = 64 * 1024 * 1024;
+        let sums = len.div_ceil(piece) * 20;
+        let mut file = format!(
+            "d4:infod6:lengthi{len}e4:name8:film.mkv12:piece lengthi{piece}e6:pieces{sums}:"
+        )
+        .into_bytes();
+        file.extend(vec![7; sums as usize]);
+        file.extend(b"ee");
+        file
+    }
+
+    #[test]
+    fn a_film_without_room_says_how_much_it_needs() {
+        let folder = folder();
+        std::fs::create_dir_all(&folder).unwrap();
+        let free = fs4::available_space(&folder).unwrap();
+        let open = |len, wait| {
+            let peer = "127.0.0.1:9".parse().unwrap();
+            let film = AddTorrent::from_bytes(claims(len));
+            let open = Torrent::open(&folder, film, None, CancellationToken::new(), Some(peer));
+            runtime()
+                .unwrap()
+                .block_on(async { timeout(Duration::from_secs(wait), open).await })
+        };
+        let why = |len| {
+            let error = open(len, 20).expect("refused at once").err().unwrap();
+            error.downcast::<Because>().expect("in words").0
+        };
+        let limit = 128 * 1024 * 1024 * 1024;
+        // one there's room for is taken, and waits for somebody who has it
+        assert!(open(limit.min(free / 2), 2).is_err());
+        if free < limit - 1_000_000_000 {
+            let words = why(free + 1_000_000_000);
+            assert!(words.contains("GB free") && words.contains("GB of disk"), "{words}");
+        }
+        assert!(why(limit + 1).contains("too large"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn folders_left_behind_go_at_a_later_start() {
+        let at = tempfile::tempdir().unwrap();
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
+        for (name, old) in [
+            ("tubcal-film-left", true),
+            ("tubcal-film-playing", false),
+            ("other", true),
+        ] {
+            let dir = at.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            if old {
+                let dir = std::fs::File::open(&dir).unwrap();
+                dir.set_modified(long_ago).unwrap();
+            }
+        }
+        Films::new(at.path().into());
+        assert!(!at.path().join("tubcal-film-left").exists());
+        assert!(at.path().join("tubcal-film-playing").exists());
+        assert!(at.path().join("other").exists());
+    }
+
+    /// Sintel, by the Blender Foundation (CC BY 3.0), from the real network.
+    #[test]
+    #[ignore = "asks the internet"]
+    fn live_a_free_film_from_the_swarm() {
+        let start = Instant::now();
+        let hash = "08ada5a7a6183aae1e09d831df6748d566095a10";
+        let folder = folder();
+        let open = Torrent::open(
+            &folder,
+            AddTorrent::from_url(hash),
+            None,
+            CancellationToken::new(),
+            None,
+        );
+        let film = runtime().unwrap().block_on(open);
+        println!("{:?}: {:?}", start.elapsed(), film.as_ref().err());
+        assert_eq!(film.unwrap().ext, "mp4");
     }
 
     #[test]

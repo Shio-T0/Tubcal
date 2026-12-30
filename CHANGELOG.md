@@ -3,6 +3,53 @@
 What changed in each version of Tubcal, on computers and phones. Versions before 1.21.0
 are on the [releases page](https://github.com/Shio-T0/Tubcal/releases).
 
+## 1.22.0 (2026-12-30)
+
+### Read
+
+- Read is now for manga and webtoons only, and works differently. Search finds titles on AniList,
+  and when you open one, Read looks for it in your sources and tells you if none has it.
+- You add the sources: lists other people make in the Aidoku format, a folder of your own on the
+  computer, or files on the phone. Tubcal comes with no list. If several sources have a title, Read
+  picks the best one and a menu has the others.
+- A title's page is new. It has AniList's description, authors, dates, characters and related
+  titles, with the chapters below, on the computer and on the phone.
+- A source can only ask the open internet, not your router or other devices at home. A server of your
+  own works once you type its address in the source's settings. A list can only update the sources
+  that came from it.
+- You can download chapters to read without a connection.
+- The Assistant can tell you about any manga from AniList, and what's on your desk.
+- Removed: MANGA Plus, WEBTOON, Royal Road, Archive of Our Own, Syosetu and Kakuyomu. Titles on your
+  desk from those sites are looked up on AniList and keep your place. Web novels that AniList
+  doesn't have leave your desk.
+
+### On the computer
+
+- Anime episodes can be upscaled with Anime4K, for cleaner and sharper lines, whatever size the
+  video and the picture have. It's off until you turn it on, with the player's new button, the
+  `u` key or **Settings → Anime → Upscaling**. If your graphics card is too slow for it, Tubcal
+  turns it off and says so.
+
+### Fixed
+
+- Large P2P streams, such as films in 4K, play on Linux computers that keep temporary files
+  in memory. They stopped at "Could not open this torrent". Tubcal now puts them in its
+  cache folder on the disk while they play, and when there isn't enough room it says how
+  much a stream needs.
+- On Linux, `install.sh` can install the Phone module. It was missing from the list, and
+  `--modules all` left it out.
+- On the phone, a room's heading comes back when you scroll up to the top of a list. It
+  stayed folded, and the list was refreshed instead.
+- On the phone, dragging a video down makes it small. It stopped a little way down and
+  stayed there. You can now start the drag on the play button too.
+- On the phone, pages that can be pulled down to refresh no longer keep drawing while nothing
+  moves, which used the battery.
+- On the phone, Tubcal no longer stops responding while a long anime list loads. Changing
+  rooms and tabs is quicker.
+- On an anime profile, "What they watch most" and "How the list is divided" no longer touch.
+  They now stand beside the bio with "In what form", and a bio longer than the three of
+  them scrolls. In a narrow window "In what form" was missing.
+
 ## 1.21.0 (2026-12-29)
 
 ### Android

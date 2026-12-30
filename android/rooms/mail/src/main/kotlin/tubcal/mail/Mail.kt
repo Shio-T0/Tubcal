@@ -21,7 +21,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.R
 import tubcal.core.*
 import tubcal.ui.Window
@@ -32,7 +31,6 @@ object Lib : Rust("mail") {
     external override fun call(what: String, body: String): String
 }
 
-internal inline fun <reified T> JsonElement.to(): T = Loose.decodeFromJsonElement(this)
 
 /** A line of a list: a conversation, a draft kept here, or a mail that waits to go. */
 @Serializable
@@ -176,10 +174,11 @@ object Desk {
     suspend fun lay() {
         val p = Lib.ask("boxes", "account" to only).to<Places>()
         val w = Lib.ask("waiting", "most" to 4)
+        val rows = w.list("rows").to<List<Row>>()
         main {
             places = p
             unread = w.int("count")
-            waiting = w.list("rows").to()
+            waiting = rows
         }
     }
 

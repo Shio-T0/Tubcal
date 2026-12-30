@@ -61,6 +61,9 @@ impl player::Watcher for Watch {
     fn ended(&self) -> bool {
         ended()
     }
+    fn upscaling_too_slow(&self) {
+        crate::upscale::too_slow();
+    }
     fn playing_changed(&self) {
         super::playing_changed();
     }

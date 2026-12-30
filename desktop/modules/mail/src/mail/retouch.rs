@@ -381,7 +381,7 @@ pub struct Opened {
 /// Reads a picture. The limits keep a small file from unfolding into all the
 /// memory there is; a phone's largest photos (108 megapixels) are within them.
 pub fn read(bytes: &[u8]) -> Option<Opened> {
-    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut r = tubcal_core::images::reader(bytes)?;
     let mut l = image::Limits::default();
     l.max_image_width = Some(20_000);
     l.max_image_height = Some(20_000);
@@ -442,7 +442,7 @@ impl Kind {
 }
 
 fn see_through(bytes: &[u8]) -> bool {
-    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|r| r.into_decoder().ok()).is_some_and(|d| d.color_type().has_alpha())
+    tubcal_core::images::reader(bytes).and_then(|r| r.into_decoder().ok()).is_some_and(|d| d.color_type().has_alpha())
 }
 
 /// The picture as a file. Only the pixels and what their colours mean go in:

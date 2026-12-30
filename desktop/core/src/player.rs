@@ -10,6 +10,7 @@ use crate::{actions, shell, toast};
 use ladder::Want;
 use serde_json::Value;
 use std::cell::Cell;
+use std::path::PathBuf;
 
 /// Subtitles somebody has for what's playing: whose they are, and where.
 #[derive(Clone, Debug)]
@@ -57,6 +58,8 @@ pub trait Service {
     fn set_chapters(&self, chapters: Vec<(f64, String)>);
     fn set_description(&self, text: &str);
     fn set_episode_quality(&self, want: Want);
+    /// The shader that enlarges episodes, for mpv; None: mpv's own scaling.
+    fn upscale_episodes(&self, shader: Option<PathBuf>);
     fn restyle_subtitles(&self);
     fn settings_changed(&self);
 }
@@ -87,6 +90,8 @@ pub trait Watcher {
     fn progress(&self, _item: &Value, _pos: f64, _dur: f64) -> bool {
         false
     }
+    /// This computer drops frames with the shader from `upscale_episodes`.
+    fn upscaling_too_slow(&self) {}
     /// Something else plays, or nothing: marks on tiles may have changed.
     fn playing_changed(&self) {}
     /// The name under the picture was pressed.
@@ -235,6 +240,7 @@ passed_on! {
     set_chapters(chapters: Vec<(f64, String)>);
     set_description(text: &str);
     set_episode_quality(want: Want);
+    upscale_episodes(shader: Option<PathBuf>);
     restyle_subtitles();
     settings_changed();
 }

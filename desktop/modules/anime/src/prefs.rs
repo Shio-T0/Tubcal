@@ -3,7 +3,7 @@
 use crate::api::Get;
 use crate::player::ladder::Want;
 use crate::settings::put;
-use crate::{Prefs, local, player, store};
+use crate::{Prefs, local, player, store, upscale};
 use serde_json::json;
 use slint::ComponentHandle;
 
@@ -23,6 +23,8 @@ pub fn init() {
         put(json!({ "anime_sub_pref": a }));
     });
     pr.on_set_anime_quality(|k| player::set_episode_quality(Want::from_setting(&json!(k.as_str()))));
+    pr.on_set_anime_upscale(upscale::set);
+    upscale::init();
     pr.on_set_auto_skip(|on| {
         p().set_auto_skip(on);
         put(json!({ "anime_auto_skip": on }));

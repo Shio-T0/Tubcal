@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,9 +143,46 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
         }
     }
 
-    BoxWithConstraints(modifier) {
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
+    val pull by rememberUpdatedState(pulled)
+    val done by rememberUpdatedState(letGo)
+    // Pulled down, the picture shrinks and moves under the finger. So nothing here may start again when its size
+    // changes (that dropped the drag, and left the picture hanging), and how fast you pull is added up from
+    // the steps: its own coordinates move with it. On the whole of it, so that a drag can begin on a button.
+    Box(
+        modifier.pointerInput(whole) {
+            val v = VelocityTracker()
+            var side = 0
+            val sound = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val most = sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            var now = 0f
+            var far = 0f
+            detectVerticalDragGestures(
+                onDragStart = {
+                    v.resetTracking()
+                    far = 0f
+                    side = if (!whole) 0 else if (it.x < size.width * 0.3f) -1 else if (it.x > size.width * 0.7f) 1 else 0
+                    now = if (side == 1) sound.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat() else bright(context)
+                },
+                onDragEnd = {
+                    val y = v.calculateVelocity().y
+                    if (side == 0) if (whole) { if (y > 700) leaveWhole() } else if (y < -900 && far < 0 && Engine.shape >= 1f) Stage.wide = true else done(y)
+                },
+                onDragCancel = { if (side == 0 && !whole) done(0f) },
+            ) { c, d ->
+                c.consume()
+                far += d
+                v.addPosition(c.uptimeMillis, Offset(0f, far))
+                if (side == 0) {
+                    if (!whole) pull(d)
+                } else {
+                    now = (now - d / (size.height * 0.7f)).coerceIn(0f, 1f)
+                    level = side to now
+                    if (side == 1) sound.setStreamVolume(AudioManager.STREAM_MUSIC, (now * most).roundToInt(), 0)
+                    else Window.activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = now.coerceAtLeast(0.01f) } }
+                }
+            }
+        },
+    ) {
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(whole) {
@@ -162,37 +200,7 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                         } while (e.changes.any { it.pressed })
                     }
                 }
-                .pointerInput(whole, width) {
-                    val v = VelocityTracker()
-                    var side = 0
-                    val sound = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val most = sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    var now = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            v.resetTracking()
-                            side = if (!whole) 0 else if (it.x < width * 0.3f) -1 else if (it.x > width * 0.7f) 1 else 0
-                            now = if (side == 1) sound.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat() else bright(context)
-                        },
-                        onDragEnd = {
-                            val y = v.calculateVelocity().y
-                            if (side == 0) if (whole) { if (y > 700) leaveWhole() } else if (y < -900 && Engine.shape >= 1f) Stage.wide = true else letGo(y)
-                        },
-                        onDragCancel = { if (side == 0 && !whole) letGo(0f) },
-                    ) { c, d ->
-                        c.consume()
-                        v.addPosition(c.uptimeMillis, c.position)
-                        if (side == 0) {
-                            if (!whole) pulled(d)
-                        } else {
-                            now = (now - d / (height * 0.7f)).coerceIn(0f, 1f)
-                            level = side to now
-                            if (side == 1) sound.setStreamVolume(AudioManager.STREAM_MUSIC, (now * most).roundToInt(), 0)
-                            else Window.activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = now.coerceAtLeast(0.01f) } }
-                        }
-                    }
-                }
-                .pointerInput(width) {
+                .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
                             tryAwaitRelease()
@@ -210,7 +218,7 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                             }
                         },
                         onDoubleTap = {
-                            val dir = if (it.x < width * 0.38f) -1 else if (it.x > width * 0.62f) 1 else 0
+                            val dir = if (it.x < size.width * 0.38f) -1 else if (it.x > size.width * 0.62f) 1 else 0
                             if (dir == 0) Engine.toggle()
                             else {
                                 Engine.jump((dir * Set.jump).toDouble())
@@ -219,7 +227,7 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                         },
                         onTap = {
                             // while it's jumping, one more tap is one more jump
-                            if (jumped != 0 && (it.x < width * 0.38f) == (jumped < 0) && (it.x < width * 0.38f || it.x > width * 0.62f)) {
+                            if (jumped != 0 && (it.x < size.width * 0.38f) == (jumped < 0) && (it.x < size.width * 0.38f || it.x > size.width * 0.62f)) {
                                 val dir = if (jumped < 0) -1 else 1
                                 Engine.jump((dir * Set.jump).toDouble())
                                 jumped += dir * Set.jump

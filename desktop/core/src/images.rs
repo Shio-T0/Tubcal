@@ -301,11 +301,20 @@ pub enum Picture {
     Page,
 }
 
+/// A picture about to be read, when it's of a kind Tubcal opens. The library knows more
+/// kinds (the Sumidoku server in Read asks for them all), and a stranger's file isn't
+/// tried on those.
+pub fn reader(bytes: &[u8]) -> Option<image::ImageReader<std::io::Cursor<&[u8]>>> {
+    use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+    let kind = image::guess_format(bytes).ok().filter(|k| matches!(k, Jpeg | Png | Gif | WebP))?;
+    Some(image::ImageReader::with_format(std::io::Cursor::new(bytes), kind))
+}
+
 /// Check the dimensions before allocating the output. Reader pages can be
 /// long vertical strips, so give them a taller canvas than thumbnails.
 pub fn decode(bytes: &[u8], kind: Picture) -> Option<image::RgbaImage> {
     use image::ImageDecoder;
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut reader = reader(bytes)?;
     let (height, pixels) = match kind {
         Picture::Artwork => (16_384, 32_000_000),
         Picture::Page => (131_072, 64_000_000),

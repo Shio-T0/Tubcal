@@ -22,7 +22,7 @@ thread_local! {
 /// unfolding into all the memory there is.
 fn pixels(bytes: &[u8], most: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     use image::ImageDecoder;
-    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut r = images::reader(bytes)?;
     let mut l = image::Limits::default();
     l.max_image_width = Some(20_000);
     l.max_image_height = Some(20_000);

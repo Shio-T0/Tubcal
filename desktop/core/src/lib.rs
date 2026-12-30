@@ -154,6 +154,9 @@ fn check_backend(dir: Option<std::ffi::OsString>) -> anyhow::Result<()> {
 
 /// The program, from the first line of `main` to the last.
 pub fn run() -> anyhow::Result<()> {
+    // two libraries for encrypted connections are built in (the Sumidoku server in Read
+    // brings the second), and whoever doesn't say which gets this one
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut args = std::env::args_os().skip(1);
     match args.next().as_deref().and_then(|a| a.to_str()) {
         Some("--check-backend") => return check_backend(args.next()),

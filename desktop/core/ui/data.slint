@@ -369,6 +369,7 @@ export global Player {
     callback toggle-mute();
     callback set-speed(float);
     callback pick-quality(string);
+    callback toggle-upscaling();         // episodes only
     callback pick-subtitle(string);
     callback next();
     callback close();
@@ -542,9 +543,11 @@ export global Prefs {
     in property <string> audio: "sub";   // sub | dub
     in property <bool> auto-skip;
     in property <string> anime-quality: "auto";  // auto | a height ("1080")
+    in property <bool> anime-upscale;
     callback set-audio(string);
     callback set-auto-skip(bool);
     callback set-anime-quality(string);
+    callback set-anime-upscale(bool);
     // AniList: "" not asked yet | linked | ready (a client, not linked) | setup
     // (no client yet) | waiting (for the browser)
     in property <string> anilist;

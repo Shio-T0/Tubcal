@@ -224,6 +224,10 @@ pub fn short_ago(t: i64) -> String {
     }
 }
 
+pub fn year_now() -> i64 {
+    chrono::Local::now().year() as i64
+}
+
 /// "Wednesday".
 pub fn weekday() -> String {
     Local::now().format("%A").to_string()

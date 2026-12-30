@@ -504,61 +504,143 @@ component LateLine inherits Tap {
     }
 }
 
-// ── the bio ─────────────────────────────────────────────────────────────────
+// ── the bio, and what the list is made of ───────────────────────────────────
 
-// One block of a bio: words, a heading, a line of code, a picture at the width
-// it was written at, a title's card, a rule, or a spoiler kept back.
+// The bio under its heading, as tall as it is.
+component About inherits VerticalLayout {
+    in property <length> span;
+    spacing: 10px;
+    alignment: start;
+    Kicker { text: ProfileView.me ? "ABOUT YOU" : "ABOUT THEM"; }
+    BioView { parts: ProfileView.bio; span: root.span; link(l) => { ProfileView.link(l); } }
+}
+
+component MostWatched inherits Part {
+    title: ProfileView.me ? "What you watch most" : "What they watch most";
+    note: "Titles of each genre";
+    BarList { items: ProfileView.genres; label-w: 96px; value-w: 36px; }
+}
+
+// How the list is divided: by shelf, by form, and how the scores spread.
+component Division inherits VerticalLayout {
+    spacing: Theme.s7;
+    alignment: start;
+    if ProfileView.shelves.length > 0: Part {
+        title: "How the list is divided";
+        Divided { items: ProfileView.shelves; strip-h: 12px; }
+    }
+    VerticalLayout {
+        spacing: Theme.s5;
+        if ProfileView.formats.length > 0: Part {
+            title: "In what form";
+            Divided { items: ProfileView.formats; strip-h: 8px; }
+        }
+        if ProfileView.spread != "": Text {
+            text: ProfileView.spread;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The bio beside what the list is made of. The right side gives the height, and
+// a bio longer than that scrolls inside it.
+component AboutBeside inherits Rectangle {
+    callback past(length);               // the wheel, at the bio's end: for the page
+    property <length> side-w: max(280px, min(340px, root.width * 0.36));
+    property <length> gutter: Theme.s7;
+    property <length> bio-w: root.width - root.side-w - root.gutter;
+    property <length> head-h: kicker.preferred-height + 10px;
+    // beside a side of a line or two, a bio still gets room to be read in
+    height: max(side.preferred-height, min(root.head-h + bio.preferred-height, 300px));
+    kicker := Kicker {
+        x: 0;
+        y: 0;
+        width: root.bio-w;
+        height: self.preferred-height;
+        text: ProfileView.me ? "ABOUT YOU" : "ABOUT THEM";
+    }
+    // reaches into the gutter, so its bar stands beside the words
+    sc := Scroller {
+        x: 0;
+        y: root.head-h;
+        width: root.bio-w + 24px;
+        height: root.height - root.head-h;
+        TouchArea {
+            height: bio.preferred-height;
+            // a Flickable in another one keeps the wheel at its end too, so there
+            // it's taken first and given to the page
+            scroll-event(e) => {
+                if (sc.viewport-height > sc.visible-height
+                    && ((e.delta-y < 0 && root.below < 1px) || (e.delta-y > 0 && root.above < 1px))) {
+                    root.past(e.delta-y);
+                    return accept;
+                }
+                reject
+            }
+            bio := BioView {
+                x: 0;
+                width: root.bio-w;
+                parts: ProfileView.bio;
+                span: root.bio-w;
+                link(l) => { ProfileView.link(l); }
+            }
+        }
+    }
+    // words that go on above or below fade out at the edge
+    property <length> above: -sc.viewport-y;
+    property <length> below: sc.viewport-height - sc.visible-height - root.above;
+    Rectangle {
+        x: 0;
+        y: sc.y;
+        width: root.bio-w;
+        height: 28px;
+        opacity: min(1, max(0, root.above / 28px));
+        background: @linear-gradient(180deg, Theme.bg.transparentize(20%) 0%, Theme.bg.transparentize(100%) 100%);
+    }
+    Rectangle {
+        x: 0;
+        y: root.height - self.height;
+        width: root.bio-w;
+        height: 28px;
+        opacity: min(1, max(0, root.below / 28px));
+        background: @linear-gradient(180deg, Theme.bg.transparentize(100%) 0%, Theme.bg.transparentize(20%) 100%);
+    }
+    side := VerticalLayout {
+        x: root.width - self.width;
+        y: 0;
+        width: root.side-w;
+        height: self.preferred-height;
+        spacing: Theme.s7;
+        if ProfileView.genres.length > 0: MostWatched { }
+        Division { }
+    }
+}
+
 component Overview inherits VerticalLayout {
     in property <length> span;
+    callback past(length);
     property <bool> two: root.span >= 720px;
+    property <bool> bio: !ProfileView.about-empty;
+    property <bool> made: ProfileView.genres.length > 0 || ProfileView.shelves.length > 0 || ProfileView.formats.length > 0;
     spacing: Theme.s7;
     Curtain { }
-    if !ProfileView.about-empty: HorizontalLayout {
-        VerticalLayout {
-            horizontal-stretch: 1;
-            max-width: 680px;
-            spacing: 10px;
-            Kicker { text: ProfileView.me ? "ABOUT YOU" : "ABOUT THEM"; }
-            BioView { parts: ProfileView.bio; span: min(680px, root.span); link(l) => { ProfileView.link(l); } }
-        }
+    if root.two && root.bio && root.made: AboutBeside { past(d) => { root.past(d); } }
+    if root.bio && !(root.two && root.made): HorizontalLayout {
+        About { horizontal-stretch: 1; max-width: 680px; span: min(680px, root.span); }
         // (a layout is no wider than its narrowest child allows: this keeps the
         // reading width from narrowing the whole page)
         Rectangle { horizontal-stretch: 0; }
     }
-    // what they watch, and how it divides up
-    if ProfileView.genres.length > 0 || ProfileView.shelves.length > 0: GridLayout {
-        spacing-horizontal: Theme.s7;
-        spacing-vertical: Theme.s6;
-        Row {
-            if ProfileView.genres.length > 0: Part {
-                title: ProfileView.me ? "What you watch most" : "What they watch most";
-                note: "Titles of each genre";
-                BarList { items: ProfileView.genres; label-w: 110px; }
-            }
-            if root.two: VerticalLayout {
-                spacing: Theme.s6;
-                alignment: start;
-                if ProfileView.shelves.length > 0: Part {
-                    title: "How the list is divided";
-                    Divided { items: ProfileView.shelves; strip-h: 12px; }
-                }
-                if ProfileView.formats.length > 0: Part {
-                    title: "In what form";
-                    Divided { items: ProfileView.formats; strip-h: 8px; }
-                }
-                if ProfileView.spread != "": Text {
-                    text: ProfileView.spread;
-                    color: Theme.ink-3;
-                    font-size: Theme.t-small;
-                    wrap: word-wrap;
-                }
-            }
-        }
+    // no bio: the two halves stand beside each other
+    if root.two && !root.bio && root.made: HorizontalLayout {
+        spacing: Theme.s7;
+        if ProfileView.genres.length > 0: MostWatched { width: (root.span - Theme.s7) / 2; }
+        Division { horizontal-stretch: 1; }
     }
-    if !root.two && ProfileView.shelves.length > 0: Part {
-        title: "How the list is divided";
-        Divided { items: ProfileView.shelves; strip-h: 12px; }
-    }
+    if !root.two && ProfileView.genres.length > 0: MostWatched { }
+    if !root.two && root.made: Division { }
     // lately
     if ProfileView.lately.length > 0: Part {
         title: "Lately";
@@ -1610,9 +1692,21 @@ component Pane inherits Scroller {
     in property <length> side: 44px;
     viewport-y <=> Nav.scroll-y;
     property <int> nudged: Nav.nudge-tick;
-    changed nudged => {
-        self.viewport-y = max(min(0px, self.visible-height - self.viewport-height), min(0px, self.viewport-y - Nav.nudge));
+    changed nudged => { root.move(-Nav.nudge); }
+    function move(by: length) {
+        root.viewport-y = max(min(0px, root.visible-height - root.viewport-height), min(0px, root.viewport-y + by));
     }
+    // the wheel handed on by something that scrolls inside the page: it glides,
+    // as the page does under the wheel itself
+    property <length> aim;
+    property <length> glide: root.aim;
+    property <length> gone;
+    animate glide { duration: Theme.quick; easing: ease-out; }
+    changed glide => {
+        root.move(root.glide - root.gone);
+        root.gone = root.glide;
+    }
+    public function pass(by: length) { root.aim += by; }
     HorizontalLayout {
         padding-left: root.side;
         padding-right: root.side;
@@ -1653,7 +1747,7 @@ export component ProfilePage inherits Rectangle {
         y: root.top;
         width: root.pane-width;
         height: root.height - root.top;
-        Pane {
+        pane := Pane {
             side: root.side;
             near-end => {
                 if (ProfileView.section == "activity" && ProfileView.posts-more && !ProfileView.posts-loading) {
@@ -1665,7 +1759,7 @@ export component ProfilePage inherits Rectangle {
             }
             if ProfileView.error != "": Trouble { message: ProfileView.error; }
             if ProfileView.loading && ProfileView.figures.length == 0: Loading { label: "Reading their profile"; }
-            if ProfileView.section == "overview" && ProfileView.figures.length > 0: Overview { span: root.span; }
+            if ProfileView.section == "overview" && ProfileView.figures.length > 0: Overview { span: root.span; past(d) => { pane.pass(d); } }
             if ProfileView.section == "list": ListPart { span: root.span; }
             if ProfileView.section == "activity": ActivityPart { }
             if ProfileView.section == "follows": FollowsPart { span: root.span; }

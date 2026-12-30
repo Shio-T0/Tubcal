@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -32,6 +34,7 @@ import tubcal.core.Waiting
 import tubcal.core.asList
 import tubcal.core.b
 import tubcal.core.i
+import tubcal.core.io
 import tubcal.core.json
 import tubcal.core.main
 import tubcal.core.obj
@@ -54,6 +57,8 @@ val JsonObject.vid get() = obj("extra").s("video_id").ifEmpty { s("id").removePr
 val JsonObject.channel get() = obj("extra").s("channel_id")
 val JsonObject.live get() = obj("extra").s("live_status")
 
+internal fun List<JsonObject>.days(at: (JsonObject) -> Long): List<Pair<String, List<JsonObject>>> = groupBy { Fmt.dayLabel(at(it)) }.toList()
+
 /** The channels you follow, and what's new from them. */
 object Follows : Shared {
     private val drawer by lazy { Drawer("videos", "channels") }
@@ -64,8 +69,24 @@ object Follows : Shared {
         private set
     var ready by mutableStateOf(false)
         private set
-    private var whole by mutableStateOf<List<JsonObject>?>(null)
+    private var whole by mutableStateOf<List<JsonObject>?>(null, referentialEqualityPolicy())
     val feed by derivedStateOf { whole?.let { l -> if (Set.shorts) l else l.filter { !it.obj("extra").b("short") } } }
+
+    /** Under the days they came out. */
+    val days by derivedStateOf { Core.today; feed.orEmpty().days { it.i("published_at") ?: 0 } }
+
+    /** Each channel's newest. */
+    val last by derivedStateOf { feed.orEmpty().groupBy { it.channel }.mapValues { it.value.first() } }
+
+    /** How many came since the room was last looked at. */
+    val new by derivedStateOf(structuralEqualityPolicy()) { Set.seen.let { seen -> if (seen > 0) feed.orEmpty().count { (it.i("published_at") ?: 0) > seen } else 0 } }
+
+    /** From the last two days, and not watched. */
+    val fresh by derivedStateOf {
+        val since = Core.minute * 60 - 2 * 86_400
+        feed.orEmpty().filter { (it.i("published_at") ?: 0) > since && Places[it.s("id")] == null && it.live != "is_upcoming" }
+    }
+    private val byId by derivedStateOf { all.associateBy { it.s("id") } }
     var live by mutableStateOf<List<JsonObject>?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -73,8 +94,8 @@ object Follows : Shared {
     private var looked = 0L
     private var lookedLive = 0L
 
-    fun has(id: String) = all.any { it.s("id") == id }
-    fun find(id: String) = all.find { it.s("id") == id }
+    fun has(id: String) = id in byId
+    fun find(id: String) = byId[id]
 
     suspend fun start() {
         val kept = drawer.read()?.asList?.objs().orEmpty()
@@ -143,9 +164,10 @@ object Follows : Shared {
                 }.flatMap { it.await() }
             }
             if (got.isEmpty() && bad != null) throw bad!!
-            val new = got.sortedByDescending { it.i("published_at") }.take(300)
+            // one video can be on two channels
+            val new = io { got.distinctBy { it.s("id") }.sortedByDescending { it.i("published_at") }.take(300) }
             val known = had.mapTo(HashSet()) { it.s("id") }
-            whole = new
+            if (io { new != whole }) whole = new
             copy.write(json(new))
             looked = Fmt.now()
             Core.scope.launch { faces() }
@@ -182,7 +204,7 @@ object Videos : Module {
     override val id = "videos"
     override val pages = setOf("videos", "channel", "playlist", "videos-search")
     override val note: String
-        get() = Follows.feed?.count { (it.i("published_at") ?: 0) > Set.seen && Set.seen > 0 }?.takeIf { it > 0 }?.let { if (it > 99) "99" else "$it" } ?: ""
+        get() = Follows.new.let { if (it > 99) "99" else if (it > 0) "$it" else "" }
 
     override suspend fun start() {
         Follows.start()
@@ -207,15 +229,9 @@ object Videos : Module {
     @Composable override fun Settings() = VideosSettings()
 
     override fun today(): Waiting? {
-        val new = fresh().take(5)
+        val new = Follows.fresh.take(5)
         if (new.isEmpty()) return null
         return Waiting(1) { Slip(new) }
-    }
-
-    /** From the last two days, and not watched. */
-    fun fresh(): List<JsonObject> {
-        val since = Fmt.now() - 2 * 86_400
-        return Follows.feed.orEmpty().filter { (it.i("published_at") ?: 0) > since && Places[it.s("id")] == null && it.live != "is_upcoming" }
     }
 
     override fun resumes(): List<Resume> = Places.of(id).filter { !it.done && it.part > 0.02f && it.position > 20 }.take(6).map { p ->

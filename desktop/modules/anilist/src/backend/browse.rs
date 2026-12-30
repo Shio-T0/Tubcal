@@ -35,9 +35,19 @@ impl Client<'_> {
             fields = format!(
                 "{READ_MEDIA_FIELDS} mediaListEntry {{ id status progress progressVolumes score updatedAt repeat }}"
             );
-            a.args.push("type:MANGA,sort:[SEARCH_MATCH]".into());
-            if !q.arg("format").is_empty() {
-                a.add("format", "MediaFormat", json!(q.arg("format")));
+            a.args.push("type:MANGA".into());
+            let order = if search.is_empty() { sort(q.arg("sort")) } else { "SEARCH_MATCH" };
+            a.add("sort", "[MediaSort]", json!([order]));
+            // Read has manga: a novel only when it's asked for
+            match q.arg("format") {
+                "" => a.args.push("format_not_in:[NOVEL]".into()),
+                f => a.add("format", "MediaFormat", json!(f)),
+            }
+            if !q.arg("genres").is_empty() {
+                a.add("genre_in", "[String]", json!(q.arg("genres").split(',').collect::<Vec<_>>()));
+            }
+            if let Some(y) = q.number("year_from").filter(|n| (1800..=2500).contains(n)) {
+                a.add("startDate_greater", "FuzzyDateInt", json!(y * 10000 - 1));
             }
         } else {
             a.args.push("type:ANIME".into());

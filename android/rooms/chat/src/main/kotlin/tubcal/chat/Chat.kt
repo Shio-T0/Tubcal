@@ -28,7 +28,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.R
 import tubcal.core.*
 import tubcal.ui.Window
@@ -39,7 +38,6 @@ object Lib : Rust("chat") {
     external override fun call(what: String, body: String): String
 }
 
-internal inline fun <reified T> JsonElement.to(): T = Loose.decodeFromJsonElement(this)
 
 @Serializable
 data class Account(
@@ -146,9 +144,10 @@ object Desk {
     suspend fun who() {
         val v = Lib.ask("accounts")
         val l = v.list("all").to<List<Account>>()
+        val b = v.obj("banner").takeIf { it.has("kind") }?.to<Banner>()
         main {
             accounts = l
-            banner = v.obj("banner").takeIf { it.has("kind") }?.to()
+            banner = b
             Waiter.want("chat", "messages", push && l.isNotEmpty())
         }
     }

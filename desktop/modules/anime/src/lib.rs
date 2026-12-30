@@ -7,6 +7,7 @@ use tubcal_core::*;
 mod anime;
 mod backend;
 mod prefs;
+mod upscale;
 
 use slint::ComponentFactory;
 

@@ -1,0 +1,364 @@
+// Where chapters come from: the sources here, the lists other people keep, folders of your
+// own, and the settings of one source.
+
+import { BackLink, Breathing, Button, ButtonKind, Empty, Field, FocusRing, Icon, IconButton, Icons, Page, Row, Rule, SearchBox, Select, Switch, Theme, Trouble, Wide } from "@TcCore";
+import { SourceHere, SourceKnob, SourceList, SourceOffer, SourceShelf } from "data.slint";
+
+component Heading inherits Text {
+    color: Theme.ink;
+    font-family: Theme.display;
+    font-size: Theme.t-h3;
+    vertical-alignment: center;
+}
+
+component Said inherits VerticalLayout {
+    in property <string> name;
+    in property <string> line;
+    in property <bool> dim;
+    alignment: center;
+    spacing: 5px;
+    horizontal-stretch: 1;
+    Text { text: root.name; color: root.dim ? Theme.ink-3 : Theme.ink; font-size: Theme.t-lead; overflow: elide; }
+    if !root.line.is-empty: Text { text: root.line; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; }
+}
+
+component Mine inherits Rectangle {
+    in property <SourceHere> s;
+    in property <bool> first;
+    property <bool> working: SourceShelf.working == root.s.id;
+    height: lay.preferred-height;
+    if !root.first: Rule { y: 0; }
+    lay := HorizontalLayout {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 6px;
+        Said { name: root.s.name; line: root.s.line; dim: !root.s.on; }
+        if root.s.newer: VerticalLayout {
+            alignment: center;
+            padding-right: 6px;
+            Button { text: root.working ? "Updating…" : "Update"; small: true; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.update(root.s.id); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.settings; label: "Set up " + root.s.name; icon-size: 16px; clicked => { SourceShelf.set-up(root.s.id); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.x; label: "Remove " + root.s.name; icon-size: 16px; clicked => { SourceShelf.remove(root.s.id); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-left: 8px;
+            Switch { accessible-label: root.s.name; on: root.s.on; toggled(v) => { SourceShelf.switch(root.s.id, v); } }
+        }
+    }
+}
+
+component Kept inherits Rectangle {
+    in property <SourceList> l;
+    in property <bool> first;
+    height: lay.preferred-height;
+    if !root.first: Rule { y: 0; }
+    lay := HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        Said { name: root.l.name; line: root.l.line; dim: root.l.failed; }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.x; label: "Remove " + root.l.name; icon-size: 16px; clicked => { SourceShelf.drop-list(root.l.id); } }
+        }
+    }
+}
+
+component Offered inherits Rectangle {
+    in property <SourceOffer> o;
+    in property <bool> first;
+    property <bool> working: SourceShelf.working == root.o.key;
+    height: lay.preferred-height;
+    if !root.first: Rule { y: 0; }
+    lay := HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 24px;
+        Said { name: root.o.name; line: root.o.line; }
+        VerticalLayout {
+            alignment: center;
+            if root.o.here: Text { text: "Installed"; color: Theme.ink-3; font-size: Theme.t-small; }
+            if !root.o.here: Button {
+                text: root.working ? "Installing…" : "Install";
+                icon: Icons.plus;
+                kind: ButtonKind.outline;
+                small: true;
+                busy: root.working;
+                accessible-description: root.o.name;
+                clicked => { SourceShelf.install(root.o.key); }
+            }
+        }
+    }
+}
+
+export component SourcesView inherits Page {
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(820px, root.width - 96px);
+            spacing: 44px;
+            if !SourceShelf.error.is-empty: Trouble { message: SourceShelf.error; }
+            VerticalLayout {
+                spacing: 12px;
+                Heading { text: "Your sources"; }
+                if SourceShelf.here.length == 0: Text {
+                    text: SourceShelf.busy ? "Reading…" : "None yet. Add a folder of your own files, or a list of sources.";
+                    color: Theme.ink-2;
+                    font-size: Theme.t-body;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    for s[i] in SourceShelf.here: Mine { s: s; first: i == 0; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    Button { text: SourceShelf.working == "folder" ? "Adding…" : "Add a folder"; icon: Icons.plus; small: true; kind: ButtonKind.outline; busy: SourceShelf.working == "folder"; clicked => { SourceShelf.add-folder(); } }
+                }
+            }
+            VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Heading { text: "Lists of sources"; horizontal-stretch: 1; }
+                    if SourceShelf.lists.length > 0: IconButton { icon: Icons.refresh-cw; label: "Check the lists"; icon-size: 16px; clicked => { SourceShelf.read-lists(); } }
+                }
+                // it runs what a stranger wrote: this stays in sight
+                HorizontalLayout {
+                    spacing: 9px;
+                    VerticalLayout { alignment: start; padding-top: 2px; Icon { source: Icons.info; size: 14px; tint: Theme.shu; } }
+                    Text {
+                        text: "Other people make these sources. Tubcal comes with none and hasn’t checked them.";
+                        color: Theme.ink-2;
+                        font-size: Theme.t-body;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                VerticalLayout {
+                    for l[i] in SourceShelf.lists: Kept { l: l; first: i == 0; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Field { horizontal-stretch: 1; text <=> SourceShelf.typed-list; placeholder: "A list’s address"; accepted => { root.list(); } }
+                    Button { text: SourceShelf.working == "list" ? "Checking…" : "Add"; icon: Icons.plus; busy: SourceShelf.working == "list"; kind: ButtonKind.outline; clicked => { root.list(); } }
+                }
+            }
+            if SourceShelf.lists.length > 0: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Heading { text: "In the lists"; horizontal-stretch: 1; }
+                    if SourceShelf.languages.length > 2: Select {
+                        options: SourceShelf.languages;
+                        current: SourceShelf.language;
+                        text: SourceShelf.language-name;
+                        heading: "LANGUAGE";
+                        picked(k) => { SourceShelf.pick-language(k); }
+                    }
+                    SearchBox { width: root.width < 660px ? 170px : 220px; placeholder: "Search"; text <=> SourceShelf.query; edited(t) => { SourceShelf.search(t); } }
+                }
+                VerticalLayout {
+                    for o[i] in SourceShelf.offers: Offered { o: o; first: i == 0; }
+                }
+                if SourceShelf.offers.length == 0 && !SourceShelf.busy: Text { text: SourceShelf.searching ? "Nothing found." : "The lists are empty."; color: Theme.ink-3; font-size: Theme.t-body; }
+                if !SourceShelf.offers-note.is-empty: Text { text: SourceShelf.offers-note; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            }
+        }
+    }
+    function list() {
+        if !SourceShelf.typed-list.is-empty { SourceShelf.add-list(SourceShelf.typed-list); }
+    }
+}
+
+// ── one source's settings ───────────────────────────────────────────────────
+
+// Words over several lines.
+component Lined inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    height: max(86px, input.preferred-height + 22px);
+    border-radius: Theme.radius-l;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    if root.text.is-empty: Text { x: 14px; y: 11px; width: parent.width - 28px; text: root.placeholder; color: Theme.ink-4; font-size: Theme.t-small; wrap: word-wrap; }
+    input := TextInput {
+        x: 14px;
+        y: 11px;
+        width: parent.width - 28px;
+        height: parent.height - 22px;
+        single-line: false;
+        wrap: char-wrap;
+        text <=> root.text;
+        color: Theme.ink;
+        font-size: Theme.t-small;
+        selection-background-color: Theme.accent-soft;
+        selection-foreground-color: Theme.ink;
+    }
+}
+
+component Knob inherits Rectangle {
+    in property <SourceKnob> k;
+    in property <bool> first;
+    property <bool> working: SourceShelf.working == root.k.key;
+    property <string> typed: root.k.value;
+    property <string> typed-name;
+    property <string> typed-secret;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        if root.k.kind == "head": VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: root.first ? 18px : 30px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            Heading { text: root.k.label; }
+            if !root.k.hint.is-empty: Text { text: root.k.hint; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        if root.k.kind == "note": VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 4px;
+            padding-bottom: 14px;
+            Text { text: root.k.label; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        if root.k.kind == "switch": Row {
+            first: root.first;
+            label: root.k.label;
+            hint: root.k.hint;
+            about: root.k.about;
+            Switch { accessible-label: root.k.label; on: root.k.on; toggled(v) => { SourceShelf.set(root.k.key, v ? "true" : "false"); } }
+        }
+        if root.k.kind == "choose" || root.k.kind == "many": Row {
+            first: root.first;
+            label: root.k.label;
+            Select {
+                options: root.k.choices;
+                current: root.k.kind == "many" ? "\u{0}" : root.k.value;
+                text: root.k.named;
+                heading: root.k.label.to-uppercase();
+                picked(v) => { if root.k.kind == "many" { SourceShelf.flip(root.k.key, v); } else { SourceShelf.set(root.k.key, v); } }
+            }
+        }
+        if root.k.kind == "step": Row {
+            first: root.first;
+            label: root.k.label;
+            HorizontalLayout {
+                spacing: 6px;
+                IconButton { icon: Icons.minus; label: "Less"; icon-size: 15px; active: !root.k.least; opacity: self.active ? 1 : 0.3; clicked => { SourceShelf.step(root.k.key, -1); } }
+                Text { min-width: 34px; text: root.k.value; color: Theme.ink; font-size: Theme.t-body; horizontal-alignment: center; vertical-alignment: center; }
+                IconButton { icon: Icons.plus; label: "More"; icon-size: 15px; active: !root.k.most; opacity: self.active ? 1 : 0.3; clicked => { SourceShelf.step(root.k.key, 1); } }
+            }
+        }
+        if root.k.kind == "text" || root.k.kind == "secret": Wide {
+            first: root.first;
+            label: root.k.label;
+            about: root.k.about;
+            HorizontalLayout {
+                spacing: 10px;
+                Field { width: 420px; text <=> root.typed; secret: root.k.kind == "secret"; placeholder: root.k.hint; accepted(t) => { SourceShelf.set(root.k.key, t); } }
+                if root.typed != root.k.value: Button { text: "Save"; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.set(root.k.key, root.typed); } }
+            }
+        }
+        if root.k.kind == "list": Wide {
+            first: root.first;
+            label: root.k.label;
+            hint: "One on each line.";
+            HorizontalLayout {
+                spacing: 10px;
+                Lined { width: 420px; text <=> root.typed; placeholder: root.k.hint; }
+                if root.typed != root.k.value: VerticalLayout {
+                    alignment: start;
+                    Button { text: "Save"; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.set(root.k.key, root.typed); } }
+                }
+            }
+        }
+        if root.k.kind == "button": Row {
+            first: root.first;
+            label: root.k.label;
+            Button { text: "Do it"; accessible-label: root.k.label; small: true; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.press(root.k.key); } }
+        }
+        if root.k.kind == "link": Row {
+            first: root.first;
+            label: root.k.label;
+            hint: root.k.value;
+            Button { text: "Open"; accessible-description: root.k.label; icon: Icons.external-link; small: true; clicked => { SourceShelf.open-link(root.k.value); } }
+        }
+        if root.k.kind == "signed": Row {
+            first: root.first;
+            label: root.k.label;
+            hint: "Signed in.";
+            Button { text: "Sign out"; small: true; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.sign-out(root.k.key); } }
+        }
+        if root.k.kind == "signin": Wide {
+            first: root.first;
+            label: root.k.label;
+            HorizontalLayout {
+                spacing: 10px;
+                Field { width: 210px; text <=> root.typed-name; placeholder: root.k.hint; }
+                Field { width: 210px; text <=> root.typed-secret; secret: true; placeholder: "Password"; accepted(t) => { SourceShelf.sign-in(root.k.key, root.typed-name, t); } }
+                Button { text: root.working ? "Signing in…" : "Sign in"; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.sign-in(root.k.key, root.typed-name, root.typed-secret); } }
+            }
+        }
+        if root.k.kind == "web": Wide {
+            first: root.first;
+            label: root.k.label;
+            hint: "Sign in on its page. Then paste the address your browser ended on.";
+            HorizontalLayout {
+                spacing: 10px;
+                Button { text: "Open its page"; icon: Icons.external-link; kind: ButtonKind.outline; clicked => { SourceShelf.sign-in-page(root.k.key); } }
+                Field { width: 320px; text <=> root.typed-secret; placeholder: "The address"; accepted(t) => { SourceShelf.sign-in-with(root.k.key, t); } }
+                Button { text: "Done"; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.sign-in-with(root.k.key, root.typed-secret); } }
+            }
+        }
+        if root.k.kind == "cookies": Wide {
+            first: root.first;
+            label: root.k.label;
+            hint: "Sign in on its page in your browser, then paste that page’s cookies. They let Tubcal in as you.";
+            VerticalLayout {
+                spacing: 10px;
+                Field { width: 420px; text <=> root.typed-secret; secret: true; placeholder: "name=value; name=value"; accepted(t) => { SourceShelf.sign-in-with(root.k.key, t); } }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    if !root.k.hint.is-empty: Button { text: "Open its page"; icon: Icons.external-link; kind: ButtonKind.outline; clicked => { SourceShelf.open-link(root.k.hint); } }
+                    Button { text: root.working ? "Signing in…" : "Sign in"; kind: ButtonKind.outline; busy: root.working; clicked => { SourceShelf.sign-in-with(root.k.key, root.typed-secret); } }
+                }
+            }
+        }
+    }
+}
+
+export component SetUpView inherits Page {
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(820px, root.width - 96px);
+            spacing: 20px;
+            BackLink { }
+            Heading { text: SourceShelf.name; }
+            if !SourceShelf.error.is-empty: Trouble { message: SourceShelf.error; }
+            if !SourceShelf.loaded: VerticalLayout { padding: 24px; Breathing { label: "Reading its settings"; } }
+            if SourceShelf.loaded && SourceShelf.error.is-empty && SourceShelf.knobs.length == 0: Text { text: "This source has nothing to set."; color: Theme.ink-2; font-size: Theme.t-body; }
+            if SourceShelf.knobs.length > 0: Rectangle {
+                height: rows.preferred-height;
+                background: Theme.panel;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.rule;
+                rows := VerticalLayout {
+                    padding-bottom: 4px;
+                    for k[i] in SourceShelf.knobs: Knob { k: k; first: i == 0; }
+                }
+            }
+        }
+    }
+}

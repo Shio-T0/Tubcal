@@ -7,14 +7,17 @@ import android.net.Uri
 import androidx.annotation.Keep
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -97,7 +100,9 @@ class Media(val raw: JsonObject) {
             if (minutes > 0) Fmt.span(minutes * 60.0) else "",
         ).filter { it.isNotEmpty() }
 
-    override fun equals(other: Any?) = other is Media && other.raw == raw
+    /** A JsonObject compares all it holds, even with itself, so it's asked last. */
+    private val hash by lazy { raw.hashCode() }
+    override fun equals(other: Any?) = this === other || other is Media && (other.raw === raw || other.id == id && other.hash == hash && other.raw == raw)
     override fun hashCode() = id.hashCode()
 }
 
@@ -187,6 +192,9 @@ class Kept(val raw: JsonObject, val media: Media) {
     val score = raw.f("score") ?: 0.0
     val updated = raw.i("updated_at") ?: 0
     val created = raw.i("created_at") ?: 0
+    private val hash by lazy { raw.hashCode() }
+    override fun equals(other: Any?) = this === other || other is Kept && other.media == media && (other.raw === raw || other.hash == hash && other.raw == raw)
+    override fun hashCode() = media.hashCode()
 }
 
 /** Where you are with a title (the desktop's `shape::watch`). */
@@ -207,7 +215,7 @@ class Ep(val n: Int, val key: String, val title: String, val still: String)
 
 object Desk {
     /** Your list, by title. */
-    val mine = mutableStateMapOf<Long, Kept>()
+    val mine = Ledger<Long, Kept>()
     var listed by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -218,14 +226,15 @@ object Desk {
     private val drawer = Drawer("anime", "list")
 
     /** Every title met so far, as fully as it's known. */
-    private val met = mutableStateMapOf<Long, Media>()
+    private val met = Ledger<Long, Media>()
 
     fun media(id: Long): Media? = met[id] ?: mine[id]?.media
 
     /** A card doesn't take the place of a whole record. */
-    fun meet(m: Media) = m.also { if (it.id > 0 && it.anime && met[it.id].let { was -> was == null || it.whole || !was.whole && was.raw != it.raw }) met[it.id] = it }
+    fun meet(l: Collection<Media>) = met.putAll(l.filter { it.id > 0 && it.anime && (it.whole || met[it.id]?.whole != true) }.associateBy { it.id })
+    fun meet(m: Media) = m.also { meet(listOf(it)) }
     fun meet(raw: JsonElement): Media = meet(Media(raw.asObj))
-    fun meetAll(l: JsonArray): List<Media> = l.objs().map(::Media).filter { it.id > 0 }.onEach(::meet)
+    fun meetAll(l: JsonArray): List<Media> = l.objs().map(::Media).filter { it.id > 0 }.also(::meet)
 
     // ── where you are ───────────────────────────────────────────────────────
 
@@ -250,39 +259,53 @@ object Desk {
         return Where(status, watched, total, aired, if (can) n else 0, p?.part ?: 0f, p?.position ?: 0.0, p?.duration ?: 0.0, if (m.nextAt > Fmt.now()) m.nextAt else 0, m.nextEpisode, if (m.minutes > 0) m.minutes else 24, odd)
     }
 
-    fun shelf(status: String) = mine.values.filter { it.status == status }
+    private val shelves by derivedStateOf(structuralEqualityPolicy()) { mine.values.groupBy { it.status } }
+    fun shelf(status: String) = shelves[status].orEmpty()
+
+    // The bar, the tabs, Today and the room itself ask for these at every look: they're worked out when something of theirs changes.
+    private val goOn by derivedStateOf(structuralEqualityPolicy()) { Core.minute; toGoOnWith() }
+    private val soon by derivedStateOf(structuralEqualityPolicy()) { Core.minute; toCome() }
 
     /** What you're in the middle of and could go on with now; the longest untouched ones apart. */
-    fun ready(): Pair<List<Media>, List<Media>> {
+    fun ready(): Pair<List<Media>, List<Media>> = goOn
+
+    /** Yours that air in the next week, the soonest first. */
+    fun coming(): List<Media> = soon
+
+    private fun toGoOnWith(): Pair<List<Media>, List<Media>> {
         val old = Fmt.now() - 60 * 86400
-        val all = mine.values.filter { it.status == "CURRENT" || it.status == "REPEATING" }.map { it to (media(it.media.id) ?: it.media) }.filter { where(it.second).next > 0 }
+        val all = (shelf("CURRENT") + shelf("REPEATING")).map { it to (media(it.media.id) ?: it.media) }.filter { where(it.second).next > 0 }
             .sortedByDescending { (k, m) -> maxOf(k.updated, Places["anime:${m.id}:${where(m).next}"]?.at ?: 0, if (m.status == "RELEASING" && m.nextAt > 0) m.nextAt - 7 * 86400 else 0) }
         val (dusty, fresh) = all.partition { (k, m) -> m.status != "RELEASING" && k.updated < old && (Places["anime:${m.id}:${where(m).next}"]?.at ?: 0) < old }
         return fresh.map { it.second } to dusty.map { it.second }
     }
 
-    /** Yours that air in the next week, the soonest first. */
-    fun coming(): List<Media> = mine.values.filter { it.status in setOf("CURRENT", "REPEATING", "PLANNING") }.map { media(it.media.id) ?: it.media }
+    private fun toCome(): List<Media> = (shelf("CURRENT") + shelf("REPEATING") + shelf("PLANNING")).map { media(it.media.id) ?: it.media }
         .filter { it.nextAt > Fmt.now() && it.nextAt < Fmt.now() + 7 * 86400 }.sortedBy { it.nextAt }
 
     // ── your list ───────────────────────────────────────────────────────────
 
-    private fun lay(v: JsonElement) {
+    /** AniList's lists as titles by their number. Some hundred of them: not on the main thread. */
+    private suspend fun sorted(v: JsonElement): Map<Long, Kept> = withContext(Dispatchers.Default) {
         val now = LinkedHashMap<Long, Kept>()
         for (l in v.list("lists").objs()) if (!l.b("custom")) for (e in l.list("entries").objs()) {
             val m = Media(e.obj("media"))
-            if (m.id > 0 && m.id !in now) now[m.id] = Kept(e, m)
+            // one that's as it was stays the same object, so that nobody looks at it again
+            if (m.id > 0 && m.id !in now) now[m.id] = Kept(e, m).let { new -> mine[m.id]?.takeIf { it == new } ?: new }
         }
-        mine.keys.filter { it !in now }.forEach { mine.remove(it) }
-        mine.putAll(now)
-        now.values.forEach { meet(it.media) }
+        now
+    }
+
+    private fun lay(now: Map<Long, Kept>) {
+        mine.replace(now)
+        meet(now.values.map { it.media })
         listed = true
     }
 
     /** What was there last time, at once. */
     suspend fun open() {
-        val kept = drawer.read()
-        main { if (AniList.connected && kept is JsonObject && !listed) lay(kept) }
+        val kept = (drawer.read() as? JsonObject)?.let { sorted(it) } ?: return
+        main { if (AniList.connected && !listed) lay(kept) }
     }
 
     suspend fun lists(again: Boolean = false) {
@@ -300,8 +323,9 @@ object Desk {
             if (again) AniList.forget()
             val v = AniList.get("/anime/lists")
             at = Fmt.now()
+            val now = sorted(v)
             main {
-                lay(v)
+                lay(now)
                 trouble = ""
             }
             drawer.write(v)
@@ -393,9 +417,9 @@ object Desk {
     // ── episodes ────────────────────────────────────────────────────────────
 
     /** Those a source has, once it was asked. */
-    val found = mutableStateMapOf<Long, List<Ep>>()
-    val finding = mutableStateMapOf<Long, Job>()
-    val lost = mutableStateMapOf<Long, String>()
+    val found = Ledger<Long, List<Ep>>()
+    val finding = Ledger<Long, Job>()
+    val lost = Ledger<Long, String>()
 
     private fun eps(v: JsonElement) = v.asList.objs().map { Ep(it.int("number"), it.s("key"), it.s("title"), it.s("still")) }
 
@@ -747,7 +771,7 @@ object Shelves {
             Core.scope.launch {
                 try {
                     val l = fetch()
-                    l.forEach(Desk::meet)
+                    Desk.meet(l)
                     value = l
                     trouble = null
                     at = Fmt.now()
@@ -760,7 +784,7 @@ object Shelves {
         }
     }
 
-    private suspend fun items(path: String, vararg q: Pair<String, Any?>) = AniList.get(path, *q).list("items").objs().map(::Media).filter { it.id > 0 }
+    private suspend fun items(path: String, vararg q: Pair<String, Any?>) = AniList.get(path, *q).let { v -> withContext(Dispatchers.Default) { v.list("items").objs().map(::Media).filter { it.id > 0 } } }
 
     val season = Shelf { items("/anime/browse", "kind" to "seasonal") }
     val trending = Shelf { items("/anime/browse", "kind" to "trending") }
@@ -773,7 +797,9 @@ object Shelves {
     fun genre(g: String) = genres.getOrPut(g) { Shelf { items("/anime/browse", "genres" to g, "sort" to "trending", "on_list" to if (AniList.connected) "0" else null) } }
 
     /** The two you finish most of. */
-    fun yours(): List<String> = Desk.mine.values.filter { it.status == "COMPLETED" || it.status == "CURRENT" }.flatMap { it.media.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(2).map { it.key }
+    fun yours(): List<String> = most
+    private val most by derivedStateOf(structuralEqualityPolicy()) { mostOf() }
+    private fun mostOf() = (Desk.shelf("COMPLETED") + Desk.shelf("CURRENT")).flatMap { it.media.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(2).map { it.key }
 
     fun again() {
         listOf(season, trending).forEach { it.ask(true) }

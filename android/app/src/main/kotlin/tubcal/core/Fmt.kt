@@ -14,7 +14,9 @@ import kotlin.math.roundToLong
 
 object Fmt {
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private fun f(p: String) = DateTimeFormatter.ofPattern(p, Locale.UK)
+    // making one takes far longer than using it, and lists use one a row
+    private val made = java.util.concurrent.ConcurrentHashMap<String, DateTimeFormatter>()
+    private fun f(p: String) = made.getOrPut(p) { DateTimeFormatter.ofPattern(p, Locale.UK) }
     fun now(): Long = System.currentTimeMillis() / 1000
     fun day(t: Long): LocalDate = Instant.ofEpochSecond(t).atZone(zone).toLocalDate()
     fun local(t: Long): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(t), zone)

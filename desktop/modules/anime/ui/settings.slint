@@ -44,6 +44,14 @@ export component AnimePage inherits Column {
                 picked(k) => { Prefs.set-anime-quality(k); }
             }
         }
+        Row {
+            label: "Upscaling";
+            about: "Makes the lines in episodes cleaner and sharper with Anime4K, at every picture size. It uses the graphics card.";
+            Switch {
+                on: Prefs.anime-upscale;
+                toggled(v) => { Prefs.set-anime-upscale(v); }
+            }
+        }
     }
     Text {
         text: "Episodes are marked watched on AniList at 80%.";

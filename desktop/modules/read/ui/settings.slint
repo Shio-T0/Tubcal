@@ -39,44 +39,7 @@ export component ReadSettings inherits Column {
         }
     }
     Group {
-        title: "NOVELS";
-        Row {
-            first: true;
-            label: "Text size";
-            Segmented {
-                options: ReadPrefs.size-options;
-                current: "\{ReadPrefs.text-size}";
-                picked(k) => { ReadPrefs.set-text-size(k.to-float()); }
-            }
-        }
-        Row {
-            label: "Line length";
-            Segmented {
-                options: ReadPrefs.measure-options;
-                current: "\{ReadPrefs.text-width}";
-                picked(k) => { ReadPrefs.set-text-width(k.to-float()); }
-            }
-        }
-        Row {
-            label: "Serif font";
-            Switch {
-                on: ReadPrefs.serif;
-                toggled(v) => { ReadPrefs.set-serif(v); }
-            }
-        }
-        Row {
-            label: "Furigana";
-            about: "Shows a kanji's reading after the word, in brackets.";
-            Select {
-                options: ReadPrefs.ruby-options;
-                current: ReadPrefs.ruby;
-                text: ReadPrefs.ruby == "hide" ? "Left out" : "After the word";
-                picked(k) => { ReadPrefs.set-ruby(k); }
-            }
-        }
-    }
-    Group {
-        title: "PAGE";
+        title: "READER";
         Row {
             first: true;
             label: "Colour";
@@ -94,7 +57,7 @@ export component ReadSettings inherits Column {
         if AppState.has-anime && ReadPrefs.linked != "linked": Row {
             first: true;
             label: "No AniList account linked";
-            about: "Shows your manga and novel list here and updates your progress as you read.";
+            about: "Shows your manga list here and updates your progress as you read.";
             Button {
                 text: "Link it in Anime";
                 small: true;
@@ -113,7 +76,7 @@ export component ReadSettings inherits Column {
         }
     }
     Group {
-        title: "NEW CHAPTERS";
+        title: "TITLES";
         Row {
             first: true;
             label: "Check for new chapters";
@@ -124,21 +87,9 @@ export component ReadSettings inherits Column {
                 picked(k) => { ReadPrefs.set-every(k); }
             }
         }
-    }
-    Group {
-        title: "SITES";
-        for s[i] in ReadPrefs.sources: Row {
-            first: i == 0;
-            label: s.name;
-            hint: s.about;
-            Switch {
-                on: s.on;
-                toggled(v) => { ReadPrefs.set-source(s.id, v); }
-            }
-        }
         Row {
-            label: "Adult works";
-            about: "AniList results never include adult titles.";
+            label: "Titles for adults";
+            about: "Search never shows them. This is for your desk, your list and your sources.";
             Switch {
                 on: ReadPrefs.adult;
                 toggled(v) => { ReadPrefs.set-adult(v); }

@@ -1,8 +1,8 @@
 // The reader: a chapter fills the window and everything else goes. Its bars
 // come back while the mouse moves or a key is pressed, and fade a little
 // after. Three ways to read: pages (a manga, one page or a spread, right to
-// left by default), a strip (a webtoon, one long column) and text (a novel,
-// a column at a comfortable measure).
+// left by default), a strip (a webtoon, one long column) and text (a book of
+// your own files, or a source that has words).
 
 import { Breathing, Button, ButtonKind, Icon, IconButton, Icons, Keycap, Nav, Scroller, Tap, Theme } from "@TcCore";
 import { Read, ReadBlock } from "data.slint";
@@ -20,7 +20,7 @@ global Tone {
     out property <color> wash: Tone.t == "night" ? #ffffff10 : #2a201410;
     out property <color> bar: Tone.t == "night" ? #141312f0 : Tone.t == "sepia" ? #ece0c8f2 : #f2ede3f2;
     out property <length> body: Read.text-size == 0 ? 15.5px : Read.text-size == 2 ? 19.5px : Read.text-size == 3 ? 22px : 17px;
-    out property <length> measure: Read.text-width == 0 ? 560px : Read.text-width == 2 ? 800px : 680px;
+    out property <length> measure: 680px;
 }
 
 // ── text ────────────────────────────────────────────────────────────────────
@@ -30,7 +30,7 @@ component Piece inherits VerticalLayout {
     in property <length> measure;
     if root.b.kind == "p" && root.b.plain.is-empty: StyledText {
         text: root.b.text;
-        default-font-family: Read.text-serif ? Theme.serif : Theme.sans;
+        default-font-family: Theme.serif;
         default-font-size: Tone.body;
         default-color: Tone.ink;
         link-color: Tone.ink-2;
@@ -40,12 +40,11 @@ component Piece inherits VerticalLayout {
     }
     if root.b.kind == "p" && !root.b.plain.is-empty: Text {
         text: root.b.plain;
-        font-family: Read.text-serif ? Theme.serif : Theme.sans;
+        font-family: Theme.serif;
         font-size: Tone.body;
         color: Tone.ink;
         wrap: word-wrap;
     }
-    if root.b.kind == "gap": Rectangle { height: Tone.body * 1.6; }
     if root.b.kind == "head": Text {
         text: root.b.plain;
         font-family: Theme.serif;
@@ -59,24 +58,6 @@ component Piece inherits VerticalLayout {
         padding-top: 8px;
         padding-bottom: 8px;
         Text { text: "·   ·   ·"; color: Tone.ink-3; font-size: Tone.body; }
-    }
-    if root.b.kind == "note": Rectangle {
-        height: note.preferred-height;
-        border-radius: Theme.radius-l;
-        border-width: 1px;
-        border-color: Tone.rule;
-        note := VerticalLayout {
-            padding: 18px;
-            spacing: 8px;
-            Text { text: "THE AUTHOR’S NOTE"; color: Tone.ink-3; font-size: Theme.t-kicker; letter-spacing: Theme.kicker-spacing; }
-            if !root.b.plain.is-empty && root.b.kind == "note": Text {
-                text: root.b.plain;
-                font-family: Read.text-serif ? Theme.serif : Theme.sans;
-                font-size: Tone.body * 0.88;
-                color: Tone.ink-2;
-                wrap: word-wrap;
-            }
-        }
     }
     if root.b.kind == "picture": Rectangle {
         height: pic.height;
@@ -169,7 +150,7 @@ component EndCard inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         Button {
-            text: "The contents";
+            text: "All chapters";
             icon: Icons.list;
             small: true;
             kind: ButtonKind.quiet;
@@ -215,7 +196,7 @@ component TextStage inherits Rectangle {
                 }
                 Rectangle { height: 36px; }
                 VerticalLayout {
-                    spacing: Read.japanese ? 0 : Tone.body * 0.95;
+                    spacing: Tone.body * 0.95;
                     for b in Read.blocks: Piece { b: b; measure: root.column-w; }
                 }
                 Rectangle { height: 90px; }
@@ -342,7 +323,7 @@ component TopBar inherits Rectangle {
             alignment: center;
             BarButton {
                 icon: Icons.arrow-left;
-                label: "Back to the contents (Esc)";
+                label: "All chapters (Esc)";
                 clicked => { Read.close-reader(); }
             }
         }
@@ -479,7 +460,7 @@ export component ReaderView inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: 10px;
-            Button { text: "Back to the contents"; kind: ButtonKind.outline; clicked => { Read.close-reader(); } }
+            Button { text: "All chapters"; kind: ButtonKind.outline; clicked => { Read.close-reader(); } }
             if Read.has-next: Button { text: "Next chapter"; kind: ButtonKind.quiet; clicked => { Read.chapter-step(1); } }
         }
     }

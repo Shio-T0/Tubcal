@@ -7,10 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -37,8 +41,23 @@ object Core {
     /** The window is on screen. */
     var shown by mutableStateOf(false)
 
+    /** The minute it is, and the day, while the window is shown: for what pages work out from them only when they change. */
+    var minute by mutableLongStateOf(Fmt.now() / 60)
+        private set
+    var today: LocalDate by mutableStateOf(LocalDate.now())
+        private set
+
     fun init(a: Application) {
         app = a
+        scope.launch {
+            snapshotFlow { shown }.collectLatest {
+                while (it) {
+                    minute = Fmt.now() / 60
+                    today = LocalDate.now()
+                    delay(60_050 - System.currentTimeMillis() % 60_000)
+                }
+            }
+        }
     }
 
     fun ui(does: () -> Unit) {

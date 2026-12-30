@@ -24,7 +24,8 @@ impl Module for It {
     }
     fn opener(&self) -> Option<Opener> {
         Some(|_| {
-            backend::movie::set_peers(Some(std::sync::Arc::new(torrent::Films::default())));
+            let films = torrent::Films::new(local::cache_dir().join("p2p"));
+            backend::movie::set_peers(Some(std::sync::Arc::new(films)));
             Ok(())
         })
     }

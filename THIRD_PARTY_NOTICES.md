@@ -33,7 +33,7 @@ Cargo builds it from these crates and their dependencies (`desktop/Cargo.toml` a
 `desktop/Cargo.lock` list them all). Some are only in the module that uses them,
 so only on a computer that has it: librqbit and Tokio in P2P streams,
 dom_smoothie in News, the mail libraries in Mail, the Matrix ones in Chat,
-shakmaty and iroh in Minigames, and sonora in the Assistant.
+shakmaty and iroh in Minigames, Sumidoku in Read, and sonora in the Assistant.
 - The backend also uses httparse, regex, percent-encoding, subtle, getrandom, strsim and html-escape.
 - Film streaming uses [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0),
   Tokio, tokio-stream and tokio-util (MIT), and tempfile and fs4 (MIT or Apache-2.0).
@@ -60,6 +60,23 @@ shakmaty and iroh in Minigames, and sonora in the Assistant.
   [AWS-LC](https://github.com/aws/aws-lc) (aws-lc-rs/aws-lc-sys: ISC, Apache-2.0,
   MIT and BSD-3-Clause parts, with code from OpenSSL and BoringSSL), with
   webpki-roots (Mozilla's root certificates, CDLA-Permissive-2.0).
+- For the Anime room: four shaders of [Anime4K](https://github.com/bloc97/Anime4K) 4.0.1
+  by bloc97, in `desktop/modules/anime/src/anime4k/`, for upscaling episodes. The files are
+  unmodified; Tubcal leaves out one's size condition when it hands them to mpv. Three
+  are under the MIT licence, whose text is in `LICENSE` beside them, and the
+  `AutoDownscalePre` one is in the public domain (Unlicense).
+- For the Read room: a cut-down copy of [Sumidoku](https://github.com/Sumidoku/Sumidoku) 1.24.0
+  (MIT), a manga server, in `desktop/vendor/sumidoku`, with the data types of
+  [Aidoku](https://github.com/Aidoku/aidoku-rs)'s library for sources (MIT, © 2022-2025
+  Skittyblock). Their licences are beside them, and `desktop/vendor/README.md` says what was changed.
+  It brings
+  [axum](https://github.com/tokio-rs/axum) and tower (MIT);
+  [wasmi](https://github.com/wasmi-labs/wasmi) (MIT or Apache-2.0), which runs the sources;
+  [boa](https://github.com/boa-dev/boa) (Unlicense or MIT) for the JavaScript some have;
+  [sqlx](https://github.com/launchbadge/sqlx) (MIT or Apache-2.0), whose SQLite half is in
+  `desktop/vendor/sqlx-sqlite` with a change of Tubcal's, described in `desktop/vendor/README.md`;
+  scraper (ISC); rav1e and ravif (BSD-2-Clause and BSD-3-Clause), exr and brotli (BSD-3-Clause)
+  for pictures and transfers; and ICU4X with Unicode data (Unicode-3.0).
 - For the Podcasts room: [quick-xml](https://github.com/tafia/quick-xml) (MIT) to
   read feeds and OPML files, and encoding_rs (as above) for feeds that aren't in
   UTF-8.

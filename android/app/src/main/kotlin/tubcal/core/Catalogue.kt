@@ -42,8 +42,8 @@ object Catalogue {
             R.drawable.ic_layers, needs = listOf("films"), room = false,
         ),
         Choice(
-            "read", "Read", "Manga, webtoons and web novels from their publishers' own sites.", R.drawable.ic_book_open,
-            parts = listOf("anilist"), keeps = "The books on your desk and your place in each.",
+            "read", "Read", "Manga and webtoons, found on AniList and read from sources you add or your own files.", R.drawable.ic_book_open,
+            parts = listOf("anilist"), keeps = "The titles on your desk, your place in each, your sources, and downloads.",
         ),
         Choice(
             "podcasts", "Podcasts", "Shows you follow, bookmarks inside episodes and offline downloads.", R.drawable.ic_waves,

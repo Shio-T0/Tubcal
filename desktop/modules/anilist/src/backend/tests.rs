@@ -93,6 +93,8 @@ fn public_searches() {
     let app = anilist(&dir);
     for path in [
         "/anime/reading/search?q=haikyu",
+        "/anime/reading/search?sort=trending",
+        "/anime/reading/search?sort=popularity&genres=Romance&year_from=2025",
         "/anime/search?q=haikyu",
         "/anime/discover?kind=trending",
     ] {
@@ -104,7 +106,12 @@ fn public_searches() {
         assert!(
             items
                 .iter()
-                .all(|i| !i.b("adult") && !i.s("title").is_empty())
+                .all(|i| !i.b("adult") && !i.s("title").is_empty() && i.s("format") != "NOVEL")
         );
     }
+    let one = app.get("/anime/reading/30013").unwrap();
+    assert_eq!(one.s("site_url"), "https://anilist.co/manga/30013");
+    assert!(one.list("characters").iter().any(|c| c.s("name").contains("Luffy") && !c.s("native").is_empty()));
+    assert!(one.list("authors").iter().any(|a| a.s("native") == "尾田栄一郎"));
+    assert!(!one.list("recommendations").is_empty() && !one.list("rankings").is_empty());
 }

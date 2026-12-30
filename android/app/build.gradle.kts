@@ -42,6 +42,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
             signingConfig = signingConfigs.findByName("release")
         }
+        // For using Tubcal, not for working on it: as quick as a release, in the debug build's place with all it
+        // keeps. Android never compiles a debuggable app, and everything in one takes several times as long.
+        create("daily") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

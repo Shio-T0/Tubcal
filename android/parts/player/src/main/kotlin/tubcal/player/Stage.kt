@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -172,13 +173,15 @@ private fun Film(p: Play) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val small = Window.small
     val high = if (Engine.shape < 1f) minOf(w / Engine.shape, h * 0.62f) else minOf(w / maxOf(Engine.shape, 1.6f), h * 0.5f)
 
-    LaunchedEffect(Stage.shown) { if (still) up.snapTo(if (Stage.shown) 1f else 0f) else up.animateTo(if (Stage.shown) 1f else 0f, tween(if (Stage.shown) 420 else 340, easing = Calm.ease)) }
+    LaunchedEffect(Stage.shown, whole) { if (still) up.snapTo(if (Stage.shown) 1f else 0f) else up.animateTo(if (Stage.shown) 1f else 0f, tween(if (Stage.shown) 420 else 340, easing = Calm.ease)) }
     BackHandler(Stage.shown) { if (whole) leaveWhole() else Stage.down() }
     Turned(whole)
 
     // the page under the picture
-    if (!small && !whole && (Stage.shown || up.value > 0f)) {
-        Window.LightBars(up.value > 0.5f, foot = true)
+    val some by remember { derivedStateOf { up.value > 0f } }
+    val most by remember { derivedStateOf { up.value > 0.5f } }
+    if (!small && !whole && (Stage.shown || some)) {
+        Window.LightBars(most, foot = true)
         Box(Modifier.fillMaxSize().graphicsLayer {
             translationY = (1f - up.value) * (Stage.slot?.top ?: h)
             alpha = (up.value * 4f).coerceAtMost(1f)
@@ -201,7 +204,7 @@ private fun Film(p: Play) = BoxWithConstraints(Modifier.fillMaxSize()) {
     }
 
     val slot = Stage.slot
-    if (Stage.shown || up.value > 0f || slot != null || small) Box(
+    if (Stage.shown || some || slot != null || small) Box(
         Modifier.layout { m, c ->
             val t = up.value
             val r = when {
@@ -233,9 +236,11 @@ private fun Film(p: Play) = BoxWithConstraints(Modifier.fillMaxSize()) {
         if (Stage.shown && !small) TubcalTheme(true, still) {
             Controls(
                 p, whole, Modifier.fillMaxSize(), fill = { fill = it },
-                pulled = { d -> scope.launch { up.snapTo((up.value - d / (h * 0.75f)).coerceIn(0f, 1f)) } },
+                // as far as the finger went: the way from its place up here to the strip's
+                pulled = { d -> scope.launch { up.snapTo((up.value - d / ((slot?.top ?: h) - top).coerceAtLeast(1f)).coerceIn(0f, 1f)) } },
+                // a flick, or a fifth of the way, unless you were pushing it back up
                 letGo = { v ->
-                    if (v > 900 || up.value < 0.72f) Stage.down()
+                    if (v > 900 || up.value < 0.8f && v > -900) Stage.down()
                     else scope.launch { up.animateTo(1f, tween(220, easing = Calm.ease)) }
                 },
             )

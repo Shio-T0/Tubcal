@@ -19,7 +19,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import tubcal.core.Choices
 import tubcal.core.Core
 import tubcal.core.Entry
@@ -48,6 +47,7 @@ import tubcal.core.s
 import tubcal.core.text
 import tubcal.core.texts
 import tubcal.core.words
+import tubcal.core.to
 import tubcal.player.Engine
 import tubcal.player.Play
 import tubcal.player.Rung
@@ -69,7 +69,6 @@ object Lib : Rust("films") {
     suspend fun here(what: String, vararg p: Pair<String, Any?>) = ask(what, "country" to country, "cap" to cap, *p)
 }
 
-internal inline fun <reified T> JsonElement.to(): T = Loose.decodeFromJsonElement(this)
 
 /** A film or a series as a list shows it. */
 @Serializable

@@ -2,7 +2,7 @@
 // it is underneath, and episodes, chapters and videos beside it.
 // Minimised, it's a strip along the bottom of the window that keeps playing.
 
-import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, Choosing, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Player, Scroller, Segmented, Tap, Theme, Video, Watching, Ways } from "@TcCore";
+import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, Choosing, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Player, Prefs, Scroller, Segmented, Tap, Theme, Video, Watching, Ways } from "@TcCore";
 
 export global Clock {
     // "1:02:03" or "2:03"
@@ -335,6 +335,13 @@ component Controls inherits Rectangle {
                 on: Player.subtitle != "";
                 clicked => { subs-menu.show(); }
 
+            }
+            if Player.kind == "anime": StageButton {
+                icon: Icons.sparkles;
+                label: Prefs.anime-upscale ? "Upscaling · on" : "Upscaling";
+                on: Prefs.anime-upscale;
+                size: root.button-size;
+                clicked => { Player.toggle-upscaling(); }
             }
             StageButton {
                 icon: Icons.moon;

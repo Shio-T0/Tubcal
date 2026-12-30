@@ -6,9 +6,10 @@ package tubcal.core
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -31,9 +32,9 @@ private object Db : SQLiteOpenHelper(Core.app, "tubcal.db", null, 1) {
 /** Everything you kept, from any room. */
 object Saved : Shared {
     /** Newest first. */
-    var items by mutableStateOf<List<JsonObject>>(emptyList())
+    var items by mutableStateOf<List<JsonObject>>(emptyList(), referentialEqualityPolicy())
         private set
-    private val ids = mutableStateMapOf<String, Boolean>()
+    private val ids = Ledger<String, Boolean>()
     private val one = Mutex()
 
     fun has(id: String) = ids[id] == true
@@ -44,8 +45,10 @@ object Saved : Shared {
                 buildList { while (c.moveToNext()) add((parse(c.getString(0)).asObj).with("saved_at" to c.getLong(1))) }
             }
         }
-        items = all
-        all.forEach { ids[it.s("id")] = true }
+        main {
+            items = all
+            ids.putAll(all.associate { it.s("id") to true })
+        }
     }
 
     /** Save it, or take it off, with a way back. */
@@ -70,7 +73,7 @@ object Saved : Shared {
     }
 
     fun drop(id: String) {
-        ids -= id
+        ids.remove(id)
         items = items.filter { it.s("id") != id }
         Core.scope.launch { io { one.withLock { Db.writableDatabase.delete("saved", "id=?", arrayOf(id)) } } }
     }
@@ -101,7 +104,7 @@ class Place(val id: String, val module: String, val item: JsonObject, val positi
 }
 
 object Places {
-    private val all = mutableStateMapOf<String, Place>()
+    private val all = Ledger<String, Place>()
     var ready by mutableStateOf(false)
         private set
     private val one = Mutex()
@@ -112,15 +115,20 @@ object Places {
                 buildList { while (c.moveToNext()) add(Place(c.getString(0), c.getString(1), parse(c.getString(2)).asObj, c.getDouble(3), c.getDouble(4), c.getLong(5))) }
             }
         }
-        rows.forEach { all[it.id] = it }
-        ready = true
+        main {
+            // one put in meanwhile is newer than what was written down
+            all.putAll(rows.filter { it.id !in all }.associateBy { it.id })
+            ready = true
+        }
     }
 
     operator fun get(id: String): Place? = all[id]
     fun part(id: String): Float? = all[id]?.part
 
+    private val rooms by derivedStateOf { all.values.sortedByDescending { it.at }.groupBy { it.module } }
+
     /** A room's, newest first. */
-    fun of(module: String): List<Place> = all.values.filter { it.module == module }.sortedByDescending { it.at }
+    fun of(module: String): List<Place> = rooms[module].orEmpty()
 
     /** You're this far. Nothing is kept in a private session. */
     fun at(module: String, item: JsonObject, position: Double, duration: Double) {
@@ -150,7 +158,7 @@ object Places {
     }
 
     fun drop(id: String) {
-        all -= id
+        all.remove(id)
         Core.scope.launch { io { one.withLock { Db.writableDatabase.delete("places", "id=?", arrayOf(id)) } } }
     }
 

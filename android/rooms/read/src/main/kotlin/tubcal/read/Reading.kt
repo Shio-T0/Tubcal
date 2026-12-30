@@ -25,6 +25,8 @@ data class Near(val id: String, val name: String = "")
 data class Head(
     val book: String = "", val cover: String = "", val author: String = "", val kind: String = "", val lang: String = "", val name: String = "", val of: String = "", val url: String = "", val next: Near? = null, val prev: Near? = null,
     val skipped: String = "", val complete: Boolean = false,
+    /** Its pages go left to right, whatever you've set. */
+    val ltr: Boolean = false,
 )
 
 @Serializable
@@ -149,12 +151,31 @@ class Reading(val key: String, val id: String, private val scope: CoroutineScope
     }
 }
 
+/** Which way a book's pages go: as you've set it, unless the book says so itself. */
+internal object Way {
+    /** The last book of those that was turned round by hand. */
+    private var own by mutableStateOf<Pair<String, String>?>(null)
+
+    fun of(r: Reading) = own?.takeIf { it.first == r.key }?.second ?: if (r.head.ltr && Set.turn == "rtl") "ltr" else Set.turn
+
+    fun turn(r: Reading, way: String) {
+        if (r.head.ltr) own = r.key to way else Set.turn = way
+    }
+}
+
 /** A chapter's pictures, as files: a few at a time, and each site in the way it wants to be asked. */
 object Pictures {
     private val doors = Semaphore(4)
     private val here = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun known(url: String) = here[url]
+
+    /** How wide a picture is for its height, for those whose site couldn't say before they came. */
+    private val shapes = Ledger<String, Float>()
+    fun shape(url: String): Float? = shapes[url]
+    fun measured(url: String, shape: Float) {
+        if (shape > 0f && shapes[url] == null) shapes[url] = shape
+    }
 
     /** A file's path; or the address itself, when anybody can have it. */
     suspend fun file(url: String): String = here[url] ?: doors.withPermit { here[url] ?: Lib.ask("picture", "url" to url).text().also { here[url] = it } }

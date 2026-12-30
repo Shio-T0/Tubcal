@@ -45,8 +45,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -92,14 +96,18 @@ import tubcal.core.Nav
 class Tab(val name: String, val note: String = "")
 
 /** How far a heading has gone, for the page under it. */
+@OptIn(ExperimentalMaterial3Api::class)
 class Fold {
     var gone by mutableFloatStateOf(0f)
     var whole by mutableFloatStateOf(1f)
     val part: Float get() = if (whole > 0) gone / whole else 0f
 
+    /** The ring that's pulled out over a list, if any: it goes back in before the heading folds. */
+    internal val pulls = HashSet<PullToRefreshState>()
+
     val scroll = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (available.y >= 0f || gone >= whole) return Offset.Zero
+            if (available.y >= 0f || gone >= whole || pulls.any { it.distanceFraction > 0f }) return Offset.Zero
             val before = gone
             gone = (gone - available.y).coerceIn(0f, whole)
             return Offset(0f, before - gone)
@@ -113,6 +121,9 @@ class Fold {
         }
     }
 }
+
+/** The heading over this page's list. */
+private val LocalFold = staticCompositionLocalOf<Fold?> { null }
 
 /**
  * A room: its heading, its tabs, and a page for each. The tab you're on is kept while
@@ -161,7 +172,7 @@ fun RoomPage(
             }
             if (tabs.size > 1) Tabs(tabs, pager.currentPage, { pager.currentPage + pager.currentPageOffsetFraction }) { scope.launch { pager.animateScrollToPage(it) } }
             else Box(Modifier.fillMaxWidth().height(1.dp).graphicsLayer { alpha = fold.part }.background(ink.rule))
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0, key = { it }) { page(it) }
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0, key = { it }) { CompositionLocalProvider(LocalFold provides fold) { page(it) } }
         }
     }
 }
@@ -231,13 +242,23 @@ private fun Pull(busy: Boolean, again: () -> Unit, modifier: Modifier, content: 
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(busy) { if (!busy) pulled = false }
     val pull = rememberPullToRefreshState()
-    PullToRefreshBox(pulled && busy, { pulled = true; again() }, modifier.fillMaxSize(), pull, indicator = {
-        Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
+    // The box takes whatever a list at its top leaves of a drag, so the heading has to be asked first,
+    // between the two: else a folded one never comes back.
+    val fold = LocalFold.current
+    val asking = pulled && busy
+    if (fold != null) DisposableEffect(fold, pull, asking) {
+        if (!asking) fold.pulls += pull
+        onDispose { fold.pulls -= pull }
+    }
+    // only while it's seen: the ring turns for as long as it's there, and a hidden one kept every page drawing
+    val seen by remember(pull) { derivedStateOf { pull.distanceFraction > 0f } }
+    PullToRefreshBox(asking, { pulled = true; again() }, modifier.fillMaxSize(), pull, indicator = {
+        if (seen) Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
             val d = pull.distanceFraction.coerceIn(0f, 1.4f)
             translationY = d * 46.dp.toPx() - 34.dp.toPx()
             alpha = d.coerceAtMost(1f)
         }.size(34.dp).background(ink.raised, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Turning(18.dp, ink.ink2) }
-    }) { content() }
+    }) { if (fold == null) content() else Box(Modifier.fillMaxSize().nestedScroll(fold.scroll)) { content() } }
 }
 
 /** The room's button was pressed while you're in it. */

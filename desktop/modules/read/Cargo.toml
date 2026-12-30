@@ -11,15 +11,23 @@ crate-type = ["dylib"]
 
 [dependencies]
 tubcal-core.workspace = true
-chrono.workspace = true
 dom_query.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-ureq.workspace = true
 url.workspace = true
+rfd.workspace = true
 slint.workspace = true
+# the Sumidoku server, and what it's called with (src/read/built_in.rs)
+sumidoku-server.workspace = true
+axum = { version = "0.8", default-features = false }
+tokio.workspace = true
+tower.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
+
+# the phone's build says `phone` (android/native/read/build.rs)
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }

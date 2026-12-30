@@ -30,14 +30,8 @@ struct Film {
 phone!("tubcal/p2p/Lib", open, call);
 
 fn open() -> Result<(), String> {
-    // a film's folder goes with it, unless Android ended the app first
-    for f in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
-        if f.file_name().to_string_lossy().starts_with("tubcal-film-") {
-            let _ = std::fs::remove_dir_all(f.path());
-        }
-    }
     let _ = BACKEND.set(Backend::open(&local::state_dir(), local::private()).map_err(|e| e.to_string())?);
-    let _ = FILMS.set(torrent::Films::default());
+    let _ = FILMS.set(torrent::Films::new(local::cache_dir().join("p2p")));
     Ok(())
 }
 

@@ -66,6 +66,8 @@ fun Room(e: Entry) {
 private fun Watching() {
     val (ready, dusty) = Desk.ready()
     val coming = Desk.coming()
+    val planned = Desk.shelf("PLANNING")
+    val plan = remember(planned) { planned.filter { it.media.status != "NOT_YET_RELEASED" }.sortedByDescending { it.created }.take(20).map { it.media } }
     val signed = AniList.connected
     // without a list, what you were watching here
     val here = if (signed) emptyList() else Places.of("anime").mapNotNull { p -> p.item.obj("extra").i("anilist_id")?.let { id -> Desk.media(id) ?: Media(of("id" to id, "title" to p.item.obj("extra").s("show"), "cover" to p.item.obj("extra").s("cover"), "cover_xl" to p.item.obj("extra").s("cover"))) } }.distinctBy { it.id }
@@ -99,7 +101,6 @@ private fun Watching() {
         if (signed && Desk.listed) item("sequels") { Rack("Sequels to titles you finished", Shelves.sequels) }
         item("season") { Rack("This season", season, ranked = true) }
         item("trending") { Rack("Trending", Shelves.trending) }
-        val plan = Desk.shelf("PLANNING").filter { it.media.status != "NOT_YET_RELEASED" }.sortedByDescending { it.created }.take(20).map { it.media }
         if (plan.isNotEmpty()) {
             item("planh") { Heading("Planning") }
             item("plan") { Covers(plan) }
@@ -121,7 +122,8 @@ private fun Feature(l: List<Media>) {
     val pager = rememberPagerState { l.size }
     Column {
         HorizontalPager(pager, key = { l.getOrNull(it)?.id ?: it }) { i ->
-            val m = l[i]
+            // the list can be shorter than the pager still thinks
+            val m = l.getOrNull(i) ?: return@HorizontalPager
             val w = Desk.where(m)
             val yours = Desk.mine[m.id]?.status.let { it != null && it != "PLANNING" }
             Box(Modifier.fillMaxWidth().press { Nav.open("title:${m.id}") }) {
@@ -173,13 +175,15 @@ internal fun SeasonSlip(l: List<Media>) {
 
 // ── the week ────────────────────────────────────────────────────────────────
 
-private class Airing(val at: Long, val n: Int, val m: Media)
+private class Airing(val at: Long, val n: Int, val m: Media) {
+    val day: LocalDate = Fmt.day(at)
+}
 
 private suspend fun week(): List<Airing> {
     val from = LocalDate.now().atStartOfDay(ZoneId.systemDefault())
     val v = AniList.get("/anime/schedule", "start" to from.toEpochSecond(), "end" to from.plusDays(7).toEpochSecond())
-    val l = v.list("items").objs().map { Airing(it.i("airing_at") ?: 0, it.int("episode"), Media(it.obj("media"))) }.filter { it.m.id > 0 }.sortedBy { it.at }
-    main { l.forEach { Desk.meet(it.m) } }
+    val l = io { v.list("items").objs().map { Airing(it.i("airing_at") ?: 0, it.int("episode"), Media(it.obj("media"))) }.filter { it.m.id > 0 }.sortedBy { it.at } }
+    main { Desk.meet(l.map { it.m }) }
     return l
 }
 
@@ -193,7 +197,9 @@ private fun Week(e: Entry) {
     fun yours(m: Media) = Desk.mine[m.id]?.status in setOf("CURRENT", "REPEATING", "PLANNING")
     val only = Set.weekMine && AniList.connected
     val today = LocalDate.now()
-    val all = l.value.orEmpty().filter { !only || yours(it.m) }.groupBy { Fmt.day(it.at) }
+    val all by remember { derivedStateOf { l.value.orEmpty().let { a -> if (Set.weekMine && AniList.connected) a.filter { yours(it.m) } else a }.groupBy { it.day } } }
+    // how many of yours there are on each
+    val dots by remember { derivedStateOf(structuralEqualityPolicy()) { l.value.orEmpty().filter { yours(it.m) }.groupingBy { it.day }.eachCount() } }
     val days = (0L..6L).map { today.plusDays(it) }
     var now by remember { mutableLongStateOf(Fmt.now()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = Fmt.now() } }
@@ -218,8 +224,7 @@ private fun Week(e: Entry) {
                 ) {
                     Text(Fmt.weekday(d).take(3).uppercase(), color = if (on) ink.paperInk2 else ink.ink3, style = Type.kicker.copy(fontSize = 9.5.sp))
                     Text("${d.dayOfMonth}", color = if (on) ink.paperInk else ink.ink, style = Type.h3.copy(fontSize = 19.sp, lineHeight = 23.sp))
-                    val n = l.value.orEmpty().count { Fmt.day(it.at) == d && yours(it.m) }
-                    Row(Modifier.height(5.dp), Arrangement.spacedBy(2.dp)) { repeat(n.coerceAtMost(4)) { Dot(if (on) ink.paperInk2 else ink.shu, size = 4.dp) } }
+                    Row(Modifier.height(5.dp), Arrangement.spacedBy(2.dp)) { repeat((dots[d] ?: 0).coerceAtMost(4)) { Dot(if (on) ink.paperInk2 else ink.shu, size = 4.dp) } }
                 }
             }
         }
@@ -292,7 +297,7 @@ private fun Season(e: Entry) {
     val l = e.load("season $by") {
         if (it) AniList.forget()
         val v = AniList.get("/anime/season", "season" to s.first, "year" to s.second)
-        Months(v.list("items").objs().map(::Media), v.list("leftovers").objs().map(::Media), v.b("partial")).also { m -> main { (m.items + m.left).forEach(Desk::meet) } }
+        io { Months(v.list("items").objs().map(::Media), v.list("leftovers").objs().map(::Media), v.b("partial")) }.also { m -> main { Desk.meet(m.items + m.left) } }
     }
     val all = l.value
     fun sorted(x: List<Media>) = x.filter { kind.isEmpty() || it.format == kind }.let {
@@ -303,8 +308,8 @@ private fun Season(e: Entry) {
             else -> it.sortedByDescending { m -> m.raw.i("popularity") ?: 0 }
         }
     }
-    val rows = sorted(all?.items.orEmpty())
-    val left = sorted(all?.left.orEmpty())
+    val rows = remember(all, kind, sort) { sorted(all?.items.orEmpty()) }
+    val left = remember(all, kind, sort) { sorted(all?.left.orEmpty()) }
     var sorting by remember { mutableStateOf(false) }
     Grid(GridCells.Adaptive(104.dp), busy = l.busy, again = l::again, across = 14.dp, down = 20.dp) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -357,7 +362,7 @@ private fun YourList(e: Entry) {
     val format = AniList.me?.format ?: "POINT_10"
     fun fits(k: Kept) = (typed.isBlank() || listOf(k.media.title, k.media.raw.s("title_romaji"), k.media.raw.s("title_native")).any { it.contains(typed.trim(), true) }) && genres.all { it in k.media.genres }
     val shelf = Desk.shelf(Set.shelf)
-    val rows = shelf.filter(::fits).let { l ->
+    val rows = remember(shelf, typed, genres, Set.sort, Core.minute) { shelf.filter(::fits).let { l ->
         when (Set.sort) {
             "title" -> l.sortedBy { it.media.title.lowercase() }
             "score" -> l.sortedByDescending { it.score }
@@ -367,7 +372,7 @@ private fun YourList(e: Entry) {
             "airing" -> l.sortedBy { if (it.media.nextAt > Fmt.now()) it.media.nextAt else Long.MAX_VALUE }
             else -> l.sortedByDescending { it.updated }
         }
-    }
+    } }
     val cells = if (Set.rows) GridCells.Fixed(1) else GridCells.Adaptive(104.dp)
     Grid(cells, busy = Desk.busy, again = { Core.scope.launch { Desk.lists(true) } }, pad = PaddingValues(start = if (Set.rows) 0.dp else Gap.edge, end = if (Set.rows) 0.dp else Gap.edge, top = 10.dp, bottom = 28.dp), across = 14.dp, down = if (Set.rows) 0.dp else 20.dp) {
         item(span = { GridItemSpan(maxLineSpan) }) {

@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 import tubcal.R
 import tubcal.core.Core
 
-/** An activity-alias in a room's manifest that's off until you ask for it (`tubcal.read.Links`). */
+/** An activity-alias in a room's manifest that's off until you ask for it (`tubcal.videos.Links`). */
 class Links(alias: String) {
     private val name = ComponentName(Core.app, alias)
     private val pm = Core.app.packageManager
