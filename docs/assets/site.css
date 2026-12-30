@@ -329,6 +329,7 @@ dialog ol { padding-left: 1.4em }
 dialog li { margin-bottom: .6em }
 dialog code { font-size: .96em }
 dialog h3 { font: 540 16px/1.5 var(--sans); letter-spacing: -.02em; margin-top: 24px }
+.release-links { display: flex; flex-wrap: wrap; column-gap: 20px }
 .all-releases { display: block; margin-top: 14px; color: var(--muted) }
 noscript p { margin: 48px auto; max-width: 80% }
 
