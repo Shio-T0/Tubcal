@@ -87,8 +87,6 @@ jobs:
         run: |
           python desktop/bundle.py webrtc build/webrtc
           echo "LK_CUSTOM_WEBRTC=$(cygpath -m "$PWD/build/webrtc")" >> "$GITHUB_ENV"
-          # its C++ uses the static C runtime, as Rust does here; the glue has to too
-          echo "CXXFLAGS=/MT" >> "$GITHUB_ENV"
 
       - name: Tubcal and its modules
         working-directory: desktop

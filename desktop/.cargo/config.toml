@@ -6,3 +6,7 @@ rustflags = ["-C", "prefer-dynamic"]
 # The window shows a module's pages through Slint's ComponentContainer.
 [env]
 SLINT_ENABLE_EXPERIMENTAL_FEATURES = "component-container"
+# WebRTC (in Calls) is built with the static C runtime, and the C++ around it has to be too,
+# or link.exe finds two of everything. It's set here and not in the workflow: Git's bash on
+# Windows takes "/MT" for a path and hands on "C:/Program Files/Git/MT".
+"CXXFLAGS_x86_64-pc-windows-msvc" = "/MT"

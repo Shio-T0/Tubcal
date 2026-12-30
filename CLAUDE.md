@@ -117,7 +117,7 @@ camera, the screen, the pages). Chat works without Calls, shows who's calling an
 - A group made elsewhere may let only its moderators into calls: `wires::shut` and "Allow them".
 - WebRTC is Google's, prebuilt by LiveKit and linked in whole: `bundle.py webrtc <folder>` gets the pinned one,
   `LK_CUSTOM_WEBRTC` tells the build. Without it webrtc-sys downloads the same one, unpinned. It wants clang++ and glib's headers on
-  Linux, `CXXFLAGS=/MT` on Windows, `-ObjC` on macOS (`build.rs`). `screen.rs`'s `xtest` has two empty
+  Linux, the static C runtime on Windows (`.cargo/config.toml`, never a shell: Git's bash turns `/MT` into a path), `-ObjC` on macOS (`build.rs`). `screen.rs`'s `xtest` has two empty
   functions it asks for and never calls; `ldd -r` on the library must list nothing undefined.
 - Wayland shares through the desktop's portal, X11, Windows and macOS through WebRTC's own list.
 - `ring.slint` and `bell.rs` are the wind chime; `bell.rs` makes its sound, there's no file. The paintings are in

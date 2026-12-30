@@ -3,7 +3,7 @@
 What changed in each version of Tubcal, on computers and phones. Versions before 1.21.0
 are on the [releases page](https://github.com/Shio-T0/Tubcal/releases).
 
-## 1.23.0 (2026-12-30)
+## 1.23.1 (2026-12-30)
 
 ### Calls
 
