@@ -6,10 +6,12 @@
 //! Everything here is called on the interface thread. A `Source` does its
 //! looking off it (`pool`, or a runtime of its own) and calls `done` back on it.
 
+mod plan;
 mod saved;
 pub mod sound;
 mod wish;
 
+pub use plan::{Day, Days, Errand, Plan, Planner, What};
 pub use wish::{Wish, only_names};
 
 use crate::{catalogue, nav, shell};
@@ -262,6 +264,10 @@ pub trait Source {
         );
     }
     fn writer(&self) -> Option<&'static dyn Writer> {
+        None
+    }
+    /// It has days, and what's on them.
+    fn planner(&self) -> Option<&'static dyn Planner> {
         None
     }
 }

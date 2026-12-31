@@ -15,9 +15,10 @@ export global Shore {
     out property <color> wash-2: Theme.dark ? #ebe7df1a : #2a2b2e17;
     out property <color> mist: Theme.dark ? #1b1b1ddb : #f0ede6de;       // a sheet over the sea
     out property <color> ink: Theme.dark ? #ebe7df : #222326;
-    out property <color> ink-2: Theme.dark ? #bab6ae : #46443f;
-    out property <color> ink-3: Theme.dark ? #97938b : #57544d;
-    out property <color> ink-4: Theme.dark ? #6e6b65 : #8b877e;
+    property <color> ground: Theme.dark ? Theme.raised : Theme.sunken;
+    out property <color> ink-2: Theme.cleared(Theme.dark ? #bab6ae : #46443f, ink, ground, Theme.most-2);
+    out property <color> ink-3: Theme.cleared(Theme.dark ? #97938b : #57544d, ink, ground, Theme.most-3);
+    out property <color> ink-4: Theme.cleared(Theme.dark ? #6e6b65 : #8b877e, ink, ground, Theme.most-4);
     out property <length> title: 26px;
 }
 

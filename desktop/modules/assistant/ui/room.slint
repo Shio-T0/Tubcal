@@ -89,15 +89,27 @@ component Card inherits Rectangle {
             VerticalLayout { alignment: center; Icon { source: root.w.icon; size: 15px; tint: Theme.ink-3; } }
             Text {
                 horizontal-stretch: 1;
-                text: root.w.kind == "search" ? "Search " + root.w.what + " for this?" : root.w.what + " to " + root.w.to;
+                text: root.w.kind == "search" ? "Search " + root.w.what + " for this?" : root.w.kind == "plan" ? root.w.what : root.w.what + " to " + root.w.to;
                 color: Theme.ink-2;
                 font-size: Theme.t-small;
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
         }
-        if !root.w.subject.is-empty: Text { text: root.w.subject; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
-        Text { text: root.w.words; color: Theme.ink; font-family: Theme.serif; font-size: 15.5px; wrap: word-wrap; }
+        if root.w.kind != "plan" && !root.w.subject.is-empty: Text { text: root.w.subject; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
+        if root.w.kind == "plan": Text { text: root.w.subject; color: Theme.ink; font-family: Theme.serif; font-size: 19px; wrap: word-wrap; }
+        if root.w.kind == "plan": VerticalLayout {
+            spacing: 5px;
+            Text { text: root.w.words; color: Theme.ink; font-size: Theme.t-body; wrap: word-wrap; }
+            if !root.w.was.is-empty: Text { text: "Before: " + root.w.was; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+            if !root.w.more.is-empty: Text { text: root.w.more; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        if !root.w.warn.is-empty: HorizontalLayout {
+            spacing: 9px;
+            VerticalLayout { alignment: start; padding-top: 1px; Icon { source: Icons.triangle-alert; size: 14px; tint: Theme.gold; } }
+            Text { horizontal-stretch: 1; text: root.w.warn; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        if root.w.kind != "plan": Text { text: root.w.words; color: Theme.ink; font-family: Theme.serif; font-size: 15.5px; wrap: word-wrap; }
         if root.w.kind == "search": Text {
             text: "This conversation includes private information, so web searches need your approval.";
             color: Theme.ink-3;
@@ -108,9 +120,10 @@ component Card inherits Rectangle {
             padding-top: 4px;
             spacing: 8px;
             alignment: start;
-            Button { text: root.w.state == 1 ? "Sending…" : root.w.kind == "search" ? "Search" : "Send it"; kind: ButtonKind.primary; active: root.w.state == 0; clicked => { Assist.yes(); } }
+            Button { text: root.w.state == 1 ? "Sending…" : root.w.kind == "search" ? "Search" : root.w.kind == "plan" ? root.w.yes : "Send it"; kind: ButtonKind.primary; active: root.w.state == 0; clicked => { Assist.yes(); } }
             if root.w.kind == "letter": Button { text: "Change it"; active: root.w.state == 0; clicked => { Assist.change(); } }
-            Button { text: root.w.kind == "search" ? "Don't search" : "Don't send"; active: root.w.state == 0; clicked => { Assist.no(); } }
+            if root.w.kind == "plan": Button { text: "Edit"; clicked => { Assist.change(); } }
+            Button { text: root.w.kind == "search" ? "Don't search" : root.w.kind == "plan" ? "Cancel" : "Don't send"; active: root.w.state == 0; clicked => { Assist.no(); } }
         }
     }
 }

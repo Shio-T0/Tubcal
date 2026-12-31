@@ -2,7 +2,50 @@
 // conversation, a file, the menus.
 
 import { Breathing, Button, ButtonKind, Choice, ChoiceList, FocusRing, Icon, IconButton, Icons, Kicker, NewsBlock, Pill, Tap, Theme } from "@TcCore";
-import { Mail, MailFile, MailLetter, MailRow } from "data.slint";
+import { Mail, MailDate, MailFile, MailLetter, MailRow } from "data.slint";
+
+// An invitation, with what the Calendar knows of that time.
+component DateCard inherits Rectangle {
+    in property <MailDate> d;
+    in property <int> id;
+    height: lay.preferred-height;
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    background: Theme.panel;
+    lay := VerticalLayout {
+        padding: 16px;
+        padding-left: 18px;
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Kicker { text: root.d.head; }
+                if !root.d.there.is-empty: Text { text: "In \{root.d.there}"; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0; }
+                if root.d.there.is-empty: Rectangle { horizontal-stretch: 1; }
+            }
+            Text { text: root.d.title; font-family: Theme.display; font-size: 20px; color: Theme.ink; wrap: word-wrap; }
+            Text { text: root.d.when; color: Theme.ink-2; wrap: word-wrap; }
+            if !root.d.place.is-empty: Text { text: root.d.place; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        if !root.d.day.is-empty: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout { alignment: center; Icon { source: root.d.clash ? Icons.triangle-alert : Icons.calendar-check; size: 14px; tint: root.d.clash ? Theme.shu : Theme.moss; } }
+            Text { text: root.d.day; color: root.d.clash ? Theme.shu : Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; min-width: 0; }
+        }
+        if !root.d.note.is-empty: Text { text: root.d.note; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            if root.d.asks: Button { text: "Going"; icon: root.d.answer == "yes" ? Icons.check : @image-url(""); small: true; kind: root.d.answer == "yes" || root.d.answer == "" ? ButtonKind.primary : ButtonKind.outline; clicked => { Mail.date(root.id, "yes"); } }
+            if root.d.asks: Button { text: "Maybe"; icon: root.d.answer == "maybe" ? Icons.check : @image-url(""); small: true; kind: root.d.answer == "maybe" ? ButtonKind.primary : ButtonKind.outline; clicked => { Mail.date(root.id, "maybe"); } }
+            if root.d.asks: Button { text: "Not going"; icon: root.d.answer == "no" ? Icons.check : @image-url(""); small: true; kind: root.d.answer == "no" ? ButtonKind.primary : ButtonKind.outline; clicked => { Mail.date(root.id, "no"); } }
+            if !root.d.act.is-empty: Button { text: root.d.act; small: true; kind: root.d.asks ? ButtonKind.quiet : ButtonKind.primary; clicked => { Mail.date(root.id, "put"); } }
+            Button { text: root.d.there.is-empty ? "See that day" : "Open in the calendar"; small: true; kind: !root.d.asks && root.d.act.is-empty ? ButtonKind.outline : ButtonKind.quiet; clicked => { Mail.date(root.id, "open"); } }
+        }
+    }
+}
 
 // Eight quiet inks, one per sender, so a face is known at a glance.
 export global Hue {
@@ -629,7 +672,8 @@ export component LetterCard inherits Rectangle {
                     Button { text: "Always from this sender"; small: true; clicked => { Mail.show-pictures(root.l.id, true); } }
                 }
             }
-            if !root.l.invite.is-empty: Rectangle {
+            if root.l.date.known: DateCard { d: root.l.date; id: root.l.id; }
+            if !root.l.invite.is-empty && !root.l.date.known: Rectangle {
                 height: inv.preferred-height;
                 border-radius: Theme.radius-l;
                 border-width: 1px;

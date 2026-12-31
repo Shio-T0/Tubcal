@@ -85,6 +85,7 @@ object Set {
     var skip by c("skip", false)
     var goOn by c("go_on", true)
     var jump by c("jump", 10)
+    var askedLight by c("asked_light", false)
 }
 
 @OptIn(UnstableApi::class)

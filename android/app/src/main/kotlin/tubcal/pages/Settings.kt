@@ -56,6 +56,8 @@ fun SettingsPage(e: Entry) {
     val module = Modules.find(e.arg)
     when {
         room != null && module != null -> Page(room.name) { Flow(e) { item { module.Settings() } } }
+        // a part the rooms share, with settings of its own
+        e.arg == "player" && module != null -> Page("Player") { Flow(e) { item { module.Settings() } } }
         e.arg == "updates" -> Page("Updates") { Flow(e) { item { Updates() } } }
         e.arg == "bar" -> Page("Bottom bar") { Flow(e) { item { TheBar() } } }
         else -> Page("Settings") { Flow(e) { item { Index() } } }
@@ -77,6 +79,7 @@ private fun Index() = Column {
     }
     Group("Modules") {
         Modules.here.forEach { c -> Setting(c.name, icon = c.icon, does = { Nav.open("settings:${c.id}") }) { more() } }
+        if (Modules.has("player")) Setting("Player", icon = R.drawable.ic_play, does = { Nav.open("settings:player") }) { more() }
         Setting("Add or remove modules", icon = R.drawable.ic_package, does = { Nav.open("modules") }) { more() }
     }
     Group("While Tubcal is closed") {

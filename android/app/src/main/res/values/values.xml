@@ -20,5 +20,6 @@
     <!-- names in the share sheet: a module's manifest can only use the text in here -->
     <string name="mail_in_tubcal">Mail in Tubcal</string>
     <string name="chat_in_tubcal">Chat in Tubcal</string>
+    <string name="calendar_in_tubcal">Calendar in Tubcal</string>
     <string name="play_in_tubcal">Play in Tubcal</string>
 </resources>

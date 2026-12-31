@@ -302,6 +302,7 @@ private object Asking : Line {
     override val name get() = Link.name
     override val here get() = Link.here
     override val linked get() = Link.linked == true
+    override val same get() = linked && Set.step
     override val state get() = Link.facts.obj("assistant")
     override val may get() = Link.facts.b("asks")
     override val events get() = Lib.events

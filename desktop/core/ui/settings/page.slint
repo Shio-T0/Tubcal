@@ -223,7 +223,7 @@ component SideLineRow inherits Rectangle {
             icon: root.l.folded ? Icons.eye-off : Icons.eye;
             label: root.l.folded ? "Unfold" : "Fold";
             active: !root.l.name.is-empty;
-            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            tint: self.active ? Theme.ink-2 : Theme.ink-off;
             on: root.l.folded;
             clicked => { Arrangement.fold(root.l.group); }
         }
@@ -231,21 +231,21 @@ component SideLineRow inherits Rectangle {
             icon: Icons.chevron-up;
             label: "Move the group up";
             active: !root.l.first;
-            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            tint: self.active ? Theme.ink-2 : Theme.ink-off;
             clicked => { Arrangement.step-group(root.l.group, -1); }
         }
         IconButton {
             icon: Icons.chevron-down;
             label: "Move the group down";
             active: !root.l.last;
-            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            tint: self.active ? Theme.ink-2 : Theme.ink-off;
             clicked => { Arrangement.step-group(root.l.group, 1); }
         }
         IconButton {
             icon: Icons.trash-2;
             label: "Remove group (its rooms join the one above)";
             active: !root.l.alone;
-            tint: self.active ? Theme.ink-2 : Theme.ink-4;
+            tint: self.active ? Theme.ink-2 : Theme.ink-off;
             clicked => { Arrangement.remove-group(root.l.group); }
         }
     }
@@ -271,7 +271,7 @@ component SideLineRow inherits Rectangle {
                 icon: Icons.chevron-up;
                 label: "Move " + root.l.name + " up";
                 active: !root.l.first;
-                tint: self.active ? Theme.ink-2 : Theme.ink-4;
+                tint: self.active ? Theme.ink-2 : Theme.ink-off;
                 clicked => { Arrangement.step(root.l.id, -1); }
             }
         }
@@ -283,10 +283,32 @@ component SideLineRow inherits Rectangle {
                 icon: Icons.chevron-down;
                 label: "Move " + root.l.name + " down";
                 active: !root.l.last;
-                tint: self.active ? Theme.ink-2 : Theme.ink-4;
+                tint: self.active ? Theme.ink-2 : Theme.ink-off;
                 clicked => { Arrangement.step(root.l.id, 1); }
             }
         }
+    }
+}
+
+// A line in one of the greys, and its contrast on the card it's on.
+component Grey inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint;
+    in property <length> size: Theme.t-small;
+    spacing: 12px;
+    Text {
+        text: root.text;
+        color: root.tint;
+        font-size: root.size;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: Theme.contrast(root.tint, Theme.panel).to-fixed(1) + " : 1";
+        color: root.tint;
+        font-size: Theme.t-small;
+        horizontal-alignment: right;
+        vertical-alignment: center;
     }
 }
 
@@ -320,6 +342,28 @@ component AppearancePage inherits Column {
                 horizontal-stretch: 1;
             }
         }
+        Row {
+            label: Theme.dark ? "Whiter grey text" : "Darker grey text";
+            about: "Each grey changes until it has the contrast it needs, so the faintest change the most. From 4.5 : 1 small text is easy to read for most people, from 7 : 1 for almost everyone. In the light colours grey text gets darker instead.";
+            Measured {
+                minimum: 0;
+                maximum: 1;
+                step: 0.05;
+                value: Theme.clear;
+                text: round(Theme.clear * 100) + "%";
+                changed(v) => { Prefs.set-clear(v, false); }
+                settled(v) => { Prefs.set-clear(v, true); }
+            }
+        }
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-bottom: 14px;
+            spacing: 7px;
+            Grey { text: "Names in lists"; tint: Theme.ink-2; size: Theme.t-body; }
+            Grey { text: "Notes and hints"; tint: Theme.ink-3; }
+            Grey { text: "Dates and counts"; tint: Theme.ink-4; }
+        }
     }
     Group {
         title: "MOTION";
@@ -334,8 +378,22 @@ component AppearancePage inherits Column {
     }
     Group {
         title: "SIDEBAR";
-        about: "You can also drag rooms in the sidebar itself, or right-click them.";
+        about: "Drag the sidebar's edge to make it wider or narrower. Dragged past its narrowest, only the icons stay; press the edge twice for the usual width. You can also drag rooms in the sidebar itself, or right-click them.";
         pad: 6px;
+        Row {
+            first: true;
+            label: "Only icons";
+            about: "The names of the rooms and the open room's own list are hidden. Point at an icon for its name.";
+            Switch {
+                on: Arrangement.narrow;
+                toggled(v) => { Arrangement.set-narrow(v); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            Rule { }
+        }
         for l in Arrangement.lines: SideLineRow { l: l; }
         HorizontalLayout {
             padding-left: 22px;
@@ -701,6 +759,46 @@ component KeysPage inherits Column {
         Keys {
             a: ["r"]; a-text: "Check for new episodes";
             b: ["x"]; b-text: "Stop and close the player";
+        }
+    }
+    if AppState.has-calendar: Group {
+        title: "IN THE CALENDAR";
+        pad: 8px;
+        Keys {
+            a: ["n"]; a-text: "Write an event in one line";
+            b: ["N", "T"]; b-join: "/"; b-text: "A new event, a new task";
+        }
+        Keys {
+            a: ["←", "→"]; a-join: "/"; a-text: "Back, on";
+            b: ["t"]; b-text: "Today";
+        }
+        Keys {
+            a: ["d", "w", "m"]; a-join: "/"; a-text: "Day, week, month";
+            b: ["y", "a"]; b-join: "/"; b-text: "Year, list";
+        }
+        Keys {
+            a: ["j", "k"]; a-join: "/"; a-text: "The next event, the one before";
+            b: ["Enter"]; b-text: "Open it, then edit it";
+        }
+        Keys {
+            a: ["x"]; a-text: "A task is done";
+            b: ["Del"]; b-text: "Delete it";
+        }
+        Keys {
+            a: ["z"]; a-text: "Undo";
+            b: ["Ctrl", "Enter"]; b-join: "+"; b-text: "Save, in the editor";
+        }
+        Keys {
+            a: ["/"]; a-text: "Search";
+            b: ["s"]; b-text: "Hide or show the column";
+        }
+        Keys {
+            a: ["2", "6"]; a-join: "–"; a-text: "That many days";
+            b: ["+", "-"]; b-join: "/"; b-text: "Taller, lower hours";
+        }
+        Keys {
+            a: ["o"]; a-text: "Join its call";
+            b: ["r"]; b-text: "Sync now";
         }
     }
     if AppState.has-chat: Group {

@@ -696,7 +696,7 @@ def cmd_check(args):
     with tempfile.TemporaryDirectory() as tmp:
         # what's asked for, what should be on the computer then
         for asked, wanted in (("none", set()), ("news", {"news"}), ("podcasts", {"podcasts", "mpv"}),
-                              ("chat", {"chat", "mpv"}), ("calls", {"chat", "calls", "mpv"}), ("games", {"games"}), ("phone", {"phone"}),
+                              ("chat", {"chat", "mpv"}), ("calls", {"chat", "calls", "mpv"}), ("games", {"games"}), ("calendar", {"calendar"}), ("phone", {"phone"}),
                               ("assistant", {"assistant", "speech"}), ("all", set(everything)), ("mail", None)):
             home = Path(tmp, "home")
             store, data = home / "modules", home / f"data-{asked}"

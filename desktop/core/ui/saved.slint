@@ -8,7 +8,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Saved, SavedLine, SavedEntry, SavedFact, Choice } from "data.slint";
-import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Keycap, Avatar, Progress, SearchBox, Grain, Rule, Breathing, Trouble, Empty, FocusRing } from "widgets.slint";
+import { Tap, Icon, IconButton, Button, ButtonKind, Kicker, Keycap, Avatar, Progress, SearchBox, Grain, Rule, Breathing, Trouble, Empty, FocusRing, ScrollBar } from "widgets.slint";
 
 // ── small pieces ────────────────────────────────────────────────────────────
 
@@ -335,22 +335,6 @@ component List inherits Rectangle {
             }
         }
     }
-    // a slim bar while you're over it
-    property <bool> over: ta.has-hover;
-    ta := TouchArea {
-        // only to know the pointer is here: presses go through
-        enabled: false;
-    }
-    if fl.content-height > fl.height: Rectangle {
-        x: parent.width - 7px;
-        width: 4px;
-        property <float> share: fl.height / fl.content-height;
-        height: max(32px, fl.height * self.share);
-        y: (-fl.content-y / (fl.content-height - fl.height)) * (fl.height - self.height);
-        border-radius: 2px;
-        background: Theme.ink-3;
-        opacity: 0.22;
-    }
     // the list fades out where it's cut off
     Rectangle {
         y: 0;
@@ -363,6 +347,12 @@ component List inherits Rectangle {
         y: parent.height - self.height;
         height: 26px;
         background: @linear-gradient(180deg, Theme.bg.transparentize(100%) 0%, Theme.bg 100%);
+    }
+    if fl.content-height > fl.height: ScrollBar {
+        x: parent.width - 7px;
+        seen: fl.height;
+        whole: fl.content-height;
+        at <=> fl.content-y;
     }
 }
 

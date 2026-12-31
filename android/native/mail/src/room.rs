@@ -4,12 +4,12 @@
 use crate::bridge::{Answer, s, tell};
 use crate::mail::account::{self, Account};
 use crate::mail::compose::{self, Draft};
-use crate::mail::gather;
+use crate::mail::{gather, invites};
 use crate::mail::net::{self, MailError, Trouble};
 use crate::mail::store::{self, Conv, Msg};
 use crate::mail::work::{self, Event, Hands, Job};
 use crate::mail::{oauth, parse, secret};
-use crate::{fmt, local};
+use crate::{agenda, fmt, local};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -56,6 +56,24 @@ pub fn room() -> MutexGuard<'static, Room> {
 
 pub fn account(id: &str) -> Option<Account> {
     room().accounts.iter().find(|a| a.id == id).cloned()
+}
+
+/// A letter about a date, from the Calendar.
+pub fn date(a: &Value) -> Answer {
+    let l = agenda::Letter {
+        from: s(a, "from").into(),
+        to: a["to"].as_array().into_iter().flatten().map(|p| (s(p, "name").to_string(), s(p, "mail").to_string())).collect(),
+        subject: s(a, "subject").into(),
+        words: s(a, "words").into(),
+        ics: s(a, "ics").into(),
+        method: match s(a, "method") {
+            "REPLY" => "REPLY",
+            "CANCEL" => "CANCEL",
+            _ => "REQUEST",
+        },
+    };
+    let all = room().accounts.clone();
+    invites::send(&all, &l).map(|()| Value::Null)
 }
 
 pub fn is_mine(all: &[Account]) -> impl Fn(&str) -> bool + '_ {

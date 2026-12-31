@@ -1,7 +1,7 @@
 # Tubcal
 
-Tubcal is an app for YouTube, anime, films and series, podcasts, reading, news and mail, on
-Windows, macOS, Linux and Android. Each of these is a module: you pick the ones you
+Tubcal is an app for YouTube, anime, films and series, podcasts, reading, news, mail and
+your calendars, on Windows, macOS, Linux and Android. Each of these is a module: you pick the ones you
 want, and only those are on your computer or phone.
 The desktop app is written in Rust, with Slint for the interface, libmpv for playback
 and SQLite for local data. The Android app is Kotlin and Jetpack Compose over the same
@@ -32,6 +32,7 @@ ones you want and it downloads those.
 | Podcasts | The shows you follow, marks, episodes kept offline | libmpv |
 | News | Feeds laid out as a paper, with a reader | |
 | Mail | Proton Mail, Gmail, Outlook or any IMAP account, with a viewer and quick editor for pictures | |
+| Calendar | Google, iCloud, Outlook, Notion and other calendars together, with tasks and reminders | |
 | Chat | Encrypted conversations over Matrix, on any server | libmpv |
 | Calls | Voice and video calls in Chat, for two or a group, with your screen if you share it | Chat |
 | Minigames | Chess with friends, against the computer, and puzzles | |
@@ -57,7 +58,7 @@ downloads them, removes any others and ends without opening a window:
 ```
 
 The names are `videos`, `anime`, `films`, `p2p`, `read`, `podcasts`, `news`,
-`mail`, `chat`, `calls`, `games`, `assistant` and `phone`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
+`mail`, `calendar`, `chat`, `calls`, `games`, `assistant` and `phone`. On Windows the program is `%LOCALAPPDATA%\Tubcal\current\Tubcal.exe`, and
 on a Mac `/Applications/Tubcal.app/Contents/MacOS/Tubcal`.
 
 Modules are kept outside the program, in the folder below. Each comes from the
@@ -90,6 +91,7 @@ These differ from the computer:
 - The Assistant runs on your computer. The phone sends it what you type or say. Anything it
   opens or plays for you opens on the phone.
 - Proton Mail works only through Proton Mail Bridge on a linked computer.
+- Calendar rings its reminders with Tubcal closed too, and is used by touch ([how](#on-the-phone)).
 
 ### Link the phone and the computer
 
@@ -97,9 +99,9 @@ On the computer, add the **Phone** module, open **Settings → Phone** and press
 **Show code**. On the phone, add the **Computer** module, open **Settings → Computer** and
 scan the code or type it.
 
-- Linking syncs what you follow and save, and your place in videos, films, series, anime and
-  books. It happens whenever Tubcal is open on both. Mail and Chat sign-ins are never
-  copied.
+- Linking syncs what you follow and save, your place in videos, films, series, anime and
+  books, and the calendars that don't come from an account. It happens whenever Tubcal is open on
+  both. Sign-ins to Mail, Chat and your calendars' accounts are never copied.
 - The two talk directly where they can, at home or over the internet, and otherwise
   through one of [iroh](https://www.iroh.computer)'s public relays. Everything between them is encrypted
   with keys only the two have. A relay sees both internet addresses and how much passes, but not what.
@@ -158,7 +160,7 @@ signed with.
   `src/modules.rs` downloads, checks, opens and removes modules.
 - `backend` is the database and the checked web client. It is part of the core.
 - `modules/<name>` is a library each. The rooms are `videos`, `anime`, `films`,
-  `read`, `podcasts`, `news`, `mail`, `chat`, `games` and `assistant`; `phone` links a phone;
+  `read`, `podcasts`, `news`, `mail`, `calendar`, `chat`, `games` and `assistant`; `phone` links a phone;
   `p2p` adds to Films & Series and `calls` to Chat; `player` and
   `anilist` are shared by the rooms that need them. A module depends on the core
   and never on another module. They reach each other through the core
@@ -278,6 +280,65 @@ Windows' Credential Manager. Without either, it is in a file that only your acco
 can read. In **Settings → Chat → Lock** you can set a passphrase
 instead, which Tubcal then asks for each time it starts.
 
+## Calendar
+
+Calendar shows all your calendars together, by day, week, month or year, or as a list. The
+sidebar switches each one on and off. The colour of an event is its calendar's.
+
+A calendar can be without an account, or come from one of these. You add them in
+**Settings → Calendar**, on the computer and on the phone each by itself:
+
+| From | How you connect it | |
+| --- | --- | --- |
+| Google Calendar | You register Tubcal with Google once, for free (some five minutes; the page has the steps), then sign in | both ways |
+| iCloud, Fastmail | An app password | both ways, with tasks where the server keeps them |
+| Nextcloud and other CalDAV servers | The server's address, your name and password | both ways, with tasks where the server keeps them |
+| Outlook | A free registration with Microsoft, then a sign-in | both ways |
+| Notion Calendar | A sign-in; it brings the calendars you've connected in Notion Calendar | both ways |
+| Proton Calendar, holidays, any `.ics` or `webcal` address | The address, for Proton from its **Share with anyone** | read only |
+
+If you'd rather not register with Google, add the calendar's **Secret address in iCal format** as an address:
+you can then read it, but not change it.
+
+A calendar without an account is only on the device where you made it. If your phone and computer are
+linked, it's on both.
+
+Tubcal keeps a copy of each calendar, so you can look and change things without a connection.
+Your changes go out a few seconds after you make them, and it looks for others' every five minutes.
+
+- **Adding.** Press `n` and write a line: "dentist tuesday 3pm", "trip fri to sun", "choir every monday
+  19:30-21:00 #home", "todo pay rent on the 1st". What it was taken for shows below the line as you type.
+  Or drag over the hours in the page.
+- **Changing.** Drag an event to move it, or its lower edge to change its length. For a repeating
+  one Tubcal asks whether you mean that day, the days from there on, or all of them. `z` undoes.
+- **Tasks** can have a day or none. The column on the right has those still to do.
+- **Reminders** ring only while Tubcal is open. Those you missed show at the next start if they're still of
+  use.
+- **Other places' time.** An event can be on another town's clock, and **Settings → Calendar** can put
+  other places' hours beside yours.
+- **Copy my free times**, in the menu with the three dots, puts the free hours of the days on the page on the
+  clipboard, as text to send to somebody.
+- **Import and export.** It reads calendar files (`.ics`), Google Calendar's export (`.zip`) and tables
+  (`.csv`) from Google, Outlook or Notion. It saves one event, a calendar, or all of them.
+- **Invitations.** With Mail installed, a mail with an invitation shows the time, what else you have then,
+  and buttons to answer. To invite people, add their addresses to an event. Google, Outlook and many
+  other servers send the invitations themselves; for the rest they go out from your account in Mail.
+
+The name under the date is one of the 72 seasons of the old Japanese almanac, each some five days
+long. **Settings → Keys** has the calendar's keys.
+
+### On the phone
+
+- Swipe to go to other days, and pull the hours apart with two fingers to make them taller. Tap the date
+  at the top to choose a day.
+- **+** takes the same lines as on the computer. Hold an empty hour to begin an event there.
+- Hold an event to lift it. Move it, or pull its ends, and tap **Save**. Nothing changes before that. In the
+  list, holding an event shows what you can do with it.
+- The three dots have your calendars, import and export.
+- Reminders are notifications, and come with Tubcal closed too. With Tubcal closed, it looks for changes
+  every 15 minutes or so; Android decides when exactly.
+- The Assistant answers from the calendars on the linked computer.
+
 ## Minigames
 
 Chess is the first game here. You can play a friend in three ways:
@@ -347,6 +408,10 @@ computer: AniList for anime ("romance from 2023", "who voices Spike Spiegel in E
 "like Mushishi"), your Stremio add-ons for films and series ("popular horror films", "series
 from 2019", "films by Akira Kurosawa"), YouTube, Apple's podcast directory, and the
 sites Read has. It can't change your anime list or scores.
+
+With Calendar it answers "what's on tomorrow", "when am I free on friday" and "when is the dentist", and
+takes "add lunch with Rui friday at 1", "move the dentist to thursday" or "delete the meeting". It
+shows each change as a card and makes it only after your yes.
 
 It controls what's playing ("pause", "jump to 0:38", "go back ten seconds", "minimize the
 video", "close it") and reads your own lists aloud or in writing: the channels you follow,
@@ -563,6 +628,13 @@ lookup for videos identified as private, unlisted, or restricted.
   others in it use. These see your network address, who is in the call and when, and
   how much is sent. In an encrypted conversation they can't hear or see the call itself. The camera and
   the microphone are only opened in a call, and the camera only once you turn it on.
+- Calendar talks to the servers of the calendars you connect and to nobody else. Google, Microsoft and
+  Notion open their own sign-in page in your browser. Notion's sign-in lets a program reach all your account
+  can; Tubcal only asks for calendars. Passwords and sign-ins are in the desktop's keyring or
+  Windows' Credential Manager, or without either in a file that only your account can read. The calendars
+  are in `calendar/` in Tubcal's folder, which only your account can open; they aren't encrypted there.
+  A linked phone and computer send each other the calendars that don't come from an account, encrypted.
+  Inviting somebody or answering an invitation sends them a mail.
 - A chess game with a code is an encrypted connection between the two computers.
   Your friend can see your network address. To find each other, both use the
   public servers of [iroh](https://iroh.computer), which see your address and
@@ -583,7 +655,7 @@ lookup for videos identified as private, unlisted, or restricted.
   exchange permanent keys, and from then on the computer answers only linked phones. While a phone is linked or a code is shown, the computer listens for connections and
   stays connected to one of iroh's relays, which sees its IP address. An unlinked phone can't
   connect. Nothing syncs while either side is in a private session.
-- On the phone, a sign-in to Mail, Chat, AniList or Lichess is encrypted with a key that Android's keystore
+- On the phone, a sign-in to Mail, Chat, Calendar, AniList or Lichess is encrypted with a key that Android's keystore
   holds. Android's backup leaves Tubcal's data out.
 - On Unix, Tubcal creates private profile and cache files with mode `0600`.
   Settings, film records and mail credentials are written to a separate

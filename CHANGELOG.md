@@ -3,6 +3,53 @@
 What changed in each version of Tubcal, on computers and phones. Versions before 1.21.0
 are on the [releases page](https://github.com/Shio-T0/Tubcal/releases).
 
+## 1.24.0 (2026-12-31)
+
+### Calendar
+
+- Calendar is a new module, on the computer and the phone: pick it in **Settings → Modules**. It shows your
+  calendars together by day, week, month or year, or as a list, and you can switch each one off.
+- It connects to Google Calendar, iCloud, Outlook, Notion Calendar, Fastmail, Nextcloud and any other server
+  with CalDAV. It subscribes to calendars by their address too, Proton's shared ones among them. A
+  calendar can also be without an account: it's then only on your computer, and on your phone if the two are
+  linked.
+- Write an event in one line, such as "dentist tuesday 3pm" or "choir every monday 19:30-21:00". You see what
+  it was taken for before you add it. Drag events to move them or make them longer; every change
+  can be undone. On the phone, hold an event to lift it, move it, then tap **Save**.
+- Tasks, with or without a day. They sync with servers that keep tasks.
+- Reminders ring in the corner of the window while Tubcal is open. On the phone they're notifications, which
+  come with Tubcal closed too.
+- Import calendar files (.ics), Google's export (.zip) and tables (.csv), and export yours. The phone can also
+  open a calendar file from another app with Tubcal.
+- An invitation in a mail shows whether you're free. You can answer it there, and invite people to events of
+  your own.
+- The Assistant can say what's on, find free time, and add, move or delete events, from a linked phone too. It
+  shows you each change first and waits for your yes.
+
+### On the computer
+
+- **Settings → Appearance** has a slider for whiter grey text (darker, in the light colours). Each grey
+  changes by as much as it needs to be easy to read, so the faintest change the most. The contrast
+  each one has is shown under the slider.
+- You can change the sidebar's width by dragging its edge. Dragged past its narrowest, only the
+  rooms' icons stay: point at one for its name. Press the edge twice for the usual width.
+
+### On the phone
+
+- In a full-screen video, swiping on the left changes the phone's own brightness, together with the phone's
+  slider: move one and the other follows. Android asks for your permission the first time. Without it, the
+  change lasts until you leave full screen or pull down the notifications.
+- **Settings → Player** has the player's settings: the quality on Wi-Fi and mobile data, what plays by
+  itself, picture in picture and subtitles. They were there before, but no page led to them.
+
+### Fixed
+
+- On the phone, 0% brightness in a video is now as dark as the phone's own 0%, and the percentages are
+  the phone's. Its slider no longer stays locked after you've changed the brightness in a video.
+- Dragging a scroll bar moves the page with it. It used to jump back up as you dragged.
+- You can drag the scroll bar of the list in Saved too.
+- A menu with many entries, such as a long list of subtitles, opens right at its button. It used to leave a gap.
+
 ## 1.23.1 (2026-12-30)
 
 ### Calls

@@ -1,0 +1,155 @@
+// Days as a list: what's on, from a day on, or what a search found.
+
+import { Button, Empty, Icon, Icons, Nav, Scroller, Tap, Theme } from "@TcCore";
+import { Calendar, ListLine, Slip } from "data.slint";
+import { TickRing } from "parts.slint";
+import { Marks, Tints } from "tints.slint";
+
+// Something in a list: its hours, its colour, its name, and where it is.
+export component SlipRow inherits Tap {
+    in property <Slip> s;
+    in property <bool> chosen;
+    in property <bool> narrow;
+    height: root.narrow && !root.s.place.is-empty ? 46px : 36px;
+    clicked => { Calendar.open(root.s.id); }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.chosen ? Tints.fill(root.s.tint) : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        opacity: root.s.past && !root.chosen ? 0.62 : 1;
+        if !root.narrow: Text {
+            width: 108px;
+            text: root.s.hours;
+            color: Theme.ink-3;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.s.task: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 3px;
+                height: root.height - 16px;
+                border-radius: 1.5px;
+                background: root.s.look == 0 ? Tints.mark(root.s.tint) : Tints.mark(root.s.tint).with-alpha(0.45);
+            }
+        }
+        if root.s.task: VerticalLayout {
+            alignment: center;
+            TickRing { tint: root.s.tint; on: root.s.done; clicked => { Calendar.tick(root.s.id); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            min-width: 0;
+            spacing: 1px;
+            Rectangle {
+                height: 19px;
+                t := Text {
+                    x: 0;
+                    width: min(self.preferred-width, parent.width - (root.s.call || root.s.trouble || root.s.repeats ? 22px : 0px));
+                    height: parent.height;
+                    text: root.s.title;
+                    color: root.s.look == 3 || root.s.done ? Theme.ink-3 : Theme.ink;
+                    font-size: 13.5px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.s.look == 3 || root.s.done: Rectangle { x: 0; y: parent.height / 2 + 1px; width: t.width; height: 1px; background: Theme.ink-3; }
+                HorizontalLayout {
+                    x: t.width + 9px;
+                    width: max(0px, parent.width - self.x);
+                    spacing: 9px;
+                    if root.s.repeats && !root.narrow: VerticalLayout { alignment: center; Icon { source: Marks.repeat; size: 11px; tint: Theme.ink-4; } }
+                    if root.s.call: VerticalLayout { alignment: center; Icon { source: Icons.video; size: 12px; tint: Theme.ink-3; } }
+                    if root.s.trouble: VerticalLayout { alignment: center; Icon { source: Icons.triangle-alert; size: 12px; tint: Theme.shu; } }
+                    if !root.narrow && !root.s.place.is-empty: Text { text: root.s.place; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; min-width: 0; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            if root.narrow: Text {
+                text: root.s.hours + (root.s.place.is-empty ? "" : root.s.hours.is-empty ? root.s.place : "  ·  " + root.s.place);
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        if !root.narrow: Text { text: root.s.calendar; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; max-width: 130px; overflow: elide; }
+    }
+}
+
+export component Agenda inherits Rectangle {
+    if Calendar.list.length == 0 && Calendar.ready: VerticalLayout {
+        alignment: center;
+        Text { text: Calendar.list-none; color: Theme.ink-3; font-family: Theme.display; font-size: 19px; horizontal-alignment: center; }
+    }
+    list := Scroller {
+        x: 0;
+        width: parent.width;
+        height: parent.height;
+        near-end => { if (Calendar.list-more) { Calendar.more(); } }
+        VerticalLayout {
+            padding-left: 28px;
+            padding-right: 22px;
+            padding-top: 6px;
+            padding-bottom: 60px;
+            for l[i] in Calendar.list: Rectangle {
+                height: l.kind == "day" ? 0px : l.kind == "note" ? 38px : one.height + (l.only ? 18px : 2px);
+                // the day stands beside its first line
+                if l.kind == "day": Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.rule;
+                }
+                if l.kind == "day": Tap {
+                    x: 0;
+                    y: 5px;
+                    width: 104px;
+                    height: 40px;
+                    clicked => { Calendar.open-day(l.key); }
+                    if l.today: Icon { x: -4px; source: Icons.enso; size: 38px; tint: Theme.shu; }
+                    Text {
+                        x: l.today ? -4px : 2px;
+                        width: l.today ? 38px : self.preferred-width;
+                        height: parent.height;
+                        text: l.number;
+                        font-family: Theme.display;
+                        font-size: l.today ? 19px : 24px;
+                        color: Theme.ink;
+                        horizontal-alignment: l.today ? center : left;
+                        vertical-alignment: center;
+                    }
+                    Text { x: 42px; y: 5px; text: l.label; color: l.today ? Theme.shu : Theme.ink-2; font-size: Theme.t-tiny; font-weight: 600; }
+                    Text { x: 42px; y: 19px; text: l.note; color: Theme.ink-3; font-size: Theme.t-tiny; }
+                }
+                if l.kind == "note": HorizontalLayout {
+                    padding-left: 118px;
+                    padding-top: 12px;
+                    spacing: 9px;
+                    if !l.key.is-empty: VerticalLayout { alignment: center; Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: Theme.shu; } }
+                    Text { text: l.label; color: l.key.is-empty ? Theme.ink-4 : Theme.ink-3; font-family: l.key.is-empty ? Theme.sans : Theme.display; font-size: l.key.is-empty ? Theme.t-tiny : 14px; vertical-alignment: center; }
+                    Text { text: l.note; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                }
+                one := SlipRow {
+                    x: 108px;
+                    y: 7px;
+                    width: parent.width - 108px;
+                    visible: l.kind == "slip";
+                    active: l.kind == "slip";
+                    s: l.slip;
+                    narrow: root.width < 560px;
+                    chosen: Calendar.chosen == l.slip.id;
+                }
+            }
+        }
+    }
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => {
+        list.viewport-y = max(min(0px, list.visible-height - list.viewport-height), min(0px, list.viewport-y - Nav.nudge));
+    }
+}

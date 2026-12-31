@@ -320,7 +320,7 @@ fn files(id: i64, raw: &[u8], l: &parse::Letter) -> Vec<Value> {
         .collect()
 }
 
-fn body(id: i64, raw: &[u8], pictures: bool) -> Value {
+fn body(id: i64, m: Option<&Msg>, raw: &[u8], pictures: bool) -> Value {
     let l = parse::letter(raw);
     let w = parse::words(&l, gather::cid_map(id, &l), gather::prefs().formatted);
     // pictures that came with the mail are shown from files of their own
@@ -333,7 +333,10 @@ fn body(id: i64, raw: &[u8], pictures: bool) -> Value {
         }
     }
     let invite = l.invite.as_ref().map(|i| {
-        json!({ "title": if i.summary.is_empty() { "Invitation" } else { &i.summary }, "when": if i.when > 0 { long_when(i.when).split(" (").next().unwrap_or("").to_string() } else { String::new() }, "at": i.when, "place": i.place })
+        let me = m.and_then(|m| crate::room::account(&m.account)).map(|a| a.identities().into_iter().map(|i| i.address).collect::<Vec<_>>());
+        json!({ "title": if i.summary.is_empty() { "Invitation" } else { &i.summary }, "when": if i.when > 0 { long_when(i.when).split(" (").next().unwrap_or("").to_string() } else { String::new() }, "at": i.when, "place": i.place,
+            // for the Calendar, if it's here
+            "ics": if me.is_some() { &i.ics } else { "" }, "from": m.map_or("", |m| &m.from.addr), "me": me.unwrap_or_default() })
     });
     json!({
         "blocks": blocks(&w.blocks, pictures, &own), "earlier": blocks(&w.earlier, pictures, &own), "signature": w.signature,
@@ -364,7 +367,7 @@ pub fn letter(id: i64, pictures: bool) -> Answer {
     };
     let accounts = room().accounts.clone();
     let allowed = pictures || kind || gather::prefs().pictures == "always" || is_mine(&accounts)(&m.from.addr);
-    let mut v = body(id, &raw, allowed);
+    let mut v = body(id, Some(&m), &raw, allowed);
     v["details"] = json!(details);
     Ok(v)
 }
@@ -375,7 +378,7 @@ pub fn out(id: i64) -> Answer {
     let l = parse::letter(&o.raw);
     let me = l.head.from.clone();
     let accounts = room().accounts.clone();
-    let mut v = body(-id, &o.raw, true);
+    let mut v = body(-id, None, &o.raw, true);
     v["subject"] = json!(no_subject(&o.subject));
     v["state"] = json!(out_state(&o));
     v["bad"] = json!(o.state == "failed");

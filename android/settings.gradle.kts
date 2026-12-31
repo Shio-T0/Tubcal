@@ -28,7 +28,7 @@ listOf("player", "anilist").forEach {
     include(":$it")
     project(":$it").projectDir = file("parts/$it")
 }
-listOf("videos", "anime", "films", "p2p", "read", "podcasts", "news", "mail", "chat", "games", "assistant", "computer").forEach {
+listOf("videos", "anime", "films", "p2p", "read", "podcasts", "news", "mail", "calendar", "chat", "games", "assistant", "computer").forEach {
     include(":$it")
     project(":$it").projectDir = file("rooms/$it")
 }

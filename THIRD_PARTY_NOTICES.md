@@ -92,6 +92,12 @@ sonora in the Assistant.
   [rfd](https://github.com/PolyMeilie/rfd) (MIT) for the file chooser (through
   the desktop portal on Linux: ashpd and zbus, MIT); base64 (MIT or Apache-2.0);
   and the same rustls and webpki-roots as above.
+- For the Calendar room: [chrono-tz](https://github.com/chronotope/chrono-tz) (MIT or
+  Apache-2.0), which has the [IANA time zone database](https://www.iana.org/time-zones) (public
+  domain) built in; quick-xml, rusqlite with SQLite, rfd, base64, rustls and webpki-roots (as
+  above). It's written from the standards for calendars (RFC 5545, 5546, 4791 and 6578) and the
+  public documentation of Google Calendar, Microsoft Graph and Notion's MCP server, and has no
+  code of theirs. The pictures of the months were made with an image model for Tubcal.
 - For the Chat room: the
   [Matrix Rust SDK](https://github.com/matrix-org/matrix-rust-sdk) (matrix-sdk,
   matrix-sdk-ui and the crates beside them, Apache-2.0), with

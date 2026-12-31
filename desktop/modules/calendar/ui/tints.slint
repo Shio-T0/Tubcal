@@ -1,0 +1,44 @@
+// The calendars' twelve colours, each in the shades a page needs (src/calendar/tint.rs
+// has their names). Worked out so that letters on them keep a contrast of 7 to 1.
+
+import { Theme } from "@TcCore";
+
+export global Tints {
+    property <[color]> dark-mark: [#7aa1d2, #8fa96c, #e87c5e, #c69537, #a594ca, #6cae9c, #d57fa7, #d9884d, #6ba8c5, #bf947a, #8f96e6, #a19e98];
+    property <[color]> dark-fill: [#2b3340, #2f352b, #412b27, #3a311a, #33313e, #273635, #3d2c37, #3e2e23, #27353d, #39312e, #2f3144, #333334];
+    property <[color]> dark-more: [#334052, #3a4330, #56332b, #4c3c16, #413c50, #2d4441, #503544, #523725, #2d424e, #493c35, #3a3c59, #3f3f3f];
+    property <[color]> dark-ink: [#bfd7f4, #c9dab5, #ffc0ae, #ecce9e, #d8cef0, #b7dcd1, #f7c1d8, #f9c7a6, #b6d9ea, #e9cebe, #cad0ff, #d6d4d0];
+    property <[color]> light-mark: [#5177a5, #667e43, #b85034, #9a6a00, #7b6a9e, #418372, #a7557c, #ab5d1e, #407d99, #926a51, #666bb8, #77746f];
+    property <[color]> light-fill: [#cfd5d9, #d4d6c2, #e7ccbf, #e0d2b0, #d9d2d8, #cbd7cd, #e3cdd0, #e4cfba, #cbd6d6, #ded2c5, #d4d2de, #d8d4cc];
+    property <[color]> light-more: [#bec9d4, #c5ccb1, #e3bbab, #d8c495, #cdc4d2, #b8cdc2, #ddbdc6, #dfc0a4, #b8cbd0, #d6c4b6, #c6c5dc, #ccc8c1];
+    property <[color]> light-ink: [#25384f, #2f3c1e, #592516, #4a3200, #3b334d, #1d3e36, #52283c, #522b0c, #1c3b49, #473326, #31335a, #393835];
+
+    // a line, a dot, an edge
+    public pure function mark(n: int) -> color { Theme.dark ? dark-mark[max(1, n) - 1] : light-mark[max(1, n) - 1] }
+    // behind words, and the same when it's chosen
+    public pure function fill(n: int) -> color { Theme.dark ? dark-fill[max(1, n) - 1] : light-fill[max(1, n) - 1] }
+    public pure function more(n: int) -> color { Theme.dark ? dark-more[max(1, n) - 1] : light-more[max(1, n) - 1] }
+    // the words on them
+    public pure function ink(n: int) -> color { Theme.dark ? dark-ink[max(1, n) - 1] : light-ink[max(1, n) - 1] }
+}
+
+// What only the Calendar draws.
+export global Marks {
+    out property <image> map-pin: @image-url("icons/map-pin.svg");
+    out property <image> repeat: @image-url("icons/repeat.svg");
+    out property <image> globe: @image-url("icons/globe.svg");
+    out property <image> upload: @image-url("icons/upload.svg");
+    out property <image> panel-right: @image-url("icons/panel-right.svg");
+    out property <image> align-left: @image-url("icons/align-left.svg");
+    // a leaf for each month: the ink, and the one red thing in it
+    out property <[image]> ink: [
+        @image-url("art/m01-ink.png"), @image-url("art/m02-ink.png"), @image-url("art/m03-ink.png"), @image-url("art/m04-ink.png"),
+        @image-url("art/m05-ink.png"), @image-url("art/m06-ink.png"), @image-url("art/m07-ink.png"), @image-url("art/m08-ink.png"),
+        @image-url("art/m09-ink.png"), @image-url("art/m10-ink.png"), @image-url("art/m11-ink.png"), @image-url("art/m12-ink.png"),
+    ];
+    out property <[image]> red: [
+        @image-url("art/m01-red.png"), @image-url("art/m02-red.png"), @image-url("art/m03-red.png"), @image-url("art/m04-red.png"),
+        @image-url("art/m05-red.png"), @image-url("art/m06-red.png"), @image-url("art/m07-red.png"), @image-url("art/m08-red.png"),
+        @image-url("art/m09-red.png"), @image-url("art/m10-red.png"), @image-url("art/m11-red.png"), @image-url("art/m12-red.png"),
+    ];
+}

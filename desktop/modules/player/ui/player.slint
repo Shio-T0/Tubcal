@@ -127,7 +127,8 @@ component StageMenu inherits PopupWindow {
     in property <string> heading;
     callback picked(string);
     width: 220px;
-    ChoiceList {
+    height: list.height;     // of what's shown: a long list scrolls
+    list := ChoiceList {
         options: root.options;
         current: root.current;
         heading: root.heading;

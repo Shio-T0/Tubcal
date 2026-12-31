@@ -55,6 +55,10 @@ object Catalogue {
             keeps = "Your accounts, their passwords, drafts, and the copies of your mail on this phone. Your mail stays on its server.",
         ),
         Choice(
+            "calendar", "Calendar", "Google, iCloud, Outlook, Notion and any CalDAV calendar in one place, with tasks and reminders.", R.drawable.ic_calendar_days,
+            keeps = "Your calendars on this phone only, your accounts and their passwords, and the copies of the others. Those stay on their servers.",
+        ),
+        Choice(
             "chat", "Chat", "Encrypted conversations over Matrix, on any server.", R.drawable.ic_message_square,
             keeps = "Your sign-ins, the keys to your encrypted messages, and the copies of your conversations on this phone. Without a recovery key, old encrypted messages can't be read again.",
         ),

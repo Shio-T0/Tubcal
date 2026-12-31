@@ -13,12 +13,16 @@ export struct Said {
 }
 // What waits for a yes: a letter, or a search on a site.
 export struct Waiting {
-    kind: string,           // "" | letter | search
+    kind: string,           // "" | letter | search | plan
     what: string,           // "Email", "YouTube"
     icon: image,
     to: string,
     subject: string,
     words: string,
+    was: string,            // of a plan: when it was before
+    more: string,
+    warn: string,
+    yes: string,            // what the button says
     state: int,             // 0 it waits, 1 it's going
 }
 export struct Past { id: string, title: string, when: string, day: string }

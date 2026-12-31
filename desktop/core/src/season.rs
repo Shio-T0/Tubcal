@@ -1,6 +1,6 @@
 //! The old Japanese calendar's year: 24 seasons of about fifteen days, each
 //! cut into three of about five (the 72 "kō"), named for what happens in
-//! nature just then. The front page's date line carries the one we're in, in
+//! nature just then. News' date line and the Calendar carry the one we're in, in
 //! English. The start days are the usual ones; the true dates move by a day
 //! from year to year.
 

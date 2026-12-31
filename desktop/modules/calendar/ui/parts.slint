@@ -1,0 +1,412 @@
+// The small pieces the Calendar's pages are made of.
+
+import { Choice, ChoiceList, FocusRing, Icon, IconButton, Icons, Kicker, LineInput, Tap, Theme } from "@TcCore";
+import { Calendar, Slip, SmallDay, SmallMonth } from "data.slint";
+import { Tints } from "tints.slint";
+
+// A ring to tick: a task, or a calendar that's shown.
+export component TickRing inherits Tap {
+    in property <int> tint: 1;
+    in property <bool> on;
+    in property <length> size: 16px;
+    in property <bool> square;
+    width: root.size + 8px;
+    height: root.size + 8px;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: root.square ? 4px : root.size / 2;
+        border-width: 1.5px;
+        border-color: Tints.mark(root.tint);
+        background: root.on ? Tints.mark(root.tint) : root.hovered ? Tints.fill(root.tint) : transparent;
+        animate background { duration: Theme.quick; }
+        if root.on || root.hovered: Icon {
+            x: (parent.width - self.width) / 2;
+            source: Icons.check;
+            size: root.size - 5px;
+            tint: root.on ? Theme.bg : Tints.mark(root.tint);
+        }
+    }
+    FocusRing { shown: root.has-focus; radius: self.height / 2; }
+}
+
+// What something looks like in a line: its colour, its name, its hour.
+export component SlipLine inherits Rectangle {
+    in property <Slip> s;
+    in property <bool> chosen;
+    in property <bool> held;
+    in property <bool> hovered;
+    in property <length> letters: Theme.t-tiny + 0.5px;
+    property <bool> fills: root.s.bar || root.chosen;
+    border-top-left-radius: root.s.begun ? 0px : 4px;
+    border-bottom-left-radius: root.s.begun ? 0px : 4px;
+    border-top-right-radius: root.s.goes-on ? 0px : 4px;
+    border-bottom-right-radius: root.s.goes-on ? 0px : 4px;
+    clip: true;
+    opacity: root.held ? 0.35 : root.s.past && !root.chosen ? 0.6 : 1;
+    background: root.s.look == 3 ? (root.hovered ? Theme.hover : transparent)
+        : root.fills ? (root.chosen || root.hovered ? Tints.more(root.s.tint) : root.s.look > 0 ? Tints.fill(root.s.tint).with-alpha(0.55) : Tints.fill(root.s.tint))
+        : root.hovered ? Theme.hover : transparent;
+    border-width: root.s.look == 1 && root.fills ? 1px : 0px;
+    border-color: Tints.mark(root.s.tint).with-alpha(0.55);
+    if root.fills && !root.s.begun && root.s.look != 3: Rectangle { x: 0; width: 3px; height: parent.height; background: Tints.mark(root.s.tint); }
+    HorizontalLayout {
+        padding-left: root.fills ? 8px : 5px;
+        padding-right: 5px;
+        spacing: 5px;
+        if root.s.task: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 11px;
+                height: 11px;
+                border-radius: 5.5px;
+                border-width: 1.3px;
+                border-color: Tints.mark(root.s.tint);
+                background: root.s.done ? Tints.mark(root.s.tint) : transparent;
+                if root.s.done: Icon { source: Icons.check; size: 8px; x: (parent.width - self.width) / 2; tint: Theme.bg; }
+            }
+        }
+        if !root.fills && !root.s.task: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: root.s.look == 0 ? Tints.mark(root.s.tint) : transparent;
+                border-width: root.s.look == 0 ? 0px : 1.3px;
+                border-color: Tints.mark(root.s.tint);
+            }
+        }
+        if !root.s.hours.is-empty: Text {
+            text: root.s.hours;
+            color: root.fills ? Tints.ink(root.s.tint) : Theme.ink-3;
+            font-size: root.letters;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0;
+            t := Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.s.title;
+                color: root.s.look == 3 || root.s.done ? Theme.ink-3 : root.fills ? Tints.ink(root.s.tint) : Theme.ink;
+                font-size: root.letters;
+                font-weight: root.fills && root.s.look == 0 ? 500 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.s.look == 3 || root.s.done: Rectangle {
+                x: 0;
+                y: parent.height / 2 + 0.5px;
+                width: min(parent.width, t.preferred-width);
+                height: 1px;
+                background: Theme.ink-3;
+            }
+        }
+        if root.s.trouble: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.triangle-alert; size: 11px; tint: Theme.shu; }
+        }
+    }
+}
+
+// A month, small: a dot under a day for how much is on it.
+export component MonthSmall inherits Rectangle {
+    in property <SmallMonth> month;
+    in property <string> chosen;
+    in property <length> cell-h: 27px;
+    in property <bool> dots: true;
+    in property <bool> alone;               // only its own days, not its neighbours'
+    callback picked(string);
+    property <length> cell-w: self.width / 7;
+    height: 22px + ceil(root.month.days.length / 7) * root.cell-h;
+    for h[i] in root.month.heads: Text {
+        x: i * root.cell-w;
+        y: 0;
+        width: root.cell-w;
+        height: 20px;
+        text: h;
+        color: Theme.ink-4;
+        font-size: 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    for d[i] in root.month.days: tap := Tap {
+        x: mod(i, 7) * root.cell-w;
+        y: 22px + floor(i / 7) * root.cell-h;
+        width: root.cell-w;
+        height: root.cell-h;
+        visible: !root.alone || !d.out;
+        clicked => { root.picked(d.key); }
+        // the days on the page, as one band
+        if d.on: Rectangle { y: 1px; height: parent.height - 2px; background: Theme.hover; }
+        Rectangle {
+            width: min(parent.width, parent.height) - 2px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.chosen == d.key && !root.chosen.is-empty ? Theme.panel-2 : tap.hovered ? Theme.press : transparent;
+        }
+        if d.today: Icon { source: Icons.enso; size: min(parent.width, parent.height) + 1px; tint: Theme.shu; x: (parent.width - self.width) / 2; }
+        Text {
+            y: root.dots ? -1.5px : 0px;
+            width: parent.width;
+            height: parent.height;
+            text: d.number;
+            color: d.today ? Theme.shu : d.out ? Theme.ink-off : Theme.ink-2;
+            font-size: 11.5px;
+            font-weight: d.today ? 600 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.dots && d.full > 0 && !d.out: Rectangle {
+            y: parent.height - 6px;
+            width: 2px + d.full * 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: d.today ? Theme.shu : Theme.ink-4;
+        }
+    }
+}
+
+// Choices that drop from a button, over the page.
+export component Drop inherits Tap {
+    in property <string> text;
+    in property <int> dot;                  // a colour before the words, 0 none
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <[Choice]> options;
+    in property <string> current;
+    in property <string> heading;
+    in property <length> menu-width: max(200px, root.width);
+    in property <bool> quiet;
+    callback picked(string);
+    height: 32px;
+    horizontal-stretch: 1;
+    min-width: 0;
+    accessible-role: combobox;
+    accessible-value: root.text;
+    clicked => { menu.show(); }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.down ? Theme.press : root.hovered ? Theme.hover : root.quiet ? transparent : Theme.sunken;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 7px;
+        spacing: 9px;
+        if root.has-icon: VerticalLayout { alignment: center; Icon { source: root.icon; size: 15px; tint: Theme.ink-3; } }
+        if root.dot > 0: VerticalLayout { alignment: center; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Tints.mark(root.dot); } }
+        Text { text: root.text; color: Theme.ink; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0; }
+        VerticalLayout { alignment: center; Icon { source: Icons.chevron-down; size: 13px; tint: Theme.ink-3; } }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.menu-width;
+        height: list.height;
+        list := ChoiceList {
+            width: root.menu-width;
+            options: root.options;
+            current: root.current;
+            heading: root.heading;
+            picked(k) => { root.picked(k); }
+        }
+    }
+}
+
+// A day to choose: press for a small month, or write it.
+export component DayField inherits Rectangle {
+    in property <string> key;
+    in property <string> words;
+    callback picked(string);
+    callback typed(string);
+    height: 32px;
+    border-radius: Theme.radius;
+    background: input.has-focus ? Theme.panel-2 : ta.has-hover ? Theme.hover : Theme.sunken;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.ink-3;
+    property <string> shown: root.words;
+    changed shown => { if (!input.has-focus) { input.text = root.words; } }
+    init => { input.text = root.words; }
+    property <int> at;
+    function choose() {
+        root.at = 0;
+        month.show();
+    }
+    ta := TouchArea { clicked => { root.choose(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 2px;
+        input := LineInput {
+            height: parent.height;
+            horizontal-stretch: 1;
+            font-size: Theme.t-small;
+            accepted(t) => { root.typed(t); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { self.text = root.words; }
+                reject
+            }
+            property <bool> on: self.has-focus;
+            changed on => {
+                if (self.on) { self.select-all(); }
+                else if (self.text != root.words) { root.typed(self.text); self.text = root.words; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.calendar; label: "Choose the day"; size: 26px; icon-size: 14px; tint: Theme.ink-3; clicked => { root.choose(); } }
+        }
+    }
+    month := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: 236px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        card := Rectangle {
+            property <SmallMonth> m: Calendar.month-at(root.key, root.at);
+            width: 236px;
+            height: 54px + small.height;
+            border-radius: Theme.radius-l;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
+            Text { x: 14px; y: 8px; height: 28px; text: parent.m.name + " " + parent.m.year; font-family: Theme.display; font-size: 16px; color: Theme.ink; vertical-alignment: center; }
+            IconButton { x: parent.width - 66px; y: 8px; size: 28px; icon-size: 15px; icon: Icons.chevron-left; label: "The month before"; clicked => { root.at -= 1; } }
+            IconButton { x: parent.width - 38px; y: 8px; size: 28px; icon-size: 15px; icon: Icons.chevron-right; label: "The month after"; clicked => { root.at += 1; } }
+            small := MonthSmall {
+                x: 10px;
+                y: 42px;
+                width: parent.width - 20px;
+                month: parent.m;
+                chosen: root.key;
+                dots: false;
+                picked(k) => { root.picked(k); month.close(); }
+            }
+        }
+    }
+}
+
+// An hour to write: "15:00", "3pm", "1530". The arrows and the wheel move it by a quarter.
+export component HourField inherits Rectangle {
+    in property <string> hour;
+    in property <string> name;
+    callback typed(string);
+    callback nudge(int);
+    width: 76px;
+    height: 32px;
+    border-radius: Theme.radius;
+    background: input.has-focus ? Theme.panel-2 : ta.has-hover ? Theme.hover : Theme.sunken;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.ink-3;
+    property <string> shown: root.hour;
+    changed shown => { input.text = root.hour; }
+    init => { input.text = root.hour; }
+    ta := TouchArea {
+        scroll-event(e) => {
+            if (e.delta-y != 0) { root.nudge(e.delta-y > 0 ? 1 : -1); return accept; }
+            reject
+        }
+        input := LineInput {
+            x: 10px;
+            width: parent.width - 16px;
+            height: parent.height;
+            font-size: Theme.t-small;
+            accepted(t) => { root.typed(t); }
+            key-pressed(e) => {
+                if (e.text == Key.UpArrow) { root.nudge(1); return accept; }
+                if (e.text == Key.DownArrow) { root.nudge(-1); return accept; }
+                if (e.text == Key.Escape) { self.text = root.hour; }
+                reject
+            }
+            property <bool> on: self.has-focus;
+            changed on => {
+                if (self.on) { self.select-all(); }
+                else if (self.text != root.hour) { root.typed(self.text); self.text = root.hour; }
+            }
+        }
+    }
+}
+
+// The palette.
+export component Palette inherits Rectangle {
+    in property <int> current;
+    in property <bool> plain;               // "the calendar's" comes first
+    in property <int> calendar: 1;
+    callback picked(int);
+    property <int> n: root.plain ? 13 : 12;
+    property <int> across: max(6, floor(root.width / 28px));
+    height: ceil(root.n / root.across) * 28px;
+    for i in root.n: dot := Tap {
+        property <int> which: root.plain ? i : i + 1;
+        x: mod(i, root.across) * 28px;
+        y: floor(i / root.across) * 28px;
+        width: 26px;
+        height: 26px;
+        clicked => { root.picked(self.which); }
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: Tints.mark(dot.which == 0 ? root.calendar : dot.which);
+            if dot.which == 0: Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.panel; }
+            if root.current == dot.which && dot.which > 0: Icon { source: Icons.check; size: 11px; x: (parent.width - self.width) / 2; tint: Theme.bg; }
+        }
+        if root.current == dot.which || dot.hovered: Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: root.current == dot.which ? Theme.ink-3 : Theme.rule-strong;
+        }
+        FocusRing { shown: dot.has-focus; radius: 13px; }
+    }
+}
+
+// A line of the peek or the editor: an icon, and what it's about.
+export component Fact inherits HorizontalLayout {
+    in property <image> icon;
+    in property <bool> middle: true;
+    spacing: 12px;
+    VerticalLayout {
+        padding-top: root.middle ? 8px : 1px;
+        alignment: start;
+        Icon { source: root.icon; size: 15px; tint: Theme.ink-3; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0;
+        alignment: root.middle ? center : start;
+        @children
+    }
+}
+
+// Something to press, to drag, or to ask about with the right button. Where the pointer
+// is goes out as it is in the window.
+export component Grip inherits TouchArea {
+    in property <string> part;
+    callback began(length, length);
+    callback dragged(length, length);
+    callback ended();
+    callback asked(length, length);
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+            root.began(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        } else if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
+            root.ended();
+        } else if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+            root.asked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+    moved => { root.dragged(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+}

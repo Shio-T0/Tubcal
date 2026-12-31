@@ -1,0 +1,488 @@
+// The hours of a day, of some days, or of a week.
+
+import { Icon, IconButton, Icons, Nav, ScrollBar, Tap, Theme } from "@TcCore";
+import { Calendar, DayTop, Slip } from "data.slint";
+import { Grip, SlipLine } from "parts.slint";
+import { Tints } from "tints.slint";
+
+// Something at its hours.
+component Block inherits Rectangle {
+    in property <Slip> s;
+    in property <bool> chosen;
+    in property <bool> held;
+    in property <bool> ghost;
+    in property <bool> hovered;
+    property <bool> low: self.height < 37px;
+    property <color> ink: Tints.ink(root.s.tint);
+    border-radius: 5px;
+    border-top-left-radius: root.s.begun ? 0px : 5px;
+    border-top-right-radius: root.s.begun ? 0px : 5px;
+    border-bottom-left-radius: root.s.goes-on ? 0px : 5px;
+    border-bottom-right-radius: root.s.goes-on ? 0px : 5px;
+    clip: true;
+    opacity: root.held ? 0.35 : root.s.past && !root.chosen && !root.ghost ? 0.62 : 1;
+    // how far its name goes before another lies over it
+    property <length> free: root.width * (root.s.clear > 0 ? root.s.clear : 1);
+    property <bool> slim: root.free < 76px;
+    background: root.s.look == 3 ? Theme.bg.with-alpha(0.7)
+        : root.chosen || root.ghost || root.hovered ? Tints.more(root.s.tint)
+        : root.s.look > 0 ? Tints.fill(root.s.tint).with-alpha(0.6) : Tints.fill(root.s.tint);
+    border-width: root.s.look == 1 || root.s.look == 3 || root.chosen || root.ghost ? 1px : 0px;
+    border-color: root.chosen || root.ghost ? Tints.mark(root.s.tint) : root.s.look == 3 ? Theme.rule-strong : Tints.mark(root.s.tint).with-alpha(0.6);
+    animate background { duration: Theme.quick; }
+    if root.s.look != 3: Rectangle { x: 0; width: 3px; height: parent.height; background: Tints.mark(root.s.tint); }
+    if root.low: HorizontalLayout {
+        x: 0;
+        width: root.free;
+        padding-left: root.slim ? 7px : 9px;
+        padding-right: 5px;
+        spacing: 6px;
+        Text {
+            text: root.s.title;
+            color: root.s.look == 3 ? Theme.ink-3 : root.ink;
+            font-size: root.height < 19px ? 10.5px : 11.5px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0;
+        }
+        Text {
+            text: root.s.hours;
+            color: root.s.look == 3 ? Theme.ink-3 : root.ink;
+            opacity: 0.8;
+            visible: !root.slim;
+            font-size: 10.5px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0;
+        }
+    }
+    if !root.low: VerticalLayout {
+        x: 0;
+        width: root.free;
+        padding-left: root.slim ? 7px : 9px;
+        padding-right: root.slim ? 2px : 6px;
+        padding-top: 5px;
+        alignment: start;
+        spacing: 1px;
+        Text {
+            text: root.s.title;
+            color: root.s.look == 3 ? Theme.ink-3 : root.ink;
+            font-size: root.slim ? 11px : Theme.t-small;
+            font-weight: 500;
+            wrap: root.height > 66px && !root.slim ? word-wrap : no-wrap;
+            overflow: elide;
+            height: min(self.preferred-height, max(17px, root.height - 26px));
+        }
+        if !root.slim: Text {
+            text: root.s.hours;
+            color: root.s.look == 3 ? Theme.ink-3 : root.ink;
+            opacity: 0.82;
+            font-size: 11px;
+            overflow: elide;
+        }
+        if root.height > 74px && !root.slim && !root.s.place.is-empty: Text {
+            text: root.s.place;
+            color: root.s.look == 3 ? Theme.ink-3 : root.ink;
+            opacity: 0.82;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+    if root.s.look == 3: Rectangle { x: 9px; y: root.low ? parent.height / 2 : 13px; width: parent.width - 18px; height: 1px; background: Theme.ink-4; }
+    // what it carries, in its corner
+    if !root.low && root.width > 78px && (root.s.call || root.s.trouble): Icon {
+        x: parent.width - 18px;
+        y: parent.height - 18px;
+        source: root.s.trouble ? Icons.triangle-alert : Icons.video;
+        size: 12px;
+        tint: root.s.trouble ? Theme.shu : root.ink;
+    }
+}
+
+component Top inherits Tap {
+    in property <DayTop> d;
+    in property <bool> wide;
+    clicked => { Calendar.open-day(root.d.key); }
+    Rectangle {
+        x: 4px;
+        y: 6px;
+        width: parent.width - 8px;
+        height: parent.height - 10px;
+        border-radius: Theme.radius;
+        background: root.hovered ? Theme.hover : transparent;
+    }
+    Text {
+        x: 10px;
+        y: 9px;
+        width: parent.width - 14px;
+        text: root.d.label;
+        color: root.d.today ? Theme.shu : Theme.ink-3;
+        font-size: 10px;
+        letter-spacing: 1px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    if root.d.today: Icon { x: 3px; y: 19px; source: Icons.enso; size: 40px; tint: Theme.shu; }
+    HorizontalLayout {
+        x: root.d.today ? 3px : 10px;
+        y: 22px;
+        height: 34px;
+        width: parent.width - self.x - 6px;
+        spacing: root.d.today ? 6px : 7px;
+        n := Text {
+            width: root.d.today ? 40px : self.preferred-width;
+            text: root.d.number;
+            font-family: Theme.display;
+            font-size: root.d.today ? 21px : 25px;
+            color: root.d.today ? Theme.ink : root.d.past ? Theme.ink-3 : root.d.rest ? Theme.ink-2 : Theme.ink;
+            horizontal-alignment: root.d.today ? center : left;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.d.month;
+            font-family: Theme.display;
+            font-size: 13px;
+            color: Theme.ink-3;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0;
+        }
+    }
+}
+
+export component Hours inherits Rectangle {
+    // a menu for a slip or an empty place, with where it was asked for
+    callback menu(string, float, float, length, length);
+    property <length> hour: Calendar.zoom * 1px;
+    property <length> gut: 58px + Calendar.zones.length * 54px;
+    property <length> each: (root.width - root.gut) / max(1, Calendar.days.length);
+    property <bool> all-bars;
+    property <int> lines: root.all-bars ? Calendar.bar-lines : min(3, Calendar.bar-lines);
+    property <length> bars-h: root.lines * 23px + (Calendar.bar-lines > 0 ? 9px : 12px);
+    property <length> head: 64px;
+    property <length> top: root.head + root.bars-h;
+
+    // a drag: from where, and whether it went anywhere
+    property <length> from-x;
+    property <length> from-y;
+    property <length> at-x;
+    property <length> at-y;
+    property <bool> moved;
+    property <float> edge;
+    property <bool> down;
+    pure function day-at(x: length) -> float { (x - root.gut) / root.each }
+    pure function hour-at(y: length) -> float { y < root.top ? -1 : (y - root.top - fl.content-y) / root.hour }
+    function begin(id: string, part: string, gx: length, gy: length) {
+        root.from-x = gx - root.absolute-position.x;
+        root.from-y = gy - root.absolute-position.y;
+        root.moved = false;
+        root.down = true;
+        Calendar.take(id, part, root.day-at(root.from-x), root.hour-at(root.from-y));
+    }
+    function drag(gx: length, gy: length) {
+        if (root.down) {
+            root.at-x = gx - root.absolute-position.x;
+            root.at-y = gy - root.absolute-position.y;
+            if (abs(root.at-x - root.from-x) > 4px || abs(root.at-y - root.from-y) > 4px) { root.moved = true; }
+            if (root.moved) {
+                root.edge = root.at-y > root.height - 26px ? 1 : root.at-y > root.top && root.at-y < root.top + 22px && root.from-y > root.top ? -1 : 0;
+                Calendar.pull(root.day-at(root.at-x), root.hour-at(root.at-y));
+            }
+        }
+    }
+    function end() {
+        if (root.down) {
+            root.down = false;
+            root.edge = 0;
+            Calendar.let-go(root.moved);
+            root.moved = false;
+        }
+    }
+    function ask(id: string, gx: length, gy: length) {
+        let x = gx - root.absolute-position.x;
+        let y = gy - root.absolute-position.y;
+        root.menu(id, root.day-at(x), root.hour-at(y), x, y);
+    }
+    function scroll-by(by: length) {
+        fl.content-y = max(min(0px, fl.height - fl.content-height), min(0px, fl.content-y - by));
+    }
+    property <int> scroll-tick: Calendar.scroll-tick;
+    changed scroll-tick => { root.placed = false; }
+    property <bool> placed;
+    // once it has its size
+    Timer {
+        interval: 16ms;
+        running: !root.placed && fl.height > 100px;
+        triggered() => {
+            root.placed = true;
+            fl.content-y = -max(0px, min(fl.content-height - fl.height, Calendar.scroll-to * root.hour));
+        }
+    }
+    // held at the edge, the hours come by
+    Timer {
+        interval: 16ms;
+        running: root.edge != 0;
+        triggered() => {
+            root.scroll-by(root.edge * 7px);
+            Calendar.pull(root.day-at(root.at-x), root.hour-at(root.at-y));
+        }
+    }
+    property <int> nudged: Nav.nudge-tick;
+    changed nudged => { root.scroll-by(Nav.nudge); }
+
+    // ── the days ──
+    for z[i] in Calendar.zones: Text {
+        x: 6px + i * 54px;
+        y: root.head - 18px;
+        width: 48px;
+        text: z;
+        color: Theme.ink-4;
+        font-size: 10px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    if Calendar.zones.length > 0: Text {
+        x: 6px + Calendar.zones.length * 54px;
+        y: root.head - 18px;
+        width: 46px;
+        text: Calendar.here;
+        color: Theme.ink-3;
+        font-size: 10px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    for d[i] in Calendar.days: Top {
+        x: root.gut + i * root.each;
+        y: 0;
+        width: root.each;
+        height: root.head;
+        d: d;
+    }
+
+    // ── over whole days ──
+    Rectangle {
+        x: 0;
+        y: root.head;
+        width: root.width;
+        height: root.bars-h;
+        clip: true;
+        Grip {
+            x: root.gut;
+            width: parent.width - root.gut;
+            height: parent.height;
+            part: "new";
+            began(x, y) => { root.begin("", "new", x, y); }
+            dragged(x, y) => { root.drag(x, y); }
+            ended => { root.end(); }
+            asked(x, y) => { root.ask("", x, y); }
+        }
+        for s in Calendar.bars: Rectangle {
+            x: root.gut + s.x * root.each + (s.begun ? 0px : 3px);
+            y: 2px + s.y * 23px;
+            width: s.w * root.each - (s.begun ? 0px : 3px) - (s.goes-on ? 0px : 4px);
+            height: 21px;
+            visible: s.y < root.lines;
+            SlipLine {
+                s: s;
+                chosen: Calendar.chosen == s.id;
+                held: Calendar.holding && Calendar.chosen == s.id;
+                hovered: bar.has-hover;
+            }
+            bar := Grip {
+                mouse-cursor: MouseCursor.pointer;
+                began(x, y) => { root.begin(s.id, "all", x, y); }
+                dragged(x, y) => { root.drag(x, y); }
+                ended => { root.end(); }
+                asked(x, y) => { root.ask(s.id, x, y); }
+            }
+            if !s.task && !s.goes-on: Grip {
+                x: parent.width - 6px;
+                width: 6px;
+                mouse-cursor: MouseCursor.ew-resize;
+                began(x, y) => { root.begin(s.id, "end", x, y); }
+                dragged(x, y) => { root.drag(x, y); }
+                ended => { root.end(); }
+            }
+        }
+        for s in Calendar.ghosts: Rectangle {
+            x: root.gut + s.x * root.each + 3px;
+            y: 2px + s.y * 23px;
+            width: s.w * root.each - 7px;
+            height: 21px;
+            visible: s.bar;
+            SlipLine { s: s; chosen: true; }
+        }
+    }
+    if Calendar.bar-lines > 3: Tap {
+        x: root.gut - 52px;
+        y: root.head + 2px;
+        width: 46px;
+        height: 21px;
+        clicked => { root.all-bars = !root.all-bars; }
+        Text {
+            text: root.all-bars ? "Less" : "+\{Calendar.bar-lines - 3}";
+            color: parent.hovered ? Theme.ink : Theme.ink-3;
+            font-size: Theme.t-tiny;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle { y: root.top - 1px; height: 1px; background: Theme.rule-strong; }
+
+    // ── the hours ──
+    over := TouchArea {
+        y: root.top;
+        width: root.width;
+        height: root.height - root.top;
+        fl := Flickable {
+            interactive: false;
+            content-height: 24 * root.hour + 10px;
+            // not where the day is mostly lived
+            Rectangle { x: root.gut; y: 0; width: root.width - root.gut; height: Calendar.begin * root.hour; background: Theme.sunken; opacity: 0.55; }
+            Rectangle { x: root.gut; y: Calendar.till * root.hour; width: root.width - root.gut; height: (24 - Calendar.till) * root.hour; background: Theme.sunken; opacity: 0.55; }
+            for d[i] in Calendar.days: Rectangle {
+                x: root.gut + i * root.each;
+                y: 0;
+                width: root.each;
+                height: 24 * root.hour;
+                background: d.rest ? Theme.sunken.with-alpha(0.35) : transparent;
+                Rectangle { x: 0; width: 1px; background: Theme.rule; }
+            }
+            for h[i] in Calendar.hours: Rectangle {
+                y: i * root.hour;
+                x: 0;
+                width: root.width;
+                height: 1px;
+                Rectangle { x: root.gut - 6px; width: root.width - root.gut + 6px; height: 1px; background: Theme.rule; }
+                Rectangle { x: root.gut; y: root.hour / 2; width: root.width - root.gut; height: 1px; background: Theme.rule; opacity: root.hour > 40px ? 0.4 : 0; }
+                if i > 0: Text {
+                    x: root.gut - 54px;
+                    y: -8px;
+                    width: 46px;
+                    height: 16px;
+                    text: h;
+                    color: Theme.ink-3;
+                    font-size: 10.5px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    // the hour it is stands there itself
+                    opacity: Calendar.now >= 0 && abs(Calendar.now - i) < 0.22 ? 0 : 1;
+                }
+            }
+            for z[k] in Calendar.zone-hours: Rectangle {
+                x: 6px + k * 54px;
+                y: 0;
+                width: 48px;
+                height: 24 * root.hour;
+                for h[i] in z: Text {
+                    y: i * root.hour - 8px;
+                    width: parent.width;
+                    height: 16px;
+                    visible: i > 0;
+                    text: h;
+                    color: Theme.ink-4;
+                    font-size: 10.5px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            Grip {
+                x: root.gut;
+                y: 0;
+                width: root.width - root.gut;
+                height: 24 * root.hour;
+                began(x, y) => { root.begin("", "new", x, y); }
+                dragged(x, y) => { root.drag(x, y); }
+                ended => { root.end(); }
+                asked(x, y) => { root.ask("", x, y); }
+                scroll-event(e) => {
+                    if (e.modifiers.control && e.delta-y != 0) {
+                        // the hour under the pointer stays there
+                        let was = self.mouse-y / root.hour;
+                        let seen = self.mouse-y + fl.content-y;
+                        Calendar.zoomed(e.delta-y > 0 ? 1 : -1);
+                        fl.content-y = max(min(0px, fl.height - fl.content-height), min(0px, seen - was * root.hour));
+                        return accept;
+                    }
+                    if (abs(e.delta-x) > abs(e.delta-y)) { Calendar.wheel(e.delta-x, 0px); return accept; }
+                    reject
+                }
+            }
+            // now: what's on lies over the line, and a thin one goes on over it
+            if Calendar.now >= 0: Rectangle { x: root.gut + Calendar.now-day * root.each; y: Calendar.now * root.hour; width: root.each; height: 1.5px; background: Theme.shu; }
+            for s in Calendar.slips: block := Rectangle {
+                x: root.gut + s.x * root.each + 2px;
+                y: s.y * root.hour + 1px;
+                width: max(8px, s.w * root.each - 4px);
+                height: max(15px, s.h * root.hour - 2px);
+                // over what's to its left: a thin line of the page between the two
+                Rectangle { x: -2px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; border-radius: 6px; background: Theme.bg; visible: s.x - floor(s.x) > 0.01; }
+                Block {
+                    s: s;
+                    chosen: Calendar.chosen == s.id;
+                    held: Calendar.holding && Calendar.chosen == s.id;
+                    hovered: whole.has-hover || foot.has-hover;
+                }
+                whole := Grip {
+                    mouse-cursor: MouseCursor.pointer;
+                    began(x, y) => { root.begin(s.id, "all", x, y); }
+                    dragged(x, y) => { root.drag(x, y); }
+                    ended => { root.end(); }
+                    asked(x, y) => { root.ask(s.id, x, y); }
+                }
+                foot := Grip {
+                    y: parent.height - self.height;
+                    height: s.task || s.goes-on ? 0px : min(7px, parent.height / 3);
+                    mouse-cursor: MouseCursor.ns-resize;
+                    began(x, y) => { root.begin(s.id, "end", x, y); }
+                    dragged(x, y) => { root.drag(x, y); }
+                    ended => { root.end(); }
+                }
+            }
+            for s in Calendar.ghosts: Block {
+                x: root.gut + s.x * root.each + 2px;
+                y: s.y * root.hour + 1px;
+                width: max(8px, s.w * root.each - 4px);
+                height: max(15px, s.h * root.hour - 2px);
+                visible: !s.bar;
+                s: s;
+                ghost: true;
+            }
+            if Calendar.now >= 0: Rectangle {
+                x: 0;
+                y: Calendar.now * root.hour;
+                width: root.width;
+                height: 1px;
+                Rectangle { x: root.gut; width: root.width - root.gut; height: 1px; background: Theme.shu; opacity: 0.28; }
+                Rectangle { x: root.gut + Calendar.now-day * root.each - 3.5px; y: -3px; width: 7px; height: 7px; border-radius: 3.5px; background: Theme.shu; }
+                Text {
+                    x: root.gut - 54px;
+                    y: -8px;
+                    width: 46px;
+                    height: 16px;
+                    text: Calendar.now-words;
+                    color: Theme.shu;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: root.width - 10px;
+        y: root.top;
+        width: 4px;
+        height: fl.height;
+        if fl.content-height > fl.height: ScrollBar {
+            seen: fl.height;
+            whole: fl.content-height;
+            at <=> fl.content-y;
+            lit: over.has-hover;
+        }
+    }
+}

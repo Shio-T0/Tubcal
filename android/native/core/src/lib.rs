@@ -5,10 +5,15 @@
 //!
 //! `bridge` is the way to Kotlin and back (core/Rust.kt).
 
+/// Between the mail and the calendar.
+#[path = "../../../../desktop/core/src/agenda.rs"]
+pub mod agenda;
 #[path = "../../../../desktop/core/src/blocks.rs"]
 pub mod blocks;
 #[path = "../../../../desktop/core/src/fmt.rs"]
 pub mod fmt;
+#[path = "../../../../desktop/core/src/pool.rs"]
+pub mod pool;
 /// Letters between two people's Tubcals: one room writes them, another carries them.
 #[path = "../../../../desktop/core/src/post.rs"]
 pub mod post;
@@ -16,6 +21,10 @@ pub mod post;
 pub mod regions;
 #[path = "../../../../desktop/core/src/rich.rs"]
 pub mod rich;
+#[path = "../../../../desktop/core/src/season.rs"]
+pub mod season;
+#[path = "../../../../desktop/core/src/secrets.rs"]
+pub mod secrets;
 #[path = "../../../../desktop/core/src/web.rs"]
 pub mod web;
 
@@ -24,7 +33,7 @@ pub mod local;
 mod stands;
 #[cfg(any(target_os = "android", test))]
 mod threads;
-pub use stands::{actions, desk, driven, keys, nav, shell, store, toast};
+pub use stands::{Choice, actions, desk, driven, keys, nav, shell, store, toast};
 
 pub use jni;
 pub use serde_json;

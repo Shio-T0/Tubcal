@@ -1,0 +1,392 @@
+// Settings → Calendar: where your calendars come from, and how the pages behave.
+
+import { Button, ButtonKind, Choice, Column, Field, FocusRing, Group, Head, Icon, IconButton, Icons, Kicker, Row, Rule, Segmented, Select, Shell, Step, Switch, Tap, Theme, Wide } from "@TcCore";
+import { AccountLine, CalLine, CalendarPrefs } from "data.slint";
+import { Marks, Tints } from "tints.slint";
+
+component KindTile inherits Tap {
+    in property <string> title;
+    in property <string> line;
+    in property <image> icon;
+    height: 66px;
+    preferred-width: 100px;
+    min-width: 0;
+    horizontal-stretch: 1;
+    Rectangle {
+        border-radius: Theme.radius-l;
+        background: root.hovered ? Theme.panel-2 : Theme.panel;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.rule-strong : Theme.rule;
+        animate background { duration: Theme.quick; }
+        FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 14px;
+        spacing: 14px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 19px; tint: Theme.ink-2; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.title; color: Theme.ink; font-weight: 500; overflow: elide; }
+            Text { text: root.line; color: Theme.ink-3; font-size: Theme.t-tiny; overflow: elide; }
+        }
+    }
+}
+
+// A calendar in a list, with its colour. `sync`: it can be left out on this computer.
+component CalRow inherits HorizontalLayout {
+    in property <CalLine> c;
+    in property <bool> sync;
+    height: 38px;
+    padding-left: 22px;
+    padding-right: 18px;
+    spacing: 12px;
+    VerticalLayout { alignment: center; Rectangle { width: 11px; height: 11px; border-radius: 3.5px; background: Tints.mark(root.c.tint); } }
+    Text { text: root.c.name; color: Theme.ink; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; min-width: 0; }
+    Text { text: !root.c.trouble.is-empty ? root.c.trouble : root.c.fixed ? "Read only" : ""; color: root.c.trouble.is-empty ? Theme.ink-4 : Theme.shu; font-size: Theme.t-tiny; vertical-alignment: center; overflow: elide; min-width: 0; horizontal-stretch: 1; }
+    if !root.sync: VerticalLayout { alignment: center; Button { text: "Change"; small: true; clicked => { CalendarPrefs.calendar(root.c.id); } } }
+    if root.sync: VerticalLayout { alignment: center; Switch { on: root.c.shown; toggled(v) => { CalendarPrefs.sync-calendar(root.c.id, v); } } }
+}
+
+component Account inherits VerticalLayout {
+    in property <AccountLine> a;
+    in property <bool> first;
+    property <bool> opened: CalendarPrefs.opened == root.a.id;
+    if !root.first: Rectangle { height: 1px; Rectangle { x: 22px; width: parent.width - 44px; background: Theme.rule; } }
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 18px;
+        padding-top: 15px;
+        padding-bottom: 15px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.a.bad ? Theme.shu : root.a.busy ? Theme.gold : Theme.moss; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.a.name; color: Theme.ink; font-weight: 500; overflow: elide; min-width: 0; }
+                Text { text: root.a.kind; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text { text: root.a.state; color: root.a.bad ? Theme.shu : Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 4px;
+                if root.a.shut: Button { text: "Sign in"; small: true; kind: ButtonKind.primary; clicked => { CalendarPrefs.again(root.a.id); } }
+                if !root.a.shut: IconButton { icon: Icons.refresh-cw; label: "Sync now"; size: 32px; icon-size: 15px; clicked => { CalendarPrefs.look(root.a.id); } }
+                Button { text: "Calendars"; icon: root.opened ? Icons.chevron-up : Icons.chevron-down; small: true; clicked => { CalendarPrefs.list(root.a.id); } }
+                Button { text: "Remove"; small: true; clicked => { CalendarPrefs.remove(root.a.id); } }
+            }
+        }
+    }
+    if root.opened: VerticalLayout {
+        padding-bottom: 12px;
+        HorizontalLayout { padding-left: 22px; padding-bottom: 4px; Text { text: "Synced to this computer"; color: Theme.ink-3; font-size: Theme.t-tiny; } }
+        for c in root.a.calendars: CalRow { c: c; sync: true; }
+    }
+}
+
+component State inherits HorizontalLayout {
+    padding-left: 22px;
+    padding-right: 22px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: start;
+        Icon { source: CalendarPrefs.check == "busy" ? Icons.loader-circle : CalendarPrefs.check == "bad" ? Icons.triangle-alert : Icons.check; size: 16px; tint: CalendarPrefs.check == "bad" ? Theme.shu : CalendarPrefs.check == "busy" ? Theme.ink-3 : Theme.moss; }
+    }
+    Text { text: CalendarPrefs.check-words; color: CalendarPrefs.check == "bad" ? Theme.shu : Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+component Go inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> active: true;
+    padding: 18px;
+    padding-left: 22px;
+    spacing: 8px;
+    Button { text: root.text; kind: ButtonKind.primary; busy: CalendarPrefs.check == "busy"; active: root.active && CalendarPrefs.check != "busy"; clicked => { CalendarPrefs.go(); } }
+    Button { text: "Cancel"; clicked => { CalendarPrefs.close(); } }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+component GoogleForm inherits Group {
+    title: "GOOGLE CALENDAR";
+    if CalendarPrefs.shared: Wide { first: true; label: "Tubcal opens Google's sign-in in your browser."; }
+    if !CalendarPrefs.shared: Wide {
+        first: true;
+        label: "Google only lets registered apps in";
+        about: "Registering Tubcal is free, takes some five minutes and is done once. The registration is yours: nobody else is asked about your calendars. An app password doesn't work for Google Calendar.";
+        VerticalLayout {
+            spacing: 18px;
+            Step {
+                number: "1";
+                title: "Make a project";
+                hint: "In the Google Cloud console, signed in with the account your calendar is on. Any name will do.";
+                HorizontalLayout { alignment: start; Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web("https://console.cloud.google.com/projectcreate"); } } }
+            }
+            Step {
+                number: "2";
+                title: "Switch on the Google Calendar API";
+                hint: "Press Enable, with your new project chosen at the top.";
+                HorizontalLayout { alignment: start; Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"); } } }
+            }
+            Step {
+                number: "3";
+                title: "Say who it's for";
+                hint: "Press Get started and give it a name and your address. If it offers Personal mode, take that: it's for your own account only and asks for no review. Otherwise choose External, and then Publish app under Audience: left on Testing, Google signs you out every week.";
+                HorizontalLayout { alignment: start; Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web("https://console.cloud.google.com/auth/overview"); } } }
+            }
+            Step {
+                number: "4";
+                title: "Create a client";
+                hint: "Create client, with Desktop app as its type. Then download its JSON file and choose it here, or copy the two lines.";
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web("https://console.cloud.google.com/auth/clients"); } }
+                        Button { text: "Choose the file…"; icon: Icons.folder; small: true; kind: ButtonKind.soft; clicked => { CalendarPrefs.client-file(); } }
+                    }
+                    Field { width: 380px; text <=> CalendarPrefs.client; placeholder: "Client ID: …apps.googleusercontent.com"; }
+                    Field { width: 380px; text <=> CalendarPrefs.secret; placeholder: "Client secret"; secret: true; }
+                }
+            }
+            Step {
+                number: "5";
+                title: "Sign in";
+                hint: "Google may say it hasn't verified the app: that's your own registration. Press Advanced, then the link to go on. Leave the box for your calendars ticked.";
+            }
+        }
+    }
+    if CalendarPrefs.check != "": State { }
+    Go { text: "Sign in with Google"; active: CalendarPrefs.shared || !CalendarPrefs.client.is-empty; }
+}
+
+component OutlookForm inherits Group {
+    title: "OUTLOOK";
+    Wide {
+        first: true;
+        label: "Microsoft only lets registered apps in";
+        about: "Registering Tubcal is free and done once. If you did it for Mail, use the same ID.";
+        VerticalLayout {
+            spacing: 18px;
+            Step {
+                number: "1";
+                title: "Register an app";
+                hint: "At entra.microsoft.com: App registrations → New registration, with any name and personal Microsoft accounts allowed. Then Authentication → Add a platform → Mobile and desktop applications, with the address http://localhost.";
+                HorizontalLayout { alignment: start; Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web("https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"); } } }
+            }
+            Step {
+                number: "2";
+                title: "Application (client) ID";
+                hint: "On the app's Overview page.";
+                Field { width: 340px; text <=> CalendarPrefs.client; placeholder: "00000000-0000-0000-0000-000000000000"; }
+            }
+        }
+    }
+    if CalendarPrefs.check != "": State { }
+    Go { text: "Sign in with Microsoft"; active: !CalendarPrefs.client.is-empty; }
+}
+
+component NotionForm inherits Group {
+    title: "NOTION CALENDAR";
+    Wide {
+        first: true;
+        label: "Notion opens in your browser and asks whether Tubcal may use your workspace.";
+        hint: "Notion lets a program into everything your account can reach. Tubcal only asks for the calendars.";
+        about: "It brings the calendars you've connected in Notion Calendar. One you connect here directly as well is shown once. Notion doesn't tell Tubcal about tasks or reminders.";
+    }
+    if CalendarPrefs.check != "": State { }
+    Go { text: "Sign in with Notion"; }
+}
+
+component ServerForm inherits Group {
+    property <string> kind: CalendarPrefs.form;
+    title: root.kind == "icloud" ? "ICLOUD" : root.kind == "fastmail" ? "FASTMAIL" : root.kind == "nextcloud" ? "NEXTCLOUD" : "CALDAV SERVER";
+    if root.kind == "icloud" || root.kind == "fastmail": Wide {
+        first: true;
+        label: "An app password";
+        hint: root.kind == "icloud" ? "At account.apple.com: Sign-In and Security → App-Specific Passwords. Your own Apple password doesn't work here." : "In Fastmail: Settings → Privacy & Security → App passwords, with access to calendars.";
+        Button { text: "Open the page"; icon: Icons.external-link; small: true; clicked => { CalendarPrefs.web(root.kind == "icloud" ? "https://account.apple.com/account/manage" : "https://app.fastmail.com/settings/security/apps"); } }
+    }
+    if root.kind == "nextcloud": Wide {
+        first: true;
+        label: "Address";
+        Field { width: 340px; text <=> CalendarPrefs.address; placeholder: "cloud.example.org"; }
+    }
+    if root.kind == "caldav": Wide {
+        first: true;
+        label: "Address";
+        hint: "Left empty, it's looked for by your mail address.";
+        Field { width: 340px; text <=> CalendarPrefs.address; placeholder: "dav.example.org"; }
+    }
+    Wide {
+        label: root.kind == "nextcloud" ? "Name" : root.kind == "icloud" ? "Apple account" : "Name or address";
+        Field { width: 340px; text <=> CalendarPrefs.login; placeholder: root.kind == "icloud" ? "you@icloud.com" : root.kind == "fastmail" ? "you@fastmail.com" : root.kind == "nextcloud" ? "you" : "you@example.org"; }
+    }
+    Wide {
+        label: root.kind == "caldav" ? "Password" : "App password";
+        hint: root.kind == "nextcloud" ? "In Nextcloud: Settings → Security → Create new app password." : "";
+        Field { width: 340px; text <=> CalendarPrefs.password; secret: true; accepted => { CalendarPrefs.go(); } }
+    }
+    if CalendarPrefs.check != "": State { }
+    Go { text: "Connect"; active: !CalendarPrefs.login.is-empty && !CalendarPrefs.password.is-empty && (root.kind != "nextcloud" || !CalendarPrefs.address.is-empty); }
+}
+
+component FeedForm inherits Group {
+    title: "A CALENDAR BY ITS ADDRESS";
+    Wide {
+        first: true;
+        label: "Address";
+        hint: "It's read again every few hours, and can't be changed from here.";
+        about: "Holidays, a club, a timetable: an address that ends in .ics or begins with webcal. Proton Calendar: Settings → Calendars → Share with anyone. Google without a registration: a calendar's settings → Secret address in iCal format. Whoever has such an address can read the calendar.";
+        Field { width: 420px; text <=> CalendarPrefs.address; placeholder: "https://…"; accepted => { CalendarPrefs.go(); } }
+    }
+    if CalendarPrefs.check != "": State { }
+    Go { text: "Subscribe"; active: !CalendarPrefs.address.is-empty; }
+}
+
+component Clocks inherits VerticalLayout {
+    spacing: 7px;
+    for z in CalendarPrefs.zones: HorizontalLayout {
+        height: 30px;
+        spacing: 10px;
+        Text { text: z.label; color: Theme.ink; font-size: Theme.t-small; vertical-alignment: center; }
+        Text { text: z.note; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: "Take off"; size: 26px; icon-size: 13px; clicked => { CalendarPrefs.drop-zone(z.key); } } }
+    }
+    if CalendarPrefs.zones.length < 2: Field { width: 300px; text <=> CalendarPrefs.zone; placeholder: "A town: Tokyo, New York…"; edited(t) => { CalendarPrefs.find-zone(t); } }
+    for z in CalendarPrefs.zone-found: Tap {
+        width: 300px;
+        height: 30px;
+        clicked => { CalendarPrefs.add-zone(z.key); }
+        Rectangle { border-radius: Theme.radius; background: parent.hovered ? Theme.hover : transparent; }
+        HorizontalLayout { padding-left: 14px; padding-right: 12px; Text { text: z.label; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } Text { text: z.note; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; } }
+    }
+}
+
+export component CalendarSettings inherits Column {
+    Head {
+        number: Shell.section-number;
+        title: "Calendar";
+        about: "Tubcal connects to your calendars directly and keeps a copy on this computer, so it works without a connection too.";
+    }
+    if CalendarPrefs.form == "google": GoogleForm { }
+    if CalendarPrefs.form == "outlook": OutlookForm { }
+    if CalendarPrefs.form == "notion": NotionForm { }
+    if CalendarPrefs.form == "icloud" || CalendarPrefs.form == "fastmail" || CalendarPrefs.form == "nextcloud" || CalendarPrefs.form == "caldav": ServerForm { }
+    if CalendarPrefs.form == "feed": FeedForm { }
+    if CalendarPrefs.form == "" && CalendarPrefs.accounts.length > 0: Group {
+        title: "ACCOUNTS";
+        if CalendarPrefs.check == "bad": State { }
+        for a[i] in CalendarPrefs.accounts: Account { a: a; first: i == 0; }
+    }
+    if CalendarPrefs.form == "" && CalendarPrefs.feeds.length > 0: Group {
+        title: "SUBSCRIBED";
+        pad: 6px;
+        for c in CalendarPrefs.feeds: CalRow { c: c; }
+    }
+    if CalendarPrefs.form == "" && CalendarPrefs.own.length > 0: Group {
+        title: "ON THIS COMPUTER";
+        pad: 6px;
+        for c in CalendarPrefs.own: CalRow { c: c; }
+    }
+    if CalendarPrefs.form == "": VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout { padding-left: 4px; Kicker { text: "CONNECT"; strong: true; } }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "Google Calendar"; line: "With a registration of your own"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("google"); } }
+            KindTile { title: "Notion Calendar"; line: "Every calendar connected there"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("notion"); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "iCloud"; line: "With an app password"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("icloud"); } }
+            KindTile { title: "Outlook"; line: "With a Microsoft sign-in"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("outlook"); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "Fastmail"; line: "With an app password"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("fastmail"); } }
+            KindTile { title: "Nextcloud"; line: "With an app password"; icon: Icons.calendar-days; clicked => { CalendarPrefs.open("nextcloud"); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KindTile { title: "Another server"; line: "Anything with CalDAV"; icon: Icons.at-sign; clicked => { CalendarPrefs.open("caldav"); } }
+            KindTile { title: "By its address"; line: "Proton, holidays, any .ics link"; icon: Icons.link; clicked => { CalendarPrefs.open("feed"); } }
+        }
+    }
+    Group {
+        title: "FILES";
+        Row {
+            first: true;
+            label: "Import";
+            about: "A calendar file (.ics), an export of Google Calendar (.zip), or a table (.csv) from Google, Outlook or Notion.";
+            Button { text: "Choose a file…"; small: true; kind: ButtonKind.soft; clicked => { CalendarPrefs.bring-in(); } }
+        }
+        Row {
+            label: "Save everything";
+            about: "The .zip has a calendar file for each of your calendars, which other programs can import. The table is for a spreadsheet, with a year back and a year ahead.";
+            HorizontalLayout {
+                spacing: 6px;
+                Button { text: "Calendar files (.zip)"; small: true; kind: ButtonKind.soft; clicked => { CalendarPrefs.take-out("zip"); } }
+                Button { text: "Table (.csv)"; small: true; kind: ButtonKind.soft; clicked => { CalendarPrefs.take-out("csv"); } }
+            }
+        }
+    }
+    Group {
+        title: "THE PAGES";
+        Row {
+            first: true;
+            label: "A week begins on";
+            Segmented { options: [{ key: "0", label: "Monday" }, { key: "6", label: "Sunday" }, { key: "5", label: "Saturday" }]; current: CalendarPrefs.week-from; picked(k) => { CalendarPrefs.set("week", k); } }
+        }
+        Row { label: "Weekends in the week"; Switch { on: CalendarPrefs.weekend; toggled(v) => { CalendarPrefs.set-on("weekend", v); } } }
+        Row { label: "Week numbers"; Switch { on: CalendarPrefs.numbers; toggled(v) => { CalendarPrefs.set-on("numbers", v); } } }
+        Row {
+            label: "Hours";
+            Segmented { options: [{ key: "24", label: "15:00" }, { key: "12", label: "3 pm" }]; current: CalendarPrefs.twelve ? "12" : "24"; picked(k) => { CalendarPrefs.set-on("twelve", k == "12"); } }
+        }
+        Row {
+            label: "Your day";
+            about: "The week opens at the first hour, the rest is darker, and only these hours count when you copy your free times.";
+            HorizontalLayout {
+                spacing: 8px;
+                Select { width: 100px; text: CalendarPrefs.begin; current: CalendarPrefs.begin; options: [{ key: "5:00", label: "5:00" }, { key: "6:00", label: "6:00" }, { key: "7:00", label: "7:00" }, { key: "8:00", label: "8:00" }, { key: "9:00", label: "9:00" }, { key: "10:00", label: "10:00" }, { key: "11:00", label: "11:00" }, { key: "12:00", label: "12:00" }]; picked(k) => { CalendarPrefs.set("begin", k); } }
+                Text { text: "to"; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; }
+                Select { width: 100px; text: CalendarPrefs.till; current: CalendarPrefs.till; options: [{ key: "15:00", label: "15:00" }, { key: "16:00", label: "16:00" }, { key: "17:00", label: "17:00" }, { key: "18:00", label: "18:00" }, { key: "19:00", label: "19:00" }, { key: "20:00", label: "20:00" }, { key: "21:00", label: "21:00" }, { key: "22:00", label: "22:00" }, { key: "23:00", label: "23:00" }]; picked(k) => { CalendarPrefs.set("till", k); } }
+            }
+        }
+        Row {
+            label: "A new event takes";
+            Select { text: CalendarPrefs.long-words; current: CalendarPrefs.long; options: [{ key: "15", label: "15 minutes" }, { key: "30", label: "30 minutes" }, { key: "45", label: "45 minutes" }, { key: "60", label: "An hour" }, { key: "90", label: "An hour and a half" }]; picked(k) => { CalendarPrefs.set("long", k); } }
+        }
+        Wide { label: "Clocks of other places, beside the hours"; Clocks { } }
+    }
+    Group {
+        title: "REMINDERS AND SYNCING";
+        Row {
+            first: true;
+            label: "Reminders over the window";
+            hint: "Reminders come only while Tubcal is open.";
+            about: "A card in the corner that stays until you've dealt with it. Off, only the computer's own notice comes. A calendar's reminders are switched off on its own page.";
+            Switch { on: CalendarPrefs.cards; toggled(v) => { CalendarPrefs.set-on("cards", v); } }
+        }
+        Row {
+            label: "Look for changes";
+            about: "Your own changes go out a few seconds after you make them. Subscribed calendars are read every few hours.";
+            Select { text: CalendarPrefs.every-words; current: CalendarPrefs.every; options: [{ key: "2", label: "Every 2 minutes" }, { key: "5", label: "Every 5 minutes" }, { key: "15", label: "Every 15 minutes" }, { key: "60", label: "Every hour" }, { key: "0", label: "Only when I ask" }]; picked(k) => { CalendarPrefs.set("every", k); } }
+        }
+    }
+}

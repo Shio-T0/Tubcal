@@ -54,6 +54,12 @@ data that weren't asked for**, so keep these:
   row like the rooms. Settings → Appearance arranges it by the keys. Its global
   is `Arrangement`: Videos has a `Side` of its own, and a core global can't share
   a name with a module's.
+- The sidebar's edge is drawn with the pointer: `sidebar::drawn_to` has the rules, `AppState.side`
+  the width as it's shown (a page always keeps 648px). Past its narrowest `Arrangement.narrow` is
+  on: only icons, no names, folds or room's own list (`side_width`, `side_icons` in `desktop.json`).
+- Grey letters get clearer with `Theme.clear` (Settings → Appearance, `clear_text`): each goes from the
+  contrast it has to the most it needs. Take greys from `Theme.ink-2` to `ink-4` and `ink-off` (what can't
+  be pressed); a room with greys of its own gives them through `Theme.cleared(…)`, or the slider misses them.
 - Words in the interface are few and plain. A `hint` is only for what's so now, a warning
   or something you have to do; an explanation goes in `about`, which `Row`, `Wide`, `Step`,
   `Group`, `Head` and `SectionHead` show behind an `Info` icon (`core/ui/widgets.slint`).
@@ -129,6 +135,62 @@ camera, the screen, the pages). Chat works without Calls, shows who's calling an
   lk-jwt-service, all in containers. A call with Element Call in a headless browser (`--use-fake-device-for-media-stream`) is
   the check that matters after a change to `wire.rs`, `keys.rs` or the engine's keys; its device isn't confirmed, so `strict`
   has to be off.
+
+### Calendar (`desktop/modules/calendar/`, and `android/rooms/calendar/`)
+
+Every calendar in one place: Google, CalDAV (iCloud, Fastmail, Nextcloud…), Outlook, Notion, addresses that are
+only read, and calendars without an account. The user's choices: the look of an old Japanese almanac; the Google registration is
+each person's own, with room for a shared one in the build (`TUBCAL_GOOGLE_CLIENT_ID/_SECRET`);
+**no dates from the other rooms**. The first lines of each file say what it does. What isn't obvious:
+- **An event is its iCalendar text.** `event.rs`'s `Item` is a tree (`ics.rs`) with what Tubcal understood of it beside;
+  `Event::write` changes only what's different, so what Tubcal doesn't know goes back to the server as it came.
+  Google's, Graph's and Notion's events are turned into the same text.
+- **A key** is `"<row>|<occurrence>"` (`deeds::split`). Every change goes through `deeds.rs`, which gives an `Undo`; then
+  `post::changed` (letters to guests) and `room::did` (the note with Undo), in that order. `room::rewrite` asks guests again when
+  the time has changed.
+- Yours is written here first and goes out later (`work.rs`, a thread an account); `merge.rs` lays your change over theirs.
+- `store::with` borrows for as long as its closure runs: never call it, or something that does (`room::found`,
+  `room::clash_words`), inside another. It compiles, and panics.
+- What's typed or said: `said.rs` (spoken hours to digits) → `quick.rs` (a new event out of a line) and `spans.rs` (a
+  stretch of time, or where something's to go). Pure; add the wording that went wrong as a test.
+- **The Assistant**: `knows.rs` answers, `errands.rs` makes a `Plan` (`core/src/ask/plan.rs`) that is shown and only kept after a
+  yes. The model is only trusted with what's meant: days, hours, repeats and which event are worked out in Rust from the
+  user's own words.
+- **Invitations**: `core/src/agenda.rs` is between Mail and Calendar (`Keeper`, `Sender`). A letter waits 9 seconds, so Undo
+  catches it. Servers that tell the guests themselves (`Account.sends`) get no letters from here. A guest's first answer is
+  noted when its mail is opened; one that contradicts it is asked about.
+- **Somebody else's event never goes to a server with its people in it** (nor one out of a file): Outlook and Notion make
+  whoever puts it in the one who asks, and write to everybody. They get it without guests and under another UID;
+  the people and the real UID stay here (`Item::quiet`, `copied`, `X-TUBCAL-ID-COPY`, `store::with_people`), `by_uid`
+  finds it by the real one, and answers go by mail. Google takes it by `events/import`, CalDAV with
+  `SCHEDULE-AGENT=NONE`. `somebody_elses` in `sync/live.rs` counts who'd have got a mail.
+- A calendar without an account is known by a lasting name (`Cal.remote`), and a linked phone and computer keep those
+  the same (`share.rs`); never an account's or a subscription's.
+- `core/src/season.rs` has the 72 seasons, News' calendar too. The month's pictures are `ui/art` (ink and red apart, so
+  both themes colour them).
+- Tests: `tubcal_calendar`'s binary; `rule_cases.txt` is what python-dateutil makes of some rules (`rule_cases.py`). The
+  live ones in `sync/live.rs` need Radicale or Nextcloud in a container, and `sync/stand_in.py` for Google, Outlook
+  and Notion. Never a real account.
+- Try it: `TUBCAL_DRIVE` takes `calendar view|on|add|enter|find|open|edit|new|task|about|import|export|undo|ring|state …`
+  (`room::drive`). `TUBCAL_GOOGLE_AT` and the like in `oauth.rs` point a debug build at the stand-in. Mail from a GreenMail container.
+
+The phone's room is `room.rs`, `edit.rs` and the rest themselves (`native/calendar`), over the stand-in for Slint:
+- `native/faces.rs` (Minigames has it too) reads `ui/data.slint` and writes the properties and callbacks out for Kotlin:
+  `Desk`, `Draft` and `Set` in `Calendar.kt` go by the same names. A new property is there after a build; a list's
+  fields need a line in Kotlin's class.
+- The pages with days aren't the desktop's: `native/calendar/src/pages.rs` says what's on one, `Leaves.kt` asks for it
+  and the one beside it, `Hours.kt`, `Month.kt` and `Days.kt` draw it. `Where` is the day you're on; Rust hears of it (`at`),
+  and says so when it goes somewhere itself (`on`).
+- Moving something is held, drawn, then **Save** (`Moving` in `Hours.kt`); nothing is kept by a drag alone.
+- **Reminders** are Android's: Rust says what rings in the coming weeks (`native/calendar/src/bells.rs`), `Bells.kt` keeps it and
+  sets one alarm, so they come with Tubcal closed and after a restart. `work::rest` stops the sync threads while Tubcal is closed;
+  `Background` has one round every 15 minutes.
+- Invitations in Mail on the phone: `Letters` and `Dates` in `core/Module.kt` are what `agenda.rs` is on the computer, with
+  `agenda::Card` as the shape, and Mail's `invites.rs` for both. `Line.same` says whether own calendars are on the linked
+  computer too.
+- The Assistant on the phone answers from the linked computer's calendar; `knows.rs` and `errands.rs` aren't in the phone's library.
+- Try it: `e.sh start --es ask "'calendar|drive|{\"words\":\"add …\"}'"` asks a debug build's Rust directly, the answer is in the log;
+  `stand ins` with `{"TUBCAL_GOOGLE_AT": …}` points it at `stand_in.py` from the next start on (`adb reverse` for the port).
 
 ### Minigames (`desktop/modules/games/`)
 
@@ -276,7 +338,7 @@ Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. O
   stands in for `tubcal-core`. So a UI-free function goes in a UI-free file (`gather.rs`,
   `share.rs`), and `cfg(phone)` (each crate's `build.rs`) is for what differs. After a change to such
   a file build both. Videos has no Rust: NewPipeExtractor, with ExoPlayer for every room.
-- `native/slint` is a stand-in for Slint's types, so that Minigames' table is used as it is.
+- `native/slint` is a stand-in for Slint's types, so that Minigames' table and Calendar's room are used as they are.
 - **The bridge:** `Lib.ask("what", …)` in Kotlin is `call()` in the crate's `lib.rs`;
   `bridge::tell` sends an event back. Each library has its own statics and its own folder
   (`files/rooms/<id>`). Never open one SQLite file from two libraries.
@@ -299,6 +361,9 @@ Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. O
   answers with the reason as a mail server would, and `Module.reached()` tries again.
 - What a press starts must not run in a `rememberCoroutineScope()` of something that press takes away (a closing
   sheet, a warning that clears): it's cancelled halfway. Use the page's (`entry.keep`) or `Core.scope`.
+- The player's `Light.kt` is the brightness: the phone's own (`WRITE_SETTINGS`), by its slider's percentage. A window's
+  `screenBrightness` locks the phone's slider and counts light, not what the slider shows (its middle is 1/12): it's only for
+  when that isn't allowed, and is let go of (`free`) when you leave full screen or open the shade.
 - `app/keep.pro` and `rooms/videos/keep.pro` are what R8 may not take out of a release.
 - Words follow the desktop's rule: `Setting` and `Switch` (`ui/Fields.kt`) take what's so now as their
   second argument and an explanation as `about`, behind an info icon; `Choose` shows its `about` in its
@@ -317,7 +382,9 @@ Kotlin and Jetpack Compose over the desktop's own Rust, with the same modules. O
   while it's hidden. `dumpsys gfxinfo <id>` counts the frames; on a page that stands still there should be none.
 - **On a phone:** what writes something kept (a score, a vote) is behind a press on "Edit…" or
   a second one, never a drag in a page that scrolls. A list doesn't move under a finger. A button with only an
-  icon has a label. Try pages at 360 × 640 dp with text at 130 %.
+  icon has a label. Try pages at 360 × 640 dp with text at 130 %. What `input text` types counts as a keyboard, and focus
+  then goes to the first thing it finds: a page beside the one you see has to refuse it (`Leafed` in Calendar's `Front.kt`),
+  or the pages turn.
 
 Build and try (Android SDK, the NDK in `buildSrc/src/main/kotlin/Tubcal.kt`):
 

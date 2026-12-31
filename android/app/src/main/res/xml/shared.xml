@@ -4,4 +4,6 @@
     <!-- files out of mail and messages, handed to another app -->
     <cache-path name="mail" path="rooms/mail/parts/" />
     <cache-path name="chat" path="rooms/chat/parts/" />
+    <!-- an event as a file -->
+    <cache-path name="calendar" path="rooms/calendar/out/" />
 </paths>

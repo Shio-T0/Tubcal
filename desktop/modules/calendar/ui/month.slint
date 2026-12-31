@@ -1,0 +1,228 @@
+// The weeks of a month, and the months of a year.
+
+import { Icon, Icons, Kicker, Scroller, Tap, Theme } from "@TcCore";
+import { Calendar, DayTop, Slip } from "data.slint";
+import { Grip, MonthSmall, SlipLine } from "parts.slint";
+
+export component Month inherits Rectangle {
+    callback menu(string, float, float, length, length);
+    property <length> head: 30px;
+    property <length> gut: Calendar.numbers ? 34px : 0px;
+    property <length> each: (root.width - root.gut) / 7;
+    property <length> tall: (root.height - root.head) / max(1, Calendar.weeks.length);
+    property <length> line: 21px;
+    // how many lines there's room for under the day's number
+    property <int> room: max(0, floor((root.tall - 36px) / root.line));
+    changed room => { Calendar.room(root.room); }
+    init => { Calendar.room(root.room); }
+
+    property <length> from-x;
+    property <length> from-y;
+    property <bool> moved;
+    property <bool> down;
+    pure function day-at(gx: length) -> float { (gx - root.absolute-position.x - root.gut) / root.each }
+    pure function week-at(gy: length) -> float { (gy - root.absolute-position.y - root.head) / root.tall }
+    function begin(id: string, part: string, gx: length, gy: length) {
+        root.from-x = gx;
+        root.from-y = gy;
+        root.moved = false;
+        root.down = true;
+        Calendar.take(id, part, root.day-at(gx), root.week-at(gy));
+    }
+    function drag(gx: length, gy: length) {
+        if (root.down) {
+            if (abs(gx - root.from-x) > 5px || abs(gy - root.from-y) > 5px) { root.moved = true; }
+            if (root.moved) { Calendar.pull(root.day-at(gx), root.week-at(gy)); }
+        }
+    }
+    function end() {
+        if (root.down) {
+            root.down = false;
+            Calendar.let-go(root.moved);
+            root.moved = false;
+        }
+    }
+    function ask(id: string, gx: length, gy: length) {
+        root.menu(id, root.day-at(gx), root.week-at(gy), gx - root.absolute-position.x, gy - root.absolute-position.y);
+    }
+
+    for h[i] in Calendar.week-heads: Text {
+        x: root.gut + i * root.each + 10px;
+        y: 0;
+        height: root.head;
+        width: root.each - 12px;
+        text: h;
+        color: Theme.ink-3;
+        font-size: 10px;
+        letter-spacing: 1px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for w[k] in Calendar.weeks: Rectangle {
+        x: 0;
+        y: root.head + k * root.tall;
+        width: root.width;
+        height: root.tall;
+        clip: true;
+        for d[i] in w.days: Rectangle {
+            x: root.gut + i * root.each;
+            width: root.each;
+            height: parent.height;
+            background: d.rest ? Theme.sunken.with-alpha(0.4) : transparent;
+            if i > 0: Rectangle { x: 0; width: 1px; background: Theme.rule; opacity: 0.7; }
+        }
+        Rectangle { y: 0; height: 1px; background: Theme.rule-strong; }
+        if Calendar.numbers: Text {
+            x: 0;
+            y: 9px;
+            width: root.gut - 6px;
+            text: w.number;
+            color: Theme.ink-4;
+            font-size: 10px;
+            horizontal-alignment: right;
+        }
+        Grip {
+            x: root.gut;
+            width: parent.width - root.gut;
+            began(x, y) => { root.begin("", "new", x, y); }
+            dragged(x, y) => { root.drag(x, y); }
+            ended => { root.end(); }
+            asked(x, y) => { root.ask("", x, y); }
+            double-clicked => { Calendar.twice(root.day-at(self.absolute-position.x + self.mouse-x), root.week-at(self.absolute-position.y + self.mouse-y)); }
+            scroll-event(e) => { Calendar.wheel(e.delta-x, e.delta-y); accept }
+        }
+        for d[i] in w.days: Tap {
+            x: root.gut + i * root.each + 4px;
+            y: 4px;
+            width: min(root.each - 6px, n.preferred-width + (d.month.is-empty ? 0px : m.preferred-width + 6px) + 14px);
+            height: 27px;
+            clicked => { Calendar.open-day(d.key); }
+            Rectangle { border-radius: Theme.radius; background: parent.hovered ? Theme.hover : transparent; }
+            if d.today: Icon { x: 0.5px; source: Icons.enso; size: 29px; tint: Theme.shu; }
+            n := Text {
+                x: d.today ? 0.5px : 6px;
+                width: d.today ? 29px : self.preferred-width;
+                height: parent.height;
+                text: d.number;
+                font-family: Theme.display;
+                font-size: d.today ? 14.5px : 17px;
+                color: d.out ? Theme.ink-off : d.today ? Theme.ink : d.past ? Theme.ink-3 : Theme.ink;
+                horizontal-alignment: d.today ? center : left;
+                vertical-alignment: center;
+            }
+            m := Text {
+                x: n.x + n.width + 5px;
+                height: parent.height;
+                text: d.month;
+                font-family: Theme.display;
+                font-size: 13px;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+            }
+        }
+        for s in w.slips: Rectangle {
+            x: root.gut + s.x * root.each + (s.begun ? 0px : 4px);
+            y: 33px + s.y * root.line;
+            width: s.w * root.each - (s.begun ? 0px : 4px) - (s.goes-on ? 0px : 4px);
+            height: root.line - 2px;
+            SlipLine {
+                s: s;
+                chosen: Calendar.chosen == s.id;
+                held: Calendar.holding && Calendar.chosen == s.id;
+                hovered: g.has-hover;
+            }
+            g := Grip {
+                mouse-cursor: MouseCursor.pointer;
+                began(x, y) => { root.begin(s.id, "all", x, y); }
+                dragged(x, y) => { root.drag(x, y); }
+                ended => { root.end(); }
+                asked(x, y) => { root.ask(s.id, x, y); }
+                scroll-event(e) => { Calendar.wheel(e.delta-x, e.delta-y); accept }
+            }
+        }
+        for n[i] in w.more: Tap {
+            x: root.gut + i * root.each + 4px;
+            y: 33px + max(0, root.room - 1) * root.line;
+            width: root.each - 8px;
+            height: root.line - 2px;
+            visible: n > 0;
+            active: n > 0;
+            clicked => { Calendar.list-day(w.days[i].key); }
+            Rectangle { border-radius: 4px; background: parent.hovered ? Theme.hover : transparent; }
+            Text {
+                x: 5px;
+                width: parent.width - 8px;
+                text: "\{n} more";
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                vertical-alignment: center;
+                height: parent.height;
+                overflow: elide;
+            }
+        }
+        for s in Calendar.ghosts: Rectangle {
+            x: root.gut + s.x * root.each + 3px;
+            y: 33px;
+            width: s.w * root.each - 7px;
+            height: root.line - 2px;
+            visible: s.y == k;
+            SlipLine { s: s; chosen: true; }
+        }
+    }
+}
+
+export component Year inherits Rectangle {
+    property <int> across: root.width > 1040px ? 4 : 3;
+    property <length> gap: root.width > 800px ? 38px : 26px;
+    property <length> each: (root.width - 56px - (root.across - 1) * root.gap) / root.across;
+    property <length> cell: 25px;
+    property <length> tall: 34px + 22px + 6 * root.cell + 22px;
+    // this month is in sight
+    property <length> down: Calendar.month-now < 0 ? 0px : 14px + floor(Calendar.month-now / root.across) * root.tall;
+    function look() {
+        list.viewport-y = -max(0px, min(list.viewport-height - list.visible-height, root.down - (list.visible-height - root.tall) / 2));
+    }
+    init => { root.look(); }
+    changed down => { root.look(); }
+    list := Scroller {
+        x: 0;
+        width: parent.width;
+        height: parent.height;
+        Rectangle {
+            height: 20px + ceil(Calendar.months.length / root.across) * root.tall;
+            for m[i] in Calendar.months: Rectangle {
+                x: 28px + mod(i, root.across) * (root.each + root.gap);
+                y: 14px + floor(i / root.across) * root.tall;
+                width: root.each;
+                height: root.tall;
+                Tap {
+                    x: -8px;
+                    width: name.preferred-width + 16px;
+                    height: 28px;
+                    y: 0;
+                    clicked => { Calendar.open-month(m.key); }
+                    Rectangle { border-radius: Theme.radius; background: parent.hovered ? Theme.hover : transparent; }
+                    name := Text {
+                        x: 8px;
+                        text: m.name;
+                        font-family: Theme.display;
+                        font-size: 19px;
+                        color: m.now ? Theme.shu : Theme.ink;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+                MonthSmall {
+                    y: 34px;
+                    x: -4px;
+                    width: parent.width + 8px;
+                    month: m;
+                    cell-h: root.cell;
+                    alone: true;
+                    picked(k) => { Calendar.open-day(k); }
+                }
+            }
+        }
+    }
+}

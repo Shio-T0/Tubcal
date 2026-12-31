@@ -63,6 +63,13 @@ pub fn init() {
     pr.on_open(|s| open(&s));
 
     pr.on_set_theme(|t| set_theme(&t));
+    ui().global::<Theme>().set_clear(local::get("clear_text").as_f64().map_or(0.0, |c| c.clamp(0.0, 1.0) as f32));
+    pr.on_set_clear(|c, settled| {
+        ui().global::<Theme>().set_clear(c.clamp(0.0, 1.0));
+        if settled {
+            local::set("clear_text", json!((c.clamp(0.0, 1.0) * 100.0).round() / 100.0));
+        }
+    });
     pr.on_set_still(|on| {
         ui().global::<Theme>().set_still(on);
         p().set_still(on);
@@ -396,5 +403,91 @@ mod tests {
     fn markdown_reads_as_text() {
         assert_eq!(plain_markdown("## The app\n\nSee [Slint](https://slint.dev), **GPL**."), "THE APP\n\nSee Slint (https://slint.dev), GPL.");
         assert_eq!(unlink("a [b](#c) d"), "a b d");
+    }
+
+    /// The greys of the letters on the ground they're hardest to read on, from the
+    /// strongest, in both palettes and on the player's stage.
+    fn greys(t: &Theme) -> Vec<Vec<f32>> {
+        let on = |ground: slint::Color, inks: &[slint::Color]| inks.iter().map(|c| t.invoke_contrast(*c, ground)).collect::<Vec<_>>();
+        let mut out = Vec::new();
+        for (choice, dark) in [(ThemeChoice::Dark, true), (ThemeChoice::Light, false)] {
+            t.set_choice(choice);
+            let ground = if dark { t.get_raised() } else { t.get_sunken() };
+            out.push(on(ground, &[t.get_ink(), t.get_ink_2(), t.get_ink_3(), t.get_ink_4(), t.get_ink_off()]));
+            out.push(on(t.get_paper_2(), &[t.get_paper_ink(), t.get_paper_ink_2()]));
+        }
+        out.push(on(t.get_stage_raised(), &[t.get_stage_ink(), t.get_stage_ink_2(), t.get_stage_ink_3()]));
+        out
+    }
+
+    /// The window, on no screen.
+    fn window() -> crate::AppWindow {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        struct Headless;
+        impl slint::platform::Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        crate::AppWindow::new().unwrap()
+    }
+
+    #[test]
+    fn a_page_follows_its_bar_and_never_goes_back() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let app = window();
+        app.global::<crate::AppState>().set_ready(true);
+        app.global::<Shell>().set_settings_own(true);
+        app.global::<Prefs>().set_section("appearance".into());
+        let nav = app.global::<Nav>();
+        nav.set_section("settings".into());
+        app.show().unwrap();
+        app.window().set_size(slint::LogicalSize::new(1440.0, 600.0));
+        slint::platform::update_timers_and_animations();
+        // the bar is 8px from the page's edge, where the list of sections begins
+        let at = |y: f32| slint::LogicalPosition::new(1440.0 - 264.0 - 6.0, y);
+        let button = PointerEventButton::Left;
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(40.0) });
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(40.0), button });
+        let mut seen = Vec::new();
+        for step in 1..=8 {
+            app.window().dispatch_event(WindowEvent::PointerMoved { position: at(40.0 + step as f32 * 5.0) });
+            seen.push(-nav.get_scroll_y() / step as f32);
+        }
+        assert!(seen[0] > 5.0, "the page moves with the bar: {seen:?}");
+        assert!(seen.iter().all(|s| (s - seen[0]).abs() < 0.1), "as far at every step: {seen:?}");
+        // back where it was taken, the page is where it was
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(40.0) });
+        assert!(nav.get_scroll_y().abs() < 0.1);
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(40.0), button });
+    }
+
+    #[test]
+    fn grey_letters_reach_the_contrast_they_need_in_order() {
+        let app = window();
+        let t = app.global::<Theme>();
+        assert!((t.invoke_contrast(slint::Color::from_rgb_u8(0, 0, 0), slint::Color::from_rgb_u8(255, 255, 255)) - 21.0).abs() < 0.01);
+
+        // as it comes, nothing is changed
+        t.set_choice(ThemeChoice::Dark);
+        assert_eq!(t.get_ink_4(), slint::Color::from_rgb_u8(0x57, 0x55, 0x4f));
+        let mut before = greys(&t);
+        for step in 1..=10 {
+            t.set_clear(step as f32 / 10.0);
+            let now = greys(&t);
+            for (was, is) in before.iter().zip(&now) {
+                assert_eq!(was[0], is[0], "the full ink stays");
+                assert!(is.windows(2).all(|w| w[0] > w[1]), "in order at {step}: {is:?}");
+                assert!(was.iter().zip(is).skip(1).all(|(a, b)| b >= a), "never fainter at {step}: {was:?} {is:?}");
+            }
+            before = now;
+        }
+        // all the way: even the faintest is at 7 : 1, but what can't be pressed isn't
+        for (i, row) in before.iter().enumerate() {
+            let letters = if i % 2 == 0 && row.len() == 5 { &row[..4] } else { &row[..] };
+            assert!(letters.iter().all(|c| *c > 6.9), "{row:?}");
+        }
+        assert!(before[0][4] < 3.0 && before[2][4] < 3.0);
     }
 }

@@ -232,6 +232,7 @@ private fun Opened(s: Ref) = Row(
 /** What waits for your yes. */
 @Composable
 private fun Card(w: Waits) = Slip(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+    if (w.kind == "plan") return@Slip Planned(w)
     val search = w.kind == "search"
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -246,6 +247,27 @@ private fun Card(w: Waits) = Slip(Modifier.fillMaxWidth().padding(top = 18.dp)) 
             if (!search) Button("Edit", kind = Kind.Line, small = true, on = !Talk.sending) { Talk.change() }
             Button(if (search) "Don't search" else "Don't send", kind = Kind.Line, small = true, on = !Talk.sending) { Talk.no() }
         }
+    }
+}
+
+/** Something for the calendar on the computer: what, when, and what speaks against it. */
+@Composable
+private fun Planned(w: Waits) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_calendar_days, 16.dp, ink.ink3)
+        Text(w.what, color = ink.ink2, style = Type.small)
+    }
+    Text(w.subject, style = answer)
+    if (w.words.isNotEmpty()) Text(w.words, style = Type.body)
+    if (w.was.isNotEmpty()) Text("Before: ${w.was}", color = ink.ink3, style = Type.small)
+    if (w.more.isNotEmpty()) Text(w.more, color = ink.ink3, style = Type.small)
+    if (w.warn.isNotEmpty()) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(9.dp)) {
+        Glyph(R.drawable.ic_triangle_alert, 16.dp, ink.shu, Modifier.padding(top = 2.dp))
+        Text(w.warn, color = ink.ink2, style = Type.small)
+    }
+    FlowRow(Modifier.padding(top = 9.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        Button(w.yes.ifEmpty { "Yes" }, small = true) { Talk.yes() }
+        Button("Cancel", kind = Kind.Line, small = true) { Talk.no() }
     }
 }
 

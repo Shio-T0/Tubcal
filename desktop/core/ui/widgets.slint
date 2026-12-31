@@ -156,7 +156,7 @@ export component Button inherits Tap {
     in property <bool> caps;             // the label in spaced capitals
     in property <bool> busy;
     in property <bool> on-stage;         // on the player's dark stage, whatever the colours
-    property <color> fg: !root.active ? (root.on-stage ? Theme.stage-ink-3 : Theme.ink-4)
+    property <color> fg: !root.active ? (root.on-stage ? Theme.stage-ink-3 : Theme.ink-off)
         : root.on-stage ? (root.kind == ButtonKind.primary ? Theme.stage : root.kind == ButtonKind.soft || root.hovered ? Theme.stage-ink : Theme.stage-ink-2)
         : root.kind == ButtonKind.primary ? Theme.paper-ink
         : root.kind == ButtonKind.danger ? Theme.shu
@@ -990,14 +990,47 @@ export component SearchBox inherits Rectangle {
     }
 }
 
+// How far down a list or a page is, and what drags it. The handle moves under the
+// pointer while it's dragged, so where it should go is worked out from where it is now:
+// from how far the pointer went over it, each step would take back the one before.
+export component ScrollBar inherits Rectangle {
+    in property <length> seen;           // how much of it is in sight
+    in property <length> whole;
+    in-out property <length> at;         // where it is, as a Flickable's content-y
+    in property <bool> lit;              // the pointer is over what it scrolls
+    property <length> way: max(1px, root.seen - root.height);
+    width: 4px;
+    height: min(root.seen, max(32px, root.seen * root.seen / max(1px, root.whole)));
+    y: max(0px, min(root.way, -root.at / max(1px, root.whole - root.seen) * root.way));
+    border-radius: 2px;
+    background: Theme.ink-3;
+    opacity: root.lit || ta.has-hover || ta.pressed ? 0.6 : 0.18;
+    animate opacity { duration: Theme.calm; }
+    ta := TouchArea {
+        property <length> held;          // where on the handle it was taken
+        // wider than it looks, to be easy to take
+        x: -5px;
+        width: root.width + 9px;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.held = self.mouse-y;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.at = -max(0, min(1, (root.y + self.mouse-y - self.held) / root.way)) * max(0px, root.whole - root.seen);
+            }
+        }
+    }
+}
+
 // A page that scrolls, with a slim scrollbar that shows while you use it.
 export component Scroller inherits Rectangle {
     in-out property <length> viewport-y <=> fl.content-y;
     out property <length> viewport-height: fl.content-height;
     out property <length> visible-height: fl.height;
+    in property <length> bar-off: 8px;      // from the right side to the bar's left
     callback near-end();
-    property <bool> dragging;
-    property <bool> show-bar: ta.has-hover || root.dragging;
     ta := TouchArea {
         fl := Flickable {
             interactive: false;
@@ -1014,35 +1047,12 @@ export component Scroller inherits Rectangle {
             }
         }
     }
-    if fl.content-height > fl.height: Rectangle {
-        x: parent.width - 8px;
-        width: 4px;
-        property <float> share: fl.height / fl.content-height;
-        height: max(32px, fl.height * self.share);
-        y: (-fl.content-y / (fl.content-height - fl.height)) * (fl.height - self.height);
-        border-radius: 2px;
-        background: Theme.ink-3;
-        opacity: root.show-bar ? 0.6 : 0.18;
-        animate opacity { duration: Theme.calm; }
-        TouchArea {
-            property <length> start-y;
-            property <length> start-view;
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.down) {
-                    self.start-y = self.mouse-y;
-                    self.start-view = fl.content-y;
-                    root.dragging = true;
-                } else if (e.kind == PointerEventKind.up) {
-                    root.dragging = false;
-                }
-            }
-            moved => {
-                if (self.pressed) {
-                    fl.content-y = max(fl.height - fl.content-height, min(0px,
-                        self.start-view - (self.mouse-y - self.start-y) * fl.content-height / fl.height));
-                }
-            }
-        }
+    if fl.content-height > fl.height: ScrollBar {
+        x: parent.width - root.bar-off;
+        seen: fl.height;
+        whole: fl.content-height;
+        at <=> fl.content-y;
+        lit: ta.has-hover;
     }
 }
 
@@ -1054,6 +1064,8 @@ export component ChoiceList inherits Rectangle {
     in property <bool> on-stage;     // in the theatre: always dark
     callback picked(string);
     width: 220px;
+    // a popup is as tall as all of a long list, and would centre this in it
+    y: 0;
     height: min(300px, lay.preferred-height);
     border-radius: Theme.radius-l;
     background: root.on-stage ? Theme.stage-raised : Theme.raised;

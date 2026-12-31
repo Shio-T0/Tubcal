@@ -7,8 +7,11 @@
 //! The arrangement names every room there is, here or not, so one that's added
 //! again comes back to where you had it. What's shown is worked out from it each
 //! time (`lay`): the host places every row, and the rows glide to their places.
+//!
+//! Its edge is drawn with the pointer (`drawn_to`), and past the narrowest only the
+//! icons are left (`side_width` and `side_icons` in desktop.json).
 
-use crate::{Arrangement, Nav, Room, SideGroup, SideLine, catalogue, local, shell, toast, ui};
+use crate::{AppState, Arrangement, Nav, Room, SideGroup, SideLine, catalogue, local, shell, toast, ui};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -47,7 +50,7 @@ pub fn defaults() -> Vec<Group> {
     vec![
         group("Watch", &["videos", "anime", "films"]),
         group("Read and listen", &["read", "news", "podcasts"]),
-        group("Keep in touch", &["mail", "chat"]),
+        group("Keep in touch", &["mail", "calendar", "chat"]),
         group("", &["games", "assistant", SAVED]),
     ]
 }
@@ -154,19 +157,21 @@ fn listed(g: &Group, here: &dyn Fn(&str) -> bool) -> bool {
 }
 
 /// The list as it's drawn. A folded group keeps the room you're in shown under
-/// its name; `held` is the room being dragged, shown wherever it's held.
-pub fn lay(groups: &[Group], here: &dyn Fn(&str) -> bool, active: &str, held: Option<&str>) -> Laid {
+/// its name; `held` is the room being dragged, shown wherever it's held. With only
+/// the `icons` there are no names to fold under: lines, and every room.
+pub fn lay(groups: &[Group], here: &dyn Fn(&str) -> bool, active: &str, held: Option<&str>, icons: bool) -> Laid {
     let mut out = Laid::default();
     let mut y = 0.0;
     let mut first = true;
     for (gi, g) in groups.iter().enumerate() {
+        let named = g.named() && !icons;
         let rooms: Vec<&String> = g.rooms.iter().filter(|r| here(r) || held == Some(r.as_str())).collect();
         // a line with nothing under it isn't drawn; an empty name is a place to drag to
-        if rooms.is_empty() && !(g.named() && g.rooms.is_empty()) {
+        if rooms.is_empty() && !(named && g.rooms.is_empty()) {
             out.heads.push(Head { y, ..Head::default() });
             continue;
         }
-        let height = match (g.named(), first) {
+        let height = match (named, first) {
             (true, true) => HEAD,
             (true, false) => {
                 y += BEFORE_HEAD;
@@ -176,11 +181,11 @@ pub fn lay(groups: &[Group], here: &dyn Fn(&str) -> bool, active: &str, held: Op
             (false, false) => LINE,
         };
         let head_y = y;
-        y += height + if g.named() { GAP } else { 0.0 };
+        y += height + if named { GAP } else { 0.0 };
         let mut away = 0;
         let mut leads = true;
         for id in rooms {
-            let open = !(g.folded && g.named()) || id == active || held == Some(id.as_str());
+            let open = !(g.folded && named) || id == active || held == Some(id.as_str());
             if open {
                 out.spots.insert(id.clone(), Spot { y, shown: true, group: gi, leads });
                 y += ROOM + GAP;
@@ -198,8 +203,8 @@ pub fn lay(groups: &[Group], here: &dyn Fn(&str) -> bool, active: &str, held: Op
 }
 
 /// The arrangement with `held` put down where its top is nearest `top`.
-pub fn held_at(groups: &[Group], held: &str, top: f32, here: &dyn Fn(&str) -> bool, active: &str) -> Vec<Group> {
-    let before = lay(groups, here, active, None);
+pub fn held_at(groups: &[Group], held: &str, top: f32, here: &dyn Fn(&str) -> bool, active: &str, icons: bool) -> Vec<Group> {
+    let before = lay(groups, here, active, None, icons);
     let mut rest = groups.to_vec();
     rest.iter_mut().for_each(|g| g.rooms.retain(|r| r != held));
     let mut best: Option<(f32, Vec<Group>)> = None;
@@ -210,7 +215,7 @@ pub fn held_at(groups: &[Group], held: &str, top: f32, here: &dyn Fn(&str) -> bo
         for at in 0..=rest[gi].rooms.len() {
             let mut t = rest.clone();
             t[gi].rooms.insert(at, held.to_string());
-            let Some(spot) = lay(&t, here, active, Some(held)).spots.get(held).copied() else { continue };
+            let Some(spot) = lay(&t, here, active, Some(held), icons).spots.get(held).copied() else { continue };
             let off = (spot.y - top).abs();
             if best.as_ref().is_none_or(|(b, _)| off < *b) {
                 best = Some((off, t));
@@ -298,6 +303,21 @@ pub fn remove_group(groups: &mut Vec<Group>, gi: usize, here: &dyn Fn(&str) -> b
     Some(name)
 }
 
+// ── how wide it is ──────────────────────────────────────────────────────────
+
+/// As it comes, the widest it's drawn, and what the page keeps beside it.
+const USUAL: f32 = 252.0;
+const WIDEST: f32 = 420.0;
+const PAGE: f32 = 648.0;
+/// How far past its narrowest the edge goes before only the icons are left.
+const PAST: f32 = 40.0;
+
+/// Its width with the edge held at `to`, in a window this wide. None: narrower
+/// than the names need, so only the icons.
+pub fn drawn_to(to: f32, least: f32, window: f32) -> Option<f32> {
+    (to >= least - PAST).then(|| to.clamp(least, WIDEST.min(window - PAGE).max(least)).round())
+}
+
 // ── on the screen ───────────────────────────────────────────────────────────
 
 thread_local! {
@@ -342,8 +362,34 @@ fn change(f: impl FnOnce(&mut Vec<Group>) -> bool) -> bool {
 pub fn init() {
     GROUPS.with(|g| *g.borrow_mut() = stored());
     let s = side();
+    s.set_width(kept_width());
+    s.set_narrow(local::get("side_icons").as_bool() == Some(true));
+    s.on_draw(|to| {
+        let s = side();
+        match drawn_to(to, s.get_least(), ui().global::<AppState>().get_window_width()) {
+            Some(width) => {
+                s.set_width(width);
+                narrow(false);
+            }
+            // opened again, it's as wide as it was before
+            None => {
+                s.set_width(kept_width());
+                narrow(true);
+            }
+        }
+    });
+    s.on_drawn(keep_width);
+    s.on_set_narrow(|on| {
+        narrow(on);
+        keep_width();
+    });
+    s.on_usual_width(|| {
+        side().set_width(USUAL);
+        narrow(false);
+        keep_width();
+    });
     s.on_hold(|id, top| {
-        let laid = held_at(&groups(), &id, top, &here, &active());
+        let laid = held_at(&groups(), &id, top, &here, &active(), side().get_narrow());
         HELD.with(|h| *h.borrow_mut() = Some((id.to_string(), laid)));
         place();
     });
@@ -445,6 +491,25 @@ pub fn init() {
     });
 }
 
+fn kept_width() -> f32 {
+    local::get("side_width").as_f64().map(|w| w as f32).filter(|w| w.is_finite()).unwrap_or(USUAL).clamp(side().get_least(), WIDEST)
+}
+
+fn keep_width() {
+    local::set("side_width", serde_json::json!(side().get_width()));
+    local::set("side_icons", serde_json::json!(side().get_narrow()));
+}
+
+/// Only the icons, or the names too: the list is laid out anew.
+fn narrow(on: bool) {
+    let s = side();
+    if s.get_narrow() != on {
+        s.set_renaming(-1);
+        s.set_narrow(on);
+        place();
+    }
+}
+
 /// A group's name to be written, in the sidebar. A menu gives the keys back to
 /// what had them as it closes, which would end the writing at once: so after.
 fn rename_soon(gi: i32) {
@@ -476,7 +541,7 @@ pub fn place() {
         None => groups(),
     };
     let active = active();
-    let laid = lay(&gs, &here, &active, held.as_ref().map(|(id, _)| id.as_str()));
+    let laid = lay(&gs, &here, &active, held.as_ref().map(|(id, _)| id.as_str()), side().get_narrow());
     let mut names: HashMap<String, String> = HashMap::new();
     let mut icons: HashMap<String, slint::Image> = HashMap::new();
     for i in 0..rooms.row_count() {
@@ -522,7 +587,8 @@ fn put(row: &mut Room, laid: &Laid) -> bool {
 
 /// The rooms' places, before their rows are first shown.
 pub fn fill(rows: &mut [Room]) {
-    let laid = lay(&groups(), &here, &active(), None);
+    let laid = lay(&groups(), &here, &active(), None, side().get_narrow());
+    side().set_tip_of("".into());
     for row in rows {
         put(row, &laid);
     }
@@ -629,7 +695,7 @@ mod tests {
     fn the_list_is_laid_from_the_groups() {
         let gs = vec![group("Watch", &["videos", "anime"]), group("Talk", &["mail"]), group("", &["games", "saved"])];
         let here = |id: &str| id != "mail";
-        let l = lay(&gs, &here, "videos", None);
+        let l = lay(&gs, &here, "videos", None, false);
         // the first name has no space over it; a group with nobody here isn't drawn
         assert_eq!(l.heads[0], Head { y: 0.0, height: HEAD, shown: true, away: 0 });
         assert_eq!(l.spots["videos"].y, HEAD + GAP);
@@ -642,36 +708,66 @@ mod tests {
         // folded: the rooms go under the name, but not the one you're in
         let mut f = gs.clone();
         f[0].folded = true;
-        let l = lay(&f, &here, "videos", None);
+        let l = lay(&f, &here, "videos", None, false);
         assert!(l.spots["videos"].shown && !l.spots["anime"].shown);
         assert_eq!(l.heads[0].away, 1);
         // a line can't fold
         let mut f = gs.clone();
         f[2].folded = true;
-        assert!(lay(&f, &here, "", None).spots["games"].shown);
+        assert!(lay(&f, &here, "", None, false).spots["games"].shown);
         // a new, empty group shows its name, to drag rooms to
         let e = vec![group("", &["videos"]), group(NEW_NAME, &[])];
-        let l = lay(&e, &all, "", None);
+        let l = lay(&e, &all, "", None, false);
         assert!(l.heads[1].shown && l.heads[0].height == 0.0);
+    }
+
+    #[test]
+    fn with_only_icons_the_groups_are_lines_and_nothing_is_folded() {
+        let mut gs = vec![group("Watch", &["videos", "anime"]), group("Later", &[]), group("Talk", &["mail"])];
+        gs[0].folded = true;
+        let l = lay(&gs, &all, "", None, true);
+        assert_eq!(l.heads[0], Head { y: 0.0, height: 0.0, shown: true, away: 0 });
+        assert_eq!(l.spots["videos"].y, 0.0);
+        assert!(l.spots["anime"].shown);
+        // a name without rooms has nothing to show
+        assert!(!l.heads[1].shown);
+        assert_eq!(l.heads[2].height, LINE);
+        // a room moved there keeps the names and the folds
+        let t = held_at(&gs, "mail", -10.0, &all, "", true);
+        assert_eq!(ids(&t), [vec!["mail", "videos", "anime"], vec![], vec![]]);
+        assert!(t[0].folded && t[0].name == "Watch" && t[2].name == "Talk");
+    }
+
+    #[test]
+    fn the_edge_is_drawn_between_the_least_and_the_most() {
+        assert_eq!(drawn_to(300.4, 200.0, 1440.0), Some(300.0));
+        assert_eq!(drawn_to(900.0, 200.0, 1440.0), Some(WIDEST));
+        // it stands at its least for a while, then only the icons are left
+        assert_eq!(drawn_to(170.0, 200.0, 1440.0), Some(200.0));
+        assert_eq!(drawn_to(159.0, 200.0, 1440.0), None);
+        assert_eq!(drawn_to(-20.0, 200.0, 1440.0), None);
+        // the page keeps its room in a small window
+        assert_eq!(drawn_to(400.0, 200.0, 900.0), Some(252.0));
+        assert_eq!(drawn_to(400.0, 200.0, 700.0), Some(200.0));
     }
 
     #[test]
     fn a_held_room_goes_where_its_held() {
         let gs = vec![group("Watch", &["videos", "anime", "films"]), group("", &["games", "saved"])];
-        let l = lay(&gs, &all, "", None);
+        let l = lay(&gs, &all, "", None, false);
         // where it is: nothing changes
-        assert_eq!(held_at(&gs, "anime", l.spots["anime"].y, &all, ""), gs);
+        assert_eq!(held_at(&gs, "anime", l.spots["anime"].y, &all, "", false), gs);
         // to the top
-        assert_eq!(ids(&held_at(&gs, "films", -30.0, &all, ""))[0], ["films", "videos", "anime"]);
+        assert_eq!(ids(&held_at(&gs, "films", -30.0, &all, "", false))[0], ["films", "videos", "anime"]);
         // into the other group, past its line
-        let t = held_at(&gs, "videos", l.spots["saved"].y + 10.0, &all, "");
+        let t = held_at(&gs, "videos", l.spots["saved"].y + 10.0, &all, "", false);
         assert_eq!(ids(&t), [vec!["anime", "films"], vec!["games", "saved", "videos"]]);
         // the only room of a line can go back to it
         let gs = vec![group("Watch", &["videos"]), group("", &["saved"])];
-        let l = lay(&gs, &all, "", None);
-        assert_eq!(held_at(&gs, "saved", l.spots["saved"].y, &all, ""), gs);
+        let l = lay(&gs, &all, "", None, false);
+        assert_eq!(held_at(&gs, "saved", l.spots["saved"].y, &all, "", false), gs);
         // and when it's let go elsewhere, the line goes with it
-        let mut t = held_at(&gs, "saved", 0.0, &all, "");
+        let mut t = held_at(&gs, "saved", 0.0, &all, "", false);
         tidy(&mut t);
         assert_eq!(ids(&t), [vec!["saved", "videos"]]);
     }

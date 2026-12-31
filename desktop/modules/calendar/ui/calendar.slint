@@ -1,0 +1,299 @@
+// The Calendar: its name and its pages along the top, a line to write in, the page, and
+// the column beside it. Narrow, the column lies over the page when it's wanted.
+
+import { AppState, Arrangement, Button, ButtonKind, Choice, ChoiceList, Grain, Icon, IconButton, Icons, Keycap, Kicker, LineInput, Segmented, Tap, Theme } from "@TcCore";
+import { Calendar, Slip } from "data.slint";
+import { Agenda } from "agenda.slint";
+import { Aside } from "aside.slint";
+import { EditView, PeekView } from "event.slint";
+import { Hours } from "hours.slint";
+import { Month, Year } from "month.slint";
+import { Drop, SlipLine } from "parts.slint";
+import { Marks, Tints } from "tints.slint";
+
+component Head inherits Rectangle {
+    in property <bool> narrow;
+    in property <bool> leaf;                // the season stands in the column already
+    height: 70px;
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 20px;
+        padding-top: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+            min-width: 0;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: Calendar.title; font-family: Theme.display; font-size: 30px; color: Theme.ink; overflow: elide; min-width: 0; }
+                Text { text: Calendar.year; font-family: Theme.display; font-size: 30px; color: Theme.ink-4; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.leaf ? Calendar.busy : Calendar.busy.is-empty ? Calendar.season + "  ·  " + Calendar.happening : Calendar.busy;
+                color: Theme.ink-3;
+                font-size: Theme.t-tiny;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            padding-top: 3px;
+            HorizontalLayout {
+                spacing: 1px;
+                IconButton { icon: Icons.chevron-left; label: "Back (←)"; size: 32px; clicked => { Calendar.step(-1); } }
+                Button { text: "Today"; small: true; clicked => { Calendar.today(); } }
+                IconButton { icon: Icons.chevron-right; label: "On (→)"; size: 32px; clicked => { Calendar.step(1); } }
+            }
+        }
+        if !root.narrow: VerticalLayout {
+            alignment: start;
+            padding-top: 3px;
+            Segmented {
+                options: [{ key: "day", label: "Day" }, { key: "week", label: "Week" }, { key: "month", label: "Month" }, { key: "year", label: "Year" }, { key: "agenda", label: "List" }];
+                current: Calendar.view;
+                picked(k) => { Calendar.go(k); }
+            }
+        }
+        if root.narrow: VerticalLayout {
+            alignment: start;
+            padding-top: 3px;
+            Drop {
+                width: 96px;
+                menu-width: 160px;
+                text: Calendar.view == "day" ? "Day" : Calendar.view == "days" ? "Days" : Calendar.view == "week" ? "Week" : Calendar.view == "month" ? "Month" : Calendar.view == "year" ? "Year" : "List";
+                options: [{ key: "day", label: "Day", note: "d" }, { key: "week", label: "Week", note: "w" }, { key: "month", label: "Month", note: "m" }, { key: "year", label: "Year", note: "y" }, { key: "agenda", label: "List", note: "a" }];
+                current: Calendar.view;
+                picked(k) => { Calendar.go(k); }
+            }
+        }
+    }
+}
+
+// The line that takes "dentist tuesday 3pm", or looks for something.
+component LineBar inherits Rectangle {
+    in property <bool> shown;               // the column is there
+    height: 52px;
+    property <bool> find: Calendar.line-mode == "find";
+    property <int> want: Calendar.focus-line;
+    changed want => { input.focus(); input.select-all(); }
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 18px;
+        padding-top: 4px;
+        padding-bottom: 12px;
+        spacing: 3px;
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-l;
+            background: input.has-focus ? Theme.panel-2 : ta.has-hover ? Theme.panel-2 : Theme.panel;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.ink-4 : Theme.rule;
+            animate background, border-color { duration: Theme.quick; }
+            ta := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+            HorizontalLayout {
+                padding-left: 13px;
+                padding-right: 8px;
+                spacing: 11px;
+                VerticalLayout { alignment: center; Icon { source: root.find ? Icons.search : Icons.plus; size: 15px; tint: input.has-focus ? Theme.ink-2 : Theme.ink-3; } }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    if Calendar.line.is-empty: Text {
+                        x: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.find ? "Search, or a day to go to" : "Dentist tuesday 3pm";
+                        color: Theme.ink-4;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    input := LineInput {
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> Calendar.line;
+                        edited(t) => { Calendar.typed(t); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) { Calendar.leave-line(); return accept; }
+                            if (e.text == Key.Return) { Calendar.enter(e.modifiers.shift || e.modifiers.control); return accept; }
+                            reject
+                        }
+                    }
+                }
+                if Calendar.line.is-empty && !input.has-focus: VerticalLayout { alignment: center; Keycap { text: root.find ? "/" : "n"; } }
+                if root.find || !Calendar.line.is-empty: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: "Clear (Esc)"; size: 24px; icon-size: 13px; tint: Theme.ink-3; clicked => { Calendar.leave-line(); } } }
+            }
+        }
+        Rectangle { width: 4px; }
+        IconButton { icon: Icons.search; label: "Search (/)"; on: root.find; clicked => { Calendar.mode(root.find ? "add" : "find"); } }
+        IconButton { icon: Marks.panel-right; label: root.shown ? "Hide the column (s)" : "Days, tasks and calendars (s)"; on: root.shown; clicked => { Calendar.do("aside"); } }
+        more := IconButton { icon: Icons.ellipsis; label: "More"; clicked => { menu.show(); } }
+    }
+    menu := PopupWindow {
+        x: root.width - 260px;
+        y: 42px;
+        width: 240px;
+        ChoiceList {
+            width: 240px;
+            options: [
+                { key: "sync", label: "Sync now", note: "r" },
+                { key: "free", label: "Copy my free times" },
+                { key: "print", label: "Copy these days as words" },
+                { key: "import", label: "Import a file…" },
+                { key: "export", label: "Save as a file…" },
+                { key: "accounts", label: "Accounts and settings" },
+            ];
+            picked(k) => { Calendar.do(k); }
+        }
+    }
+    if Calendar.guessed && !root.find: Rectangle {
+        x: 28px;
+        y: 44px;
+        width: min(root.width - 160px, 620px);
+        height: 58px;
+        border-radius: Theme.radius-l;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 10px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Rectangle { width: 3px; height: 34px; border-radius: 1.5px; background: Tints.mark(Calendar.guess.tint); } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0;
+                spacing: 2px;
+                Text { text: Calendar.guess.title; color: Theme.ink; font-weight: 500; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: Calendar.guess-when; color: Theme.ink-2; font-size: Theme.t-small; overflow: elide; min-width: 0; }
+                    Text { text: Calendar.guess-more; color: Theme.ink-3; font-size: Theme.t-small; overflow: elide; min-width: 0; horizontal-stretch: 1; }
+                }
+            }
+            VerticalLayout { alignment: center; HorizontalLayout { spacing: 4px; Button { text: "Add"; small: true; kind: ButtonKind.primary; clicked => { Calendar.enter(false); } } Button { text: "Details"; small: true; clicked => { Calendar.enter(true); } } } }
+        }
+    }
+}
+
+component Ask inherits Rectangle {
+    background: Theme.dark ? #00000070 : #1c1a1640;
+    TouchArea { clicked => { Calendar.answered(""); } }
+    Rectangle {
+        width: 380px;
+        height: lay.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 14px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: Calendar.ask; font-family: Theme.display; font-size: 21px; color: Theme.ink; wrap: word-wrap; }
+                if !Calendar.ask-words.is-empty: Text { text: Calendar.ask-words; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                for a[i] in Calendar.ask-answers: Button {
+                    text: a.label;
+                    kind: i > 0 ? ButtonKind.soft : Calendar.ask-bad ? ButtonKind.danger : ButtonKind.primary;
+                    clicked => { Calendar.answered(a.key); }
+                }
+                Button { text: "Cancel"; clicked => { Calendar.answered(""); } }
+            }
+        }
+    }
+}
+
+export component CalendarRoom inherits Rectangle {
+    property <bool> roomy: root.width >= 1000px;
+    property <bool> wants: Calendar.panel != "" || Calendar.aside;
+    // beside the page where there's room; over it otherwise, and only when it's asked for
+    property <bool> docked: root.roomy && root.wants;
+    property <bool> over: !root.roomy && (Calendar.panel != "" || root.pulled);
+    property <bool> pulled;
+    property <length> side: 324px;
+    property <length> page: root.width - (root.docked ? root.side : 0px);
+    property <bool> aside: Calendar.aside;
+    changed aside => { root.pulled = !root.roomy && !root.pulled; }
+    background: Theme.bg;
+    Grain { x: 0; y: 0; width: parent.width; height: parent.height; }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.page;
+        height: parent.height;
+        clip: true;
+        // a page turned slides in a little from where it comes
+        property <int> turned: Calendar.turned;
+        property <float> gone: 0;
+        property <bool> stepping;
+        changed turned => { self.stepping = false; self.gone = Calendar.turned > 0 ? 1 : -1; settle.running = true; }
+        settle := Timer { interval: 16ms; running: false; triggered() => { self.running = false; parent.stepping = true; parent.gone = 0; } }
+        body := Rectangle {
+            property <length> slide: parent.gone * 22px;
+            animate slide { duration: parent.stepping ? Theme.calm : 0ms; easing: ease-out; }
+            property <float> seen: 1 - abs(parent.gone) * 0.75;
+            animate seen { duration: parent.stepping ? Theme.calm : 0ms; easing: ease-out; }
+            x: self.slide;
+            y: 122px;
+            width: parent.width;
+            height: parent.height - 122px;
+            opacity: self.seen;
+            if (Calendar.view == "day" || Calendar.view == "days" || Calendar.view == "week") && Calendar.line-mode != "find": hours := Hours {
+                width: parent.width;
+                height: parent.height;
+                menu(id, d, h, x, y) => { Calendar.menu-at(id, d, h, x, y + 122px); }
+            }
+            if Calendar.view == "month" && Calendar.line-mode != "find": Month {
+                x: Calendar.numbers ? 0px : 18px;
+                width: parent.width - self.x;
+                height: parent.height;
+                menu(id, d, h, x, y) => { Calendar.menu-at(id, d, h, x + self.x, y + 122px); }
+            }
+            if Calendar.view == "year" && Calendar.line-mode != "find": Year { width: parent.width; height: parent.height; }
+            if Calendar.view == "agenda" || Calendar.line-mode == "find": Agenda { width: parent.width; height: parent.height; }
+        }
+        Head { x: 0; y: 0; width: parent.width; narrow: root.page < 860px; leaf: root.docked && Calendar.panel == ""; }
+        LineBar { x: 0; y: 70px; width: parent.width; shown: root.docked || root.over; }
+    }
+    if root.over && Calendar.panel == "": TouchArea { clicked => { root.pulled = false; } }
+    if root.docked || root.over: Rectangle {
+        x: root.width - self.width;
+        width: root.side;
+        height: parent.height;
+        background: Theme.surface;
+        drop-shadow-blur: root.over ? 30px : 0px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { scroll-event => { accept } }
+        if Calendar.panel == "peek": PeekView { width: parent.width; height: parent.height; }
+        if Calendar.panel == "edit": EditView { width: parent.width; height: parent.height; }
+        if Calendar.panel != "peek" && Calendar.panel != "edit": Aside { width: parent.width; height: parent.height; calendars: Arrangement.narrow || root.over; }
+        Rectangle { x: 0; width: 1px; background: Theme.rule; }
+    }
+    // the menu where the pointer is
+    if Calendar.here-menu.length > 0: TouchArea {
+        clicked => { Calendar.menu-close(); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Calendar.menu-close(); } }
+        list := ChoiceList {
+            x: min(root.width - self.width - 10px, Calendar.here-x);
+            y: min(root.height - self.height - 10px, Calendar.here-y);
+            width: 210px;
+            options: Calendar.here-menu;
+            picked(k) => { Calendar.menu-picked(k); }
+        }
+    }
+    if !Calendar.ask.is-empty: Ask { x: 0; y: 0; width: parent.width; height: parent.height; }
+}

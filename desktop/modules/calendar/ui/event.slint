@@ -1,0 +1,459 @@
+// One event or task: what's known of it, and what it's written with.
+
+import { Button, ButtonKind, FocusRing, Icon, IconButton, Icons, Kicker, LineInput, Scroller, Segmented, Switch, Tap, Theme } from "@TcCore";
+import { Calendar, Draft, GuestLine, Peek } from "data.slint";
+import { PanelHead } from "aside.slint";
+import { DayField, Drop, Fact, HourField, Palette, TickRing } from "parts.slint";
+import { Marks, Tints } from "tints.slint";
+
+// A person, with what they said.
+component Person inherits HorizontalLayout {
+    in property <GuestLine> g;
+    height: 28px;
+    spacing: 9px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: root.g.answer == 1 ? 0px : 1.3px;
+            border-color: root.g.answer == 3 ? Theme.shu : Theme.ink-4;
+            background: root.g.answer == 1 ? Theme.moss : transparent;
+            if root.g.answer == 1: Icon { source: Icons.check; size: 11px; x: (parent.width - self.width) / 2; tint: Theme.bg; }
+            if root.g.answer == 3: Icon { source: Icons.x; size: 10px; x: (parent.width - self.width) / 2; tint: Theme.shu; }
+            if root.g.answer == 2: Text { text: "?"; color: Theme.ink-3; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    Text { text: root.g.me ? "You" : root.g.name.is-empty ? root.g.email : root.g.name; color: root.g.answer == 3 ? Theme.ink-3 : Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; min-width: 0; }
+    if root.g.host: Text { text: "organiser"; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+export component PeekView inherits VerticalLayout {
+    property <Peek> p: Calendar.peek;
+    PanelHead {
+        text: root.p.task ? "TASK" : "EVENT";
+        if !root.p.fixed: IconButton { icon: Icons.pencil; label: "Edit (e)"; size: 32px; icon-size: 15px; clicked => { Calendar.edit(root.p.id); } }
+        if !root.p.fixed: IconButton { icon: Icons.trash-2; label: "Delete (Del)"; size: 32px; icon-size: 15px; clicked => { Calendar.remove(root.p.id); } }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        Scroller {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 18px;
+                padding-bottom: 28px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    if !root.p.task: Rectangle { width: 4px; border-radius: 2px; background: Tints.mark(root.p.tint); }
+                    if root.p.task: VerticalLayout { alignment: start; padding-top: 4px; TickRing { size: 19px; tint: root.p.tint; on: root.p.done; clicked => { Calendar.tick(root.p.id); } } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0;
+                        spacing: 6px;
+                        Text { text: root.p.title; font-family: Theme.display; font-size: 23px; color: Theme.ink; wrap: word-wrap; }
+                        Text { text: root.p.when; color: Theme.ink-2; font-size: Theme.t-body; wrap: word-wrap; }
+                        if !root.p.zone.is-empty: Text { text: root.p.zone; color: Theme.ink-3; font-size: Theme.t-small; wrap: word-wrap; }
+                    }
+                }
+                if !root.p.trouble.is-empty: Rectangle {
+                    background: Theme.shu-soft;
+                    border-radius: Theme.radius;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 9px;
+                        Text { text: root.p.trouble; color: Theme.ink; font-size: Theme.t-small; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+                            Button { text: "Try again"; small: true; kind: ButtonKind.soft; clicked => { Calendar.try-again(root.p.id); } }
+                            Button { text: "Take the server's"; small: true; clicked => { Calendar.drop-mine(root.p.id); } }
+                        }
+                    }
+                }
+                if root.p.asks: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "Are you coming?"; color: Theme.ink-3; font-size: Theme.t-small; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Button { text: "Yes"; small: true; kind: root.p.answer == 1 ? ButtonKind.primary : ButtonKind.soft; clicked => { Calendar.answer(root.p.id, 1); } }
+                        Button { text: "Maybe"; small: true; kind: root.p.answer == 2 ? ButtonKind.primary : ButtonKind.soft; clicked => { Calendar.answer(root.p.id, 2); } }
+                        Button { text: "No"; small: true; kind: root.p.answer == 3 ? ButtonKind.primary : ButtonKind.soft; clicked => { Calendar.answer(root.p.id, 3); } }
+                    }
+                }
+                if !root.p.clash.is-empty: Fact {
+                    icon: Icons.layers;
+                    middle: false;
+                    Text { text: root.p.clash; color: Theme.gold; font-size: Theme.t-small; wrap: word-wrap; }
+                }
+                if !root.p.call.is-empty: HorizontalLayout {
+                    alignment: start;
+                    Button { text: root.p.call-name; icon: Icons.video; kind: ButtonKind.primary; clicked => { Calendar.web(root.p.call); } }
+                }
+                VerticalLayout {
+                    spacing: 13px;
+                    if !root.p.place.is-empty: Fact {
+                        icon: Marks.map-pin;
+                        middle: false;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: root.p.place; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; min-width: 0; }
+                            VerticalLayout { alignment: start; IconButton { icon: Icons.external-link; label: "On the map (openstreetmap.org)"; size: 22px; icon-size: 13px; tint: Theme.ink-3; clicked => { Calendar.map(root.p.place); } } }
+                        }
+                    }
+                    if !root.p.repeats.is-empty: Fact { icon: Marks.repeat; middle: false; Text { text: root.p.repeats; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; } }
+                    if !root.p.bells.is-empty: Fact { icon: Icons.bell; middle: false; Text { text: root.p.bells; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; } }
+                    Fact {
+                        icon: Icons.calendar;
+                        middle: false;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: start; padding-top: 4px; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Tints.mark(root.p.tint); } }
+                            Text { text: root.p.calendar; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; horizontal-stretch: 1; min-width: 0; }
+                        }
+                    }
+                    if !root.p.marks.is-empty: Fact { icon: Icons.info; middle: false; Text { text: root.p.marks; color: Theme.ink-2; font-size: Theme.t-small; wrap: word-wrap; } }
+                    if !root.p.link.is-empty: Fact {
+                        icon: Icons.link;
+                        middle: false;
+                        Tap { height: 18px; clicked => { Calendar.web(root.p.link); } Text { width: parent.width; height: parent.height; text: root.p.link; color: Theme.accent; font-size: Theme.t-small; overflow: elide; vertical-alignment: center; } }
+                    }
+                }
+                if !root.p.notes.is-empty: VerticalLayout {
+                    spacing: 8px;
+                    Rectangle { height: 1px; background: Theme.rule; }
+                    // to be read, and copied out of
+                    TextInput {
+                        text: root.p.notes;
+                        read-only: true;
+                        single-line: false;
+                        wrap: word-wrap;
+                        color: Theme.ink-2;
+                        font-size: Theme.t-small;
+                        selection-background-color: Theme.accent-soft;
+                        selection-foreground-color: Theme.ink;
+                    }
+                    for l in root.p.links: Tap {
+                        height: 22px;
+                        clicked => { Calendar.web(l); }
+                        HorizontalLayout {
+                            spacing: 7px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.external-link; size: 12px; tint: Theme.accent; } }
+                            Text { text: l; color: Theme.accent; font-size: Theme.t-tiny; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0; }
+                        }
+                    }
+                }
+                if root.p.guests.length > 0: VerticalLayout {
+                    spacing: 3px;
+                    Rectangle { height: 1px; background: Theme.rule; }
+                    Rectangle { height: 5px; }
+                    Text { text: root.p.guest-line; color: Theme.ink-3; font-size: Theme.t-tiny; }
+                    for g in root.p.guests: Person { g: g; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    IconButton { icon: Icons.copy; label: "Copy as words"; size: 30px; icon-size: 14px; tint: Theme.ink-3; clicked => { Calendar.copy(root.p.id); } }
+                    if !root.p.fixed: IconButton { icon: Icons.layers; label: "Make another like it"; size: 30px; icon-size: 14px; tint: Theme.ink-3; clicked => { Calendar.again(root.p.id); } }
+                    IconButton { icon: Icons.download; label: "Save as a file"; size: 30px; icon-size: 14px; tint: Theme.ink-3; clicked => { Calendar.to-file(root.p.id); } }
+                }
+            }
+        }
+    }
+}
+
+component Small inherits Text { color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+
+// A press that sets something at once: "30 min".
+component Quick inherits Tap {
+    in property <string> text;
+    in property <bool> on;
+    height: 25px;
+    width: w.preferred-width + 16px;
+    Rectangle { border-radius: 12.5px; background: root.on ? Theme.accent-soft : root.hovered ? Theme.hover : transparent; border-width: 1px; border-color: root.on ? transparent : Theme.rule; }
+    w := Text { text: root.text; color: root.on ? Theme.ink : Theme.ink-2; font-size: Theme.t-tiny; horizontal-alignment: center; vertical-alignment: center; }
+    FocusRing { shown: root.has-focus; radius: 12.5px; }
+}
+
+// Several lines that grow.
+component Words inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    height: max(66px, input.preferred-height + 18px);
+    border-radius: Theme.radius;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.ink-3;
+    if root.text.is-empty: Text { x: 10px; y: 9px; text: root.placeholder; color: Theme.ink-4; font-size: Theme.t-small; }
+    input := TextInput {
+        x: 10px;
+        y: 9px;
+        width: parent.width - 20px;
+        height: parent.height - 18px;
+        single-line: false;
+        wrap: word-wrap;
+        color: Theme.ink;
+        font-size: Theme.t-small;
+        selection-background-color: Theme.accent-soft;
+        selection-foreground-color: Theme.ink;
+    }
+}
+
+component OneLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    height: 32px;
+    border-radius: Theme.radius;
+    background: input.has-focus ? Theme.panel-2 : ta.has-hover ? Theme.hover : Theme.sunken;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.ink-3;
+    ta := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    if root.text.is-empty: Text { x: 10px; width: parent.width - 20px; text: root.placeholder; color: Theme.ink-4; font-size: Theme.t-small; vertical-alignment: center; height: parent.height; overflow: elide; }
+    input := LineInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        font-size: Theme.t-small;
+        edited(t) => { root.edited(t); }
+        accepted(t) => { root.accepted(t); }
+    }
+}
+
+component When inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 6px;
+        if Draft.task && !Draft.dated: Button { text: "Give it a day"; icon: Icons.calendar; small: true; kind: ButtonKind.soft; clicked => { Draft.set("dated", "yes"); } }
+        if !Draft.task || Draft.dated: DayField { horizontal-stretch: 1; key: Draft.day; words: Draft.day-words; picked(k) => { Draft.set("day", k); } typed(t) => { Draft.typed("day", t); } }
+        if !Draft.whole && (!Draft.task || Draft.dated): HourField { name: "From"; hour: Draft.hour; typed(t) => { Draft.typed("hour", t); } nudge(n) => { Draft.nudge("hour", n); } }
+        if Draft.task && Draft.dated: IconButton { icon: Icons.x; label: "No day"; size: 32px; icon-size: 14px; tint: Theme.ink-3; clicked => { Draft.set("dated", "no"); } }
+    }
+    if !Draft.task: HorizontalLayout {
+        spacing: 6px;
+        DayField { horizontal-stretch: 1; key: Draft.end-day; words: Draft.end-day-words; picked(k) => { Draft.set("end-day", k); } typed(t) => { Draft.typed("end-day", t); } }
+        if !Draft.whole: HourField { name: "Until"; hour: Draft.end-hour; typed(t) => { Draft.typed("end-hour", t); } nudge(n) => { Draft.nudge("end-hour", n); } }
+    }
+    if !Draft.task && !Draft.whole: HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+        for q in [{ key: "15", label: "15 min" }, { key: "30", label: "30" }, { key: "45", label: "45" }, { key: "60", label: "1 h" }, { key: "90", label: "1 h 30" }, { key: "120", label: "2 h" }]: Quick { text: q.label; on: Draft.long == q.key; clicked => { Draft.set("long", q.key); } }
+    }
+    if !Draft.task || Draft.dated: HorizontalLayout {
+        height: 30px;
+        spacing: 9px;
+        Tap {
+            width: all-w.preferred-width + 40px;
+            clicked => { Draft.set("whole", Draft.whole ? "no" : "yes"); }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout { alignment: center; Rectangle { width: 15px; height: 15px; border-radius: 4px; border-width: 1.3px; border-color: Draft.whole ? Theme.accent : Theme.ink-4; background: Draft.whole ? Theme.accent : transparent; if Draft.whole: Icon { source: Icons.check; size: 11px; x: (parent.width - self.width) / 2; tint: Theme.on-accent; } } }
+                all-w := Text { text: Draft.task ? "No hour" : "All day"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if !Draft.whole: zt := Tap {
+            width: zw.preferred-width + 26px;
+            clicked => { Draft.set("zone-open", ""); }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                VerticalLayout { alignment: center; Icon { source: Marks.globe; size: 13px; tint: zt.hovered ? Theme.ink-2 : Theme.ink-4; } }
+                zw := Text { text: Draft.zone; color: Theme.ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+            }
+        }
+    }
+    if Draft.zone-found.length > 0: VerticalLayout {
+        spacing: 4px;
+        OneLine { placeholder: "A town: Tokyo, New York…"; edited(t) => { Draft.typed("zone", t); } }
+        for z in Draft.zone-found: Tap {
+            height: 28px;
+            clicked => { Draft.set("zone", z.key); }
+            Rectangle { border-radius: Theme.radius; background: parent.hovered ? Theme.hover : transparent; }
+            HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: z.label; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } Text { text: z.note; color: Theme.ink-4; font-size: Theme.t-tiny; vertical-alignment: center; } }
+        }
+    }
+    if !Draft.zone-note.is-empty: Small { text: Draft.zone-note; wrap: word-wrap; }
+}
+
+component OwnRule inherits Rectangle {
+    background: Theme.sunken;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 9px;
+        HorizontalLayout {
+            spacing: 7px;
+            Small { text: "Every"; }
+            Rectangle {
+                width: 42px;
+                height: 28px;
+                border-radius: Theme.radius;
+                background: Theme.panel;
+                LineInput { x: 9px; width: parent.width - 12px; height: parent.height; text: Draft.every; font-size: Theme.t-small; input-type: number; edited(t) => { Draft.typed("every", t); } }
+            }
+            Drop {
+                height: 28px;
+                menu-width: 150px;
+                text: Draft.unit;
+                current: Draft.unit;
+                options: [{ key: "days", label: "days" }, { key: "weeks", label: "weeks" }, { key: "months", label: "months" }, { key: "years", label: "years" }];
+                picked(k) => { Draft.set("unit", k); }
+            }
+        }
+        if Draft.unit == "weeks": HorizontalLayout {
+            spacing: 4px;
+            for n[i] in Draft.week-names: d := Tap {
+                height: 28px;
+                horizontal-stretch: 1;
+                preferred-width: 28px;
+                clicked => { Draft.set("week-day", i); }
+                Rectangle { border-radius: Theme.radius; background: Draft.week-on[i] ? Theme.accent : d.hovered ? Theme.hover : Theme.panel; }
+                Text { text: n; color: Draft.week-on[i] ? Theme.on-accent : Theme.ink-2; font-size: Theme.t-tiny; horizontal-alignment: center; vertical-alignment: center; }
+                FocusRing { shown: d.has-focus; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 7px;
+            Small { text: "Ends"; }
+            Drop {
+                height: 28px;
+                menu-width: 170px;
+                text: Draft.ends == "on" ? "on a day" : Draft.ends == "after" ? "after" : "never";
+                current: Draft.ends;
+                options: [{ key: "never", label: "never" }, { key: "on", label: "on a day" }, { key: "after", label: "after a number of times" }];
+                picked(k) => { Draft.set("ends", k); }
+            }
+        }
+        if Draft.ends == "on": DayField { key: Draft.until; words: Draft.until-words; picked(k) => { Draft.set("until", k); } typed(t) => { Draft.typed("until", t); } }
+        if Draft.ends == "after": HorizontalLayout {
+            spacing: 7px;
+            Rectangle {
+                width: 52px;
+                height: 28px;
+                border-radius: Theme.radius;
+                background: Theme.panel;
+                LineInput { x: 9px; width: parent.width - 12px; height: parent.height; text: Draft.count; font-size: Theme.t-small; input-type: number; edited(t) => { Draft.typed("count", t); } }
+            }
+            Small { text: "times"; horizontal-stretch: 1; }
+        }
+    }
+}
+
+export component EditView inherits VerticalLayout {
+    PanelHead { text: (Draft.fresh ? "NEW " : "") + (Draft.task ? "TASK" : "EVENT"); }
+    Rectangle {
+        vertical-stretch: 1;
+        Scroller {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 16px;
+                padding-bottom: 20px;
+                spacing: 15px;
+                Rectangle {
+                    height: 42px;
+                    property <int> want: Draft.focus-title;
+                    changed want => { title.focus(); title.select-all(); }
+                    init => { if (Draft.fresh) { title.focus(); title.select-all(); } }
+                    if title.text.is-empty: Text { x: 0; height: parent.height; text: Draft.task ? "What to do" : "What it is"; font-family: Theme.display; font-size: 23px; color: Theme.ink-off; vertical-alignment: center; }
+                    title := LineInput {
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> Draft.title;
+                        font-family: Theme.display;
+                        font-size: 23px;
+                        accepted => { Draft.save(); }
+                        edited(t) => { Draft.typed("title", t); }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: title.has-focus ? Theme.ink-3 : Theme.rule; }
+                }
+                if Draft.can-switch: HorizontalLayout {
+                    alignment: start;
+                    Segmented { options: [{ key: "event", label: "Event" }, { key: "task", label: "Task" }]; current: Draft.task ? "task" : "event"; picked(k) => { Draft.set("kind", k); } }
+                }
+                When { }
+                if !Draft.clash.is-empty: Fact { icon: Icons.layers; middle: false; Text { text: Draft.clash; color: Theme.gold; font-size: Theme.t-small; wrap: word-wrap; } }
+                VerticalLayout {
+                    spacing: 7px;
+                    if !Draft.task || Draft.dated: Drop { icon: Marks.repeat; has-icon: true; text: Draft.repeat-words; options: Draft.repeats; current: Draft.repeat; menu-width: 270px; picked(k) => { Draft.set("repeat", k); } }
+                    if Draft.own-rule && (!Draft.task || Draft.dated): OwnRule { }
+                    if Draft.calendars.length > 1: choose := Drop {
+                        dot: Draft.calendar-tint;
+                        text: Draft.calendar-words;
+                        options: Draft.calendars;
+                        current: Draft.calendar;
+                        menu-width: 270px;
+                        picked(k) => { Draft.set("calendar", k); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 7px;
+                    if !Draft.task: OneLine { text <=> Draft.place; placeholder: "Place"; }
+                    Words { text <=> Draft.notes; placeholder: "Notes"; }
+                }
+                VerticalLayout {
+                    spacing: 5px;
+                    for b in Draft.bells: HorizontalLayout {
+                        height: 28px;
+                        spacing: 9px;
+                        VerticalLayout { alignment: center; Icon { source: Icons.bell; size: 13px; tint: Theme.ink-3; } }
+                        Text { text: b.label; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: "No reminder then"; size: 24px; icon-size: 12px; tint: Theme.ink-3; clicked => { Draft.set("drop-bell", b.key); } } }
+                    }
+                    if (!Draft.task || Draft.dated) && Draft.bells.length < 5: Drop { quiet: true; icon: Icons.bell; has-icon: true; text: "Add a reminder"; options: Draft.bell-choices; picked(k) => { Draft.set("bell", k); } }
+                }
+                if !Draft.task: VerticalLayout {
+                    spacing: 4px;
+                    for g in Draft.guests: HorizontalLayout {
+                        Person { g: g; horizontal-stretch: 1; }
+                        if !g.host: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: "Take off"; size: 24px; icon-size: 12px; tint: Theme.ink-3; clicked => { Draft.drop-guest(g.email); } } }
+                    }
+                    OneLine { text <=> Draft.guest; placeholder: "Invite: a name or an address"; edited(t) => { Draft.typed("guest", t); } accepted(t) => { Draft.add-guest(t); } }
+                    for p in Draft.people: Tap {
+                        height: 36px;
+                        clicked => { Draft.add-guest(p.key); }
+                        Rectangle { border-radius: Theme.radius; background: parent.hovered ? Theme.hover : transparent; }
+                        VerticalLayout { padding-left: 10px; alignment: center; Text { text: p.label; color: Theme.ink-2; font-size: Theme.t-small; overflow: elide; } if !p.note.is-empty: Text { text: p.note; color: Theme.ink-4; font-size: Theme.t-tiny; overflow: elide; } }
+                    }
+                    if !Draft.guest-note.is-empty: Small { text: Draft.guest-note; wrap: word-wrap; }
+                }
+                if !Draft.all: HorizontalLayout { alignment: start; Button { text: "More"; icon: Icons.chevron-down; small: true; clicked => { Draft.set("all", "yes"); } } }
+                if Draft.all: VerticalLayout {
+                    spacing: 10px;
+                    if !Draft.task: HorizontalLayout { height: 30px; Text { text: "Leaves the time free"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Switch { on: Draft.free; toggled(v) => { Draft.set("free", v ? "yes" : "no"); } } } }
+                    if Draft.task: HorizontalLayout { height: 30px; Text { text: "Important"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Switch { on: Draft.high; toggled(v) => { Draft.set("high", v ? "yes" : "no"); } } } }
+                    HorizontalLayout { height: 30px; Text { text: "Private"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Switch { on: Draft.private; toggled(v) => { Draft.set("private", v ? "yes" : "no"); } } } }
+                    if Draft.can-meet: HorizontalLayout { height: 30px; Text { text: "With a video call"; color: Theme.ink-2; font-size: Theme.t-small; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Switch { on: Draft.meet; toggled(v) => { Draft.set("meet", v ? "yes" : "no"); } } } }
+                    OneLine { text <=> Draft.link; placeholder: "Link"; }
+                    Palette { plain: true; current: Draft.tint; calendar: Draft.calendar-tint; picked(n) => { Draft.set("tint", n); } }
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 58px + (Draft.wrong.is-empty ? 0px : wrong.preferred-height + 8px);
+        Rectangle { y: 0; height: 1px; background: Theme.rule; }
+        wrong := Text { x: 20px; y: 11px; width: parent.width - 36px; text: Draft.wrong; color: Theme.shu; font-size: Theme.t-small; wrap: word-wrap; visible: !self.text.is-empty; }
+        HorizontalLayout {
+            y: parent.height - 58px;
+            height: 58px;
+            padding-left: 20px;
+            padding-right: 16px;
+            padding-top: 11px;
+            padding-bottom: 11px;
+            spacing: 7px;
+            Button { text: Draft.fresh ? "Add" : "Save"; kind: ButtonKind.primary; clicked => { Draft.save(); } }
+            Button { text: "Cancel"; clicked => { Draft.cancel(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

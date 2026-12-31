@@ -20,8 +20,10 @@
 pub mod knows;
 pub mod account;
 pub mod compose;
+pub mod dates;
 pub mod gather;
 pub mod imap;
+pub mod invites;
 pub mod net;
 pub mod oauth;
 pub mod parse;
@@ -231,6 +233,8 @@ pub fn init() {
     mm.on_toggle_details(|id| toggle_fold(id as i64, |f| f.details = !f.details));
     mm.on_toggle_signature(|id| toggle_fold(id as i64, |f| f.signature = !f.signature));
     mm.on_show_pictures(|id, always| show_pictures(id as i64, always));
+    mm.on_date(|id, what| dates::act(id as i64, &what));
+    crate::agenda::send_by(&dates::Post);
     mm.on_open_file(|id, part| file(id as i64, part as usize, false));
     mm.on_save_file(|id, part| file(id as i64, part as usize, true));
     mm.on_open_picture(|url| photo::open(&url));
@@ -1195,6 +1199,7 @@ pub(crate) fn letters() {
                 }
                 row.details = ss(header_lines(msg, None));
             } else {
+                let mut ics = None;
                 with(|s| {
                     let sh = &s.shown[&msg.id];
                     let (blocks, w1) = block_rows(&sh.words.blocks, allowed);
@@ -1244,9 +1249,13 @@ pub(crate) fn letters() {
                             bits.push(inv.place.clone());
                         }
                         row.invite = ss(bits.join(" · "));
+                        ics = Some(inv.ics.clone());
                     }
                     row.details = ss(header_lines(msg, Some(&sh.letter)));
                 });
+                if let Some(d) = ics.and_then(|t| dates::card(&t, msg)) {
+                    row.date = d;
+                }
             }
         }
         rows.push(row);
@@ -1319,7 +1328,7 @@ pub(crate) fn letters() {
     mm.set_outgoing(false);
 }
 
-fn refresh_letters_soon() {
+pub(super) fn refresh_letters_soon() {
     thread_local! { static T: slint::Timer = slint::Timer::default(); }
     T.with(|t| t.start(slint::TimerMode::SingleShot, Duration::from_millis(120), letters));
 }

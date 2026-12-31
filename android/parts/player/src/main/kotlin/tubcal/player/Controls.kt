@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -143,6 +144,11 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
         }
     }
 
+    // where only the window's brightness could be changed, the shade's slider has to work again
+    val seen = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(seen) { if (!seen && menu.isEmpty()) Light.free() }
+    DisposableEffect(whole) { onDispose { Light.free() } }
+
     val pull by rememberUpdatedState(pulled)
     val done by rememberUpdatedState(letGo)
     // Pulled down, the picture shrinks and moves under the finger. So nothing here may start again when its size
@@ -161,11 +167,16 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                     v.resetTracking()
                     far = 0f
                     side = if (!whole) 0 else if (it.x < size.width * 0.3f) -1 else if (it.x > size.width * 0.7f) 1 else 0
-                    now = if (side == 1) sound.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat() else bright(context)
+                    now = if (side == 1) sound.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat() else if (side == -1) Light.now() else 0f
                 },
                 onDragEnd = {
                     val y = v.calculateVelocity().y
                     if (side == 0) if (whole) { if (y > 700) leaveWhole() } else if (y < -900 && far < 0 && Engine.shape >= 1f) Stage.wide = true else done(y)
+                    // asked about once, where you'd miss it
+                    if (side == -1 && !Set.askedLight && !Light.allowed) {
+                        Set.askedLight = true
+                        menu = "light"
+                    }
                 },
                 onDragCancel = { if (side == 0 && !whole) done(0f) },
             ) { c, d ->
@@ -175,10 +186,13 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
                 if (side == 0) {
                     if (!whole) pull(d)
                 } else {
+                    // in the phone's own steps, so that it says what the phone says
+                    val steps = if (side == 1) most else 100
+                    val was = (now * steps).roundToInt()
                     now = (now - d / (size.height * 0.7f)).coerceIn(0f, 1f)
-                    level = side to now
-                    if (side == 1) sound.setStreamVolume(AudioManager.STREAM_MUSIC, (now * most).roundToInt(), 0)
-                    else Window.activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = now.coerceAtLeast(0.01f) } }
+                    val to = (now * steps).roundToInt()
+                    level = side to to / steps.toFloat()
+                    if (to != was) if (side == 1) sound.setStreamVolume(AudioManager.STREAM_MUSIC, to, 0) else Light.set(to / 100f)
                 }
             }
         },
@@ -272,9 +286,6 @@ internal fun Controls(p: Play, whole: Boolean, modifier: Modifier, fill: (Boolea
         touched++
     }
 }
-
-private fun bright(c: Context): Float = Window.activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0 }
-    ?: (android.provider.Settings.System.getInt(c.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
 
 @Composable
 private fun On(icon: Int, label: String, size: Dp = 46.dp, glyph: Dp = 21.dp, on: Boolean = true, does: () -> Unit) =

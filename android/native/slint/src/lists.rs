@@ -73,6 +73,15 @@ impl<T> ModelRc<T> {
         ModelRc(Some(Rc::new(m)))
     }
 }
+impl<T: 'static> ModelRc<T> {
+    /// The list itself, to change it in place.
+    pub fn as_any(&self) -> &dyn std::any::Any {
+        match &self.0 {
+            Some(m) => &**m,
+            None => &(),
+        }
+    }
+}
 impl<T> Default for ModelRc<T> {
     fn default() -> Self {
         ModelRc(None)

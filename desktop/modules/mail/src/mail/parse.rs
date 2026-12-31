@@ -243,6 +243,8 @@ pub struct Invite {
     pub when: i64,
     pub place: String,
     pub method: String,
+    /// The calendar file itself.
+    pub ics: String,
 }
 
 fn mime_of(p: &mail_parser::MessagePart) -> String {
@@ -375,7 +377,7 @@ fn ics(t: &str) -> Option<Invite> {
             lines.push(l.to_string());
         }
     }
-    let mut inv = Invite::default();
+    let mut inv = Invite { ics: if t.len() < 1_000_000 { t.to_string() } else { String::new() }, ..Default::default() };
     let mut in_event = false;
     for l in lines {
         let (k, v) = match l.split_once(':') {

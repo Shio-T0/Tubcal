@@ -53,7 +53,18 @@ data class Conv(
 data class FileLine(val part: Int, val name: String = "", val size: String = "", val kind: String = "", val mime: String = "", val picture: String = "")
 
 @Serializable
-data class Invite(val title: String = "", @SerialName("when") val time: String = "", val at: Long = 0, val place: String = "")
+data class Invite(
+    val title: String = "", @SerialName("when") val time: String = "", val at: Long = 0, val place: String = "",
+    /** The file itself, whom it was sent to and who wrote it: for the Calendar. */
+    val ics: String = "", val me: List<String> = emptyList(), val from: String = "",
+)
+
+/** What the Calendar says of an invitation (desktop's core/src/agenda.rs). */
+@Serializable
+private data class Card(
+    val head: String = "", val title: String = "", @SerialName("when") val time: String = "", val place: String = "", val day: String = "", val clash: Boolean = false,
+    val there: String = "", val answer: String = "", val asks: Boolean = false, val act: String = "", val note: String = "",
+)
 
 @Serializable
 data class Body(
@@ -332,8 +343,61 @@ private fun Folded(name: String, on: Boolean, turn: (Boolean) -> Unit, content: 
     if (on) content()
 }
 
+/** With the Calendar here: whether the time is free, and what can be answered. */
+@Composable
+private fun DateCard(v: Invite, dates: Dates) {
+    var card by remember(v.ics) { mutableStateOf<Card?>(null) }
+    var busy by remember { mutableStateOf("") }
+    val turn = dates.turn
+    LaunchedEffect(v.ics, turn) { runCatching { dates.look(v.ics, v.me, v.from)?.to<Card>() }.getOrNull()?.let { card = it } }
+    fun put(say: String) {
+        if (busy.isNotEmpty()) return
+        busy = say.ifEmpty { "put" }
+        Core.scope.launch {
+            try {
+                dates.put(v.ics, v.me, say)
+                dates.look(v.ics, v.me, v.from)?.let { card = it.to() }
+            } catch (e: Exception) {
+                Say.failed(e)
+            } finally {
+                busy = ""
+            }
+        }
+    }
+    val c = card
+    val shape = RoundedCornerShape(Round.l)
+    Column(Modifier.padding(horizontal = Gap.edge, vertical = 8.dp).fillMaxWidth().background(ink.panel, shape).border(1.dp, ink.ruleStrong, shape).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Kicker(c?.head ?: "Invitation")
+            if (c != null && c.there.isNotEmpty()) Text("In ${c.there}", color = ink.ink3, style = Type.tiny, maxLines = 1)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Title(c?.title ?: v.title, Type.h3, lines = 3)
+            Text(c?.time ?: v.time, color = ink.ink2)
+            val place = c?.place ?: v.place
+            if (place.isNotEmpty()) Text(place, color = ink.ink3, style = Type.small)
+        }
+        if (c == null) return@Column
+        if (c.day.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(if (c.clash) R.drawable.ic_triangle_alert else R.drawable.ic_calendar_check, 15.dp, if (c.clash) ink.shu else ink.moss)
+            Text(c.day, color = if (c.clash) ink.shu else ink.ink2, style = Type.small)
+        }
+        if (c.note.isNotEmpty()) Text(c.note, color = ink.ink2, style = Type.small)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (c.asks) listOf("yes" to "Going", "maybe" to "Maybe", "no" to "Not going").forEach { (k, w) ->
+                val on = c.answer == k
+                Button(w, icon = if (on) R.drawable.ic_check else null, kind = if (on || k == "yes" && c.answer.isEmpty()) Kind.Paper else Kind.Line, small = true, caps = false, busy = busy == k) { put(k) }
+            }
+            if (c.act.isNotEmpty()) Button(c.act, kind = if (c.asks) Kind.Quiet else Kind.Paper, small = true, caps = false, busy = busy == "put") { put("") }
+            Button(if (c.there.isEmpty()) "See that day" else "Open in the calendar", kind = if (!c.asks && c.act.isEmpty()) Kind.Line else Kind.Quiet, small = true, caps = false) { dates.open(v.ics) }
+        }
+    }
+}
+
 @Composable
 private fun Invited(v: Invite) {
+    val dates = Modules.all.firstNotNullOfOrNull { it.dates }
+    if (dates != null && v.ics.isNotEmpty()) return DateCard(v, dates)
     val shape = RoundedCornerShape(Round.m)
     Column(Modifier.padding(horizontal = Gap.edge, vertical = 8.dp).fillMaxWidth().background(ink.mossSoft, shape).padding(16.dp), Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {

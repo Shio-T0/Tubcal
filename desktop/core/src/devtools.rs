@@ -65,6 +65,7 @@ fn key_text(word: &str) -> String {
         "down" => Key::DownArrow,
         "enter" => Key::Return,
         "tab" => Key::Tab,
+        "del" => Key::Delete,
         w => return w.to_string(),
     };
     let c: char = k.into();

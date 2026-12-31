@@ -56,7 +56,7 @@ impl Lang {
 }
 
 pub const LANGS: &[Lang] = &[
-    l("en", "English", "English", Ear::English, "Hello. This is how I sound.", "yes|yes please|yeah|yep|sure|ok|okay|go ahead|do it|send it|yes send it|please do|send|yes do it|sure go ahead", "no|no thanks|nope|don't|don't send it|cancel|stop|never mind|not now|no don't"),
+    l("en", "English", "English", Ear::English, "Hello. This is how I sound.", "yes|yes please|yeah|yep|sure|ok|okay|go ahead|do it|send it|yes send it|please do|send|yes do it|sure go ahead|yes add it|add it|yes move it|yes delete it|yes put it in|yes that's right|sounds good", "no|no thanks|nope|don't|don't send it|cancel|stop|never mind|not now|no don't|leave it|no leave it"),
     l("ar", "Arabic", "العربية", Ear::Arabic, "مرحبا. هكذا يبدو صوتي.", "نعم|أجل|حسنا|أرسلها|أرسله|نعم أرسلها|موافق|تفضل", "لا|لا شكرا|إلغاء|لا ترسلها|توقف|ليس الآن"),
     l("bg", "Bulgarian", "Български", Ear::Europe, "Здравейте. Така звучи гласът ми.", "да|добре|изпрати го|да изпрати го|давай|моля", "не|недей|отказ|не го изпращай|не сега"),
     l("hr", "Croatian", "Hrvatski", Ear::Europe, "Bok. Ovako zvučim.", "da|može|u redu|pošalji|da pošalji|naravno", "ne|nemoj|odustani|ne šalji|ne sada"),

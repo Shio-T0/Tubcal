@@ -10,7 +10,7 @@
 #   desktop/linux/install.sh --uninstall              takes Tubcal off again
 #
 # Modules: videos, anime, films, p2p (streams from other people's computers,
-# with films), read, podcasts, news, mail, chat, calls (voice and video, with chat), games,
+# with films), read, podcasts, news, mail, calendar, chat, calls (voice and video, with chat), games,
 # assistant, phone (links Tubcal for Android). Only the ones you name are compiled and installed. Run it again with another list
 # to add some or take some off; without --modules it keeps the ones you have.
 #
@@ -35,7 +35,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
 ICON_DIR="$ICONS/256x256/apps"
-MODULES=(videos anime films p2p read podcasts news mail chat calls games assistant phone)
+MODULES=(videos anime films p2p read podcasts news mail calendar chat calls games assistant phone)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }

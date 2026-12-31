@@ -13,13 +13,13 @@
 //! are in the conversation a search on a site does too.
 
 use crate::keep::{Ref, Talk, Who};
-use crate::meant::{self, How, Meant, Spoken};
+use crate::meant::{self, Dated, How, Meant, Spoken};
 use crate::mind::words;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use tubcal_core::ask::{self, Ask, Found, Known, Letter, List, Page, Person, Whole, sound};
+use tubcal_core::ask::{self, Ask, Errand, Found, Known, Letter, List, Page, Person, Plan, Planner, What, Whole, sound};
 use tubcal_core::shell::{self, Control};
 use tubcal_core::{actions, fmt, nav, store};
 
@@ -28,6 +28,20 @@ use tubcal_core::{actions, fmt, nav, store};
 pub enum Pending {
     Letter { room: &'static str, letter: Letter },
     Search { room: &'static str, words: String },
+    /// Something to be done to the calendar. `after`: another of the same answer waits
+    /// already, and this one comes when that one was answered.
+    Plan { room: &'static str, plan: Plan, after: bool },
+}
+
+impl Pending {
+    /// What's said when it was answered with no.
+    pub fn refused(&self) -> &'static str {
+        match self {
+            Pending::Letter { .. } => "Not sent.",
+            Pending::Search { .. } => "Not searched.",
+            Pending::Plan { .. } => "Nothing was changed.",
+        }
+    }
 }
 
 /// What it's doing, for the page.
@@ -218,6 +232,11 @@ fn page_for(places: Vec<Place>, words: &str, room: &str, question: &str) -> Opti
         } else {
             (words, rest)
         };
+        let rest = match meant::dated(question) {
+            // "show me my calendar for february"
+            Some(Dated::Show(days)) if rest.is_empty() && !page.takes.is_empty() => days,
+            _ => beginning(&rest),
+        };
         let at = p.pages.iter().position(|x| std::ptr::eq(x, page)).unwrap_or(0);
         let page = p.pages.swap_remove(at);
         let over = page.over(&rest);
@@ -230,6 +249,15 @@ fn page_for(places: Vec<Place>, words: &str, room: &str, question: &str) -> Opti
         best = Some(Hit { sure, label: format!("the page \"{}\"{}{more}", page.name, if own { String::new() } else { format!(" of {}", p.name) }), over, act: json!({ "act": "page", "room": p.room, "page": page.name, "words": rest }), open: Box::new(move || (page.open)(&words, &rest)) });
     }
     best
+}
+
+/// What's wanted on a page, without what the sentence began with: "open my".
+fn beginning(rest: &str) -> String {
+    let mut w: Vec<&str> = rest.split_whitespace().collect();
+    while w.first().is_some_and(|x| matches!(ask::fold(x).trim_matches(|c: char| !c.is_alphanumeric()), "open" | "up" | "show" | "me" | "my" | "the" | "go" | "to" | "please" | "can" | "could" | "you" | "bring" | "pull" | "take" | "hey" | "tubcal")) {
+        w.remove(0);
+    }
+    w.join(" ")
 }
 
 /// The tools as the model is told of them.
@@ -294,6 +322,43 @@ pub fn list(off: &[String]) -> Value {
             &["words", "in"],
         ));
     }
+    if let Some((_, p)) = planner(&all) {
+        let day = "The day and the hours in the user's own words: \"tuesday 3pm\", \"tomorrow 19:30 to 21:00\", \"every friday 18:00\", \"3 to 12 april\". Don't work out dates yourself";
+        let mut new = json!({
+            "title": { "type": "string", "description": "What it is, short, without the day or the hour" },
+            "when": { "type": "string", "description": day },
+            "task": { "type": "boolean", "description": "true for something to do or to be reminded of, false for something that's on" },
+            "place": { "type": "string", "description": "Only when the user names one" },
+            "with": { "type": "string", "description": "Only when the user asks to invite somebody: their names" },
+            "remind": { "type": "string", "description": "Only when the user says how long before: \"30 minutes\"" }
+        });
+        // with one calendar there's nothing to choose
+        let names = p.calendars();
+        if names.len() > 1 {
+            new["calendar"] = json!({ "type": "string", "enum": names, "description": "Only when the user names one" });
+        }
+        out.push(tool(
+            "calendar",
+            "What's in the user's calendar on some days, hour by hour, and when they're free. For every question about a day, a week or an hour: what's on, what's next, whether they have time. When one thing is, by its name, comes from look.",
+            json!({ "when": { "type": "string", "description": "The days as the user said them: today, tomorrow, friday evening, friday at 3, next week, january. Leave out for the next seven days" } }),
+            &[],
+        ));
+        out.push(tool("add_event", "Put something in the user's calendar: an event, or a task or reminder. The user sees it and says yes or no, so call it at once.", new, &["title", "when"]));
+        out.push(tool(
+            "change_event",
+            "Move, change, delete or tick off something that's in the user's calendar. It's found by its name, so no search is needed first.",
+            json!({
+                "what": { "type": "string", "description": "Its number, or its name, with its day if the user said one" },
+                "do": { "type": "string", "enum": ["move", "change", "delete", "done"] },
+                "when": { "type": "string", "description": "With move, the new time in the user's words: \"friday\", \"16:00\", \"an hour later\"" },
+                "title": { "type": "string", "description": "With change, its new name" },
+                "place": { "type": "string", "description": "With change, its new place" },
+                "remind": { "type": "string", "description": "With change, how long before to remind" },
+                "every": { "type": "boolean", "description": "true for every day of something that repeats, not only the next" }
+            }),
+            &["what", "do"],
+        ));
+    }
     if !writers.is_empty() {
         let what = writers.iter().filter_map(|k| k.source.writer().map(|w| format!("{} writes {}", k.id, w.what()))).collect::<Vec<_>>().join(", ");
         let ids: Vec<&str> = writers.iter().map(|k| k.id).collect();
@@ -311,6 +376,53 @@ pub fn list(off: &[String]) -> Value {
         ));
     }
     json!(out)
+}
+
+/// "Add to the calendar", over what waits.
+pub fn plan_ask(p: &Plan) -> String {
+    let kind = p.kind.to_lowercase();
+    match p.what {
+        What::Add => format!("New {kind}"),
+        What::Change if p.was.is_empty() => format!("Change this {kind}"),
+        What::Change => format!("Move this {kind}"),
+        What::Delete => format!("Delete this {kind}"),
+        What::Done => "Tick off this task".into(),
+    }
+}
+
+/// What the user is asked, with what speaks against it.
+pub fn plan_question(p: &Plan) -> String {
+    let warn: String = p.warn.lines().map(|l| format!("{}. ", l.trim_end_matches('.'))).collect();
+    format!("{warn}{}", p.question)
+}
+
+/// What the model is told of one that was answered, when the next one waits after it.
+pub fn and_next(aside: &str, question: &str) -> String {
+    if question.is_empty() { aside.into() } else { format!("{aside} Then ask them about the next one, in their language, just this: {question}") }
+}
+
+/// What the button for a yes says.
+pub fn plan_yes(what: What) -> &'static str {
+    match what {
+        What::Add => "Add",
+        What::Change => "Change",
+        What::Delete => "Delete",
+        What::Done => "Tick off",
+    }
+}
+
+/// The yes was given: what's written down of it, and what the model is told.
+pub fn kept(room: &str, plan: &Plan) -> (String, String) {
+    match rooms(&[]).into_iter().find(|k| k.id == room).and_then(|k| k.source.planner()).map(|p| p.keep(plan.id)) {
+        Some(Ok(done)) => (done.clone(), format!("{} it was done: {done} Tell them in a few words.", crate::room::AGREED)),
+        Some(Err(e)) => (format!("It wasn't done: {e}"), format!("It failed, and nothing was changed: {e} Tell them.")),
+        None => ("It wasn't done: the room is gone.".into(), "It failed, and nothing was changed. Tell them.".into()),
+    }
+}
+
+/// The room with days in it, if there's one.
+pub fn planner(all: &[Known]) -> Option<(Known, &'static dyn Planner)> {
+    all.iter().filter(|k| k.source.trouble().is_none()).find_map(|k| Some((*k, k.source.planner()?)))
 }
 
 /// The rooms, for the one who answers.
@@ -401,6 +513,26 @@ impl Desk {
                 let done = if args["show"].as_bool() == Some(true) { self.results_page(&words, &room, done) } else { done };
                 self.look_up(&words, &room, done)
             }
+            "calendar" => done(self.days(&text("when"))),
+            "add_event" => {
+                let e = Errand { title: text("title"), when: text("when"), place: text("place"), task: args["task"].as_bool().unwrap_or(text("task") == "true"), calendar: text("calendar"), remind: text("remind"), said: self.question(), ..Default::default() };
+                let first = self.plan(e.clone(), &args["with"]);
+                // "… and the haircut at 11", taken apart by `dated`
+                for line in names(&args["also"]) {
+                    self.plan(Errand { title: line.clone(), when: String::new(), place: String::new(), remind: String::new(), said: line, ..e.clone() }, &Value::Null);
+                }
+                done(first)
+            }
+            "change_event" => {
+                let what = args["what"].as_i64().map(|n| n.to_string()).unwrap_or_else(|| text("what"));
+                let how = match text("do").as_str() {
+                    "delete" | "cancel" | "remove" => What::Delete,
+                    "done" => What::Done,
+                    _ => What::Change,
+                };
+                let e = Errand { what: how, title: text("title"), when: text("when"), place: text("place"), remind: text("remind"), every: args["every"].as_bool().unwrap_or(text("every") == "true"), said: self.question(), ..Default::default() };
+                done(self.replan(&what, e, &args["with"]))
+            }
             "write" => done(self.write(&text("in"), &text("to"), &text("subject"), &text("words"), args["answers"].as_i64().unwrap_or(0).max(0) as usize)),
             _ => done(format!("There is no tool called {name}.")),
         }
@@ -438,6 +570,15 @@ impl Desk {
         }
         let known = rooms(&self.off);
         let of = spoken_rooms(question, &known);
+        // "do I have time for a film on friday?"
+        if let Some((k, p)) = planner(&known)
+            && p.timed(question)
+            && of.iter().all(|x| x.id == k.id)
+            && (!of.is_empty() || owned(question) && OF_DAYS.iter().any(|w| has_words(question, w)))
+        {
+            let _ = hint.send(call("calendar", json!({ "when": question })));
+            return;
+        }
         if owned(question)
             && let Some((k, l)) = self.list_in(question, &known)
         {
@@ -492,6 +633,9 @@ impl Desk {
 
     /// What's plain enough to be done before the model says a word.
     pub fn sure(&self, question: &str) -> Option<Value> {
+        if let Some(c) = self.dated(question) {
+            return Some(c);
+        }
         let active = self.playing().is_some() || just_played();
         let m = match meant::meant(question, active) {
             Meant::Yes => {
@@ -542,6 +686,38 @@ impl Desk {
         }
     }
 
+    /// The same for what's asked of the calendar: which of its things is meant has to be
+    /// plain as well.
+    fn dated(&self, question: &str) -> Option<Value> {
+        let (k, p) = planner(&rooms(&self.off))?;
+        let there = |name: &str| !p.meant(name).is_empty();
+        match meant::dated(question)? {
+            Dated::Days => Some(call("calendar", json!({ "when": question }))),
+            Dated::New { line, task, calendar } => {
+                let parts = meant::several(&line);
+                match line.split(" and ").filter(|l| p.timed(l)).count() {
+                    0 | 1 => Some(call("add_event", json!({ "title": line, "when": "", "task": task, "calendar": calendar }))),
+                    // each with a name and a time of its own
+                    n if n == parts.len() => Some(call("add_event", json!({ "title": parts[0], "when": "", "task": task, "calendar": calendar, "also": parts[1..] }))),
+                    // what else can be meant is the model's to take apart
+                    _ => None,
+                }
+            }
+            Dated::Move(ways) => {
+                let (what, when) = ways.into_iter().find(|(what, _)| there(what))?;
+                Some(call("change_event", json!({ "what": what, "do": "move", "when": when })))
+            }
+            Dated::Tasks => lists(&[k]).into_iter().find(|(_, l)| l.key == "tasks").map(|(k, l)| call("list", json!({ "which": list_name(&k, l) }))),
+            // the days are read from the question
+            Dated::Show(_) => Some(call("open", json!({ "what": k.name, "in": k.id, "play": false }))),
+            // the calendar has it by that name, or it's of another room
+            Dated::About(what) if !there(&what) && ask::fold(question).starts_with("who") => Some(call("look", json!({ "words": what }))),
+            Dated::About(what) => there(&what).then(|| call("look", json!({ "words": what, "in": [k.id] }))),
+            Dated::Delete(what) => there(&what).then(|| call("change_event", json!({ "what": what, "do": "delete" }))),
+            Dated::Done(what) => there(&what).then(|| call("change_event", json!({ "what": what, "do": "done" }))),
+        }
+    }
+
     /// Only a name, after something was asked for by one that was heard wrong: the same
     /// with this name. "Nine Lana's channel" alone is to be opened as well.
     fn again(&self, question: &str) -> Option<Value> {
@@ -570,6 +746,12 @@ impl Desk {
             return None;
         }
         let words = self.telling(question);
+        if let Some((k, p)) = planner(&rooms(&self.off))
+            && of.contains(&k.id)
+            && (of.len() == 1 && words.is_empty() || p.timed(question))
+        {
+            return Some(call("calendar", json!({ "when": question })));
+        }
         Some(match words.is_empty() || words.len() > 7 {
             true => call("latest", json!({ "in": of })),
             false => call("look", json!({ "in": of, "words": words.join(" ") })),
@@ -987,23 +1169,28 @@ impl Desk {
         slint::Timer::single_shot(Duration::from_secs(seconds), move || finish());
     }
 
+    /// The number something goes by in this conversation: found before, the same.
+    fn mark(&self, k: &Known, f: &Found, online: bool) -> usize {
+        let mut talk = self.talk.borrow_mut();
+        let n = match talk.refs.iter().position(|r| r.room == k.id && r.id == f.id) {
+            Some(i) => i + 1,
+            None => {
+                talk.refs.push(Ref::of(k.id, f, online));
+                talk.refs.len()
+            }
+        };
+        if k.source.private() && !online {
+            talk.private = true;
+        }
+        self.used.borrow_mut().push(Shown { n, head: format!("{} {}", f.title, f.from), words: f.words.clone(), whole: false });
+        n
+    }
+
     /// Gives what was found its numbers, and writes it out.
     fn number(&self, got: &[(Known, Found)], online: bool) -> String {
-        let mut talk = self.talk.borrow_mut();
         let mut out = Vec::new();
         for (k, f) in got {
-            // found before: the same number
-            let n = match talk.refs.iter().position(|r| r.room == k.id && r.id == f.id) {
-                Some(i) => i + 1,
-                None => {
-                    talk.refs.push(Ref::of(k.id, f, online));
-                    talk.refs.len()
-                }
-            };
-            if k.source.private() && !online {
-                talk.private = true;
-            }
-            self.used.borrow_mut().push(Shown { n, head: format!("{} {}", f.title, f.from), words: f.words.clone(), whole: false });
+            let n = self.mark(k, f, online);
             let mut head = format!("[{n}] {}: {}", k.id, clean(&f.title));
             for (label, v) in [("from ", clean(&f.from)), (k.source.dated(), when_exact(f.at)), ("", clean(&f.note))] {
                 if !v.is_empty() {
@@ -1544,6 +1731,138 @@ impl Desk {
         format!("The letter to {names} is on the user's screen. It is NOT sent. Ask in one short sentence if you should send it; don't read it out. Their yes sends it.")
     }
 
+    /// What's on, day by day, each thing with its number.
+    fn days(&self, when: &str) -> String {
+        let Some((k, p)) = planner(&rooms(&self.off)) else { return NO_DAYS.into() };
+        (self.doing)(Doing::Looking(vec![k.name]));
+        // the model leaves out what it was asked for, or says "next": the question has it
+        let question = self.question();
+        let when = if !p.timed(when) && p.timed(&question) { question.as_str() } else { when };
+        let mut d = match p.days(when) {
+            Ok(d) => d,
+            Err(e) => return e,
+        };
+        // "what did I do on tuesday": the one that was
+        let past = ["did", "was", "were", "had"].iter().any(|w| ask::fold(&question).split(' ').any(|x| x == *w));
+        if past && when != question && let Ok(was) = p.days(&format!("did {when}")) {
+            d = was;
+        }
+        // "tonight" was asked, and the model looks at today: whether that hour is free
+        // is told all the same
+        if when != question
+            && p.timed(&question)
+            && let Ok(own) = p.days(&question)
+        {
+            let more: Vec<&str> = own.text.lines().filter(|l| l.contains("free") || l.contains("FREE")).filter(|l| !d.text.contains(l)).collect();
+            d.text = more.into_iter().chain(d.text.lines()).collect::<Vec<_>>().join("\n");
+        }
+        self.talk.borrow_mut().private |= k.source.private();
+        let mut out: Vec<String> = Vec::new();
+        for day in &d.days {
+            out.push(match (day.on.is_empty(), day.free.is_empty()) {
+                (true, true) => format!("{}: nothing", day.name),
+                (true, false) => format!("{}: nothing (free: {})", day.name, day.free),
+                (false, _) => format!("{}:", day.name),
+            });
+            for f in &day.on {
+                out.push(format!("  [{}] {}: {}", self.mark(&k, f, false), clean(&f.title), clean(&f.words)));
+            }
+            if !day.on.is_empty() && !day.free.is_empty() {
+                out.push(format!("  free: {}", day.free));
+            }
+        }
+        // no day was asked for, but something by its name: that's told as well
+        let named = if p.timed(&question) { Vec::new() } else { p.meant(&self.telling(&question).join(" ")) };
+        let marked: Vec<String> = named.iter().take(3).map(|f| format!("  [{}] {}: {}", self.mark(&k, f, false), clean(&f.title), clean(&f.words))).collect();
+        if !marked.is_empty() {
+            out.push(format!("Called what was asked for:\n{}", marked.join("\n")));
+        }
+        [d.text, out.join("\n")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The addresses of the people a name could mean, from whichever room writes letters:
+    /// those that were found, and the names nobody has one for.
+    fn invited(&self, with: &Value) -> Result<(Vec<String>, Vec<String>), String> {
+        let (mut found, mut unknown) = (Vec::new(), Vec::new());
+        for name in names(with) {
+            for name in name.split(" and ").map(str::trim).filter(|n| !n.is_empty()) {
+                if name.contains('@') {
+                    found.push(name.to_string());
+                    continue;
+                }
+                let all: Vec<Person> = rooms(&self.off).iter().filter(|k| k.source.trouble().is_none()).filter_map(|k| k.source.writer()).flat_map(|w| w.people(name)).filter(|p| p.to.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.contains(':'))).collect();
+                match (person(&all, name), all.is_empty()) {
+                    (Some(p), _) => found.push(if p.name == p.to { p.to } else { format!("{} <{}>", p.name.replace(['<', '>'], ""), p.to) }),
+                    (None, true) => unknown.push(name.to_string()),
+                    (None, false) => return Err(format!("\"{name}\" could be: {}. Ask the user which one.", all.iter().take(5).map(|p| format!("{} ({})", p.name, p.to)).collect::<Vec<_>>().join("; "))),
+                }
+            }
+        }
+        Ok((found, unknown))
+    }
+
+    /// Something for the calendar, shown with a question. Only a yes keeps it.
+    fn plan(&self, mut e: Errand, with: &Value) -> String {
+        let Some((k, p)) = planner(&rooms(&self.off)) else { return NO_DAYS.into() };
+        let (found, unknown) = match self.invited(with) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        e.with = found;
+        let after = self.used.borrow().iter().any(|s| s.head == ONE);
+        if !e.id.is_empty() && self.used.borrow().iter().any(|s| s.head == ONE && s.words == e.id) {
+            return "Nothing was done with this one: a change to the same thing waits for the user's yes already. Ask about that one now.".into();
+        }
+        let plan = match p.plan(&e) {
+            Ok(x) => x,
+            Err(e) => return format!("Nothing was done: {e}"),
+        };
+        let same = if e.id.is_empty() { format!("{} {}", plan.title, plan.when) } else { e.id };
+        if self.used.borrow().iter().any(|s| s.head == ONE && s.words == same) {
+            return "That one waits for the user's yes already. Don't call this for it again.".into();
+        }
+        (self.doing)(Doing::Writing);
+        self.talk.borrow_mut().private |= k.source.private();
+        let what = lines_of(&plan);
+        let not = if unknown.is_empty() { String::new() } else { format!("There's no address for {}, so they aren't invited. ", unknown.join(", ")) };
+        let ask = format!("{not}{}", plan_question(&plan));
+        self.used.borrow_mut().push(Shown { n: 0, head: ONE.into(), words: same, whole: false });
+        (self.waits)(Pending::Plan { room: k.id, plan, after });
+        if after {
+            return format!("NOT done yet: {what}. It comes after the first one: the user is asked about it by itself once they've answered that. Ask only about the first now.");
+        }
+        format!("{WAITING} It's on the user's screen: {what}. If they asked for something else to be done as well, call the tool for that too, before you answer. Then ask them, in their language, just this. {ASK}{ask}")
+    }
+
+    /// The same for something that's there: which one is worked out here.
+    fn replan(&self, what: &str, mut e: Errand, with: &Value) -> String {
+        let Some((k, p)) = planner(&rooms(&self.off)) else { return NO_DAYS.into() };
+        let mut others = String::new();
+        match numbered(what) {
+            Some(n) => match self.reference(n.max(0) as usize) {
+                Ok((a, r)) if a.id == k.id => e.id = r.id,
+                Ok((a, r)) => return format!("[{n}] \"{}\" is in {}, not in the calendar.", clean(&r.title), a.name),
+                Err(e) => return e,
+            },
+            None => {
+                let all = p.meant(what);
+                let Some(first) = all.first().cloned() else {
+                    return format!("Nothing was done: nothing in the calendar is called \"{what}\". Look with calendar, or ask the user which one. If they mean what still waits for their yes, call add_event again with all of it.");
+                };
+                let near: Vec<&Found> = all.iter().filter(|f| first.score - f.score < 0.05).collect();
+                if near.iter().any(|f| ask::fold(&f.title) != ask::fold(&first.title)) {
+                    return format!("Nothing was done: \"{what}\" could be one of these. Ask the user which.\n{}", near.iter().map(|f| format!("[{}] {}: {}", self.mark(&k, f, false), clean(&f.title), f.words)).collect::<Vec<_>>().join("\n"));
+                }
+                // several of one name: the next, and the others are told
+                if near.len() > 1 {
+                    others = format!(" It's the next one; there are more called that: {}.", near[1..].iter().map(|f| f.words.clone()).collect::<Vec<_>>().join("; "));
+                }
+                e.id = first.id;
+            }
+        }
+        format!("{}{others}", self.plan(e, with))
+    }
+
     /// The latest thing these people wrote that this conversation was about.
     fn lately_from(&self, room: &str, people: &[Person]) -> Option<String> {
         let talk = self.talk.borrow();
@@ -1561,8 +1880,28 @@ impl Desk {
     }
 }
 
+/// Among what was shown for an answer: something waits for a yes already.
+const ONE: &str = "\u{1}waits";
+const NO_DAYS: &str = "There is no calendar here.";
+/// What a tool says while something waits for a yes; honest.rs knows it by this.
+pub const WAITING: &str = "NOT done yet: it waits for the user's yes.";
+/// Before the question it's to be asked with.
+pub const ASK: &str = "Question: ";
 const NO_SUBJECT: &str = "It has no subject. Call write again with one.";
 const HINTED: &str = "(a page for it)";
+
+/// A plan in a line, for the model and for a phone.
+fn lines_of(p: &Plan) -> String {
+    let was = if p.was.is_empty() { String::new() } else { format!(" (it was {})", p.was) };
+    let warn = p.warn.replace('\n', " ");
+    let does = match p.what {
+        What::Add => "add",
+        What::Change => "change to",
+        What::Delete => "delete",
+        What::Done => "tick off",
+    };
+    [format!("{does} \"{}\", {}{was}", clean(&p.title), p.when), p.more.clone(), warn.trim_end_matches('.').to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("; ")
+}
 
 /// Whichever is first: the answer, or that it's late.
 fn in_time(seconds: u64, done: Done, late: String) -> Done {
@@ -1605,6 +1944,9 @@ fn has_words(text: &str, phrase: &str) -> bool {
 pub fn speaks_of(question: &str, k: &Known) -> bool {
     [k.id, k.name].iter().any(|n| has_words(question, n)) || k.source.also().split(',').map(str::trim).any(|w| !LOOSE.contains(&format!(" {w} ")) && has_words(question, w))
 }
+
+/// In a question about a day of one's own.
+const OF_DAYS: [&str; 14] = ["free", "busy", "available", "time", "plans", "plan", "planned", "doing", "meet", "meeting", "scheduled", "happening", "have on", "day"];
 
 const NEW: [&str; 5] = ["new", "latest", "newest", "recent", "recently"];
 

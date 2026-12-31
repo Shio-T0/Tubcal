@@ -6,6 +6,7 @@
 slint::include_modules!();
 
 pub mod actions;
+pub mod agenda;
 pub mod api;
 #[cfg(target_os = "linux")]
 mod appimage;
@@ -33,6 +34,8 @@ pub mod post;
 pub mod regions;
 pub mod rich;
 mod saved;
+pub mod season;
+pub mod secrets;
 pub mod settings;
 pub mod share;
 pub mod shell;

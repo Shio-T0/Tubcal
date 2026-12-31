@@ -114,7 +114,7 @@ fun Field(
                 Modifier.background(ink.sunken, shape).border(1.dp, line, shape).heightIn(min = 48.dp).padding(start = if (icon != null || round) 16.dp else 14.dp, end = if (end != null) 4.dp else 14.dp),
                 Arrangement.spacedBy(11.dp), if (lines > 1) Alignment.Top else Alignment.CenterVertically,
             ) {
-                if (icon != null) Glyph(icon, 18.dp, ink.ink3)
+                if (icon != null) Glyph(icon, 18.dp, ink.ink3, Modifier.padding(top = if (lines > 1) 15.dp else 0.dp))
                 Box(Modifier.weight(1f).padding(vertical = if (lines > 1) 13.dp else 0.dp), Alignment.CenterStart) {
                     if (value.isEmpty()) Text(hint, color = ink.ink3, style = Type.body, maxLines = if (lines > 1 && !grows) 3 else 1)
                     inner()

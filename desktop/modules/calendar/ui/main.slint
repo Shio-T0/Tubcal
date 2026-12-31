@@ -1,0 +1,74 @@
+// The Calendar module: the room, its settings, its corner of the sidebar, and the
+// reminders that show over any room.
+
+import { AppState, IconButton, Icons, Nav, Scroller, SideHead, Theme } from "@TcCore";
+import { Calendar, CalendarPrefs } from "data.slint";
+import { Calendars } from "aside.slint";
+import { CalendarRoom } from "calendar.slint";
+import { Rings } from "ring.slint";
+import { CalendarSettings } from "settings.slint";
+
+export * from "data.slint";
+
+// Never shown: it holds the room's shapes, and tells the window what changed.
+export component Host inherits Window {
+    in property <int> left;                 // still to come today
+    out property <string> note: root.left > 0 ? "\{root.left}" : "";
+    out property <bool> side: Calendar.calendars.length > 0;
+    out property <bool> strip: false;
+    out property <string> state: CalendarPrefs.state;
+    out property <string> state-2: "";
+    callback told();
+    changed note => { root.told(); }
+    changed side => { root.told(); }
+    changed state => { root.told(); }
+}
+
+export component PageView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Nav.section == "calendar": CalendarRoom { x: 0px; width: parent.width; height: parent.height; }
+}
+
+export component SideView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    VerticalLayout {
+        padding-top: 22px;
+        vertical-stretch: 1;
+        SideHead {
+            text: "CALENDARS";
+            IconButton { icon: Icons.plus; label: "New calendar"; size: 24px; icon-size: 14px; tint: Theme.ink-3; clicked => { Calendar.new-calendar(); } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                Calendars { side: true; }
+                Rectangle { height: 28px; }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(180deg, Theme.bg-side.transparentize(100%) 0%, Theme.bg-side 100%);
+            }
+        }
+    }
+}
+
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Calendar.bells.length > 0: Rings { x: 0; y: 0; width: parent.width; height: 20px + Calendar.bells.length * 124px; }
+}
+
+export component SettingsView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    CalendarSettings { x: 0px; }
+}

@@ -16,6 +16,23 @@ pub mod nav {
     pub fn replace(route: &str) {
         tell(json!({ "what": "go", "route": route, "over": true }));
     }
+    /// Kotlin's pages see to that themselves.
+    pub fn scroll_top() {}
+}
+
+/// One of a few to choose from, as in the desktop's core (`ui/data.slint`).
+#[derive(Clone, Default, PartialEq)]
+pub struct Choice {
+    pub key: slint::SharedString,
+    pub label: slint::SharedString,
+    pub note: slint::SharedString,
+    pub icon: slint::Image,
+}
+
+impl slint::Shown for Choice {
+    fn json(&self) -> serde_json::Value {
+        json!({ "key": self.key.as_str(), "label": self.label.as_str(), "note": self.note.as_str() })
+    }
 }
 
 pub mod toast {
@@ -47,6 +64,10 @@ pub mod toast {
             o.push((n, Box::new(f)));
         });
         tell(json!({ "what": "offer", "words": msg, "label": label, "n": n }));
+    }
+    /// What's said goes away.
+    pub fn clear() {
+        tell(json!({ "what": "clear" }));
     }
     /// Its button was pressed.
     pub fn taken(n: i64) {

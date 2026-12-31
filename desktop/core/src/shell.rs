@@ -315,6 +315,7 @@ pub fn arrange() {
     st.set_has_news(has("news"));
     st.set_has_mail(has("mail"));
     st.set_has_chat(has("chat"));
+    st.set_has_calendar(has("calendar"));
     st.set_has_games(has("games"));
     st.set_has_assistant(has("assistant"));
     st.set_has_player(has("player"));

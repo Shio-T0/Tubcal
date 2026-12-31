@@ -55,6 +55,7 @@ internal fun PlayerSheet(p: Play, first: String, away: () -> Unit) = Sheet(away)
             if (!p.sound && Engine.heights.isNotEmpty()) go("Quality", R.drawable.ic_sliders_horizontal, (if (Engine.asked == 0) "Auto" else "") + (if (Engine.height > 0) (if (Engine.asked == 0) ", " else "") + "${Engine.height}p" else ""), "height")
             if (Engine.words.isNotEmpty()) go("Subtitles", R.drawable.ic_captions, Engine.wordsOn?.label ?: "Off", "words")
             if (p.voices.size > 1) go("Audio", R.drawable.ic_users, p.voices.find { it.first == p.voice }?.second ?: "", "voice")
+            if (!p.sound && !Light.allowed) go("Phone brightness", R.drawable.ic_sun, "Not allowed", "light")
             go("Sleep timer", R.drawable.ic_moon, if (Sleep.after) "When it ends" else if (Sleep.at > 0) "At ${Fmt.clock(Sleep.at / 1000)}" else "Off", "sleep")
             val id = p.item.s("id")
             Line(if (Saved.has(id)) "Remove from Saved" else "Save", if (Saved.has(id)) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark) { close { Saved.toggle(p.item) } }
@@ -81,6 +82,10 @@ internal fun PlayerSheet(p: Play, first: String, away: () -> Unit) = Sheet(away)
         "voice" -> {
             SheetTitle("Audio")
             p.voices.forEach { (k, name) -> Line(name, chosen = k == p.voice) { close { if (k != p.voice) p.with(k)?.let { Engine.play(it, Engine.position, show = false) } } } }
+        }
+        "light" -> {
+            SheetTitle("Change the phone's brightness?", note = "In full screen, a swipe up or down on the left can move the phone's own brightness. Android needs your permission for that. Without it, the change only lasts until you leave full screen.")
+            Button("Open settings", Modifier.fillMaxWidth().padding(horizontal = Gap.edge, vertical = 8.dp)) { close { Window.start(Light.allow()) } }
         }
         "sleep" -> {
             SheetTitle("Sleep timer", note = "The sound fades out at the end.")

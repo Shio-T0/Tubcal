@@ -66,6 +66,8 @@ struct Session {
     turn: RefCell<Option<Turn>>,
     number: Cell<u64>,
     waits: RefCell<Option<Pending>>,
+    /// What the same answer wants a yes for after that one.
+    next: RefCell<std::collections::VecDeque<Pending>>,
     /// The phone's screen and player: `{room, playing: {title, from, at, long, paused}}`.
     there: RefCell<Value>,
     /// What it was asked to do, until it says how that went.
@@ -112,6 +114,7 @@ impl Answers for Far {
             turn: RefCell::default(),
             number: Cell::new(0),
             waits: RefCell::default(),
+            next: RefCell::default(),
             there: RefCell::new(ask["there"].clone()),
             acts: RefCell::default(),
             voice: RefCell::default(),
@@ -295,6 +298,7 @@ impl Session {
     fn begin(self: &Rc<Self>, t: Talk) {
         self.stop(true);
         *self.waits.borrow_mut() = None;
+        self.next.borrow_mut().clear();
         *self.talk.borrow_mut() = t;
         self.show();
     }
@@ -552,6 +556,10 @@ impl Session {
     fn wait(&self, p: Pending) {
         // nobody there to say yes
         if self.on.get() {
+            if matches!(p, Pending::Plan { after: true, .. }) && self.waits.borrow().is_some() {
+                return self.next.borrow_mut().push_back(p);
+            }
+            self.next.borrow_mut().clear();
             *self.waits.borrow_mut() = Some(p);
             self.waiting();
         }
@@ -571,6 +579,10 @@ impl Session {
             Some(Pending::Search { room, words }) => json!({
                 "kind": "search", "room": room, "what": what(room).and_then(|k| k.source.site()).unwrap_or_default(), "words": words,
             }),
+            Some(Pending::Plan { room, plan, .. }) => json!({
+                "kind": "plan", "room": room, "what": tools::plan_ask(&plan), "yes": tools::plan_yes(plan.what),
+                "subject": plan.title, "words": plan.when, "was": plan.was, "more": plan.more, "warn": plan.warn,
+            }),
         } }));
     }
 
@@ -589,7 +601,7 @@ impl Session {
                     letter,
                     Box::new(move |res| {
                         match &res {
-                            Ok(how) => me.note(&format!("Sent to {to}."), said.as_deref(), &format!("The user agreed, and the letter was sent. {how} Tell them in a few words.")),
+                            Ok(how) => me.note(&format!("Sent to {to}."), said.as_deref(), &format!("{} the letter was sent. {how} Tell them in a few words.", room::AGREED)),
                             Err(e) => {
                                 // it's still here to try again
                                 *me.waits.borrow_mut() = Some(Pending::Letter { room, letter: back });
@@ -612,6 +624,29 @@ impl Session {
                     }),
                 );
             }
+            Pending::Plan { room, plan, .. } => {
+                self.stop(true);
+                let (note, aside) = tools::kept(room, &plan);
+                self.ended(&note, said.as_deref(), &aside);
+            }
+        }
+    }
+
+    /// How one ended, and the question about the one after it (room.rs has the same).
+    fn ended(self: &Rc<Self>, note: &str, said: Option<&str>, aside: &str) {
+        let next = self.next.borrow_mut().pop_front();
+        let ask = match &next {
+            Some(Pending::Plan { plan, .. }) => tools::plan_question(plan),
+            _ => String::new(),
+        };
+        if next.is_some() {
+            *self.waits.borrow_mut() = next;
+        }
+        self.waiting();
+        self.note(note, said, &tools::and_next(aside, &ask));
+        if said.is_none() && !ask.is_empty() {
+            self.add(line(Who::It, &ask, ""));
+            self.write_down();
         }
     }
 
@@ -624,7 +659,7 @@ impl Session {
                 self.add(l);
             }
             None => {
-                self.add(line(Who::Note, note, ""));
+                self.add(line(Who::Note, note, room::brief(aside)));
                 self.write_down();
             }
         }
@@ -632,9 +667,7 @@ impl Session {
 
     fn no(self: &Rc<Self>, said: Option<&str>) {
         let Some(p) = self.waits.borrow_mut().take() else { return };
-        self.waiting();
-        let note = if matches!(p, Pending::Letter { .. }) { "Not sent." } else { "Not searched." };
-        self.note(note, said, "The user said no, and nothing was done. Say all right in a word or two.");
+        self.ended(p.refused(), said, "The user said no, and nothing was done. Say all right in a word or two.");
     }
 
     /// The letter goes to the room's own composer, on the phone.

@@ -47,6 +47,22 @@ export struct MailFile {
     picture-url: string,
 }
 
+// What the Calendar says of an invitation in a mail.
+export struct MailDate {
+    known: bool,
+    head: string,           // INVITATION, CHANGED, CANCELLED…
+    title: string,
+    when: string,
+    place: string,
+    day: string,            // "You're free then"
+    clash: bool,
+    there: string,          // the calendar it's in already
+    answer: string,         // yes | maybe | no
+    asks: bool,
+    act: string,            // what else can be done: "Add to the calendar"
+    note: string,
+}
+
 // One mail of the open conversation.
 export struct MailLetter {
     id: int,
@@ -72,6 +88,7 @@ export struct MailLetter {
     starred: bool,
     mine: bool,
     invite: string,         // an invitation: what, when, where
+    date: MailDate,         // the same, as the Calendar has it
     details: string,        // its header lines in full
     show-details: bool,
     folder: string,         // where it is, when it isn't where the list is
@@ -161,6 +178,7 @@ export global Mail {
     callback toggle-signature(int);
     callback toggle-details(int);
     callback show-pictures(int, bool);
+    callback date(int, string);          // yes | maybe | no | put | open
     callback open-file(int, int);
     callback save-file(int, int);
     callback open-picture(string);       // a picture of the open conversation, by its address

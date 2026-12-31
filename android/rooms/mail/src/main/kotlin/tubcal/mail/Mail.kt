@@ -389,6 +389,13 @@ object Mail : Module {
         return true
     }
 
+    override val letters = object : Letters {
+        override val addresses get() = Desk.accounts.orEmpty().filter { it.on }.flatMap { a -> a.from.map { it.address } }.filter { it.isNotEmpty() }
+        override suspend fun send(letter: JsonObject) {
+            Lib.ask("date", *letter.entries.map { it.key to it.value }.toTypedArray())
+        }
+    }
+
     override suspend fun compose(letter: JsonObject): Boolean {
         if (Desk.on.isEmpty()) throw Trouble("There's no mail account on this phone yet.")
         val l = letter.with("answers" to letter.obj("answers").obj("extra").list("ids"))

@@ -11,6 +11,7 @@ mod mail {
     pub mod compose;
     pub mod gather;
     pub mod imap;
+    pub mod invites;
     pub mod net;
     pub mod oauth;
     pub mod parse;
@@ -85,6 +86,9 @@ fn call(what: &str, a: Value) -> Answer {
         "preview" => show::preview(&a["draft"]),
         "people" => show::people(s(&a, "words"), &a["but"]),
         "times" => Ok(json!(["tomorrow", "afternoon", "monday"].iter().map(|k| (*k, mail::gather::send_time(k))).map(|(k, t)| json!({ "key": k, "at": t, "when": mail::gather::ahead(t) })).collect::<Vec<_>>())),
+
+        // a letter about a date, from the Calendar
+        "date" => room::date(&a),
 
         "accounts" => show::accounts(),
         "form" => room::form(s(&a, "id"), s(&a, "kind"), s(&a, "address")),

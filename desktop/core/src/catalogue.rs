@@ -166,6 +166,17 @@ pub const ROOMS: &[Choice] = &[
         kept: Kept { state: &["mail"], data: &[], cache: &["mail-files"], choices: &["mail"], sql: &[] },
     },
     Choice {
+        id: "calendar",
+        name: "Calendar",
+        words: "Your days in one place: Google, iCloud, Outlook, Notion and others, or only on this computer. With tasks.",
+        icon: |i| i.get_calendar_days(),
+        home: "calendar",
+        needs: &[],
+        parts: &[],
+        keeps: "The calendars that are only on this computer, your accounts, and the copies of the calendars they hold. What's on a server stays there.",
+        kept: Kept { state: &["calendar"], data: &[], cache: &[], choices: &["calendar"], sql: &[] },
+    },
+    Choice {
         id: "chat",
         name: "Chat",
         words: "Encrypted conversations over Matrix, on any server.",
@@ -236,7 +247,7 @@ pub fn choice(id: &str) -> Option<&'static Choice> {
 /// covers the rest: the player, and over it a call.
 pub fn place(id: &str) -> usize {
     // what's laid over what: a sheet of the mail under Videos', and so on
-    const ORDER: [&str; 15] = ["anilist", "phone", "mail", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant", "calls"];
+    const ORDER: [&str; 16] = ["anilist", "phone", "mail", "calendar", "chat", "games", "videos", "anime", "films", "p2p", "read", "podcasts", "news", "player", "assistant", "calls"];
     ORDER.iter().position(|x| *x == id).unwrap_or(ORDER.len())
 }
 
@@ -293,6 +304,7 @@ pub const SECTIONS: &[SectionOf] = &[
     section("read", "Read", |i| i.get_book_open()),
     section("podcasts", "Podcasts", |i| i.get_waves()),
     section("mail", "Mail", |i| i.get_mail()),
+    section("calendar", "Calendar", |i| i.get_calendar_days()),
     section("chat", "Chat", |i| i.get_message_square()),
     section("games", "Minigames", |i| i.get_origami()),
     section("assistant", "Assistant", |i| i.get_enso()),
@@ -324,7 +336,7 @@ mod tests {
     #[test]
     fn every_choice_is_known_to_the_rest() {
         for c in ROOMS {
-            assert!(place(c.id) < 15, "{} has a place", c.id);
+            assert!(place(c.id) < 16, "{} has a place", c.id);
             assert!(c.needs.iter().all(|n| choice(n).is_some()));
             assert!(c.home.is_empty() || SECTIONS.iter().any(|s| s.key == c.id), "{}'s settings", c.id);
         }

@@ -3,7 +3,7 @@
 
 use super::host::{Host, KEEP, Model, Stop};
 use super::models::reach;
-use crate::honest::{self, Did};
+use crate::honest::{self, Asked, Did, Lie};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -39,8 +39,11 @@ pub struct Question {
     pub first: Option<Value>,
     /// It's about the user's own things, which nobody knows without looking.
     pub own: Option<Value>,
-    /// It asks for something to be done.
-    pub todo: bool,
+    /// What it asks, to hold the answer against.
+    pub asked: Asked,
+    /// What a tool wants to know from the user can be asked as it stands: it's in the
+    /// language that's spoken.
+    pub direct: bool,
 }
 
 /// An answer's first words are held back this long, to see what they claim.
@@ -106,8 +109,15 @@ fn answer(q: Question, stop: &Stop, on: &impl Fn(Step)) -> Result<Vec<Value>, St
         if stop.stopped() {
             return Ok(Vec::new());
         }
+        // it waits for a yes, and how to ask for that is known
+        let ask = honest::question(&said).filter(|_| q.direct).map(str::to_string);
         did.push((name.clone(), said.clone()));
         all.push(json!({ "role": "tool", "tool_name": name, "content": said }));
+        if let Some(ask) = ask {
+            on(Step::Words(ask.clone()));
+            all.push(json!({ "role": "assistant", "content": ask }));
+            return Ok(all.split_off(from));
+        }
     }
     for round in 0..=ROUNDS + 2 {
         fit(&mut all, from, reach(&q.model));
@@ -133,9 +143,9 @@ fn answer(q: Question, stop: &Stop, on: &impl Fn(Step)) -> Result<Vec<Value>, St
         let mut blind = None;
         let mut lie = None;
         let looks = q.model.tools && !q.tools.as_array().is_none_or(Vec::is_empty);
-        let claims = |text: &str| honest::untrue(text, &did.iter().map(|(name, said)| Did { name, said }).collect::<Vec<_>>(), q.todo).filter(|_| looks);
+        let claims = |text: &str| honest::untrue(text, &did.iter().map(|(name, said)| Did { name, said }).collect::<Vec<_>>(), q.asked).filter(|_| looks);
         // told to look, it still doesn't: then the look is taken for it
-        let dodges = |text: &str, nudged: bool, did: &[(String, String)]| looks && nudged && did.is_empty() && q.own.is_some() && (!had || honest::untrue(text, &[], q.todo).is_some());
+        let dodges = |text: &str, nudged: bool, did: &[(String, String)]| looks && nudged && did.is_empty() && q.own.is_some() && (!had || honest::untrue(text, &[], q.asked).is_some());
         q.host.chat(&body, stop, &mut |v| {
             let m = &v["message"];
             if let Some(c) = m["tool_calls"].as_array() {
@@ -160,7 +170,7 @@ fn answer(q: Question, stop: &Stop, on: &impl Fn(Step)) -> Result<Vec<Value>, St
                         blind = q.own.clone();
                         return false;
                     }
-                    lie = claims(&text[..end]).or_else(|| (looks && q.own.is_some() && did.is_empty()).then_some((honest::OWN, false))).filter(|(_, never)| !nudged || *never);
+                    lie = claims(&text[..end]).or_else(|| (looks && q.own.is_some() && did.is_empty()).then_some(Lie::new(honest::OWN, false))).filter(|l| !nudged || l.never);
                     if lie.is_some() {
                         return false;
                     }
@@ -181,20 +191,21 @@ fn answer(q: Question, stop: &Stop, on: &impl Fn(Step)) -> Result<Vec<Value>, St
             calls = vec![call];
         }
         if calls.is_empty() && lie.is_none() && shown < text.len() && hidden_from(&text) == text.len() {
-            lie = claims(&text).filter(|(_, never)| !nudged || *never);
+            lie = claims(&text).filter(|l| !nudged || l.never);
         }
         if calls.is_empty() && lie.is_none() && looks && q.own.is_some() && did.is_empty() && !nudged {
-            lie = Some((honest::OWN, false));
+            lie = Some(Lie::new(honest::OWN, false));
         }
-        if let Some((why, never)) = lie.filter(|(_, never)| calls.is_empty() && (!nudged || *never)) {
+        if let Some(Lie { why, never, instead }) = lie.filter(|l| calls.is_empty() && (!nudged || l.never)) {
             if tubcal_core::driven() {
                 eprintln!("assistant: untrue: {text}");
             }
             on(Step::Aside);
-            if nudged && never {
+            if instead.is_some() || nudged && never {
                 // it says so again: better that nothing was done than that it was
-                on(Step::Words(honest::SORRY.into()));
-                all.push(json!({ "role": "assistant", "content": honest::SORRY }));
+                let say = instead.unwrap_or_else(|| honest::SORRY.into());
+                on(Step::Words(say.clone()));
+                all.push(json!({ "role": "assistant", "content": say }));
                 return Ok(all.split_off(from));
             }
             nudged = true;

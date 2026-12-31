@@ -139,6 +139,14 @@ object Nav {
         return true
     }
 
+    /** Closes that page wherever it's open: what it showed is gone. */
+    fun drop(page: String) = stacks.values.forEach { s ->
+        s.filterIndexed { i, e -> i > 0 && e.page == page }.forEach {
+            s.remove(it)
+            it.close()
+        }
+    }
+
     /** The window's own pages. */
     val OWN = setOf(TODAY, "saved", "settings", "modules", "about", "find", "licences")
 

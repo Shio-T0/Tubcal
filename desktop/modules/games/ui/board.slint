@@ -11,7 +11,7 @@ export global Wood {
     out property <color> frame: Theme.dark ? #2a2c2f : #e6dfd2;
     out property <color> edge: Theme.dark ? #1a1b1d : #b9b0a0;
     out property <color> line: Theme.dark ? #4e5055 : #c4bbab;
-    out property <color> ink: Theme.dark ? #8a867d : #857d70;
+    out property <color> ink: Theme.cleared(Theme.dark ? #8a867d : #857d70, Theme.ink, frame, Theme.most-3);
     out property <color> last: Theme.dark ? #d8cfae26 : #8a764026;
     out property <color> mark: Theme.dark ? #f3eee2 : #2b2a27;
     // what you draw on it, and the best move

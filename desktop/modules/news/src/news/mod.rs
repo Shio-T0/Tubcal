@@ -14,7 +14,8 @@ pub mod article;
 pub mod feeds;
 pub mod gather;
 pub(crate) use crate::web as net;
-pub mod season;
+use crate::season;
+
 pub mod share;
 pub mod store;
 

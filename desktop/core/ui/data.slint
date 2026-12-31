@@ -171,6 +171,28 @@ export global Arrangement {
     callback add-group();
     callback remove-group(int);
     callback reset();
+
+    // how wide it is: its edge is drawn with the pointer
+    in property <length> least: 216px;      // the names still fit; past it, only the icons are left
+    in property <length> width: 252px;      // as you drew it
+    in property <bool> narrow;              // only the icons
+    callback draw(length);                  // the edge, held here
+    callback drawn();                       // and let go
+    callback set-narrow(bool);
+    callback usual-width();
+    // the icon under the pointer in the narrow bar: its name is shown beside it
+    in-out property <string> tip-of;
+    in-out property <string> tip;
+    in-out property <length> tip-y;
+    public function point(id: string, name: string, y: length, over: bool) {
+        if (over) {
+            tip-of = id;
+            tip = name;
+            tip-y = y;
+        } else if (tip-of == id) {
+            tip-of = "";
+        }
+    }
 }
 
 // A section of Settings, as the list down the right shows it.
@@ -259,7 +281,10 @@ export global AppState {
     in property <length> foot;          // what a page keeps along its own foot (a field to write in), which a toast stays above
     callback retry-start();
     callback theme-cycle();
-    out property <length> side: 252px;  // the sidebar's width
+    in property <length> window-width: 1440px;
+    // The sidebar's width: as you drew it, as long as the page keeps its 648px.
+    out property <length> side: Arrangement.narrow ? 64px
+        : max(Arrangement.least, min(Arrangement.width, window-width - 648px));
     in property <length> strip;         // the player's height along the foot, or 0
     // which modules are here, for the words that depend on it
     in property <bool> has-videos;
@@ -270,6 +295,7 @@ export global AppState {
     in property <bool> has-news;
     in property <bool> has-mail;
     in property <bool> has-chat;
+    in property <bool> has-calendar;
     in property <bool> has-games;
     in property <bool> has-assistant;
     in property <bool> has-player;
@@ -492,6 +518,7 @@ export global Prefs {
     // appearance
     in property <bool> still;            // nothing moves (the backend's `fast_mode`)
     callback set-theme(string);          // auto | light | dark
+    callback set-clear(float, bool);     // how clear the grey letters are, 0..1; true: put down there
     callback set-still(bool);
 
     // playback

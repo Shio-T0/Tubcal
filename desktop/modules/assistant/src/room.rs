@@ -1,6 +1,7 @@
 //! The room: the conversation on the page, what's asked and answered in it, and
 //! what waits for your yes. Everything here is on the interface thread.
 
+use crate::honest::Asked;
 use crate::keep::{self, Line, Talk, Who};
 use crate::langs::Answer;
 use crate::meant;
@@ -40,6 +41,8 @@ thread_local! {
     static TURN: RefCell<Option<Turn>> = const { RefCell::new(None) };
     static NUMBER: Cell<u64> = const { Cell::new(0) };
     static WAITS: RefCell<Option<Pending>> = const { RefCell::new(None) };
+    /// What the same answer wants a yes for after that one.
+    static NEXT: RefCell<std::collections::VecDeque<Pending>> = const { RefCell::new(std::collections::VecDeque::new()) };
     static MODE: Cell<Mode> = const { Cell::new(Mode::Off) };
     /// A conversation aloud goes on.
     static ALOUD: Cell<bool> = const { Cell::new(false) };
@@ -154,6 +157,7 @@ pub fn tries(p: &prefs::Prefs) -> Vec<&'static str> {
             .iter()
             .filter_map(|k| {
                 Some(match k.id {
+                    "calendar" => "What do I have tomorrow?",
                     "mail" => "Is there anything new in my mail?",
                     "chat" => "What did I miss in Chat?",
                     "anime" => "Which episodes come out this week?",
@@ -175,6 +179,7 @@ pub fn tries(p: &prefs::Prefs) -> Vec<&'static str> {
 fn begin(t: Talk) {
     stop_turn(true);
     WAITS.with(|w| *w.borrow_mut() = None);
+    NEXT.with(|n| n.borrow_mut().clear());
     *talk().borrow_mut() = t;
     draw();
     waiting();
@@ -349,6 +354,11 @@ pub fn changed() {
     search(&ui().global::<Pasts>().get_find());
 }
 
+/// Of the calendar, when there is one.
+const DAYS: &str = "- What's on some day, and whether they're free, comes from calendar. add_event and change_event put a proposal on their screen, and it only happens when they say yes: ask the question the tool gives you, and never say it's added, moved or deleted.\n";
+/// Begins what the model is told when something was done with a yes.
+pub const AGREED: &str = "The user agreed, and";
+
 /// What the model is told of itself, first. It stays the same through the day, so
 /// Ollama has read it already when the next question comes.
 pub fn system(p: &prefs::Prefs) -> String {
@@ -374,9 +384,10 @@ pub fn system(p: &prefs::Prefs) -> String {
              - Do what's asked at once. Don't ask \"would you like me to\": the request was the yes. Ask only when two things could be meant.\n\
              - \"It\", \"that story\" or \"the other one\" is something spoken of before: use its number from this conversation. Don't search for such words.\n\
              - The user's next episode is the first one they haven't watched, not the next to air.\n\
-             - For a letter, call write with the whole text. Nobody needs to give you an address: a name is enough.\n\
+             - For a letter, call write with the whole text. Nobody needs to give you an address: a name is enough.\n{}\
              - A sum, a word's meaning or common knowledge needs no tool.\n",
-            tools::about(&p.off)
+            tools::about(&p.off),
+            if tools::planner(&tools::rooms(&p.off)).is_some() { DAYS } else { "" }
         ));
         // here at the end it's heeded; among the lines above it isn't
         s.push_str("\nA trip with a change starts with its first departure, so say that one first; (+1) is the next day.\n");
@@ -508,7 +519,10 @@ pub fn think(p: &prefs::Prefs, desk: &Rc<Desk>, all: impl FnOnce(u64) -> Vec<Val
     let (tx, hint) = std::sync::mpsc::channel();
     let mut first = None;
     let mut own = None;
-    let todo = crate::honest::wants_done(text);
+    // "did you add it?" and what's said after a yes are about what is done
+    let told = all.iter().any(|m| m["role"] == "user" && m["content"].as_str().is_some_and(|c| c.contains(AGREED)));
+    let asked = Asked { todo: crate::honest::wants_done(text), done: !aside.is_empty() || told && crate::honest::asks_back(text) };
+    let direct = p.lang == "en";
     if p.tools && !text.is_empty() && aside.is_empty() {
         first = desk.sure(text);
         if first.is_none() {
@@ -522,7 +536,7 @@ pub fn think(p: &prefs::Prefs, desk: &Rc<Desk>, all: impl FnOnce(u64) -> Vec<Val
             let _ = slint::invoke_from_event_loop(move || tell(s));
         };
         match p.host() {
-            Ok(host) => talk::ask(Question { host, model, messages: all, tools: list, hint, first, own, todo }, stop, tell),
+            Ok(host) => talk::ask(Question { host, model, messages: all, tools: list, hint, first, own, asked, direct }, stop, tell),
             Err(e) => tell(Step::Done(Err(e))),
         }
     });
@@ -715,6 +729,9 @@ fn finish(t: &Turn, steps: Vec<Value>) {
         write_down();
         return;
     }
+    if tubcal_core::driven() {
+        eprintln!("assistant says: {}", text.replace('\n', " / "));
+    }
     let refs = rests_on(&text, &t.used.borrow(), &talk().borrow());
     add(Line { who: Who::It, text, at: fmt::now(), refs, steps, ..Default::default() });
     write_down();
@@ -764,6 +781,9 @@ fn doing(what: &str) {
 }
 
 fn trouble(what: &str, act: &str) {
+    if tubcal_core::driven() && !what.is_empty() {
+        eprintln!("assistant says: (trouble) {what}");
+    }
     let g = g();
     g.set_trouble(what.into());
     g.set_trouble_act(act.into());
@@ -966,6 +986,10 @@ pub fn sample() {
 // ── what waits for a yes ────────────────────────────────────────────────────
 
 fn wait(p: Pending) {
+    if matches!(p, Pending::Plan { after: true, .. }) && WAITS.with(|w| w.borrow().is_some()) {
+        return NEXT.with(|n| n.borrow_mut().push_back(p));
+    }
+    NEXT.with(|n| n.borrow_mut().clear());
     WAITS.with(|w| *w.borrow_mut() = Some(p));
     waiting();
     // it's to be seen before it's agreed to
@@ -987,7 +1011,7 @@ fn waiting() {
             to: letter.to.iter().map(|p| if p.note.is_empty() || p.note == p.name { p.name.clone() } else { format!("{} ({})", p.name, p.note) }).collect::<Vec<_>>().join(", ").into(),
             subject: letter.subject.into(),
             words: letter.words.into(),
-            state: 0,
+            ..Default::default()
         },
         Some(Pending::Search { room, words }) => Waiting {
             kind: "search".into(),
@@ -996,7 +1020,43 @@ fn waiting() {
             words: words.into(),
             ..Default::default()
         },
+        Some(Pending::Plan { room, plan, .. }) => Waiting {
+            kind: "plan".into(),
+            what: tools::plan_ask(&plan).into(),
+            icon: icon(room),
+            subject: plan.title.into(),
+            words: plan.when.into(),
+            was: plan.was.into(),
+            more: plan.more.into(),
+            warn: plan.warn.into(),
+            yes: tools::plan_yes(plan.what).into(),
+            ..Default::default()
+        },
     });
+}
+
+/// The next one that waits, when there's one, and what's asked about it.
+fn following() -> String {
+    let next = NEXT.with(|n| n.borrow_mut().pop_front());
+    let ask = match &next {
+        Some(Pending::Plan { plan, .. }) => tools::plan_question(plan),
+        _ => String::new(),
+    };
+    if next.is_some() {
+        WAITS.with(|w| *w.borrow_mut() = next);
+    }
+    waiting();
+    ask
+}
+
+/// How one ended, and the question about the one after it.
+fn answered(note: &str, said: Option<&str>, aside: &str) {
+    let ask = following();
+    told(note, said, &tools::and_next(aside, &ask));
+    if said.is_none() && !ask.is_empty() {
+        add(line(Who::It, &ask, ""));
+        write_down();
+    }
 }
 
 fn yes(said: Option<&str>) {
@@ -1021,7 +1081,7 @@ fn yes(said: Option<&str>) {
                         Ok(how) => {
                             toast::say(how);
                             let note = format!("Sent to {to}.");
-                            told(&note, said.as_deref(), &format!("The user agreed, and the letter was sent. {how} Tell them in a few words."));
+                            told(&note, said.as_deref(), &format!("{AGREED} the letter was sent. {how} Tell them in a few words."));
                         }
                         Err(e) => {
                             // it's still here to try again
@@ -1046,6 +1106,11 @@ fn yes(said: Option<&str>) {
                 }),
             );
         }
+        Pending::Plan { room, plan, .. } => {
+            stop_turn(true);
+            let (note, aside) = tools::kept(room, &plan);
+            answered(&note, said.as_deref(), &aside);
+        }
     }
 }
 
@@ -1059,29 +1124,51 @@ fn told(note: &str, said: Option<&str>, aside: &str) {
             add(l);
         }
         None => {
-            add(line(Who::Note, note, ""));
+            add(line(Who::Note, note, brief(aside)));
             write_down();
         }
     }
 }
 
+/// What's kept beside a note, for what's asked later: that it was agreed to and done.
+pub fn brief(aside: &str) -> &'static str {
+    if aside.starts_with(AGREED) { "The user agreed, and it was done." } else { "" }
+}
+
 fn no(said: Option<&str>) {
     let Some(p) = WAITS.with(|w| w.borrow_mut().take()) else { return };
-    waiting();
-    let note = if matches!(p, Pending::Letter { .. }) { "Not sent." } else { "Not searched." };
-    told(note, said, "The user said no, and nothing was done. Say all right in a word or two.");
+    answered(p.refused(), said, "The user said no, and nothing was done. Say all right in a word or two.");
 }
 
 fn change() {
     let Some(p) = WAITS.with(|w| w.borrow_mut().take()) else { return };
     waiting();
-    if let Pending::Letter { room, letter } = p
-        && let Some(k) = tools::rooms(&prefs().off).into_iter().find(|k| k.id == room)
-        && let Some(w) = k.source.writer()
-    {
+    let (Pending::Letter { room, .. } | Pending::Search { room, .. } | Pending::Plan { room, .. }) = p;
+    let Some(k) = tools::rooms(&prefs().off).into_iter().find(|k| k.id == room) else { return };
+    let moved = || {
         add(line(Who::Note, &format!("Moved to {} to finish there.", k.name), ""));
         write_down();
-        w.edit(letter);
+    };
+    match p {
+        Pending::Letter { letter, .. } => {
+            if let Some(w) = k.source.writer() {
+                moved();
+                w.edit(letter);
+            }
+        }
+        Pending::Plan { plan, .. } => match k.source.planner().map(|p| p.edit(plan.id)) {
+            Some(Ok(())) => {
+                moved();
+                let ask = following();
+                if !ask.is_empty() {
+                    add(line(Who::It, &ask, ""));
+                    write_down();
+                }
+            }
+            Some(Err(e)) => trouble(&e, ""),
+            None => {}
+        },
+        Pending::Search { .. } => {}
     }
 }
 

@@ -29,8 +29,9 @@ import tubcal.ui.*
 internal class Ref(val n: Int, val room: String, val title: String, val note: String)
 internal class Said(val key: Int, val who: String, val words: String, val plain: String, val slips: List<Ref>)
 
-/** What waits for a yes: a letter, or a search of the web. */
-internal class Waits(val kind: String, val room: String, val what: String, val to: String, val subject: String, val words: String)
+/** What waits for a yes: a letter, a search of the web, or something for the computer's
+ *  calendar (`was` where it was, `more` and `warn` what belongs to it, `yes` the button). */
+internal class Waits(val kind: String, val room: String, val what: String, val to: String, val subject: String, val words: String, val was: String, val more: String, val warn: String, val yes: String)
 internal class Past(val id: String, val title: String, val at: Long, val day: String)
 
 internal object Talk {
@@ -437,7 +438,7 @@ internal object Talk {
         if ("waiting" in v) {
             sending = false
             val w = v.obj("waiting")
-            waits = if (w.isEmpty()) null else Waits(w.s("kind"), w.s("room"), w.s("what"), w.s("to"), w.s("subject"), w.s("words"))
+            waits = if (w.isEmpty()) null else Waits(w.s("kind"), w.s("room"), w.s("what"), w.s("to"), w.s("subject"), w.s("words"), w.s("was"), w.s("more"), w.s("warn"), w.s("yes"))
         }
         if (v.has("mode")) mode(v.s("mode"))
         if (v.has("past")) {

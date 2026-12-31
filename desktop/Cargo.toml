@@ -10,7 +10,7 @@ exclude = ["vendor"]
 default-members = ["app", "core", "modules/*"]
 
 [workspace.package]
-version = "1.23.1"
+version = "1.24.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -29,6 +29,8 @@ chrono = { version = "0.4.46", default-features = false, features = [
   "clock",
   "std",
 ] }
+# the world's clocks (Calendar)
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 cpal = "0.18.2"
 dom_query = "0.30.0"
 dom_smoothie = "0.20.0"

@@ -1,0 +1,446 @@
+// What the Calendar's pages show and do. Places are worked out in Rust (views.rs), in
+// shares of what the page has: columns across, hours or lines down.
+
+import { Choice } from "@TcCore";
+
+// Something on the calendar, as it's drawn somewhere.
+export struct Slip {
+    id: string,             // the item, and which of its days
+    title: string,
+    hours: string,          // "9:00", or "9:00 – 10:30" where there's room
+    place: string,
+    calendar: string,
+    tint: int,
+    x: float,               // in days
+    w: float,
+    y: float,               // in hours, or in lines
+    h: float,
+    clear: float,           // of its width, how much nothing covers where its name is
+    look: int,              // 0 certain, 1 not settled, 2 leaves the time free, 3 off
+    task: bool,
+    done: bool,
+    past: bool,
+    repeats: bool,
+    call: bool,
+    trouble: bool,          // its server wouldn't have it
+    begun: bool,            // it began before what's shown
+    goes-on: bool,
+    bar: bool,              // over whole days
+}
+
+export struct DayTop {
+    key: string,            // "2026-03-04"
+    label: string,          // "WED"
+    number: string,
+    month: string,          // where a new one begins
+    today: bool,
+    past: bool,
+    rest: bool,             // a day of the weekend
+    out: bool,              // of another month than the one that's shown
+}
+
+export struct WeekLine {
+    number: string,
+    days: [DayTop],
+    slips: [Slip],
+    more: [int],            // how many each day has besides
+}
+
+export struct SmallDay {
+    key: string,
+    number: string,
+    today: bool,
+    out: bool,
+    on: bool,               // it's among those on the page
+    full: int,              // how much is on, 0 to 4
+}
+
+export struct SmallMonth {
+    key: string,
+    name: string,           // "March"
+    year: string,
+    heads: [string],
+    days: [SmallDay],
+    now: bool,
+}
+
+// A line of the list of days.
+export struct ListLine {
+    kind: string,           // day | slip | note
+    key: string,
+    number: string,
+    label: string,
+    note: string,
+    today: bool,
+    only: bool,             // nothing else that day
+    slip: Slip,
+}
+
+export struct TaskLine {
+    head: string,           // over the first of a group
+    id: string,
+    title: string,
+    due: string,
+    late: bool,
+    done: bool,
+    tint: int,
+    high: bool,
+    repeats: bool,
+}
+
+export struct NextLine {
+    id: string,
+    title: string,
+    when: string,
+    soon: string,           // "in 20 min"
+    tint: int,
+    call: string,
+}
+
+export struct CalLine {
+    head: string,           // whose they are, over the first
+    account: string,
+    busy: bool,
+    note: string,           // what's wrong with the account
+    id: int,
+    name: string,
+    tint: int,
+    shown: bool,
+    fixed: bool,
+    trouble: string,
+}
+
+export struct GuestLine {
+    name: string,
+    email: string,
+    answer: int,            // 0 none yet, 1 yes, 2 maybe, 3 no
+    host: bool,
+    me: bool,
+}
+
+export struct Peek {
+    id: string,
+    title: string,
+    when: string,
+    zone: string,           // the same where it was written
+    repeats: string,
+    place: string,
+    call: string,
+    call-name: string,
+    link: string,
+    notes: string,
+    links: [string],
+    calendar: string,
+    tint: int,
+    task: bool,
+    done: bool,
+    guests: [GuestLine],
+    guest-line: string,
+    asks: bool,             // you're asked to come
+    answer: int,
+    bells: string,
+    clash: string,
+    trouble: string,
+    fixed: bool,
+    marks: string,          // "Private · Time stays free"
+}
+
+// A reminder that's gone off.
+export struct BellCard {
+    title: string,
+    when: string,
+    place: string,
+    tint: int,
+    call: bool,
+    task: bool,
+}
+
+export global Calendar {
+    // ── the page ──
+    in property <string> view: "week";          // days | week | month | year | agenda
+    in property <string> title;                 // "March"
+    in property <string> year;
+    in property <string> season;                // "Insects awaken"
+    in property <string> happening;             // "First peach blossoms"
+    in property <int> art: 1;                   // the month whose leaf is shown
+    in property <[DayTop]> days;
+    in property <[Slip]> bars;                  // over the hours: whole days, and tasks for a day
+    in property <int> bar-lines;
+    in property <[Slip]> slips;
+    in property <[Slip]> ghosts;                // what's being drawn, moved or typed
+    in property <[string]> hours;               // "9:00"
+    in property <[string]> zones;               // the towns of the other clocks
+    in property <[[string]]> zone-hours;
+    in property <string> here;                  // this one's town
+    in-out property <float> zoom: 48;           // an hour's height
+    in property <int> begin: 8;
+    in property <int> till: 20;
+    in property <float> now: -1;                // the hour it is
+    in property <int> now-day: -1;
+    in property <string> now-words;
+    in property <float> scroll-to;              // the hours scroll here when `scroll-tick` changes
+    in property <int> scroll-tick;
+    in property <int> turned;                   // changes with every page turned; its sign is the way
+    in property <[WeekLine]> weeks;
+    in property <[string]> week-heads;
+    in property <bool> numbers;                 // the weeks have theirs
+    in property <[SmallMonth]> months;
+    in property <int> month-now: -1;        // which of them is this month
+    in property <[ListLine]> list;
+    in property <string> list-none;
+    in property <bool> list-more;
+    in property <string> busy;
+    in property <bool> ready;
+    in property <string> chosen;                // the slip that's open
+    in property <bool> holding;                 // something is held with the pointer
+    in property <bool> empty;                   // nothing in any calendar yet
+
+    // ── the line over the page ──
+    in-out property <string> line;
+    in-out property <string> line-mode: "add";  // add | find
+    in property <Slip> guess;                   // what it was taken for
+    in property <string> guess-when;
+    in property <string> guess-more;
+    in property <bool> guessed;
+    in property <int> focus-line;
+    in-out property <string> menu;              // which menu is open
+
+    // ── the column beside it ──
+    in-out property <bool> aside: true;
+    in property <string> panel;                 // "" the almanac | peek | edit | day | calendar | bring
+    in property <SmallMonth> small;
+    in property <[NextLine]> next;
+    in property <[TaskLine]> tasks;
+    in property <int> tasks-open;
+    in-out property <bool> tasks-done;          // those that are done too
+    in property <bool> can-task;
+    in property <[CalLine]> calendars;
+    in property <Peek> peek;
+    in property <string> day-title;
+    in property <string> day-note;
+    in property <[Slip]> day-slips;
+
+    // ── a calendar's own page ──
+    in property <CalLine> about;
+    in-out property <string> about-name;
+    in property <string> about-kind;            // where it is, in words
+    in property <bool> about-own;
+    in property <bool> about-remind;
+    in property <bool> about-usual;             // new things go here
+    in property <string> about-bells;
+    in property <string> about-day-bells;
+    in property <[Choice]> bell-choices;
+    in property <[Choice]> day-bell-choices;
+    in property <int> about-count;
+    in property <bool> about-sure;              // Remove was pressed once
+
+    // ── bringing files in ──
+    in property <string> bring-file;
+    in property <string> bring-words;
+    in property <[Choice]> bring-into;
+    in property <string> bring-to;
+    in property <string> bring-to-words;
+
+    // ── a question over the page ──
+    in property <string> ask;                   // its title, or nothing
+    in property <string> ask-words;
+    in property <[Choice]> ask-answers;
+    in property <bool> ask-bad;                 // the first answer takes something away
+
+    // ── a menu where the pointer is ──
+    in property <[Choice]> here-menu;
+    in property <length> here-x;
+    in property <length> here-y;
+
+    // ── reminders ──
+    in property <[BellCard]> bells;
+
+    callback go(string);                        // a view
+    callback step(int);                         // pages on or back
+    callback today();
+    callback open-day(string);                  // a day, in the day view
+    callback show-day(string);                  // the page goes to a day
+    callback list-day(string);                  // a day's list beside the page
+    callback open-month(string);
+    callback wheel(length, length);
+    callback zoomed(float);
+    callback room(int);                         // how many lines a day of the month has room for
+    callback more();                            // the list wants more days
+
+    callback take(string, string, float, float);    // what, which part of it, and where: a press
+    callback pull(float, float);
+    callback let-go(bool);                          // whether it was moved
+    callback twice(float, float);                   // two presses on an empty place
+    callback menu-at(string, float, float, length, length);
+    callback menu-picked(string);
+    callback menu-close();
+
+    callback typed(string);
+    callback enter(bool);                       // the line is done; with everything about it?
+    callback mode(string);
+    callback leave-line();
+
+    callback open(string);
+    callback edit(string);
+    callback remove(string);
+    callback tick(string);
+    callback answer(string, int);
+    callback copy(string);                      // an event as words
+    callback again(string);                     // the same once more
+    callback to-file(string);
+    callback try-again(string);
+    callback drop-mine(string);                 // the server's stands
+    callback web(string);
+    callback map(string);
+    callback close-panel();
+    callback add-task(string);
+    callback add-on-day();
+    callback toggle-done();
+
+    callback show-calendar(int, bool);
+    callback only(int);                         // this calendar and no other, or all of them again
+    callback calendar(int);                     // its page
+    callback new-calendar();
+    callback look();
+    callback do(string);                        // something from the menu
+    callback tint(int);
+    callback rename(string);
+    callback set-about(string, string);
+    callback forget-calendar();
+
+    callback bring-pick(string);
+    callback bring();
+
+    callback answered(string);
+    callback bell(int, string);                 // which card, and what about it
+    // a month around a day, some months on
+    pure callback month-at(string, int) -> SmallMonth;
+}
+
+// What the editor holds.
+export global Draft {
+    in property <bool> fresh;
+    in property <int> focus-title;
+    in-out property <string> title;
+    in property <bool> task;
+    in property <bool> can-switch;              // still an event or a task as you like
+    in property <bool> whole;
+    in property <bool> dated;                   // a task with a day
+    in property <string> day;                   // "2026-03-04"
+    in property <string> day-words;
+    in property <string> hour;
+    in property <string> end-day;
+    in property <string> end-day-words;
+    in property <string> end-hour;
+    in property <string> long;                  // how long it is
+    in property <string> zone;
+    in property <string> zone-note;             // when that is here
+    in property <[Choice]> zone-found;
+    in property <string> repeat;
+    in property <string> repeat-words;
+    in property <[Choice]> repeats;
+    // a rule of your own
+    in property <bool> own-rule;
+    in property <string> every;
+    in property <string> unit;
+    in property <[bool]> week-on;
+    in property <[string]> week-names;
+    in property <string> ends;                  // never | on | after
+    in property <string> until;
+    in property <string> until-words;
+    in property <string> count;
+    in property <int> calendar;
+    in property <string> calendar-words;
+    in property <int> calendar-tint;
+    in property <[Choice]> calendars;
+    in-out property <string> place;
+    in-out property <string> notes;
+    in-out property <string> link;
+    in property <[GuestLine]> guests;
+    in-out property <string> guest;
+    in property <[Choice]> people;
+    in property <string> guest-note;
+    in property <[Choice]> bells;
+    in property <[Choice]> bell-choices;
+    in property <bool> free;
+    in property <bool> private;
+    in property <bool> high;
+    in property <int> tint;                     // 0 the calendar's
+    in property <bool> can-meet;
+    in property <bool> meet;
+    in property <string> clash;
+    in property <string> wrong;
+    in property <bool> all;                     // the lesser things are shown too
+
+    callback set(string, string);
+    callback typed(string, string);             // a field, and what was written in it
+    callback nudge(string, int);                // a time, by quarters of an hour
+    callback save();
+    callback cancel();
+    callback add-guest(string);
+    callback drop-guest(string);
+}
+
+export struct AccountLine {
+    id: string,
+    name: string,
+    kind: string,           // what it is, in words
+    state: string,
+    bad: bool,
+    shut: bool,             // it has to be signed in again
+    busy: bool,
+    calendars: [CalLine],
+}
+
+export global CalendarPrefs {
+    in property <[AccountLine]> accounts;
+    in property <[CalLine]> own;
+    in property <[CalLine]> feeds;
+    in property <string> state;                 // for the list of settings
+    // a new account
+    in property <string> form;                  // "" | google | outlook | notion | icloud | fastmail | nextcloud | caldav | feed
+    in-out property <string> address;
+    in-out property <string> login;
+    in-out property <string> password;
+    in-out property <string> client;
+    in-out property <string> secret;
+    in property <bool> shared;                  // Google knows Tubcal: nothing to register
+    in property <string> check;                 // "" | busy | bad | ok
+    in property <string> check-words;
+    in property <string> opened;                // the account whose calendars are listed
+
+    in property <string> week-from;
+    in property <bool> twelve;
+    in property <bool> weekend;
+    in property <bool> numbers;
+    in property <string> begin;
+    in property <string> till;
+    in property <string> long;
+    in property <string> long-words;
+    in property <string> every;
+    in property <string> every-words;
+    in property <[Choice]> zones;
+    in-out property <string> zone;
+    in property <[Choice]> zone-found;
+    in property <bool> cards;
+
+    callback open(string);
+    callback close();
+    callback go();                              // sign in, or subscribe
+    callback stop();
+    callback again(string);                     // sign in again
+    callback remove(string);
+    callback look(string);
+    callback list(string);
+    callback sync-calendar(int, bool);
+    callback calendar(int);
+    callback set(string, string);
+    callback set-on(string, bool);
+    callback add-zone(string);
+    callback drop-zone(string);
+    callback find-zone(string);
+    callback web(string);
+    callback client-file();
+    callback bring-in();
+    callback take-out(string);                  // ics | zip | csv
+}

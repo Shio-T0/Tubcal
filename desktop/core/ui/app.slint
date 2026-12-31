@@ -17,7 +17,7 @@ export { Icons } from "icons.slint";
 export { Tap, FocusRing, Icon, Info, Grain, Kicker, Pill, Dot, ButtonKind, Button, IconButton,
     CircleButton, Card, Rule, Avatar, Progress, Breathing, Loading, Ghost, GhostTiles, Trouble,
     Empty, MoreLink, SectionHead, Figure, Figures, WeekChart, Dots, Keycap, Chip, Tabs, Segmented,
-    SearchBox, LineInput, Scroller, ChoiceList, Toast, BackLink, Switch, Slider, Select } from "widgets.slint";
+    SearchBox, LineInput, ScrollBar, Scroller, ChoiceList, Toast, BackLink, Switch, Slider, Select } from "widgets.slint";
 export { Ways } from "ways.slint";
 export { Measure, Page, WidePage, Band, BandShadow } from "room.slint";
 export { Video, Channel, Chapter, Comment, Stat, WeekDay, Choice, Util, Nav, Act, Room, Section,
@@ -123,6 +123,10 @@ component SideRoom inherits FocusScope {
     in property <bool> held;
     callback lift(length);       // moved this far from where it was pressed
     callback set-down();
+    property <bool> over: Arrangement.narrow && !root.held && (ta.has-hover || root.has-focus);
+    changed over => {
+        Arrangement.point(root.r.id, root.r.note.is-empty ? root.r.name : root.r.name + " · " + root.r.note, root.absolute-position.y, root.over);
+    }
     height: 40px;
     focus-on-click: false;
     enabled: root.r.shown;
@@ -147,7 +151,23 @@ component SideRoom inherits FocusScope {
         animate background { duration: Theme.quick; }
         FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
     }
-    HorizontalLayout {
+    if Arrangement.narrow: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.r.icon;
+        size: 19px;
+        tint: root.on || root.held || ta.has-hover ? Theme.ink : Theme.ink-3;
+    }
+    // something new there: how much is beside the name
+    if Arrangement.narrow && root.r.note != "": Rectangle {
+        x: parent.width / 2 + 7px;
+        y: 8px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.shu;
+    }
+    if !Arrangement.narrow: HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
         spacing: 12px;
@@ -212,30 +232,35 @@ component SideRoom inherits FocusScope {
         }
     }
     menu := PopupWindow {
-        x: min(ta.mouse-x, root.width - 120px);
+        x: max(0px, min(ta.mouse-x, root.width - 120px));
         y: ta.mouse-y + 6px;
         width: 236px;
         MenuCard {
-            if !root.r.leads: MenuLine {
+            if !root.r.leads && !Arrangement.narrow: MenuLine {
                 icon: Icons.plus;
                 text: "New group from here";
                 clicked => { Arrangement.split(root.r.id, false); }
             }
-            if !root.r.leads: MenuLine {
+            if !root.r.leads && !Arrangement.narrow: MenuLine {
                 icon: Icons.minus;
                 text: "A line above it";
                 clicked => { Arrangement.split(root.r.id, true); }
             }
-            if !root.r.leads && Arrangement.shown-groups > 1: MenuRule { }
-            if Arrangement.shown-groups > 1: MenuKicker { text: "MOVE TO"; }
+            if !root.r.leads && !Arrangement.narrow && Arrangement.shown-groups > 1: MenuRule { }
+            if !Arrangement.narrow && Arrangement.shown-groups > 1: MenuKicker { text: "MOVE TO"; }
             for g[i] in Arrangement.groups: VerticalLayout {
-                if g.shown && i != root.r.group: MenuLine {
+                if g.shown && i != root.r.group && !Arrangement.narrow: MenuLine {
                     icon: Icons.arrow-right;
                     text: g.label;
                     clicked => { Arrangement.move-to(root.r.id, i); }
                 }
             }
-            MenuRule { }
+            if !Arrangement.narrow: MenuRule { }
+            MenuLine {
+                icon: Icons.panel-left;
+                text: Arrangement.narrow ? "Show the names" : "Only icons";
+                clicked => { Arrangement.set-narrow(!Arrangement.narrow); }
+            }
             MenuLine {
                 icon: Icons.sliders-horizontal;
                 text: "Arrange the sidebar…";
@@ -250,7 +275,7 @@ component SideRoom inherits FocusScope {
 component GroupHead inherits Rectangle {
     in property <SideGroup> g;
     in property <int> index;
-    property <bool> named: !root.g.name.is-empty;
+    property <bool> named: !root.g.name.is-empty && !Arrangement.narrow;
     property <bool> writing: Arrangement.renaming == root.index;
     tap := Tap {
         accessible-role: button;
@@ -262,7 +287,7 @@ component GroupHead inherits Rectangle {
         area := TouchArea {
             mouse-cursor: root.named ? MouseCursor.pointer : MouseCursor.default;
             pointer-event(e) => {
-                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down && !Arrangement.narrow) {
                     menu.show();
                 }
             }
@@ -426,10 +451,17 @@ component GroupHead inherits Rectangle {
 
 // The window's own place in the foot of the sidebar.
 component Place inherits Tap {
+    in property <string> id;
     in property <string> text;
     in property <image> icon;
     in property <bool> on;
+    property <bool> over: Arrangement.narrow && (root.hovered || root.has-focus);
+    function told() { Arrangement.point(root.id, root.text, root.absolute-position.y, root.over); }
+    changed over => { root.told(); }
+    changed text => { root.told(); }
     height: 40px;
+    accessible-role: button;
+    accessible-label: root.text;
     Rectangle {
         border-radius: Theme.radius-l;
         background: root.on ? Theme.panel : root.hovered ? Theme.hover : transparent;
@@ -438,7 +470,14 @@ component Place inherits Tap {
         animate background { duration: Theme.quick; }
         FocusRing { shown: root.has-focus; radius: Theme.radius-l; }
     }
-    HorizontalLayout {
+    if Arrangement.narrow: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        size: 19px;
+        tint: root.on || root.hovered ? Theme.ink : Theme.ink-3;
+    }
+    if !Arrangement.narrow: HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
         spacing: 12px;
@@ -469,19 +508,21 @@ component Sidebar inherits Rectangle {
         background: Theme.rule;
     }
     VerticalLayout {
-        padding: 14px;
+        padding: Arrangement.narrow ? 10px : 14px;
         padding-top: 20px;
+        padding-bottom: 14px;
         spacing: 2px;
         // the name, and when it is
         name := HorizontalLayout {
-            padding-left: 10px;
+            height: self.preferred-height;
+            padding-left: Arrangement.narrow ? (root.width - 20px - 26px) / 2 : 10px;
             padding-bottom: 20px;
             spacing: 12px;
             VerticalLayout {
                 alignment: center;
                 Mark { }
             }
-            VerticalLayout {
+            if !Arrangement.narrow: VerticalLayout {
                 spacing: 1px;
                 Text {
                     text: "Tubcal";
@@ -501,7 +542,8 @@ component Sidebar inherits Rectangle {
         // own list below needs the space, and then they scroll
         Scroller {
             property <length> room: root.height - 34px - 8px - name.preferred-height - foot.preferred-height;
-            height: max(0px, min(Arrangement.height, Shell.side-shown ? max(self.room * 0.6, self.room - 150px) : self.room));
+            bar-off: Arrangement.narrow ? 3px : 8px;
+            height: max(0px, min(Arrangement.height, Shell.side-shown && !Arrangement.narrow ? max(self.room * 0.6, self.room - 150px) : self.room));
             clip: true;
             Rectangle {
                 height: Arrangement.height;
@@ -545,7 +587,7 @@ component Sidebar inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
             clip: true;
-            if Shell.side-shown: ComponentContainer {
+            if Shell.side-shown && !Arrangement.narrow: ComponentContainer {
                 width: parent.width;
                 height: parent.height;
                 component-factory: Shell.side;
@@ -554,7 +596,24 @@ component Sidebar inherits Rectangle {
         foot := VerticalLayout {
             spacing: 0px;
             Rectangle { height: 1px; background: Theme.rule; }
-            HorizontalLayout {
+            if Arrangement.narrow: VerticalLayout {
+                padding-top: 8px;
+                spacing: 4px;
+                Place {
+                    id: "settings";
+                    text: "Settings";
+                    icon: Icons.settings;
+                    on: Nav.section == "settings";
+                    clicked => { Nav.go("settings"); }
+                }
+                Place {
+                    id: "colours";
+                    text: Theme.choice == ThemeChoice.auto ? "Automatic colours" : Theme.dark ? "Dark" : "Light";
+                    icon: Theme.choice == ThemeChoice.auto ? Icons.clock : Theme.dark ? Icons.moon : Icons.sun;
+                    clicked => { AppState.theme-cycle(); }
+                }
+            }
+            if !Arrangement.narrow: HorizontalLayout {
                 padding-top: 8px;
                 spacing: 4px;
                 Place {
@@ -573,7 +632,7 @@ component Sidebar inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
+            if !Arrangement.narrow: HorizontalLayout {
                 padding-left: 12px;
                 padding-top: 6px;
                 spacing: 6px;
@@ -585,6 +644,40 @@ component Sidebar inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
             }
         }
+    }
+}
+
+// The sidebar's edge: held and moved, it's as wide as you draw it, and drawn
+// past its least only the icons are left. Pressed twice, it's as it came.
+component SideEdge inherits Rectangle {
+    property <bool> lit: ta.pressed || ta.has-hover;
+    Rectangle {
+        x: 3px;
+        width: 2px;
+        background: ta.pressed ? Theme.ink-2 : Theme.ink-3;
+        opacity: root.lit ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+    ta := TouchArea {
+        property <length> off;          // from the pointer to the edge, where it was taken
+        property <bool> away;           // it moved: drawn, not only pressed
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.off = AppState.side - self.absolute-position.x - self.mouse-x;
+                self.away = false;
+            } else if (self.away && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+                self.away = false;
+                Arrangement.drawn();
+            }
+        }
+        moved => {
+            if (self.pressed && (self.away || abs(self.absolute-position.x + self.mouse-x + self.off - AppState.side) > 3px)) {
+                self.away = true;
+                Arrangement.draw(self.absolute-position.x + self.mouse-x + self.off);
+            }
+        }
+        double-clicked => { Arrangement.usual-width(); }
     }
 }
 
@@ -640,6 +733,8 @@ export component AppWindow inherits Window {
     // keys nothing else took, for the host: the text, then Ctrl, Shift, Alt
     callback key(string, bool, bool, bool) -> bool;
     public function take-keys() { keys.focus(); }
+    init => { AppState.window-width = root.width; }
+    changed width => { AppState.window-width = root.width; }
 
     keys := FocusScope {
         key-pressed(e) => {
@@ -670,6 +765,32 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                     component-factory: Shell.page;
+                }
+            }
+            SideEdge {
+                x: AppState.side - 5px;
+                y: 0;
+                width: 9px;
+                height: parent.height - AppState.strip;
+            }
+            if Arrangement.narrow && Arrangement.tip-of != "": Rectangle {
+                x: AppState.side + 6px;
+                y: Arrangement.tip-y + (40px - self.height) / 2;
+                width: tip.preferred-width + 24px;
+                height: 30px;
+                border-radius: Theme.radius-l;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.rule-strong;
+                drop-shadow-blur: 14px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: Theme.shadow;
+                tip := Text {
+                    text: Arrangement.tip;
+                    color: Theme.ink;
+                    font-size: Theme.t-small;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
             // what plays, along the bottom: a module shows its own when it's its turn

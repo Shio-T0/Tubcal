@@ -49,6 +49,28 @@ class Found(
 /** What plays, for the strip over the bar and for the Assistant. */
 class Playing(val title: String, val from: String, val at: Double, val long: Double, val paused: Boolean)
 
+/** Mail, as the Calendar needs it: letters to an event's guests. */
+interface Letters {
+    /** What it can write from: a state, so that whoever reads it hears of a new account. */
+    val addresses: List<String>
+
+    /** `from`, `to` ([{name, mail}]), `subject`, `words`, and the event itself in `ics`, sent as `method`. */
+    suspend fun send(letter: JsonObject)
+}
+
+/** The Calendar, as Mail needs it: an invitation that came, by its text. `me`: whose mail it was. */
+interface Dates {
+    /** Goes up when something in it has changed. */
+    val turn: Int
+
+    /** What it is, when, and whether it's on the calendar already. Null: nothing it understands. */
+    suspend fun look(ics: String, me: List<String>, from: String): JsonObject?
+
+    /** Puts it on the calendar and answers whoever asked: "yes", "maybe", "no", or "" to only put it there. */
+    suspend fun put(ics: String, me: List<String>, say: String)
+    fun open(ics: String)
+}
+
 interface Module {
     val id: String
 
@@ -116,6 +138,10 @@ interface Module {
     fun hush(who: String) {}
     val playing: Playing? get() = null
 
+    /** What one room does for another: only Mail has the first, only the Calendar the second. */
+    val letters: Letters? get() = null
+    val dates: Dates? get() = null
+
     // ── asked for by the Assistant, from the computer (rooms/assistant) ──
     /** One of its pages by its name on the computer, with the words to look for there. False: it has no such page. */
     fun shows(page: String, words: String): Boolean = false
@@ -157,6 +183,9 @@ interface Line {
     /** The computer's name. */
     val name: String
     val linked: Boolean
+
+    /** What's yours is kept the same on both. */
+    val same: Boolean
 
     /** Tubcal is open there and answers. */
     val here: Boolean

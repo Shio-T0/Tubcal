@@ -14,8 +14,8 @@ global Tone {
     out property <color> bg: Tone.t == "night" ? #141312 : Tone.t == "sepia" ? #ece0c8 : #f2ede3;
     out property <color> pages-bg: Tone.t == "night" ? #0e0d0d : Tone.t == "sepia" ? #e3d6bd : #e9e4da;
     out property <color> ink: Tone.t == "night" ? #d9d3c7 : Tone.t == "sepia" ? #3a3024 : #26241f;
-    out property <color> ink-2: Tone.t == "night" ? #a29c91 : Tone.t == "sepia" ? #6a5c48 : #5d5951;
-    out property <color> ink-3: Tone.t == "night" ? #6f6a62 : Tone.t == "sepia" ? #95856c : #8e897f;
+    out property <color> ink-2: Theme.cleared(Tone.t == "night" ? #a29c91 : Tone.t == "sepia" ? #6a5c48 : #5d5951, Tone.ink, Tone.pages-bg, Theme.most-2);
+    out property <color> ink-3: Theme.cleared(Tone.t == "night" ? #6f6a62 : Tone.t == "sepia" ? #95856c : #8e897f, Tone.ink, Tone.pages-bg, Theme.most-3);
     out property <color> rule: Tone.t == "night" ? #2a2826 : Tone.t == "sepia" ? #d6c7aa : #dbd4c6;
     out property <color> wash: Tone.t == "night" ? #ffffff10 : #2a201410;
     out property <color> bar: Tone.t == "night" ? #141312f0 : Tone.t == "sepia" ? #ece0c8f2 : #f2ede3f2;

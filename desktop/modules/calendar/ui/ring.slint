@@ -1,0 +1,59 @@
+// Reminders, in a corner of the window, whatever room you're in. They stay until
+// you've dealt with them.
+
+import { Button, ButtonKind, Choice, ChoiceList, Icon, IconButton, Icons, Theme } from "@TcCore";
+import { BellCard, Calendar } from "data.slint";
+import { Tints } from "tints.slint";
+
+export component Rings inherits Rectangle {
+    for b[i] in Calendar.bells: Rectangle {
+        x: parent.width - self.width - 20px;
+        y: 20px + i * 124px;
+        width: 340px;
+        height: 114px;
+        border-radius: Theme.radius-l;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        Rectangle { x: 0; y: 14px; width: 3px; height: parent.height - 28px; background: Tints.mark(b.tint); }
+        VerticalLayout {
+            padding-left: 18px;
+            padding-right: 12px;
+            padding-top: 13px;
+            padding-bottom: 12px;
+            HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    spacing: 3px;
+                    Text { text: b.title; font-family: Theme.display; font-size: 17px; color: Theme.ink; overflow: elide; }
+                    Text { text: b.when + (b.place.is-empty ? "" : "  ·  " + b.place); color: Theme.ink-2; font-size: Theme.t-small; overflow: elide; }
+                }
+                VerticalLayout { alignment: start; IconButton { icon: Icons.x; label: "Fine"; size: 26px; icon-size: 14px; tint: Theme.ink-3; clicked => { Calendar.bell(i, "ok"); } } }
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 6px;
+                if b.call: Button { text: "Join"; icon: Icons.video; small: true; kind: ButtonKind.primary; clicked => { Calendar.bell(i, "join"); } }
+                if b.task: Button { text: "Done"; icon: Icons.check; small: true; kind: ButtonKind.primary; clicked => { Calendar.bell(i, "done"); } }
+                Button { text: "Open"; small: true; kind: ButtonKind.soft; clicked => { Calendar.bell(i, "open"); } }
+                later := Button { text: "Later"; small: true; clicked => { when.show(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        when := PopupWindow {
+            x: 100px;
+            y: 112px;
+            width: 200px;
+            ChoiceList {
+                width: 200px;
+                options: [{ key: "5", label: "In 5 minutes" }, { key: "15", label: "In 15 minutes" }, { key: "60", label: "In an hour" }, { key: "tomorrow", label: "Tomorrow at 9:00" }];
+                picked(k) => { Calendar.bell(i, k); }
+            }
+        }
+    }
+}

@@ -6,6 +6,10 @@
 //! It knows English, as people speak it to a microphone. In another language, and
 //! for all that isn't plain, the model decides.
 
+mod dated;
+
+pub use dated::{Dated, dated, several};
+
 use tubcal_core::ask::sound::{number, ordinal};
 use tubcal_core::shell::Control;
 

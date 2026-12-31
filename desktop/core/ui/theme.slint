@@ -28,17 +28,61 @@ export global Theme {
     out property <color> rule: dark ? #2f3134 : #dcd5c9;
     out property <color> rule-strong: dark ? #3f4246 : #c8c0b2;
 
+    // How far the grey letters go towards the full ink, 0 (as they're drawn here)
+    // to 1: Settings → Appearance. Each grey goes from the contrast it has to the
+    // most it needs, so the faintest change the most and they stay in order.
+    in property <float> clear: 0;
+    out property <float> most-2: 9.2;
+    out property <float> most-3: 8;
+    out property <float> most-4: 7;
+
+    // one part of a colour, as light and back
+    pure function light(v: float) -> float {
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+    }
+    pure function part(y: float) -> float {
+        return y <= 0.0031308 ? y * 12.92 : 1.055 * pow(y, 1 / 2.4) - 0.055;
+    }
+    pure function luminance(c: color) -> float {
+        return 0.2126 * light(c.red / 255) + 0.7152 * light(c.green / 255) + 0.0722 * light(c.blue / 255);
+    }
+    // The contrast of two colours as WCAG has it, 1 to 21: small letters are easy
+    // to read from 4.5.
+    public pure function contrast(a: color, b: color) -> float {
+        return (max(luminance(a), luminance(b)) + 0.05) / (min(luminance(a), luminance(b)) + 0.05);
+    }
+    // A grey as it's shown: `ink` is the full ink it goes towards, `ground` what
+    // it's hardest to read on, `most` its contrast there when `clear` is 1. A room
+    // with greys of its own gives them through this too.
+    public pure function cleared(grey: color, ink: color, ground: color, most: float) -> color {
+        if (clear <= 0) {
+            return grey;
+        }
+        return grey.mix(ink, 1 - share-of-ink(grey, ink, ground,
+            pow(contrast(grey, ground), 1 - min(clear, 1)) * pow(max(contrast(grey, ground), min(most, contrast(ink, ground) * 0.92)), min(clear, 1))));
+    }
+    // how much ink gives the grey this contrast
+    pure function share-of-ink(grey: color, ink: color, ground: color, wanted: float) -> float {
+        return max(0, min(1, (part(max(0, luminance(ink) > luminance(ground)
+                ? wanted * (luminance(ground) + 0.05) - 0.05
+                : (luminance(ground) + 0.05) / wanted - 0.05)) - part(luminance(grey)))
+            / (part(luminance(ink)) - part(luminance(grey)))));
+    }
+
     // ink, strongest to faintest
+    property <color> ground: dark ? raised : sunken;
     out property <color> ink: dark ? #ebe7df : #222326;
-    out property <color> ink-2: dark ? #aaa69e : #5c5953;
-    out property <color> ink-3: dark ? #7a7770 : #8b867d;
-    out property <color> ink-4: dark ? #57554f : #b2ada3;
+    out property <color> ink-2: cleared(dark ? #aaa69e : #5c5953, ink, ground, most-2);
+    out property <color> ink-3: cleared(dark ? #7a7770 : #8b867d, ink, ground, most-3);
+    out property <color> ink-4: cleared(dark ? #57554f : #b2ada3, ink, ground, most-4);
+    // what can't be pressed just now: fainter than the rest, however clear that is
+    out property <color> ink-off: cleared(dark ? #57554f : #b2ada3, ink, ground, 2.8);
 
     // paper: the inverted tone, for the one thing to press and the odd card
     out property <color> paper: dark ? #e6e1d7 : #26282b;
     out property <color> paper-2: dark ? #d8d2c6 : #303236;
     out property <color> paper-ink: dark ? #1d1e21 : #eeeae2;
-    out property <color> paper-ink-2: dark ? #5f5b54 : #a9a59d;
+    out property <color> paper-ink-2: cleared(dark ? #5f5b54 : #a9a59d, paper-ink, paper-2, most-2);
     out property <color> paper-rule: dark ? #c9c2b4 : #3c3e43;
 
     // what you act on is ink, not a colour
@@ -66,8 +110,8 @@ export global Theme {
     out property <color> stage-raised: #202125;
     out property <color> stage-rule: #2a2b2f;
     out property <color> stage-ink: #ebe6db;
-    out property <color> stage-ink-2: #a29d92;
-    out property <color> stage-ink-3: #938e85;
+    out property <color> stage-ink-2: cleared(#a29d92, stage-ink, stage-raised, most-2);
+    out property <color> stage-ink-3: cleared(#938e85, stage-ink, stage-raised, most-3);
     out property <color> stage-accent: #c5c4c0;
     out property <color> stage-shu: #d9795d;
 

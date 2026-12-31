@@ -1244,7 +1244,7 @@ export component Pickable inherits Tap {
         }
         if !root.count-text.is-empty: Text {
             text: root.count-text;
-            color: root.on ? Theme.paper-ink.transparentize(35%) : Theme.ink-3;
+            color: root.on ? Theme.paper-ink.transparentize(35% * (1 - Theme.clear)) : Theme.ink-3;
             font-size: Theme.t-tiny;
             vertical-alignment: center;
         }

@@ -22,6 +22,9 @@ pub mod platform {
     pub enum Key {
         Escape,
         Backspace,
+        Tab,
+        Return,
+        Delete,
         LeftArrow,
         RightArrow,
         Home,

@@ -404,8 +404,8 @@ component Chapters inherits VerticalLayout {
             heading: "CHAPTERS";
             picked(k) => { BookSheet.pick-stretch(k); }
         }
-        IconButton { icon: Icons.chevron-left; label: "The ones before"; active: BookSheet.has-earlier; tint: self.active ? Theme.ink-2 : Theme.ink-4; clicked => { BookSheet.step(-1); } }
-        IconButton { icon: Icons.chevron-right; label: "The ones after"; active: BookSheet.has-later; tint: self.active ? Theme.ink-2 : Theme.ink-4; clicked => { BookSheet.step(1); } }
+        IconButton { icon: Icons.chevron-left; label: "The ones before"; active: BookSheet.has-earlier; tint: self.active ? Theme.ink-2 : Theme.ink-off; clicked => { BookSheet.step(-1); } }
+        IconButton { icon: Icons.chevron-right; label: "The ones after"; active: BookSheet.has-later; tint: self.active ? Theme.ink-2 : Theme.ink-off; clicked => { BookSheet.step(1); } }
         Rectangle { horizontal-stretch: 1; }
     }
     if BookSheet.reading == "ready": VerticalLayout {
