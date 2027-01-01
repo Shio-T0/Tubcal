@@ -13,7 +13,7 @@ For a local preview, run `python3 -m http.server 8000 --bind 127.0.0.1 --directo
 
 ## Showcase
 
-`assets/showcase.mp4` is the 80-second tour with sound. Its cover, `assets/showcase.jpg`, also appears in shared link previews. Both are 1920 × 1080 and shared across themes. When replacing the video or cover, update the duration, accessible labels and social preview metadata in `index.html`.
+`assets/showcase.mp4` is the 80-second tour with sound. Its cover is `assets/showcase.jpg`. Both are 1920 × 1080 and shared across themes. When replacing the video, update the duration and accessible labels in `index.html`.
 
 ## Source recordings
 
@@ -32,6 +32,12 @@ The three WebP illustrations in `assets/art/` were made using the built-in image
 ### `assets/art/lake.webp`
 
 Ultra wide landscape 2:1 aspect ratio. An exquisite hand painted Japanese sumi-e ink wash landscape, with delicate watercolor on warm luminous bone ivory washi paper. A calm misty mountain lake in Japan at sunrise. Panoramic horizontal composition with large expanses of empty air. The sky is plain pale warm off-white paper with quiet even natural fine paper grain. The top 28 percent and the entire upper middle region are completely empty cream paper. On BOTH far outer edges, rising from the bottom corners up to about mid-height of the artwork, receding steeply toward the center in many layers, are craggy blue slate gray and desaturated jade-green mountains, finely detailed sumi-e dark pine forests, and layers of horizontal drifting luminous mist. Asymmetrical. At far left, very beautiful expressive detailed windswept Japanese pine tree with dark branches jutting in from the left edge, framing the left side in the lower half. At the RIGHT at x=86%, y=38%, one distinctive medium-small perfectly circular flat muted vermilion orange rising sun, visible above a distant pale mountain ridge (diameter 7% of the image width), and a few tiny black ink birds in flight nearby. The sun is the only warm color accent. The lake is still with faint horizontal lines and soft ink reflections, fades back to empty ivory at the bottom. In the center the valley opens far into luminous empty mist. Keep the highest contrast and all interesting details in the leftmost and rightmost 19% of the picture. Calm spacious, understated, premium fine art, amazing traditional dry-brush and organic watercolor details, visual depth, lighter in center. Full bleed edge to edge, no text, no writing or letters, no seals or signature, no frames, no people, no buildings, no UI elements.
+
+### `assets/art/lake-preview.jpg`
+
+Shared links use this 1774 × 887 JPEG. The built-in image generation tool used `lake.webp` as the source with the prompt below. The page background still uses the original illustration.
+
+Edit the supplied lake illustration for a wide 2:1 link preview. Keep the original framing, paper, mountain silhouettes, pine, mist, lake, birds and orange sun unchanged. Add only two centered lines of type in the open sky. Set “Tubcal” in very large dark charcoal Gilda Display style serif type, regular weight, approximately 39% of the image width. Place “Your local hub” just beneath in smaller muted vermilion italic serif type about 28% of the image width. Center the text group around 42% of the image height. Preserve this spelling and capitalization. No quotation marks, periods, logos, borders, effects or extra text.
 
 ### `assets/art/coast.webp`
 
