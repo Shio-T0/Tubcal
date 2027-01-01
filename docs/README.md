@@ -13,7 +13,7 @@ For a local preview, run `python3 -m http.server 8000 --bind 127.0.0.1 --directo
 
 ## Showcase
 
-`assets/showcase.mp4` is the 80-second tour with sound. Its cover is `assets/showcase.jpg`. Both are 1920 × 1080 and shared across themes. When replacing the video, update the duration and accessible labels in `index.html`.
+`assets/showcase.mp4` is the 80-second tour with sound. Its cover, `assets/showcase.jpg`, also appears in shared link previews. Both are 1920 × 1080 and shared across themes. When replacing the video or cover, update the duration, accessible labels and social preview metadata in `index.html`.
 
 ## Source recordings
 
