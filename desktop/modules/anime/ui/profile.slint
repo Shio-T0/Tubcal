@@ -9,7 +9,7 @@
 
 import { Act, Avatar, Button, ButtonKind, Chip, Choice, CircleButton, Empty, FocusRing, Grain, Icon, Icons, Kicker, Loading, Nav, Pill, Player, Row, Rule, Scroller, SearchBox, Segmented, Stat, Tap, Theme, Trouble, WeekDay } from "@TcCore";
 import { BioView } from "bio.slint";
-import { Anime, Apart, ListRow, Person, Post, ProfileView, Remark, ReviewRow, Topic } from "data.slint";
+import { Anime, Apart, Give, ListRow, Person, Post, ProfileView, Remark, ReviewRow, Topic } from "data.slint";
 import { BioDesk, FavouritesEditPart, ListsPart, LookPart, NoticesPart } from "edit.slint";
 import { BarList, Cover, Divided, FaceGrid, FilterLine, GenrePicker, PosterGrid, TextLink } from "parts.slint";
 import { Ringed } from "social.slint";
@@ -354,6 +354,14 @@ component Card inherits Rectangle {
                         small: true;
                         opacity: ProfileView.follow-busy ? 0.5 : 1;
                         clicked => { ProfileView.follow(); }
+                    }
+                    if Give.can: Button {
+                        text: "Share";
+                        icon: Icons.send;
+                        kind: ButtonKind.quiet;
+                        small: true;
+                        accessible-label: "Share in Chat";
+                        clicked => { Give.share-this("user"); }
                     }
                     if ProfileView.web != "": Button {
                         text: "AniList";

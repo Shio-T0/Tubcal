@@ -306,6 +306,7 @@ component Writer inherits Rectangle {
                     padding-right: 7px;
                     spacing: 2px;
                     VerticalLayout { alignment: end; padding-bottom: 7px; IconButton { icon: Icons.paperclip; label: "Attach a file"; size: 34px; icon-size: 17px; tint: Theme.ink-3; clicked => { Pen.attach(); } } }
+                    if !Pen.gives.is-empty && Pen.about.is-empty: VerticalLayout { alignment: end; padding-bottom: 7px; IconButton { icon: Icons.tv; label: Pen.gives; size: 34px; icon-size: 17px; tint: Theme.ink-3; clicked => { Pen.give(); } } }
                     keys := FocusScope {
                         horizontal-stretch: 1;
                         height: max(48px, min(190px, input.preferred-height + 27px));

@@ -136,6 +136,29 @@ camera, the screen, the pages). Chat works without Calls, shows who's calling an
   the check that matters after a change to `wire.rs`, `keys.rs` or the engine's keys; its device isn't confirmed, so `strict`
   has to be off.
 
+### Anime in Chat (`desktop/modules/anime/src/anime/{cards,give}.rs`, `anime/party/`)
+
+Sharing from the Anime in a conversation, and watching together. The user's choices: the computer first (the phone shows
+the words and the link); everyone waits for whoever loads; playing something else steps out of the party; a Party tab.
+- The two modules meet in `core/src/post.rs`: Chat is the `Carrier`, the Anime a `Reader` (a card under a message, its
+  presses) and the giver behind the television beside Chat's writing line. Live control is a `Whisper`, an encrypted to-device message
+  (`matrix/whisper.rs`), and the player asks its `Leader` (`core/src/player.rs`) before it does anything.
+- **A share** is a message anybody can read, with the letter inside it marked `"told": true`. Only then does it stand in the
+  conversation, wait like a message when it can't go out, and ring. What's written in it is a stranger's: `cards::read` takes an id, clean
+  words and a picture from `s4.anilist.co`, nothing else.
+- **The rules of a party** are `party/together.rs` (`clock.rs`: how far two clocks are apart), pure. `together_tests.rs` has people with
+  clocks, players and networks of their own: put a case there before you change a rule. `party/mod.rs` is the glue: the player
+  (`Lead`), the letters, the `Party` global.
+- At an episode's end the player puts its place and length back to nothing before it says it's over; `Together.long` is for that.
+- What the party does to the player itself goes through `own(…)`, or the player asks the party about it again.
+- One party at a time, in encrypted conversations only. Who's in it comes from hidden `in` and `out` letters, so a card knows it without
+  a party. `watch_party` in `desktop.json` is one that a crash left: `minute()` says `out` for it.
+- The player's theatre covers the sheets of Chat and the Anime: `party::ask` makes the player small first.
+- Try it: three debug copies against a local Synapse, with a stand-in for AniList (`TUBCAL_ANILIST_AT`) and for the episodes
+  (`TUBCAL_EPISODES_AT=http://127.0.0.1:<port>` plays `<mal id>/<episode>/<sub|dub>/master.m3u8` from there). `TUBCAL_DRIVE`:
+  `party ask <id> [ep]|leave|back|on|tab|say|state`, `give view|type|choose|note|turn|share|watch|state`,
+  `chat card [title | button]|pick to|note|turn|send`. In `party state`, equal `spot`s are players in step (some 50 ms apart is usual).
+
 ### Calendar (`desktop/modules/calendar/`, and `android/rooms/calendar/`)
 
 Every calendar in one place: Google, CalDAV (iCloud, Fastmail, Nextcloud…), Outlook, Notion, addresses that are

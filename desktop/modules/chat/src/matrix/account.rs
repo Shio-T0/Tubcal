@@ -483,6 +483,7 @@ async fn run(a: Account, client: Client) -> Result<Arc<Live>, String> {
         also: Mutex::new(None),
         looking: Mutex::new(None),
         calling: Mutex::new(None),
+        beside: Mutex::new(None),
         calls: Default::default(),
         back: tokio::sync::Notify::new(),
         recovery: Mutex::new(""),
@@ -491,6 +492,8 @@ async fn run(a: Account, client: Client) -> Result<Arc<Live>, String> {
     super::media::keep_tidy(&live);
     rooms::watch(&live);
     super::letters::watch(&live);
+    #[cfg(not(phone))]
+    super::whisper::listen(&live);
     super::calls::watch(&live);
     verify::watch(&live).await;
     signed_out(&live);

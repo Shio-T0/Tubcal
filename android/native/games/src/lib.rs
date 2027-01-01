@@ -121,8 +121,9 @@ impl post::Carrier for Carrier {
     }
 }
 
+/// Chat's phone side only hands over those of encrypted conversations of two.
 fn letter(v: &Value) -> post::Letter {
-    post::Letter { talk: s(v, "talk").into(), who: s(v, "who").into(), name: s(v, "name").into(), mine: yes(v, "mine"), at: n(v, "at"), body: v["body"].clone() }
+    post::Letter { talk: s(v, "talk").into(), who: s(v, "who").into(), name: s(v, "name").into(), mine: yes(v, "mine"), at: n(v, "at"), body: v["body"].clone(), sealed: true, two: true, ..Default::default() }
 }
 
 // ── from Kotlin ──────────────────────────────────────────────────────────────
@@ -326,7 +327,7 @@ fn here(what: &str, a: Value) -> Answer {
         }
         "label" => Ok(json!(post::label(&a["body"]))),
         "unsent" => {
-            post::unsent(s(&a, "talk"), s(&a, "why"));
+            post::unsent(s(&a, "talk"), &json!({ "game": "chess", "id": "" }), s(&a, "why"));
             nothing
         }
 

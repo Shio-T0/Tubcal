@@ -94,7 +94,10 @@ fn answer() {
         stop_countdown();
         player::next();
     });
-    g.on_stay(stop_countdown);
+    g.on_stay(|| {
+        stop_countdown();
+        super::party::stays();
+    });
 }
 
 /// An episode starts playing (also another one of the same show).
@@ -240,7 +243,8 @@ pub fn tick(pos: f64, dur: f64) {
     });
     let inside = |span: Option<(f64, f64)>| span.is_some_and(|(a, b)| pos >= a && pos < b - 1.0);
     let (label, span, part) = if inside(intro) {
-        if store::setting_b("anime_auto_skip") && !skipped {
+        // together, somebody presses it, and it's skipped for everyone
+        if store::setting_b("anime_auto_skip") && !skipped && !super::party::together() {
             S.with(|s| s.borrow_mut().skipped = true);
             if let Some((_, b)) = intro {
                 player::seek_to(b);
@@ -328,7 +332,7 @@ pub fn ended() -> bool {
     true
 }
 
-fn stop_countdown() {
+pub fn stop_countdown() {
     S.with(|s| s.borrow_mut().timer = None);
     w().set_next_in(0);
 }
@@ -343,6 +347,11 @@ pub fn stopped() {
     });
     let g = w();
     g.set_skip("".into());
+}
+
+/// Which stream is on: the source's key, with its language.
+pub fn stream_key() -> String {
+    S.with(|s| s.borrow().item.at("extra").s("stream_key").to_string())
 }
 
 /// The same episode in the other language, from where you are.
@@ -364,7 +373,7 @@ fn set_audio(audio: &str) {
             it["extra"]["stream_key"] = json!(key);
         }
     });
-    player::play(again, Some((pos - 2.0).max(0.0)));
+    player::play(again, Some(super::party::opens_at().unwrap_or((pos - 2.0).max(0.0))));
 }
 
 /// The show's episodes, as the notes list them.

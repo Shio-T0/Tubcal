@@ -268,6 +268,44 @@ export struct SeasonRelease {
 }
 
 // A title's own page.
+// Something that can be shared in a conversation.
+export struct GiveRow {
+    title: string,
+    line: string,
+    picture: image,
+    picture-url: string,
+    round: bool,
+}
+
+// Sharing in Chat: from a page here, or from a conversation (the sheet).
+export global Give {
+    in property <bool> can;              // there's a Chat to share in
+    in property <bool> can-party;        // and a player
+    callback share-this(string);         // what's on the page: title | character | staff | studio | user
+    callback watch-this();
+
+    in property <bool> shown;
+    in property <string> place;          // the conversation's name
+    in property <bool> sealed;           // it's encrypted
+    in property <string> view: "title";  // title | character | staff | user
+    in-out property <string> typed;
+    in-out property <string> note;
+    in property <bool> busy;
+    in property <string> none;           // why there's nothing to choose
+    in property <[GiveRow]> rows;
+    in property <int> chosen: -1;
+    in property <bool> can-watch;        // it's a title, and there's a player
+    in property <int> ep: 1;
+    in property <int> ep-most: 1;
+    callback close();
+    callback pick-view(string);
+    callback search();
+    callback choose(int);
+    callback turn(int);
+    callback share();
+    callback watch();
+}
+
 export global TitleView {
     in property <int> id;
     in property <bool> loading;

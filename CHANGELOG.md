@@ -3,6 +3,24 @@
 What changed in each version of Tubcal, on computers and phones. Versions before 1.21.0
 are on the [releases page](https://github.com/Shio-T0/Tubcal/releases).
 
+## 1.25.0 (2027-01-01)
+
+### Anime and Chat together
+
+With both the Anime and Chat on your computer:
+
+- Share an anime, a character, somebody who made it, a studio or an AniList profile in a conversation: press **Share**
+  on its page, or the television beside where you write in Chat, which also searches. It arrives with its
+  picture and a button to open it. An anime can be put on your planning list from there, and a profile followed.
+- Watch anime together. **Watch together** on an anime's page sends an invitation to an encrypted conversation,
+  with one person or a group, and the episode starts once somebody accepts. Others can join later.
+- In a watch party everybody can pause, skip and choose another episode or another anime, and it happens for
+  all. If the video stops to load for one person, the others wait, and can go on without them after 20 seconds.
+- The party stays on while you're elsewhere in Tubcal. You can make the player small but not close it until you
+  leave the party. Play something else and the others go on; **Return** brings you back to where they are.
+- The player has a **Party** tab, with who's watching and the conversation's messages.
+- The phone shows these as messages with a link to AniList. It can't join a watch party yet.
+
 ## 1.24.0 (2026-12-31)
 
 ### Calendar

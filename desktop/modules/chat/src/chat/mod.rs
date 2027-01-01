@@ -6,6 +6,7 @@
 pub mod knows;
 mod about;
 mod bell;
+mod beside;
 mod calls;
 mod crest;
 mod emoji;
@@ -14,6 +15,7 @@ mod letters;
 mod list;
 mod look;
 mod notice;
+mod pick;
 pub mod pond;
 mod prefs;
 mod proof;
@@ -25,7 +27,7 @@ mod write;
 
 use crate::matrix::engine::{Event, Line_};
 use crate::matrix::{account, engine, media, vault, voice};
-use crate::{About, Chat, ChatAccount, Look, Pen, Pond, Proof, Seek, SignIn, Talk, ui};
+use crate::{About, Chat, ChatAccount, Look, Pen, Pick, Pond, Proof, Seek, SignIn, Talk, ui};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -95,6 +97,8 @@ pub fn init() {
     proof::init();
     look::init();
     letters::init();
+    pick::init();
+    beside::init();
     calls::init();
     let g = ui().global::<Chat>();
     g.on_unlock(|p| unlock(p.to_string()));
@@ -232,6 +236,7 @@ pub fn on_event(e: Event) {
         Event::Accounts => accounts(),
         Event::Rooms(a, cards) => list::came(a, cards),
         Event::Spaces(a, s) => list::spaces_came(a, s),
+        Event::Lines { talk, lines, .. } if beside::is(talk) => beside::came(lines),
         Event::Lines { talk, lines, more, loading } => talk::lines_came(talk, lines, more, loading),
         Event::Typing { talk, names } => talk::typing_came(talk, names),
         Event::Ripple { talk, mine } => {
@@ -250,7 +255,8 @@ pub fn on_event(e: Event) {
         Event::Calls(a, l) => calls::came(a, l),
         Event::Ring(r) => calls::rang(r),
         Event::Quiet(id) => calls::quiet(&id),
-        Event::Unsent { account, room, why } => letters::unsent(&account, &room, &why),
+        Event::Whisper(w) => letters::whispered(w),
+        Event::Unsent { account, room, body, why } => letters::unsent(&account, &room, &body, &why),
         Event::Say(s) => toast::say(&s),
     }
 }
@@ -439,6 +445,10 @@ pub fn back() -> bool {
         proof::close();
         return true;
     }
+    if ui().global::<Pick>().get_shown() {
+        pick::close();
+        return true;
+    }
     if ui().global::<Seek>().get_shown() {
         seek::close();
         return true;
@@ -464,7 +474,7 @@ pub fn grab(text: &str) -> Option<bool> {
         }
         return Some(true);
     }
-    if !ui().global::<Proof>().get_view().is_empty() || ui().global::<Seek>().get_shown() {
+    if !ui().global::<Proof>().get_view().is_empty() || ui().global::<Seek>().get_shown() || ui().global::<Pick>().get_shown() {
         if is(Key::Escape) {
             back();
         }
@@ -601,6 +611,14 @@ pub fn drive(arg: &str) {
         "sign" => sign::drive(rest),
         "proof" => proof::drive(rest),
         "seek" => seek::open(rest),
+        "pick" => pick::drive(rest),
+        "give" => ui().global::<Pen>().invoke_give(),
+        "card" => talk::drive_card(rest),
+        "beside" => {
+            let p = tubcal_core::ui().global::<tubcal_core::Party>();
+            p.set_draft(rest.into());
+            p.invoke_say();
+        }
         _ => eprintln!("chat: {arg}?"),
     }
 }

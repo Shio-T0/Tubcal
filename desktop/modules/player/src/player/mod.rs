@@ -18,7 +18,7 @@ use crate::images::{self, Size};
 use crate::{Chapter, Choice, Comment, Player, fmt, pool, rich, store, toast, ui};
 use tubcal_core::player::ladder::{self, Rung, Want};
 use tubcal_core::shell::{self, Control};
-use tubcal_core::player::{Captions, Found, GetProc, Painter, Service, Watcher, watchers};
+use tubcal_core::player::{self, Ask, Captions, Found, GetProc, Now, Painter, Service, Watcher, watchers};
 use tubcal_mpv::render::{self, GlRender};
 use tubcal_mpv::{EndReason, Event, Mpv, Prop, PropFormat};
 use steady::{Look, Steady, Verdict};
@@ -40,6 +40,8 @@ const CAP_FOR: Duration = Duration::from_secs(20 * 60);
 const WARM_LEFT: f64 = 240.0;
 /// A next episode looked up ahead is used for this long.
 const WARM_KEEPS: Duration = Duration::from_secs(10 * 60);
+/// A jump's first frame is waited for this long.
+const JUMP_TAKES: Duration = Duration::from_secs(10);
 /// The controls and the pointer rest after this long without a move.
 const REST_AFTER: Duration = Duration::from_millis(2600);
 /// How often the light around the picture follows the scene.
@@ -210,8 +212,21 @@ enum Sleep {
     At(Instant),
 }
 
+/// What a leader wants of the player (`player::Leader`).
+#[derive(Clone, Copy, PartialEq)]
+struct Led {
+    /// Paused, whatever opens next too.
+    held: bool,
+    speed: Option<f64>,
+    /// A little faster or slower, to catch up with the others.
+    nudge: f64,
+}
+
 struct State {
     playing: Option<Playing>,
+    led: Led,
+    /// A jump whose first frame isn't there yet.
+    jumped: Option<Instant>,
     queues: Queues,
     token: u64,
     entry: Option<i64>,
@@ -288,6 +303,8 @@ thread_local! {
     static RENDER: RefCell<Option<GlRender>> = const { RefCell::new(None) };
     static S: RefCell<State> = RefCell::new(State {
         playing: None,
+        led: Led { held: false, speed: None, nudge: 1.0 },
+        jumped: None,
         queues: Queues::default(),
         token: 0,
         entry: None,
@@ -514,6 +531,28 @@ impl Painter for Picture {
 pub struct It;
 
 impl Service for It {
+    fn now(&self) -> Option<Now> {
+        now()
+    }
+    fn hold(&self, paused: bool) {
+        S.with(|s| s.borrow_mut().led.held = paused);
+        if let Some(m) = mpv().filter(|_| p().get_active()) {
+            let _ = m.set_flag("pause", paused);
+        }
+    }
+    fn go_to(&self, t: f64) {
+        jump(t);
+    }
+    fn pace(&self, speed: Option<f64>, nudge: f64) {
+        let changed = S.with(|s| {
+            let led = &mut s.borrow_mut().led;
+            let new = Led { held: led.held && speed.is_some(), speed, nudge };
+            std::mem::replace(led, new) != new
+        });
+        if changed && let Some(m) = mpv() {
+            let _ = m.set_f64("speed", speed_now());
+        }
+    }
     fn play(&self, item: Value, start: Option<f64>) {
         play(item, start);
     }
@@ -609,6 +648,38 @@ fn watcher() -> Option<&'static dyn Watcher> {
     watcher_of(&item)
 }
 
+/// How fast mpv plays: as you set it, or as a leader wants it.
+fn speed_now() -> f64 {
+    S.with(|s| {
+        let s = s.borrow();
+        s.led.speed.unwrap_or(s.want_speed) * s.led.nudge
+    })
+}
+
+fn now() -> Option<Now> {
+    let pl = p();
+    if !pl.get_active() {
+        return None;
+    }
+    let l = LIVE.lock().unwrap().clone().unwrap_or_default();
+    let (loaded, jumping) = S.with(|s| {
+        let s = s.borrow();
+        (s.loaded, s.jumped.is_some_and(|t| t.elapsed() < JUMP_TAKES))
+    });
+    let (ended, error) = (pl.get_ended(), pl.get_error().to_string());
+    Some(Now {
+        id: pl.get_item_id().into(),
+        pos: if loaded && !jumping { l.pos } else { f64::from(pl.get_position()) },
+        dur: if loaded && l.dur > 0.0 { l.dur } else { f64::from(pl.get_duration()) },
+        paused: l.paused,
+        loading: !ended && error.is_empty() && (!loaded || pl.get_loading() || jumping),
+        buffering: l.buffering,
+        ahead: if loaded { (l.cache - l.pos).max(0.0) } else { 0.0 },
+        ended,
+        error,
+    })
+}
+
 /// Saved settings arrived, including the speed and volume you play at.
 pub fn settings_changed() {
     let vol = store::setting_f("player_volume", 1.0).clamp(0.0, 1.0);
@@ -620,11 +691,11 @@ pub fn settings_changed() {
     });
     if let Some(m) = mpv() {
         let _ = m.set_f64("volume", vol * 100.0);
-        let _ = m.set_f64("speed", speed);
+        let _ = m.set_f64("speed", speed_now());
     }
     let pl = p();
     pl.set_volume(vol as f32);
-    pl.set_speed(speed as f32);
+    pl.set_speed(S.with(|s| s.borrow().led.speed).unwrap_or(speed) as f32);
 }
 
 fn listen(m: Arc<Mpv>) {
@@ -698,7 +769,11 @@ fn on_event(entry: i64, ev: Event) {
         }
         Event::PlaybackRestart => {
             // the first frame is drawn: the picture takes over from the poster
-            S.with(|s| s.borrow_mut().youtube_start = None);
+            S.with(|s| {
+                let mut s = s.borrow_mut();
+                s.youtube_start = None;
+                s.jumped = None;
+            });
             pl.set_loading(false);
             pl.set_has_frame(true);
         }
@@ -709,6 +784,7 @@ fn on_event(entry: i64, ev: Event) {
                     post_progress(true);
                     let stop_here = S.with(|s| s.borrow().sleep == Sleep::End);
                     if stop_here {
+                        player::asks(Ask::Hush);
                         S.with(|s| s.borrow_mut().sleep = Sleep::Off);
                         pl.set_sleep("".into());
                         pl.set_ended(true);
@@ -798,7 +874,7 @@ fn tick() {
         if S.with(|s| s.borrow().faded_from.is_none()) {
             pl.set_volume((l.volume / 100.0).clamp(0.0, 1.0) as f32);
         }
-        pl.set_speed(l.speed as f32);
+        pl.set_speed(S.with(|s| s.borrow().led.speed).unwrap_or(l.speed) as f32);
         if l.dw > 0 && l.dh > 0 {
             let a = l.dw as f32 / l.dh as f32;
             if (pl.get_aspect() - a).abs() > 0.01 {
@@ -930,10 +1006,16 @@ pub fn current_id() -> Option<String> {
 
 /// Play `item` now. `start`: where, or None to pick up where you left off.
 pub fn play(item: Value, start: Option<f64>) {
+    if player::asks(Ask::Play(&item, start)) {
+        return;
+    }
     play_resolved(item, start, None, None);
 }
 
 pub fn play_movie(item: Value, start: f64, source: MovieStream) {
+    if player::asks(Ask::Play(&item, Some(start))) {
+        return;
+    }
     play_resolved(item, Some(start), None, Some(source));
 }
 
@@ -954,6 +1036,7 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
         let mut s = s.borrow_mut();
         let replacing = s.entry.take().is_some();
         s.loaded = false;
+        s.jumped = None;
         s.youtube_start = None;
         s.chapters.clear();
         s.comments.set_vec(Vec::new());
@@ -1066,7 +1149,8 @@ fn play_resolved(item: Value, start: Option<f64>, video: Option<Result<Value, St
         Kind::Film => "about",
         Kind::Youtube | Kind::Live => "queue",
     };
-    if !same {
+    // the party's conversation stays open from one episode to the next
+    if !same && !(kind == Kind::Anime && pl.get_tab() == "party") {
         pl.set_tab(tab.into());
     }
     if kind == Kind::Film {
@@ -1709,16 +1793,16 @@ fn load_with(url: &str, start: f64, hls_bitrate: Option<i64>) {
     let _ = m.set_str("hls-bitrate", &hls_bitrate.map(|b| b.to_string()).unwrap_or_else(|| "max".into()));
     S.with(|s| s.borrow_mut().steady.opened(Instant::now()));
     let title = S.with(|s| s.borrow().playing.as_ref().map(|p| p.item.s("title").to_string()).unwrap_or_default());
-    let (vol, speed) = S.with(|s| {
+    let (vol, held) = S.with(|s| {
         let s = s.borrow();
-        (s.want_volume, s.want_speed)
+        (s.want_volume, s.led.held)
     });
     let _ = m.set_str("force-media-title", if title.is_empty() { "Tubcal" } else { &title });
     let _ = m.set_str("start", &if start > 0.5 { format!("{start:.2}") } else { "none".into() });
     let _ = m.set_f64("volume", vol * 100.0);
-    let _ = m.set_f64("speed", speed);
+    let _ = m.set_f64("speed", speed_now());
     let _ = m.set_str("sid", "no");
-    let _ = m.set_flag("pause", false);
+    let _ = m.set_flag("pause", held);
     S.with(|s| s.borrow_mut().last_post = Instant::now());
     match m.load(url) {
         Ok(entry) => S.with(|s| s.borrow_mut().entry = Some(entry)),
@@ -2032,8 +2116,10 @@ pub fn toggle_pause() {
     let Some(m) = mpv() else { return };
     let pl = p();
     if pl.get_ended() {
-        pl.set_ended(false);
-        replay(0.0);
+        again();
+        return;
+    }
+    if player::asks(Ask::Toggle) {
         return;
     }
     let _ = m.command(&["cycle", "pause"]);
@@ -2041,23 +2127,42 @@ pub fn toggle_pause() {
     pl.set_controls_shown(true);
 }
 
+/// From the start, once it has ended.
+fn again() {
+    if !player::asks(Ask::Again) {
+        p().set_ended(false);
+        replay(0.0);
+    }
+}
+
 /// Something else is heard now, such as a voice message.
 pub fn hush() {
     if p().get_active()
         && let Some(m) = mpv()
     {
+        player::asks(Ask::Hush);
         let _ = m.set_flag("pause", true);
     }
 }
 
 pub fn seek_to(t: f64) {
+    if !player::asks(Ask::To(t)) {
+        jump(t);
+    }
+}
+
+fn jump(t: f64) {
     if let Some(m) = mpv() {
+        S.with(|s| s.borrow_mut().jumped = Some(Instant::now()));
         let _ = m.command(&["seek", &format!("{:.2}", t.max(0.0)), "absolute"]);
         p().set_position(t as f32);
     }
 }
 
 pub fn seek_by(d: f64) {
+    if player::asks(Ask::To((f64::from(p().get_position()) + d).max(0.0))) {
+        return;
+    }
     if let Some(m) = mpv() {
         let _ = m.command(&["seek", &format!("{d:.2}"), "relative"]);
     }
@@ -2099,6 +2204,9 @@ pub fn toggle_mute() {
 
 pub fn set_speed(speed: f64) {
     let speed = speed.clamp(0.25, 4.0);
+    if player::asks(Ask::Speed(speed)) {
+        return;
+    }
     S.with(|s| s.borrow_mut().want_speed = speed);
     if let Some(m) = mpv() {
         let _ = m.set_f64("speed", speed);
@@ -2111,7 +2219,10 @@ pub fn set_speed(speed: f64) {
 
 pub fn step_speed(up: bool) {
     const STEPS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-    let cur = S.with(|s| s.borrow().want_speed);
+    let cur = S.with(|s| {
+        let s = s.borrow();
+        s.led.speed.unwrap_or(s.want_speed)
+    });
     let i = STEPS.iter().position(|s| (s - cur).abs() < 0.01).unwrap_or(2);
     let j = if up { (i + 1).min(STEPS.len() - 1) } else { i.saturating_sub(1) };
     set_speed(STEPS[j]);
@@ -2200,6 +2311,9 @@ pub fn close_p2p() {
 }
 
 pub fn close() {
+    if player::asks(Ask::Close) {
+        return;
+    }
     post_progress(false);
     watchers().iter().for_each(|w| w.stopped());
     if let Some(m) = mpv() {
@@ -2317,7 +2431,9 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
     }
     let at = |t: f64| fmt::length(t.max(0.5));
     let pause = |on: bool| {
-        if let Some(m) = mpv() {
+        if !player::asks(if on { Ask::Pause } else { Ask::Go })
+            && let Some(m) = mpv()
+        {
             let _ = m.set_flag("pause", on);
         }
     };
@@ -2336,8 +2452,7 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
         }
         Control::Go => {
             if pl.get_ended() {
-                pl.set_ended(false);
-                replay(0.0);
+                again();
             } else {
                 shell::sounds("player");
                 pause(false);
@@ -2346,7 +2461,7 @@ pub fn control(what: &Control) -> Option<Result<String, String>> {
         }
         Control::Close => {
             close();
-            "The player is closed.".into()
+            if pl.get_active() { "It can't be closed while others in the watch party are watching it. It's small now, at the bottom." } else { "The player is closed." }.into()
         }
         Control::Next if next() => "The next one is starting.".into(),
         Control::Next => return Some(Err("There's nothing after this one.".into())),
@@ -2431,6 +2546,7 @@ fn sleep_tick() {
     let pl = p();
     let now = Instant::now();
     if now >= deadline {
+        player::asks(Ask::Hush);
         if let Some(m) = mpv() {
             let _ = m.set_flag("pause", true);
         }
@@ -2890,6 +3006,9 @@ pub fn open_video(id: &str, t: Option<f64>) {
                 "published_at": meta.i("published_at").unwrap_or(0),
                 "extra": extra,
             });
+            if player::asks(Ask::Play(&item, t)) {
+                return;
+            }
             play_resolved(item, t, Some(res), None);
         },
     );

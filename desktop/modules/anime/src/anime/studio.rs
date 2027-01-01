@@ -43,6 +43,11 @@ fn sv() -> StudioView<'static> {
     ui().global::<StudioView>()
 }
 
+/// The studio on the page, to share it.
+pub fn thing() -> Option<super::cards::Thing> {
+    with(|s| super::cards::Thing::of("studio", &s.studio))
+}
+
 pub fn init() {
     let v = sv();
     v.on_set_sort(|s| {

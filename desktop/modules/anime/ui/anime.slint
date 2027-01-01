@@ -3,9 +3,9 @@
 // A title opens as a details screen: its picture behind it, what it is, the
 // way to play it, then its episodes, what's like it and the facts.
 
-import { Act, Avatar, BackLink, Breathing, Button, ButtonKind, Card, Chip, Choice, ChoiceList, CircleButton, Dot, Empty, Figures, FocusRing, Ghost, Grain, Icon, Icons, Kicker, Loading, Measure, Nav, Page, Pill, Rule, SearchBox, Segmented, Tabs, Tap, Theme, Trouble, WeekChart, WidePage } from "@TcCore";
+import { Act, Avatar, BackLink, Breathing, Button, ButtonKind, Card, Chip, Choice, ChoiceList, CircleButton, Dot, Empty, Figures, FocusRing, Ghost, Grain, Icon, Icons, Kicker, Loading, Measure, Nav, Page, Party, Pill, Rule, SearchBox, Segmented, Tabs, Tap, Theme, Trouble, WeekChart, WidePage } from "@TcCore";
 import { BrowsePage } from "browse.slint";
-import { AirDay, Airing, Anime, Browse, DayPart, Show, Social, StudioView, TitleView } from "data.slint";
+import { AirDay, Airing, Anime, Browse, DayPart, Give, Show, Social, StudioView, TitleView } from "data.slint";
 import { Bar, CastCard, Cover, EpisodeRow, FilterLine, GenrePicker, Heading, HeartButton, PageHead, PosterGrid, PosterRail, ShowLine, Tape, TextLink, TopTenRail, WideRail } from "parts.slint";
 import { CharacterPage, PersonPage } from "people.slint";
 import { ProfilePage } from "profile.slint";
@@ -1328,6 +1328,13 @@ component TitleHero inherits Rectangle {
                         clicked => { Act.open-web(TitleView.web); }
                     }
                 }
+            }
+            // with people in Chat
+            if Give.can: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Button { text: "Share"; icon: Icons.send; kind: ButtonKind.outline; small: true; accessible-label: "Share in Chat"; clicked => { Give.share-this("title"); } }
+                if Give.can-party && root.s.aired > 0: Button { text: "Watch together"; icon: Icons.users; kind: ButtonKind.outline; small: true; active: !Party.on; accessible-label: "Start a watch party"; clicked => { Give.watch-this(); } }
             }
         }
     }

@@ -1,9 +1,10 @@
 // The Anime module: the room, its settings and its corner of the sidebar.
 
-import { Pill, Prefs, Scroller, SideHead, Tap, Theme } from "@TcCore";
+import { Party, Pill, Player, Prefs, Scroller, SideHead, Tap, Theme } from "@TcCore";
 import { AnimeRoom } from "anime.slint";
-import { Anime } from "data.slint";
+import { Anime, Give } from "data.slint";
 import { Cover } from "parts.slint";
+import { GiveSheet, PartyStrip } from "party.slint";
 import { AnimePage } from "settings.slint";
 
 export * from "data.slint";
@@ -12,12 +13,14 @@ export * from "data.slint";
 export component Host inherits Window {
     out property <string> note: Anime.ready-count > 0 ? "\{Anime.ready-count}" : "";
     out property <bool> side: Anime.side.length > 0;
-    out property <bool> strip: false;
+    // with the others in the player, its own line says so
+    out property <bool> strip: Party.on && !(Player.active && Party.showing);
     out property <string> state: (Prefs.audio == "dub" ? "Dubbed" : "Subtitled") + " · " + (Prefs.anime-quality == "auto" ? "Auto quality" : Prefs.anime-quality + "p") + (Prefs.anilist == "linked" ? " · AniList linked" : Prefs.anilist == "" || Prefs.anilist == "waiting" ? "" : " · AniList not linked");
     out property <string> state-2: "";
     callback told();
     changed note => { root.told(); }
     changed side => { root.told(); }
+    changed strip => { root.told(); }
     changed state => { root.told(); }
 }
 
@@ -26,6 +29,22 @@ export component PageView inherits Window {
     default-font-family: Theme.sans;
     default-font-size: Theme.t-body;
     AnimeRoom { x: 0px; }
+}
+
+// Over the whole window: something to share from a conversation.
+export component OverView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Give.shown: GiveSheet { }
+}
+
+// Along the foot: a watch party that isn't in the player.
+export component StripView inherits Window {
+    background: transparent;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+    if Party.on && !(Player.active && Party.showing): PartyStrip { x: 0; y: 0; width: parent.width; height: parent.height; }
 }
 
 // What you're watching.

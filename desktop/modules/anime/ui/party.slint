@@ -1,0 +1,175 @@
+// What the Anime shares with Chat: the sheet that finds something to send from a
+// conversation, the line along the foot while a watch party isn't in the player,
+// and the two buttons a page has.
+
+import { Breathing, Button, ButtonKind, CircleButton, Icon, IconButton, Icons, LineInput, Party, Scroller, Segmented, Tap, Theme } from "@TcCore";
+import { Give } from "data.slint";
+
+// On a page: send this in a conversation.
+export component ShareButton inherits CircleButton {
+    in property <string> what;           // title | character | staff | studio | user
+    filled: false;
+    icon: Icons.send;
+    label: "Share in Chat";
+    clicked => { Give.share-this(root.what); }
+}
+
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> first;
+    callback accepted();
+    callback edited();
+    height: 42px;
+    border-radius: 9px;
+    background: input.has-focus ? Theme.panel-2 : Theme.sunken;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-3 : Theme.rule;
+    init => { if (root.first) { input.focus(); } }
+    input := LineInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        font-size: 14px;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { Give.close(); return accept; }
+            reject
+        }
+    }
+    if input.text.is-empty: Text { x: 14px; width: parent.width - 28px; text: root.placeholder; color: Theme.ink-4; font-size: 14px; vertical-alignment: center; overflow: elide; }
+}
+
+export component GiveSheet inherits Rectangle {
+    background: Theme.dark ? #0b0c0dab : #38322a5c;
+    property <bool> party: Give.can-watch && Give.sealed;
+    TouchArea {
+        clicked => { Give.close(); }
+        scroll-event(e) => { accept }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(24px, (parent.height - self.height) * 0.42);
+        width: min(560px, parent.width - 48px);
+        height: min(660px, parent.height - 48px);
+        border-radius: Theme.radius-xl;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rule;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        VerticalLayout {
+            padding: 28px;
+            padding-top: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                Text { horizontal-stretch: 1; text: "Share with " + Give.place; font-family: Theme.display; font-size: Theme.t-h2; color: Theme.ink; overflow: elide; }
+                VerticalLayout { alignment: start; IconButton { icon: Icons.close; label: "Close"; size: 30px; icon-size: 15px; clicked => { Give.close(); } } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Segmented {
+                    options: [{ key: "title", label: "Anime" }, { key: "character", label: "Characters" }, { key: "staff", label: "People" }, { key: "user", label: "Your profile" }];
+                    current: Give.view;
+                    picked(k) => { Give.pick-view(k); }
+                }
+            }
+            if Give.view != "user": Field {
+                first: true;
+                placeholder: Give.view == "title" ? "Search for an anime" : Give.view == "character" ? "Search for a character" : "Search for a voice actor or staff";
+                text <=> Give.typed;
+                edited => { Give.search(); }
+                accepted => { Give.search(); }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 100px;
+                property <string> of: Give.view + Give.typed;
+                changed of => { list.viewport-y = 0px; }
+                list := Scroller {
+                    width: parent.width;
+                    height: parent.height;
+                    clip: true;
+                    VerticalLayout {
+                        for r[i] in Give.rows: t := Tap {
+                            property <bool> on: Give.chosen == i;
+                            height: 66px;
+                            accessible-role: radio-button;
+                            accessible-label: r.title;
+                            accessible-checked: t.on;
+                            clicked => { Give.choose(i); }
+                            Rectangle { border-radius: 8px; background: t.on ? Theme.accent-soft : t.hovered ? Theme.hover : transparent; }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 14px;
+                                spacing: 13px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: r.round ? 42px : 36px;
+                                        height: r.round ? 42px : 50px;
+                                        border-radius: r.round ? 21px : 4px;
+                                        clip: true;
+                                        background: Theme.sunken;
+                                        Image { width: parent.width; height: parent.height; source: r.picture; image-fit: cover; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text { text: r.title; color: Theme.ink; font-size: 13.5px; overflow: elide; }
+                                    if r.line != "": Text { text: r.line; color: Theme.ink-3; font-size: 11.5px; overflow: elide; }
+                                }
+                                if t.on: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 15px; tint: Theme.ink; } }
+                            }
+                        }
+                        if Give.none != "" && !Give.busy: Text { height: 90px; text: Give.none; color: Theme.ink-3; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+                        if Give.busy && Give.rows.length == 0: Rectangle { height: 90px; Breathing { } }
+                    }
+                }
+            }
+            if Give.can-watch && !Give.sealed: Text { text: "A watch party needs an encrypted conversation."; color: Theme.ink-3; font-size: 12px; }
+            if root.party: HorizontalLayout {
+                height: 34px;
+                spacing: 4px;
+                Text { text: "Watch together from"; color: Theme.ink-2; font-size: 13px; vertical-alignment: center; }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.minus; label: "The episode before"; size: 30px; icon-size: 14px; active: Give.ep > 1; clicked => { Give.turn(-1); } } }
+                Text { text: "episode " + Give.ep; color: Theme.ink; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; min-width: 76px; }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.plus; label: "The episode after"; size: 30px; icon-size: 14px; active: Give.ep < Give.ep-most; clicked => { Give.turn(1); } } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { text: "Invite"; icon: Icons.users; kind: ButtonKind.outline; clicked => { Give.watch(); } } }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Field { horizontal-stretch: 1; placeholder: "Add a message"; text <=> Give.note; accepted => { if (Give.chosen >= 0) { Give.share(); } } }
+                Button { height: 42px; text: "Share"; kind: ButtonKind.primary; active: Give.chosen >= 0; clicked => { Give.share(); } }
+            }
+        }
+    }
+}
+
+// Along the foot: a party that waits, or one that goes on without you. When you
+// watch with the others, the player's own line says so.
+export component PartyStrip inherits Rectangle {
+    background: Theme.panel;
+    Rectangle { y: 0; height: 1px; background: Theme.rule; }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: Icons.users; size: 16px; tint: Theme.ink-2; } }
+        Text { text: Party.line; color: Theme.ink; font-size: Theme.t-small; font-weight: 500; vertical-alignment: center; overflow: elide; max-width: root.width * 0.4; }
+        Text { text: Party.state; color: Theme.ink-3; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.message-square; label: "Open " + Party.place; size: 32px; icon-size: 15px; clicked => { Party.open-talk(); } }
+        }
+        if Party.away: VerticalLayout { alignment: center; Button { width: self.preferred-width; small: true; kind: ButtonKind.primary; text: "Return"; clicked => { Party.back(); } } }
+        VerticalLayout { alignment: center; Button { width: self.preferred-width; small: true; kind: ButtonKind.quiet; text: Party.waiting && !Party.begun ? "Cancel" : "Leave party"; clicked => { Party.leave(); } } }
+    }
+}

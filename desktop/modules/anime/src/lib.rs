@@ -50,6 +50,10 @@ impl Module for It {
     }
     fn minute(&self) {
         anime::minute();
+        anime::party::minute();
+    }
+    fn arranged(&self) {
+        anime::give::arranged();
     }
     fn settings_changed(&self) {
         prefs::loaded();
@@ -59,6 +63,23 @@ impl Module for It {
     }
     fn page(&self) -> ComponentFactory {
         view!(PageView)
+    }
+    fn over(&self) -> Option<ComponentFactory> {
+        Some(view!(OverView))
+    }
+    fn strip(&self) -> Option<ComponentFactory> {
+        Some(view!(StripView))
+    }
+    fn strip_height(&self) -> f32 {
+        48.0
+    }
+    fn grab(&self, text: &str, _ctrl: bool, _shift: bool) -> Option<bool> {
+        anime::give::shown().then(|| {
+            if keys::is(text, slint::platform::Key::Escape) {
+                anime::give::close();
+            }
+            true
+        })
     }
     fn side(&self) -> ComponentFactory {
         view!(SideView)
@@ -94,6 +115,18 @@ impl Module for It {
         anime::back()
     }
     fn drive(&self, cmd: &str, arg: &str) -> bool {
+        #[cfg(debug_assertions)]
+        match cmd {
+            "party" => {
+                anime::party::drive(arg);
+                return true;
+            }
+            "give" => {
+                anime::give::drive(arg);
+                return true;
+            }
+            _ => {}
+        }
         cmd == "episode" && {
             let mut n = arg.split_whitespace().filter_map(|n| n.parse::<i64>().ok());
             anime::play_episode(n.next().unwrap_or(0), n.next().unwrap_or(1));

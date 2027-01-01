@@ -8707,7 +8707,7 @@ dependencies = [
 
 [[package]]
 name = "phone-anilist"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8722,7 +8722,7 @@ dependencies = [
 
 [[package]]
 name = "phone-anime"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8736,7 +8736,7 @@ dependencies = [
 
 [[package]]
 name = "phone-calendar"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8758,7 +8758,7 @@ dependencies = [
 
 [[package]]
 name = "phone-chat"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8787,7 +8787,7 @@ dependencies = [
 
 [[package]]
 name = "phone-computer"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "phone-core",
@@ -8799,7 +8799,7 @@ dependencies = [
 
 [[package]]
 name = "phone-core"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8819,7 +8819,7 @@ dependencies = [
 
 [[package]]
 name = "phone-films"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "chrono",
  "phone-core",
@@ -8832,7 +8832,7 @@ dependencies = [
 
 [[package]]
 name = "phone-games"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8853,7 +8853,7 @@ dependencies = [
 
 [[package]]
 name = "phone-mail"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8876,7 +8876,7 @@ dependencies = [
 
 [[package]]
 name = "phone-news"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "chrono",
  "dom_query",
@@ -8891,7 +8891,7 @@ dependencies = [
 
 [[package]]
 name = "phone-p2p"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "fs4",
@@ -8907,7 +8907,7 @@ dependencies = [
 
 [[package]]
 name = "phone-podcasts"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8925,7 +8925,7 @@ dependencies = [
 
 [[package]]
 name = "phone-read"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "axum",
  "dom_query",
@@ -8942,7 +8942,7 @@ dependencies = [
 
 [[package]]
 name = "phone-slint"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "serde_json",
 ]
@@ -12427,7 +12427,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tubcal-backend"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -12445,7 +12445,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-core"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -12474,7 +12474,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-desktop"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -12483,7 +12483,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-link"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "getrandom 0.4.4",
  "iroh",
@@ -12495,7 +12495,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal-mpv"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "glow",
  "libc",
@@ -12504,7 +12504,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_anilist"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -12520,11 +12520,12 @@ dependencies = [
 
 [[package]]
 name = "tubcal_anime"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "getrandom 0.4.4",
  "html-escape 0.2.15",
  "regex",
  "serde_json",
@@ -12536,7 +12537,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_assistant"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "bzip2",
  "chrono",
@@ -12562,7 +12563,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_calendar"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -12587,7 +12588,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_calls"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -12610,7 +12611,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_chat"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -12647,7 +12648,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_films"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "chrono",
  "rfd",
@@ -12663,7 +12664,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_games"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -12688,7 +12689,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_mail"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -12717,7 +12718,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_news"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "chrono",
  "dom_query",
@@ -12735,7 +12736,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_p2p"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "fs4",
@@ -12752,7 +12753,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_phone"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "qrcode",
  "serde",
@@ -12766,7 +12767,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_player"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "rfd",
  "serde_json",
@@ -12779,7 +12780,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_podcasts"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -12803,7 +12804,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_read"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "axum",
  "dom_query",
@@ -12823,7 +12824,7 @@ dependencies = [
 
 [[package]]
 name = "tubcal_videos"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "anyhow",
  "chrono",

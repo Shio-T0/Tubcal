@@ -37,7 +37,7 @@ fn tv() -> TitleView<'static> {
     ui().global::<TitleView>()
 }
 
-fn here() -> i64 {
+pub fn here() -> i64 {
     S.with(|s| s.borrow().id)
 }
 

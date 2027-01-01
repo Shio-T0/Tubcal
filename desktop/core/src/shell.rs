@@ -5,7 +5,7 @@
 //! through here, so nothing in the core names a room's code.
 
 use crate::backend::Backend;
-use crate::{AppState, Letter, Nav, Room, Section, Shell, catalogue, local, ui};
+use crate::{AppState, Letter, Nav, Room, Section, Shell, StripPlace, catalogue, local, ui};
 use serde_json::Value;
 use slint::{ComponentFactory, ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -79,6 +79,9 @@ pub trait Module {
     }
     fn strip(&self) -> Option<ComponentFactory> {
         None
+    }
+    fn strip_height(&self) -> f32 {
+        STRIP
     }
     fn settings(&self, _section: &str) -> ComponentFactory {
         Default::default()
@@ -335,9 +338,29 @@ fn list<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(rows)))
 }
 
+/// The last module's is at the very foot (the player's), and another that's shown
+/// too stands on it.
 fn strips() {
-    let on = all().iter().any(|m| m.glance().strip);
-    ui().global::<AppState>().set_strip(if on { STRIP } else { 0.0 });
+    let mut up = 0.0;
+    let mut places: Vec<StripPlace> = all()
+        .iter()
+        .filter(|m| m.strip().is_some())
+        .rev()
+        .map(|m| {
+            let height = m.strip_height();
+            let place = StripPlace { up, height };
+            if m.glance().strip {
+                up += height;
+            }
+            place
+        })
+        .collect();
+    places.reverse();
+    let s = shell();
+    if s.get_strip_places().iter().ne(places.iter().cloned()) {
+        s.set_strip_places(list(places));
+    }
+    ui().global::<AppState>().set_strip(up);
 }
 
 /// A module's host says its note, its list, its strip or its settings changed.

@@ -2,7 +2,7 @@
 // names in its margin when there are more.
 
 import { Button, ButtonKind, Icon, IconButton, Icons, Nav, Tap, Theme } from "@TcCore";
-import { ChatLine, ChatReader, Pen, Talk } from "data.slint";
+import { ChatCard, ChatLine, ChatReader, Pen, Talk } from "data.slint";
 import { Face, MenuLine, Paras, Signs, Slips, Wave } from "parts.slint";
 
 // ── what a message holds ─────────────────────────────────────────────────────
@@ -223,6 +223,66 @@ component PollBody inherits VerticalLayout {
     Text { text: root.l.poll-note; color: Theme.ink-3; font-size: 11.5px; }
 }
 
+// Something from another module: its picture, what it is, and what can be done with it.
+export component CardBody inherits VerticalLayout {
+    in property <ChatCard> c;
+    in property <length> most;
+    callback press(string);
+    width: min(root.most, 318px);
+    spacing: 10px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    top := Tap {
+        height: max(root.c.round ? 58px : 88px, said.preferred-height);
+        accessible-role: button;
+        accessible-label: root.c.kind + ", " + root.c.title;
+        clicked => { root.press(""); }
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.c.round ? 58px : 62px;
+            height: root.c.round ? 58px : 88px;
+            border-radius: root.c.round ? 29px : 5px;
+            clip: true;
+            background: Theme.dark ? #00000030 : #2a2b2e0d;
+            Image { width: parent.width; height: parent.height; source: root.c.picture; image-fit: cover; }
+        }
+        said := VerticalLayout {
+            x: 74px;
+            width: parent.width - 74px;
+            height: self.preferred-height;
+            y: (parent.height - self.height) / 2;
+            spacing: 2px;
+            Text { text: root.c.kind; color: Theme.ink-3; font-size: 11px; overflow: elide; }
+            Text {
+                text: root.c.title;
+                color: Theme.ink;
+                font-family: Theme.serif;
+                font-size: 15.5px;
+                font-weight: 600;
+                wrap: word-wrap;
+                max-height: 44px;
+                overflow: elide;
+            }
+            if !root.c.line.is-empty: Text { text: root.c.line; color: Theme.ink-2; font-size: 12px; overflow: elide; }
+            if !root.c.state.is-empty: HorizontalLayout {
+                padding-top: 2px;
+                spacing: 6px;
+                if root.c.live: VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.shu; }
+                }
+                Text { horizontal-stretch: 1; text: root.c.state; color: root.c.live ? Theme.ink : Theme.ink-3; font-size: 12px; wrap: word-wrap; }
+            }
+        }
+    }
+    if root.c.buttons.length > 0: HorizontalLayout {
+        alignment: start;
+        spacing: 7px;
+        for b in root.c.buttons: Button { text: b.label; small: true; kind: b.main ? ButtonKind.primary : ButtonKind.outline; clicked => { root.press(b.key); } }
+    }
+}
+
 // Everything a message holds, one under the other.
 component Held inherits VerticalLayout {
     in property <ChatLine> l;
@@ -230,7 +290,11 @@ component Held inherits VerticalLayout {
     alignment: start;
     spacing: 7px;
     if root.l.quoted: HorizontalLayout { alignment: start; Quoted { l: root.l; max-width: root.most; } }
-    if root.l.body == "text": Paras {
+    if root.l.card.shown: HorizontalLayout {
+        alignment: start;
+        CardBody { c: root.l.card; most: root.most; press(k) => { Talk.press-card(root.l.id, k); } }
+    }
+    if root.l.body == "text" && (!root.l.card.shown || !root.l.card.note.is-empty): Paras {
         items: root.l.paras;
         size: root.l.big ? 34px : Talk.size * 1px;
         family: root.l.big ? Pen.emoji-font : Theme.sans;

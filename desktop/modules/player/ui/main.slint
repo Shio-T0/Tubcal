@@ -1,6 +1,6 @@
 // The player: videos, episodes and films, over the window or along its foot.
 
-import { Act, Player, Prefs, Theme } from "@TcCore";
+import { Act, Party, Player, Prefs, Theme } from "@TcCore";
 import { Strip, Theatre } from "player.slint";
 import { PlaybackPage, SubtitlesPage } from "settings.slint";
 
@@ -14,6 +14,8 @@ export component Host inherits Window {
     out property <string> state-2: (Prefs.sub-show ? "" : "Off at the start · ") + "\{round(Prefs.sub-size * 100)}% · " + (Prefs.sub-edge == "outline" ? "outlined" : Prefs.sub-edge == "shadow" ? "shadowed" : "no edge");
     callback told();
     changed strip => { root.told(); }
+    property <bool> large: Player.active && Player.expanded;
+    changed large => { if (!root.large) { Party.looking = false; } }
     changed state => { root.told(); }
     changed state-2 => { root.told(); }
 }

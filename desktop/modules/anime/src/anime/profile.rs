@@ -95,6 +95,11 @@ fn current(token: u64) -> bool {
     with(|s| s.token == token)
 }
 
+/// Whose page it is, to share it.
+pub fn thing() -> Option<super::cards::Thing> {
+    with(|s| super::cards::Thing::user(&s.data))
+}
+
 pub fn init() {
     let p = pv();
     p.on_open_face(|kind, id| {
@@ -480,7 +485,7 @@ pub(crate) fn tint_of(name: &str) -> Color {
     Color::from_rgb_u8(rgb.0, rgb.1, rgb.2)
 }
 
-fn status_word(s: &str) -> &'static str {
+pub fn status_word(s: &str) -> &'static str {
     match s {
         "CURRENT" => "Watching",
         "COMPLETED" => "Completed",

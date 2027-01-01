@@ -10,14 +10,14 @@ use super::passes::{self, Asker, Pass};
 use super::wire::{self, Carrier, Member};
 use super::{allowed, now_ms, who};
 use crate::matrix::engine::{self, Line_, Live, rules, session_words, words};
-use crate::matrix::{media, verify};
+use crate::matrix::{media, verify, whisper};
 use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::EncryptionInfo;
 use matrix_sdk::ruma::api::client::delayed_events::{DelayParameters, delayed_state_event, update_delayed_event};
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::{AnyToDeviceEvent, AnyToDeviceEventContent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{DeviceId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId};
 use matrix_sdk_base::crypto::CollectStrategy;
 use serde_json::{Value, json, value::to_raw_value};
 use std::collections::HashMap;
@@ -834,15 +834,7 @@ async fn give(l: &Live, room: &RoomId, device: &str, share: &Share) -> (Vec<Hold
     let e = l.client.encryption();
     let (mut devices, mut shut) = (vec![], vec![]);
     for h in &share.to {
-        let Ok(u) = <&UserId>::try_from(h.user.as_str()) else { continue };
-        let d = <&DeviceId>::from(h.device.as_str());
-        let mut got = e.get_device(u, d).await.ok().flatten();
-        if got.is_none() {
-            // one that's new, or somebody never written to
-            let _ = e.request_user_identity(u).await;
-            got = e.get_device(u, d).await.ok().flatten();
-        }
-        match got {
+        match whisper::device(l, &h.user, &h.device).await {
             Some(d) => devices.push(d),
             None => shut.push(h.clone()),
         }

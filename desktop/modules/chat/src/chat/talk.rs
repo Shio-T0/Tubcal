@@ -8,9 +8,10 @@ use crate::matrix::rooms::Ring;
 use crate::matrix::talk::{self as said, Body, Line, Message, Sending, Words};
 use crate::matrix::{find, send, verify};
 use crate::{ChatAnswer, ChatLine, ChatMark, ChatPara, ChatReader};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tubcal_core::post;
 
 /// How many lines are on the page at first, and how many more as you go up.
 const PAGE: usize = 110;
@@ -49,7 +50,9 @@ type Early = (u64, Vec<(String, Arc<Line>)>, bool, bool);
 thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
     /// Lines that came before the answer that the conversation is open.
-    static EARLY: RefCell<Option<Early>> = const { RefCell::new(None) };
+    static EARLY: RefCell<Vec<Early>> = const { RefCell::new(Vec::new()) };
+    /// The cards on the page, by line, as they were drawn.
+    static CARDS: RefCell<HashMap<String, post::Card>> = RefCell::default();
     static LINES: Rc<VecModel<ChatLine>> = Rc::new(VecModel::default());
     static TICK: slint::Timer = slint::Timer::default();
     static AWAY: slint::Timer = slint::Timer::default();
@@ -162,8 +165,7 @@ fn connect() {
         match r {
             Ok(id) => {
                 with(|o| o.id = id);
-                let early = EARLY.with(|e| e.borrow_mut().take()).filter(|e| e.0 == id);
-                if let Some((id, lines, more, loading)) = early {
+                if let Some((id, lines, more, loading)) = take_early(id) {
                     lines_came(id, lines, more, loading);
                 }
             }
@@ -345,7 +347,7 @@ pub fn shut() {
     keep_draft();
     voice_away();
     let id = OPEN.with(|o| o.borrow_mut().take()).map(|o| o.id).unwrap_or(0);
-    EARLY.with(|e| *e.borrow_mut() = None);
+    EARLY.with(|e| e.borrow_mut().clear());
     LINES.with(|m| m.set_vec(vec![]));
     engine::go(async move { said::close_one(id) });
     let g = t();
@@ -370,9 +372,42 @@ pub fn minute() {
 
 // ── lines ────────────────────────────────────────────────────────────────────
 
+fn take_early(id: u64) -> Option<Early> {
+    EARLY.with(|e| {
+        let mut e = e.borrow_mut();
+        let at = e.iter().position(|x| x.0 == id)?;
+        Some(e.remove(at))
+    })
+}
+
+/// Lines that came before whoever wants them knew their number.
+pub fn early(id: u64) -> Option<Vec<(String, Arc<Line>)>> {
+    take_early(id).map(|e| e.1)
+}
+
+/// What cards are made of changed: the ones that look different are drawn again.
+pub fn cards_changed() {
+    let Some((key, plan, account, may)) = with(|o| (o.key.clone(), o.plan.clone(), o.account.clone(), o.may)) else { return };
+    for (i, p) in plan.iter().enumerate() {
+        let Line::Message(m) = &*p.line else { continue };
+        if m.letter.is_some() && letters::card(&key, m) != CARDS.with(|c| c.borrow().get(&p.key).cloned()) {
+            let row = line(p, &account, may);
+            LINES.with(|m| m.set_row_data(i, row));
+        }
+    }
+}
+
 pub fn lines_came(id: u64, lines: Vec<(String, Arc<Line>)>, more: bool, loading: bool) {
     if !is(id) {
-        EARLY.with(|e| *e.borrow_mut() = Some((id, lines, more, loading)));
+        EARLY.with(|e| {
+            let mut e = e.borrow_mut();
+            e.retain(|x| x.0 != id);
+            e.push((id, lines, more, loading));
+            // the page's and the one beside an episode
+            if e.len() > 2 {
+                e.remove(0);
+            }
+        });
         return;
     }
     let g = t();
@@ -550,13 +585,26 @@ fn message(l: &mut ChatLine, p: &Plan, m: &Message, account: &str, may: find::Ma
         );
     }
     readers(l, p, m, account);
-    l.letter = if t().get_direct() { letters::label(m) } else { "" }.into();
+    let key = m.letter.as_ref().and_then(|_| with(|o| o.key.clone())).unwrap_or_default();
+    let card = letters::card(&key, m);
+    CARDS.with(|c| match card.clone() {
+        Some(x) => c.borrow_mut().insert(p.key.clone(), x),
+        None => c.borrow_mut().remove(&p.key),
+    });
+    if let Some(c) = &card {
+        l.card = letters::drawn(c);
+        l.can_edit = false;
+    } else {
+        l.letter = letters::label(&key, m).into();
+    }
     l.file_busy = p.busy;
     match &m.body {
         Body::Text { words, emote, notice, emoji } => {
             l.body = "text".into();
             let lead = emote.then_some(m.name.as_str());
-            l.paras = paras(&text::read(words, p.open, lead).blocks);
+            // a card stands for its words, but for what was written with it
+            let note = card.as_ref().map(|c| Words { text: c.note.clone(), html: None });
+            l.paras = paras(&text::read(note.as_ref().unwrap_or(words), p.open, lead).blocks);
             l.emote = *emote;
             l.faint = *notice;
             l.big = *emoji;
@@ -1119,6 +1167,10 @@ pub fn init() {
                 r.picture = img.clone();
                 hit = true;
             }
+            if r.card.shown && r.card.picture_url == url {
+                r.card.picture = img.clone();
+                hit = true;
+            }
             hit
         });
         g.set_lines(m.clone().into());
@@ -1168,6 +1220,11 @@ pub fn init() {
     g.on_open_letter(|k| {
         if let Some(m) = message_of(&k) {
             letters::open(m);
+        }
+    });
+    g.on_press_card(|k, button| {
+        if let Some(m) = message_of(&k) {
+            letters::press(m, Some(&button));
         }
     });
     g.on_quote(|k| {
@@ -1272,6 +1329,22 @@ pub fn ring_word(r: Ring) -> &'static str {
         Ring::All => "all",
         Ring::Mentions => "mentions",
         Ring::Never => "never",
+    }
+}
+
+/// "<the card's title> | <the button's words>", on the last such card.
+#[cfg(debug_assertions)]
+pub fn drive_card(arg: &str) {
+    let (title, button) = arg.split_once('|').map(|(a, b)| (a.trim(), b.trim())).unwrap_or((arg.trim(), ""));
+    let found = LINES.with(|m| m.iter().filter(|l| l.card.shown && (title.is_empty() || l.card.title == title)).last());
+    let Some(l) = found else { return eprintln!("chat: no card {title}") };
+    eprintln!("chat: card {} · {} · {} · {} · [{}]", l.card.kind, l.card.title, l.card.line, l.card.state, l.card.buttons.iter().map(|b| b.label.to_string()).collect::<Vec<_>>().join("] ["));
+    if button.is_empty() {
+        return;
+    }
+    match l.card.buttons.iter().find(|b| b.label == button) {
+        Some(b) => t().invoke_press_card(l.id, b.key),
+        None => eprintln!("chat: no button {button}"),
     }
 }
 

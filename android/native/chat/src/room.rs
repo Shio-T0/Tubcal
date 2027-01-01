@@ -118,7 +118,7 @@ pub fn on_event(e: Event) {
         }
         Event::Notice(n) => notice(n),
         Event::Letters(l) => bridge::tell(json!({ "what": "letters", "all": l.iter().map(letter).collect::<Vec<_>>() })),
-        Event::Unsent { account, room, why } => bridge::tell(json!({ "what": "unsent", "key": key(&account, &room), "why": here(&why) })),
+        Event::Unsent { account, room, why, .. } => bridge::tell(json!({ "what": "unsent", "key": key(&account, &room), "why": here(&why) })),
         Event::Say(w) => bridge::tell(json!({ "what": "say", "words": here(&w) })),
     }
 }

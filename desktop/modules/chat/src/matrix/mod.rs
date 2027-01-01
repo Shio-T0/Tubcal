@@ -16,3 +16,5 @@ pub mod vault;
 pub mod verify;
 #[cfg(not(phone))]
 pub mod voice;
+#[cfg(not(phone))]
+pub mod whisper;

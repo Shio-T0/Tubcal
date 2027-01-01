@@ -77,7 +77,7 @@ pub const ROOMS: &[Choice] = &[
             state: &[],
             data: &[],
             cache: &["upscaling"],
-            choices: &["anime", "anime_quality", "anime_upscale", "browse", "profile_edit"],
+            choices: &["anime", "anime_quality", "anime_upscale", "browse", "profile_edit", "watch_party"],
             sql: &["DELETE FROM history WHERE platform='anime'", "DELETE FROM settings WHERE key IN ('anime_sub_pref','anime_auto_skip')"],
         },
     },

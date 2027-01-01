@@ -19,6 +19,11 @@ pub fn came(n: Notice) {
     if desk::in_front() && nav::current().starts_with("chat") && (n.invite || open_key() == Some(list::key(&n.account, &n.room))) {
         return;
     }
+    // it stands beside the episode you're watching with them, or is counted there
+    let (party, player) = (tubcal_core::ui().global::<tubcal_core::Party>(), tubcal_core::ui().global::<tubcal_core::Player>());
+    if desk::in_front() && party.get_showing() && player.get_expanded() && beside::key() == Some(list::key(&n.account, &n.room)) {
+        return;
+    }
     let (title, body) = gather::notice(&n, p.notify_words);
     desk::notice("mail-unread", &title, &body);
 }

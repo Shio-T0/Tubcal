@@ -28,8 +28,58 @@ pub struct Found {
     pub movie: Option<MovieStream>,
 }
 
+/// What's on, for whoever leads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Now {
+    pub id: String,
+    pub pos: f64,
+    pub dur: f64,
+    pub paused: bool,
+    /// The first frame, or the one after a jump, isn't there yet.
+    pub loading: bool,
+    /// It ran out of what was loaded.
+    pub buffering: bool,
+    /// How much is loaded past where it is, in seconds.
+    pub ahead: f64,
+    pub ended: bool,
+    /// Why it doesn't play, if it can't.
+    pub error: String,
+}
+
+/// Something you did to the player, before it's done.
+pub enum Ask<'a> {
+    Play(&'a Value, Option<f64>),
+    /// The button: on or off.
+    Toggle,
+    Pause,
+    Go,
+    To(f64),
+    Speed(f64),
+    /// From the start, after the end.
+    Again,
+    Close,
+    /// Something else wants to be heard, or the sleep timer is over: it pauses, and
+    /// only here.
+    Hush,
+}
+
+/// Somebody who decides, while there are others watching: the Anime, in a watch
+/// party. What's asked goes to them first.
+pub trait Leader {
+    /// True: it's been dealt with, and the player leaves it.
+    fn asked(&self, what: Ask) -> bool;
+}
+
 /// What the player module does for the others.
 pub trait Service {
+    fn now(&self) -> Option<Now>;
+    /// Pauses or goes on, for a leader: nobody's asked.
+    fn hold(&self, paused: bool);
+    /// Goes to a place, for a leader.
+    fn go_to(&self, t: f64);
+    /// How fast, for a leader, and a little more or less to catch up (1 is none).
+    /// None: your own speed again.
+    fn pace(&self, speed: Option<f64>, nudge: f64);
     fn play(&self, item: Value, start: Option<f64>);
     fn play_all(&self, items: Vec<Value>);
     fn play_movie(&self, item: Value, start: f64, source: MovieStream);
@@ -102,11 +152,26 @@ pub trait Watcher {
 
 thread_local! {
     static PLAYER: Cell<Option<&'static dyn Service>> = const { Cell::new(None) };
+    static LEADER: Cell<Option<&'static dyn Leader>> = const { Cell::new(None) };
     static WATCHERS: std::cell::RefCell<Vec<&'static dyn Watcher>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn set(player: &'static dyn Service) {
     PLAYER.with(|p| p.set(Some(player)));
+}
+
+/// Who's asked first from here on, or nobody.
+pub fn lead(leader: Option<&'static dyn Leader>) {
+    LEADER.with(|l| l.set(leader));
+}
+
+/// The player asks before it does what you said.
+pub fn asks(what: Ask) -> bool {
+    LEADER.with(|l| l.get()).is_some_and(|l| l.asked(what))
+}
+
+pub fn now() -> Option<Now> {
+    player().and_then(Service::now)
 }
 
 /// Take the buttons in the player's column, which the Anime and the Films share. An
@@ -229,6 +294,9 @@ macro_rules! passed_on {
 }
 
 passed_on! {
+    hold(paused: bool);
+    go_to(t: f64);
+    pace(speed: Option<f64>, nudge: f64);
     minimize();
     close();
     close_youtube();

@@ -1,0 +1,257 @@
+// A watch party in the player: who's watching, what's said in the conversation
+// meanwhile, and a word over the picture while somebody still loads.
+
+import { Breathing, Button, ButtonKind, FocusRing, Icon, IconButton, Icons, LineInput, Party, PartyFace, PartyLine, Player, Scroller, Tap, Theme } from "@TcCore";
+
+export component PartyPicture inherits Rectangle {
+    in property <PartyFace> f;
+    in property <length> size: 24px;
+    in property <bool> on-stage: true;
+    property <color> edge: root.on-stage || Theme.dark ? #ffffff1c : #2a2b2e1c;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.on-stage || Theme.dark ? #2b2d31 : #f4f1ea;
+    clip: true;
+    if root.f.face.width == 0: Image {
+        source: Party.crest-of(root.f.who);
+        width: root.size * 0.8;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: root.on-stage || Theme.dark ? #a9a59c : #5b5751;
+        image-fit: contain;
+    }
+    if root.f.face.width > 0: Image { source: root.f.face; width: parent.width; height: parent.height; image-fit: cover; }
+    Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: root.edge; }
+}
+
+// The faces of whoever's watching with you, and how it's going.
+export component PartyMark inherits Tap {
+    in property <bool> on-stage: true;
+    in property <length> words: 220px;       // what the words may take
+    property <int> many: min(4, Party.people.length);
+    height: 32px;
+    width: lay.preferred-width;
+    accessible-role: button;
+    accessible-label: "Watch party";
+    Rectangle {
+        border-radius: 16px;
+        background: root.hovered ? (root.on-stage ? #ffffff14 : Theme.hover) : transparent;
+        FocusRing { shown: root.has-focus; radius: 16px; }
+    }
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 11px;
+        spacing: 9px;
+        Rectangle {
+            width: root.many * 16px + 8px;
+            for f[i] in Party.people: PartyPicture {
+                visible: i < 4;
+                x: min(i, 3) * 16px;
+                y: (parent.height - self.height) / 2;
+                f: f;
+                on-stage: root.on-stage;
+                opacity: f.away ? 0.45 : 1;
+            }
+        }
+        Text {
+            max-width: root.words;
+            text: Party.waiting || Party.away || Party.hold != "" ? Party.state : "With " + Party.with;
+            color: root.on-stage ? Theme.stage-ink : Theme.ink-2;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Over the picture: who it waits for, and what somebody just did.
+export component PartyWords inherits Rectangle {
+    if Party.hold != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: wait.preferred-width;
+        height: wait.preferred-height;
+        border-radius: 14px;
+        background: #0b0c0dd9;
+        wait := VerticalLayout {
+            padding: 18px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 14px;
+            Breathing { tint: Theme.stage-ink; label: Party.hold; }
+            if Party.can-go-on: HorizontalLayout {
+                alignment: center;
+                Button { on-stage: true; small: true; kind: ButtonKind.soft; text: "Go on without them"; clicked => { Party.go-on(); } }
+            }
+        }
+    }
+    property <string> word: Party.news != "" ? Party.news : Party.looking ? "" : Party.peek;
+    property <string> last;
+    changed word => { if (root.word != "") { root.last = root.word; } }
+    Rectangle {
+        x: 20px;
+        y: 20px;
+        width: min(said.preferred-width, parent.width - 40px);
+        height: 36px;
+        border-radius: 18px;
+        background: #0b0c0dcc;
+        opacity: root.word != "" ? 1 : 0;
+        animate opacity { duration: Theme.still ? 0ms : 220ms; }
+        said := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            Text { text: root.last; color: Theme.stage-ink; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; }
+        }
+    }
+}
+
+component PersonLine inherits Rectangle {
+    in property <PartyFace> f;
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 11px;
+        VerticalLayout { alignment: center; PartyPicture { f: root.f; opacity: root.f.away ? 0.45 : 1; } }
+        Text { text: root.f.name; color: root.f.away ? Theme.stage-ink-2 : Theme.stage-ink; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text { text: root.f.note; color: root.f.waits ? Theme.stage-ink : Theme.stage-ink-3; font-size: Theme.t-tiny; vertical-alignment: center; }
+    }
+}
+
+component Said inherits Rectangle {
+    in property <PartyLine> l;
+    height: self.preferred-height;
+    preferred-height: lay.preferred-height + (root.l.first ? 11px : 3px);
+    lay := HorizontalLayout {
+        y: root.l.first ? 11px : 3px;
+        width: parent.width;
+        height: self.preferred-height;
+        padding-left: 18px;
+        padding-right: 20px;
+        spacing: 11px;
+        Rectangle {
+            width: 26px;
+            if root.l.first: PartyPicture { y: 1px; size: 26px; f: { who: root.l.who, name: root.l.name, face: root.l.face }; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 1px;
+            if root.l.first: HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.l.mine ? "You" : root.l.name; color: Theme.stage-ink-2; font-size: Theme.t-tiny; font-weight: 600; overflow: elide; }
+                Text { text: root.l.time; color: Theme.stage-ink-3; font-size: 10.5px; horizontal-stretch: 1; vertical-alignment: bottom; }
+            }
+            Text {
+                text: root.l.words;
+                color: Theme.stage-ink;
+                opacity: root.l.state == 1 ? 0.6 : 1;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+            if root.l.state == 2: Text { text: "Not sent"; color: Theme.stage-shu; font-size: Theme.t-tiny; }
+        }
+    }
+}
+
+// Beside the episodes: the party, and its conversation.
+export component PartyNotes inherits Rectangle {
+    if !Party.on: VerticalLayout {
+        alignment: center;
+        padding: 34px;
+        spacing: 18px;
+        Text {
+            text: "Watch this with people from Chat. Whatever one of you plays, pauses or skips happens for everyone.";
+            color: Theme.stage-ink-2;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Button { on-stage: true; kind: ButtonKind.soft; icon: Icons.users; text: "Start a watch party"; clicked => { Party.start(); } }
+        }
+    }
+    if Party.on: VerticalLayout {
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 18px;
+            padding-right: 9px;
+            spacing: 6px;
+            Text { text: Party.place; color: Theme.stage-ink; font-family: Theme.serif; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; IconButton { on-stage: true; size: 30px; icon-size: 15px; icon: Icons.message-square; label: "Open in Chat"; tint: Theme.stage-ink-2; hover-bg: #ffffff1a; clicked => { Party.open-talk(); } } }
+            VerticalLayout { alignment: center; Button { on-stage: true; small: true; kind: ButtonKind.quiet; text: Party.waiting && !Party.begun ? "Cancel" : "Leave party"; clicked => { Party.leave(); } } }
+        }
+        Rectangle {
+            height: min(5, Party.people.length) * 34px;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                for f in Party.people: PersonLine { f: f; }
+            }
+        }
+        if Party.waiting: Text { height: 40px; text: Party.state; color: Theme.stage-ink-2; font-size: Theme.t-small; horizontal-alignment: center; vertical-alignment: center; }
+        Rectangle { height: 9px; Rectangle { y: 8px; height: 1px; background: Theme.stage-rule; } }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            said := Scroller {
+                // it stays at the newest, unless you've gone up to read
+                property <bool> at-end: true;
+                property <length> end: min(0px, self.visible-height - self.viewport-height);
+                width: parent.width;
+                height: parent.height;
+                changed viewport-y => { self.at-end = self.viewport-y <= self.end + 24px; }
+                changed end => { if (self.at-end) { self.viewport-y = self.end; } }
+                VerticalLayout {
+                    padding-bottom: 12px;
+                    for l in Party.lines: Said { l: l; }
+                }
+            }
+            if Party.opening: Breathing { tint: Theme.stage-ink-3; }
+        }
+        if Party.closed != "": Text { height: 46px; text: Party.closed; color: Theme.stage-ink-3; font-size: Theme.t-small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+        if Party.closed == "" && !Party.waiting: Rectangle {
+            height: 62px;
+            Rectangle {
+                x: 12px;
+                y: 8px;
+                width: parent.width - 24px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.stage-raised;
+                border-width: 1px;
+                border-color: field.has-focus ? Theme.stage-ink-3 : Theme.stage-rule;
+                field := LineInput {
+                    x: 17px;
+                    width: parent.width - 62px;
+                    height: parent.height;
+                    color: Theme.stage-ink;
+                    selection-background-color: #ffffff30;
+                    selection-foreground-color: Theme.stage-ink;
+                    font-size: Theme.t-small;
+                    text <=> Party.draft;
+                    accepted => { Party.say(); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { Player.take-keys(); return accept; }
+                        reject
+                    }
+                }
+                if Party.draft == "": Text { x: 17px; width: parent.width - 62px; text: "Write a message"; color: Theme.stage-ink-3; font-size: Theme.t-small; vertical-alignment: center; overflow: elide; }
+                IconButton {
+                    x: parent.width - self.width - 5px;
+                    size: 32px;
+                    icon-size: 15px;
+                    on-stage: true;
+                    icon: Icons.send-horizontal;
+                    label: "Send";
+                    tint: Party.draft == "" ? Theme.stage-ink-3 : Theme.stage-ink;
+                    hover-bg: #ffffff1a;
+                    clicked => { Party.say(); }
+                }
+            }
+        }
+    }
+}

@@ -1,11 +1,11 @@
 // The Chat module: the room, what opens over it, its settings and its corner of the sidebar.
 
 import { Icon, IconButton, Icons, Nav, Pill, Scroller, SideHead, Tap, Theme } from "@TcCore";
-import { About, Chat, ChatSet, Look, Pen, Pond, Proof, Ringing, Seek, SignIn, Talk } from "data.slint";
+import { About, Chat, ChatSet, Look, Pen, Pick, Pond, Proof, Ringing, Seek, SignIn, Talk } from "data.slint";
 import { ChatRoom } from "chat.slint";
 import { ChatSettings } from "settings.slint";
 import { Face, Signs } from "parts.slint";
-import { LookView, ProofSheet, SeekSheet } from "sheets.slint";
+import { LookView, PickSheet, ProofSheet, SeekSheet } from "sheets.slint";
 import { RingCard } from "ring.slint";
 
 export * from "data.slint";
@@ -126,6 +126,7 @@ export component OverView inherits Window {
     Rectangle {
         if Look.shown: LookView { x: 0; y: 0; width: parent.width; height: parent.height; }
         if Seek.shown: SeekSheet { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Pick.shown: PickSheet { x: 0; y: 0; width: parent.width; height: parent.height; }
         if Proof.view != "": ProofSheet { x: 0; y: 0; width: parent.width; height: parent.height; }
         if Ringing.shown: RingCard { x: (parent.width - self.width) / 2; y: 0; }
     }

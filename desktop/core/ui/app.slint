@@ -21,7 +21,7 @@ export { Tap, FocusRing, Icon, Info, Grain, Kicker, Pill, Dot, ButtonKind, Butto
 export { Ways } from "ways.slint";
 export { Measure, Page, WidePage, Band, BandShadow } from "room.slint";
 export { Video, Channel, Chapter, Comment, Stat, WeekDay, Choice, Util, Nav, Act, Room, Section,
-    Letter, Shell, Arrangement, SideGroup, SideLine, ModuleLine, Modules, AppState, Player, Episode, Watching, WayLine, Choosing, Prefs, SavedLine,
+    Letter, Shell, Arrangement, SideGroup, SideLine, ModuleLine, Modules, AppState, Player, Episode, Watching, PartyFace, PartyLine, Party, StripPlace, WayLine, Choosing, Prefs, SavedLine,
     SavedFact, SavedEntry, Saved, NewsBlock } from "data.slint";
 export { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from
     "settings/parts.slint";
@@ -794,11 +794,11 @@ export component AppWindow inherits Window {
                 }
             }
             // what plays, along the bottom: a module shows its own when it's its turn
-            for f in Shell.strips: Rectangle {
+            for f[i] in Shell.strips: Rectangle {
                 x: 0;
-                y: parent.height - self.height;
+                y: parent.height - self.height - Shell.strip-places[i].up;
                 width: parent.width;
-                height: AppState.strip;
+                height: Shell.strip-places[i].height;
                 ComponentContainer { width: parent.width; height: parent.height; component-factory: f; }
             }
             // over everything: a sheet, a chapter, the player's stage. Each decides
@@ -813,7 +813,7 @@ export component AppWindow inherits Window {
         }
         if AppState.toast-shown: Toast {
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - (AppState.strip > 0px ? 68px : 0px) - max(28px, AppState.foot + 6px);
+            y: parent.height - self.height - max(0px, AppState.strip - 8px) - max(28px, AppState.foot + 6px);
             text: AppState.toast;
             action: AppState.toast-action;
             bad: AppState.toast-bad;

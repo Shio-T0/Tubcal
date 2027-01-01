@@ -211,12 +211,19 @@ export struct Letter {
     text: string,
 }
 
+// A strip's place along the foot: two at once stand one on the other.
+export struct StripPlace {
+    up: length,
+    height: length,
+}
+
 export global Shell {
     in property <[Room]> rooms;
     in property <component-factory> page;           // the room on screen
     in property <component-factory> side;           // its corner of the sidebar
     in property <bool> side-shown;
     in property <[component-factory]> strips;       // along the window's foot
+    in property <[StripPlace]> strip-places;        // where each is
     in property <[component-factory]> overs;        // over the window
     in property <[Letter]> letters;
     in property <[Section]> sections;
@@ -508,6 +515,68 @@ export global Watching {
     callback open-show();
     callback next-now();
     callback stay();                      // not the next one yet
+}
+
+// Somebody in a watch party, you among them.
+export struct PartyFace {
+    who: string,            // their mark is drawn from this while there's no picture
+    name: string,
+    face: image,
+    face-url: string,
+    note: string,           // "Loading", "Watching something else", ""
+    waits: bool,            // the others wait for them
+    away: bool,
+}
+
+// A message of the conversation, beside the episode.
+export struct PartyLine {
+    key: string,
+    who: string,
+    name: string,
+    face: image,
+    face-url: string,
+    mine: bool,
+    first: bool,            // of a run by the same person
+    words: string,
+    time: string,
+    state: int,             // 0 there, 1 on its way, 2 it couldn't go
+}
+
+// An episode several people watch at once. The Anime says who's there and what goes
+// on, Chat brings the conversation's messages, and the player shows both.
+export global Party {
+    in property <bool> can;               // there's a Chat to invite people in
+    in property <bool> on;
+    in property <bool> joining;           // you accepted, and wait to hear how it stands
+    in property <bool> waiting;           // nobody else is in it
+    in property <bool> others;            // somebody else is in it: the episode can't be closed
+    in property <bool> begun;             // somebody has been in it
+    in property <bool> showing;           // what's in the player is what you watch together
+    in property <bool> away;              // you do something else, and the others go on
+    in property <string> place;           // the conversation's name
+    in property <string> with;            // "Anna and Ben"
+    in property <string> line;            // "Frieren · Episode 4"
+    in property <string> state;           // what goes on, in a line
+    in property <string> hold;            // over the picture: "Waiting for Anna"
+    in property <bool> can-go-on;         // it's been long enough to go on without them
+    in property <string> news;            // for a moment: "Anna paused"
+    in property <[PartyFace]> people;
+    callback start();                     // with the episode that's on
+    callback leave();
+    callback back();                      // to where the others are
+    callback go-on();
+    callback open-talk();
+
+    in property <[PartyLine]> lines;
+    in property <int> unread;
+    in property <bool> opening;
+    in property <string> closed;          // why you can't write there
+    in-out property <string> draft;
+    in-out property <bool> looking;       // the messages are on the screen
+    in property <string> peek;            // for a moment, while they aren't: "Anna: …"
+    callback say();
+    callback looked();
+    pure callback crest-of(string) -> image;
 }
 
 export global Prefs {

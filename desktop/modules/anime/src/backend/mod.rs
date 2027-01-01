@@ -7,6 +7,13 @@ use regex::Regex;
 use tubcal_core::backend::kit::*;
 const SITE: &str = "https://hianime.at/";
 const EMBED: &str = "https://zokoanime.video/";
+/// A debug build can be given episodes of its own, to be tried without the site:
+/// "<address>/<MyAnimeList id>/<episode>/<sub|dub>/master.m3u8".
+fn stand_in() -> Option<String> {
+    std::env::var("TUBCAL_EPISODES_AT")
+        .ok()
+        .filter(|at| cfg!(debug_assertions) && at.starts_with("http://127.0.0.1:"))
+}
 fn decode(s: &str) -> Result<Value> {
     let mut bytes = STANDARD_NO_PAD.decode(s.trim_end_matches('='))?;
     let key = b"otaku-embed-v1";
@@ -196,9 +203,10 @@ impl Episodes {
                     });
                 let (ident, numbers) = if let (Some(mal), Some(n @ 1..=10000)) =
                     (m.i("id_mal"), count)
-                    && ["sub", "dub"]
-                        .iter()
-                        .any(|a| config(&format!("{EMBED}stream/mal/{mal}/1/{a}")).is_ok())
+                    && (stand_in().is_some()
+                        || ["sub", "dub"]
+                            .iter()
+                            .any(|a| config(&format!("{EMBED}stream/mal/{mal}/1/{a}")).is_ok()))
                 {
                     (
                         format!("mal:{mal}"),
@@ -233,6 +241,11 @@ fn stream(app: &Backend, encoded: &str) -> Result<Value> {
         .filter(|n| *n > 0)
         .ok_or_else(|| anyhow::anyhow!("Invalid title."))?;
     let ident = data.s("i");
+    if let (Some(at), Some(mal)) = (stand_in(), ident.strip_prefix("mal:")) {
+        let audio = if data.s("l") == "dub" { "dub" } else { "sub" };
+        return Ok(json!({"streams":[{"kind":"hls","itag":"auto","quality":"auto","url":format!("{at}/{mal}/{ep}/{audio}/master.m3u8")}],
+            "subtitles":[],"skip":null,"audio":audio,"audio_options":["sub","dub"],"audio_keys":{"sub":key(&data,"sub"),"dub":key(&data,"dub")},"provider":"stand-in"}));
+    }
     let mut sources = HashMap::new();
     if let Some(mal) = ident.strip_prefix("mal:").and_then(|n| id(n).ok()) {
         for a in ["sub", "dub"] {

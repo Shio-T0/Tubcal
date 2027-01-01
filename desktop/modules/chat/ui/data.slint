@@ -120,6 +120,27 @@ export struct ChatAnswer {
     mine: bool,
 }
 
+export struct ChatPress {
+    key: string,
+    label: string,
+    main: bool,
+}
+
+// Something from another module, as it stands in a conversation.
+export struct ChatCard {
+    shown: bool,
+    kind: string,
+    picture: image,
+    picture-url: string,
+    round: bool,
+    title: string,
+    line: string,
+    state: string,
+    live: bool,
+    note: string,           // what its sender wrote with it, shown as the message's words
+    buttons: [ChatPress],
+}
+
 export struct ChatLine {
     id: string,
     kind: string,           // day | start | new | note | said
@@ -181,6 +202,7 @@ export struct ChatLine {
     loud: bool,
     lit: bool,              // you jumped to it, or found it
     letter: string,         // what comes with it opens elsewhere: the button's words
+    card: ChatCard,         // another module's, in place of the words
 }
 
 export global Talk {
@@ -237,6 +259,7 @@ export global Talk {
     callback quote(string);                 // to the message it answers
     callback vote(string, string);
     callback open-letter(string);
+    callback press-card(string, string);    // the line, and which button ("" the card itself)
     callback play(string);
     callback seek(string, float);
     callback look(string);                  // a picture, large
@@ -322,6 +345,8 @@ export global Pen {
     callback name-step(int);
     callback name-pick(int);
     callback attach();
+    in property <string> gives;             // what another module has to send: the button's words
+    callback give();
     callback drop-parcel(int);
     callback foot(length);                  // how tall the field is now
     callback record();
@@ -419,6 +444,28 @@ export global Seek {
     callback make();
     callback join(int);
     callback load-more();
+}
+
+// Something to send, and where it goes.
+export global Pick {
+    in property <bool> shown;
+    in property <string> heading;
+    in property <string> button;
+    in property <ChatCard> card;
+    in property <[ChatFace]> rows;
+    in property <string> none;              // why there are no rows
+    in property <string> chosen;
+    in-out property <string> typed;
+    in-out property <string> note;
+    in property <string> dial-label;
+    in property <int> dial;
+    in property <int> dial-least;
+    in property <int> dial-most;
+    callback search();
+    callback choose(string);
+    callback turn(int);
+    callback send();
+    callback close();
 }
 
 // ── signing in ───────────────────────────────────────────────────────────────

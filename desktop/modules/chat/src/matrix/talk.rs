@@ -144,12 +144,19 @@ pub struct Talk {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static OPEN: Mutex<Option<Arc<Talk>>> = Mutex::new(None);
+/// A second one, beside what you're watching.
+#[cfg(not(phone))]
+static BESIDE: Mutex<Option<Arc<Talk>>> = Mutex::new(None);
 
 pub fn current() -> Option<Arc<Talk>> {
     OPEN.lock().ok()?.clone()
 }
 
 pub fn need(id: u64) -> Result<Arc<Talk>, String> {
+    #[cfg(not(phone))]
+    if let Some(t) = BESIDE.lock().ok().and_then(|b| b.clone()).filter(|t| t.id == id) {
+        return Ok(t);
+    }
     current().filter(|t| t.id == id).ok_or_else(|| "That conversation was closed.".into())
 }
 
@@ -164,7 +171,11 @@ impl Drop for Talk {
 }
 
 pub fn close() {
-    if let Ok(mut o) = OPEN.lock()
+    shut(&OPEN);
+}
+
+fn shut(place: &Mutex<Option<Arc<Talk>>>) {
+    if let Ok(mut o) = place.lock()
         && let Some(t) = o.take()
         && let Ok(mut tasks) = t.tasks.lock()
     {
@@ -189,6 +200,31 @@ pub async fn open(account: String, room: String) -> Result<u64, String> {
     let live = engine::need(&account)?;
     let room = live.room(&room)?;
     live.look_at(&room.room_id().to_owned()).await;
+    begin(live, room, &OPEN).await
+}
+
+/// Opens one beside the other, in place of the one that was there.
+#[cfg(not(phone))]
+pub async fn beside(account: String, room: String) -> Result<u64, String> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = TURN.lock().await;
+    close_beside().await;
+    let live = engine::need(&account)?;
+    let room = live.room(&room)?;
+    live.look_beside(Some(room.room_id().to_owned())).await;
+    begin(live, room, &BESIDE).await
+}
+
+#[cfg(not(phone))]
+pub async fn close_beside() {
+    let live = BESIDE.lock().ok().and_then(|b| b.as_ref().map(|t| t.live.clone()));
+    shut(&BESIDE);
+    if let Some(l) = live {
+        l.look_beside(None).await;
+    }
+}
+
+async fn begin(live: Arc<Live>, room: Room, place: &Mutex<Option<Arc<Talk>>>) -> Result<u64, String> {
     let timeline = TimelineBuilder::new(&room)
         .with_focus(TimelineFocus::Live { hide_threaded_events: false })
         .with_date_divider_mode(DateDividerMode::Daily)
@@ -206,7 +242,7 @@ pub async fn open(account: String, room: String) -> Result<u64, String> {
         people: Default::default(),
         tasks: Default::default(),
     });
-    if let Ok(mut o) = OPEN.lock() {
+    if let Ok(mut o) = place.lock() {
         *o = Some(t.clone());
     }
     t.know_people().await;
@@ -403,6 +439,8 @@ impl Talk {
         };
         let at = i64::from(e.timestamp().as_secs());
         let m = match e.content() {
+            // a letter of your own, on its way: nobody sees those
+            TimelineItemContent::MsgLike(m) if matches!(&m.kind, MsgLikeKind::Other(o) if o.event_type().to_string() == super::letters::KIND) => return None,
             TimelineItemContent::MsgLike(m) => m,
             other => return note(other, &name, sender.as_str(), &|u| self.person(u).0).map(|words| Line::Note { mine: e.is_own(), who: name, words }),
         };
@@ -510,7 +548,7 @@ impl Talk {
             can_edit: e.is_editable(),
             can_reply: e.can_be_replied_to(),
             loud: e.is_highlighted(),
-            letter: e.original_json().filter(|_| matches!(m.kind, MsgLikeKind::Message(_))).and_then(|r| super::letters::beside(r, e.encryption_info())),
+            letter: e.original_json().filter(|_| matches!(m.kind, MsgLikeKind::Message(_))).and_then(|r| super::letters::beside(r, e.encryption_info(), self.room.encryption_state().is_encrypted())),
             body,
         })))
     }

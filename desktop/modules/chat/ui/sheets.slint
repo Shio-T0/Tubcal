@@ -2,7 +2,8 @@
 // of somebody, and a picture seen large.
 
 import { Act, Button, ButtonKind, Icon, IconButton, Icons, Kicker, LineInput, Prefs, Scroller, Segmented, Select, Switch, Tap, Theme } from "@TcCore";
-import { Chat, ChatFace, ChatPlace, Look, Proof, Seek, SignIn, Pen } from "data.slint";
+import { Chat, ChatFace, ChatPlace, Look, Pick, Proof, Seek, SignIn, Pen } from "data.slint";
+import { CardBody } from "lines.slint";
 import { Amiss, Face, Say, Sheet, Signs } from "parts.slint";
 
 export component Field inherits Rectangle {
@@ -216,6 +217,84 @@ component PlaceRow inherits Rectangle {
         }
     }
     Rectangle { y: parent.height - 1px; x: 10px; width: parent.width - 20px; height: 1px; background: Theme.rule; }
+}
+
+// Something to send, and the conversations it can go to.
+export component PickSheet inherits Sheet {
+    w: 520px;
+    h: 640px;
+    title: Pick.heading;
+    close => { Pick.close(); }
+    Rectangle {
+        height: card.preferred-height + 26px;
+        border-radius: 10px;
+        background: Theme.sunken;
+        border-width: 1px;
+        border-color: Theme.rule;
+        card := CardBody { x: 13px; y: 13px; height: self.preferred-height; c: Pick.card; most: parent.width - 26px; }
+        if !Pick.dial-label.is-empty: HorizontalLayout {
+            x: parent.width - self.width - 13px;
+            y: parent.height - self.height - 11px;
+            width: self.preferred-width;
+            height: 32px;
+            spacing: 4px;
+            IconButton { icon: Icons.minus; label: "The one before"; size: 30px; icon-size: 14px; active: Pick.dial > Pick.dial-least; clicked => { Pick.turn(-1); } }
+            Text { text: Pick.dial-label + " " + Pick.dial; color: Theme.ink; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; min-width: 76px; }
+            IconButton { icon: Icons.plus; label: "The one after"; size: 30px; icon-size: 14px; active: Pick.dial < Pick.dial-most; clicked => { Pick.turn(1); } }
+        }
+    }
+    Field {
+        first: true;
+        placeholder: "Search your conversations";
+        text <=> Pick.typed;
+        edited => { Pick.search(); }
+        accepted => { if (Pick.chosen.is-empty && Pick.rows.length > 0) { Pick.choose(Pick.rows[0].id); } else if (!Pick.chosen.is-empty) { Pick.send(); } }
+        escaped => { Pick.close(); }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 120px;
+        Scroller {
+            width: parent.width;
+            height: parent.height;
+            clip: true;
+            VerticalLayout {
+                for p in Pick.rows: pt := Tap {
+                    height: 50px;
+                    accessible-role: radio-button;
+                    accessible-label: p.name;
+                    accessible-checked: p.on;
+                    clicked => { Pick.choose(p.id); }
+                    Rectangle { border-radius: 8px; background: p.on ? Theme.accent-soft : pt.hovered ? Theme.hover : transparent; }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Face { size: 34px; source: p.face; crest: p.crest; } }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: p.name; color: Theme.ink; font-size: 13.5px; overflow: elide; }
+                            if !p.note.is-empty: Text { text: p.note; color: Theme.ink-3; font-size: 11.5px; overflow: elide; }
+                        }
+                        if p.on: VerticalLayout { alignment: center; Icon { source: Icons.check; size: 15px; tint: Theme.ink; } }
+                    }
+                }
+                if !Pick.none.is-empty: Text { height: 70px; text: Pick.none; color: Theme.ink-3; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Field {
+            horizontal-stretch: 1;
+            placeholder: "Add a message";
+            text <=> Pick.note;
+            accepted => { if (!Pick.chosen.is-empty) { Pick.send(); } }
+            escaped => { Pick.close(); }
+        }
+        Button { height: 42px; text: Pick.button; kind: ButtonKind.primary; active: !Pick.chosen.is-empty; clicked => { Pick.send(); } }
+    }
 }
 
 export component SeekSheet inherits Sheet {

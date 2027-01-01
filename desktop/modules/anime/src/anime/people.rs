@@ -120,6 +120,11 @@ pub fn link(l: &str) {
     }
 }
 
+/// Who's on the page, to share them.
+pub fn thing(kind: &str) -> Option<super::cards::Thing> {
+    with(|s| super::cards::Thing::of(kind, if kind == "character" { &s.character } else { &s.person }))
+}
+
 /// A character, a person or a studio as Saved keeps it (the web's shape, so
 /// either can open what the other saved).
 pub fn entity_item(kind: &str, v: &Value) -> Value {

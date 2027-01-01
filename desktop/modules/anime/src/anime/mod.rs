@@ -5,10 +5,13 @@
 pub mod knows;
 mod bio;
 mod browse;
+pub mod cards;
 pub(crate) mod edit;
+pub mod give;
 mod html;
 mod markup;
 mod md;
+pub mod party;
 mod people;
 mod profile;
 mod social;
@@ -207,6 +210,9 @@ pub fn init() {
     social::init();
     profile::init();
     edit::init();
+    cards::init();
+    give::init();
+    party::init();
 }
 
 fn remember_view() {
@@ -1614,6 +1620,24 @@ fn with_episodes(id: i64, then: impl FnOnce(&[Ep]) + 'static) {
 
 pub fn episodes_of(id: i64) -> Option<Vec<Ep>> {
     with(|d| d.episodes.get(&id).cloned())
+}
+
+/// The source is asked again for a title whose list doesn't have this episode.
+fn forget_episodes_without(id: i64, n: i64) {
+    with(|d| {
+        if d.episodes.get(&id).is_some_and(|eps| !eps.iter().any(|e| e.number == n && !e.key.is_empty())) {
+            d.episodes.remove(&id);
+        }
+    });
+}
+
+/// What you're watching, the latest first.
+fn watching_now(most: usize) -> Vec<Value> {
+    with(|d| {
+        let mut all: Vec<&Value> = d.entries.iter().filter(|e| matches!(e.s("status"), "CURRENT" | "REPEATING")).collect();
+        all.sort_by_key(|e| std::cmp::Reverse(e.i("updated_at").unwrap_or(0)));
+        all.into_iter().take(most).map(|e| e.at("media").clone()).collect()
+    })
 }
 
 pub fn ask_episodes(id: i64) {

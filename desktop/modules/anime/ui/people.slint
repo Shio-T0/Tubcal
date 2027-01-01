@@ -10,8 +10,9 @@
 // spine of years down the page, their parts hung off each year.
 
 import { Act, Avatar, BackLink, Button, ButtonKind, CircleButton, Figures, FocusRing, Grain, Icon, Icons, Kicker, Loading, Nav, Page, Rule, Select, Tabs, Tap, Theme, Trouble } from "@TcCore";
-import { Anime, Appearance, CharacterView, PersonView, Role, RoleYear } from "data.slint";
+import { Anime, Appearance, CharacterView, Give, PersonView, Role, RoleYear } from "data.slint";
 import { Bar, Cover, FaceGrid, Heading, HeartButton, Placard, Portrait, Tag, Track } from "parts.slint";
+import { ShareButton } from "party.slint";
 
 // Save, heart, and the page on AniList: the same three on every page about
 // someone.
@@ -20,6 +21,7 @@ export component Keep inherits HorizontalLayout {
     in property <bool> favourite;
     in property <bool> busy;
     in property <string> web;
+    in property <string> what;           // character | staff | studio
     callback save();
     callback heart();
     spacing: 10px;
@@ -37,6 +39,7 @@ export component Keep inherits HorizontalLayout {
         label: root.saved ? "Saved" : "Save";
         clicked => { root.save(); }
     }
+    if Give.can: ShareButton { what: root.what; }
     if !root.web.is-empty: CircleButton {
         size: 40px;
         filled: false;
@@ -280,6 +283,7 @@ component Facts inherits VerticalLayout {
         favourite: CharacterView.favourite;
         busy: CharacterView.fav-busy;
         web: CharacterView.web;
+        what: "character";
         save => { CharacterView.toggle-save(); }
         heart => { CharacterView.toggle-favourite(); }
     }
@@ -735,6 +739,7 @@ component PersonHead inherits HorizontalLayout {
                 favourite: PersonView.favourite;
                 busy: PersonView.fav-busy;
                 web: PersonView.web;
+                what: "staff";
                 save => { PersonView.toggle-save(); }
                 heart => { PersonView.toggle-favourite(); }
             }

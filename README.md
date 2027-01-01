@@ -280,6 +280,25 @@ Windows' Credential Manager. Without either, it is in a file that only your acco
 can read. In **Settings → Chat → Lock** you can set a passphrase
 instead, which Tubcal then asks for each time it starts.
 
+### Anime in Chat
+
+With the Anime and Chat both installed, you can send somebody an anime, a character, a voice actor or other
+staff, a studio, or your AniList profile. Press **Share** on its page, or the television beside where you write in a
+conversation. Somebody without Tubcal gets a message with the link to AniList.
+
+**Watch together** starts a watch party:
+
+- The invitation goes to an encrypted conversation, with one person or a group. The episode starts when
+  somebody accepts, and others can join while it plays. An invitation is good for 12 hours.
+- What anybody does in the player happens for everyone: pausing, skipping, the speed, another episode or
+  another anime. Subtitled or dubbed, the quality, the subtitles and the volume are each person's own.
+- When the video has to load for one person, all wait. After 20 seconds the others can go on without them.
+- You can go anywhere in Tubcal meanwhile. If you play something else, the others go on, and **Return** brings
+  you back to where they are. To close the episode while others watch, leave the party.
+- The **Party** tab in the player shows who's there and the conversation's messages.
+- Everybody needs Tubcal on a computer with both modules. Each plays the episode from their own source, and
+  it counts on their own AniList as usual. The phone can't join yet.
+
 ## Calendar
 
 Calendar shows all your calendars together, by day, week, month or year, or as a list. The
@@ -628,6 +647,9 @@ lookup for videos identified as private, unlisted, or restricted.
   others in it use. These see your network address, who is in the call and when, and
   how much is sent. In an encrypted conversation they can't hear or see the call itself. The camera and
   the microphone are only opened in a call, and the camera only once you turn it on.
+- What you share from the Anime goes into the conversation as a message, and its picture comes from AniList. In a
+  watch party the computers tell each other, encrypted and through your Matrix servers, which episode is on and where
+  you are in it. The servers can't read that, but they see that you and the others keep sending each other something.
 - Calendar talks to the servers of the calendars you connect and to nobody else. Google, Microsoft and
   Notion open their own sign-in page in your browser. Notion's sign-in lets a program reach all your account
   can; Tubcal only asks for calendars. Passwords and sign-ins are in the desktop's keyring or

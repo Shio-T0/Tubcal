@@ -2,7 +2,9 @@
 // it is underneath, and episodes, chapters and videos beside it.
 // Minimised, it's a strip along the bottom of the window that keeps playing.
 
-import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, Choosing, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Player, Prefs, Scroller, Segmented, Tap, Theme, Video, Watching, Ways } from "@TcCore";
+import { Act, Avatar, Breathing, Button, ButtonKind, Choice, ChoiceList, Choosing, CircleButton, Comment, Dot, Episode, FocusRing, Grain, Icon, IconButton, Icons, Kicker, Party, Player, Prefs, Scroller, Segmented, Tap, Theme, Video, Watching, Ways } from "@TcCore";
+
+import { PartyMark, PartyNotes, PartyWords } from "party.slint";
 
 export global Clock {
     // "1:02:03" or "2:03"
@@ -570,6 +572,7 @@ export component Screen inherits Rectangle {
         }
         // an episode's opening or ending, which you can step over; it stays put
         // whether the controls are up or not
+        if Party.on && Party.showing: PartyWords { width: parent.width; height: parent.height; }
         if Player.kind == "anime" && Watching.skip != "" && !Player.ended && Player.has-frame: SkipCue {
             x: parent.width - self.width - 28px;
             y: parent.height - self.height - (root.controls ? ctl.height + 22px : 28px);
@@ -716,6 +719,7 @@ component NoteTab inherits Tap {
     in property <string> key;
     in property <string> text;
     in property <image> icon;
+    in property <bool> mark;             // something new in it
     property <bool> selected: Player.tab == root.key;
     height: 36px;
     horizontal-stretch: 1;
@@ -744,6 +748,10 @@ component NoteTab inherits Tap {
             font-size: 13px;
             font-weight: root.selected ? 600 : 400;
             vertical-alignment: center;
+        }
+        if root.mark: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.stage-shu; }
         }
     }
 }
@@ -1361,22 +1369,24 @@ component Notes inherits Rectangle {
             padding: 9px;
             spacing: 4px;
             height: 54px;
-            if root.anime: NoteTab { key: "episodes"; text: "Episodes"; icon: Icons.layers; }
+            if root.anime: NoteTab { key: "episodes"; text: "Episodes"; icon: Party.can ? @image-url("") : Icons.layers; }
+            if root.anime && Party.can: NoteTab { key: "party"; text: "Party"; mark: Party.unread > 0; }
             if Player.kind == "series": NoteTab { key: "episodes"; text: "Episodes"; }
             if Player.kind == "film": NoteTab { key: "about"; text: "About"; }
             if root.screen: NoteTab { key: "streams"; text: "Streams"; }
             if root.screen: NoteTab { key: "subtitles"; text: "Subtitles"; }
             if Player.kind == "series": NoteTab { key: "about"; text: "About"; }
             if root.videos: NoteTab { key: "queue"; text: "Up next"; icon: Icons.list-video; }
-            if Player.chapters.length > 0: NoteTab { key: "chapters"; text: "Chapters"; icon: Icons.list-ordered; }
+            if Player.chapters.length > 0: NoteTab { key: "chapters"; text: "Chapters"; icon: root.anime && Party.can ? @image-url("") : Icons.list-ordered; }
             if root.videos && !Player.comments-off: NoteTab { key: "comments"; text: "Comments"; icon: Icons.message-square; }
-            if root.anime: NoteTab { key: "queue"; text: "Up next"; icon: Icons.skip-forward; }
+            if root.anime: NoteTab { key: "queue"; text: "Up next"; icon: Party.can ? @image-url("") : Icons.skip-forward; }
         }
         Rectangle { height: 1px; background: Theme.stage-rule; }
         if Player.tab == "episodes" && Player.episodic: EpisodeSummary { }
         if Player.tab == "episodes" && Watching.seasons.length > 1: SeasonLine { }
         Rectangle {
             vertical-stretch: 1;
+            if Player.tab == "party" && root.anime: PartyNotes { }
             if Player.tab == "episodes" && Player.episodic: StageScroll {
                 start-at: max(0, Watching.playing-index - 1) * root.episode-step;
                 VerticalLayout {
@@ -1775,6 +1785,10 @@ export component Theatre inherits Rectangle {
     }
     property <bool> docked: root.width >= 1100px;
     changed docked => { Player.drawer-open = false; }
+    // the conversation is in sight, so what's said there is read
+    property <bool> party-seen: Party.on && Player.tab == "party" && Player.kind == "anime" && !Player.fullscreen && (root.docked || Player.drawer-open);
+    changed party-seen => { Party.looking = root.party-seen; Party.looked(); }
+    init => { Party.looking = root.party-seen; Party.looked(); }
     property <length> notes-width: min(424px, max(364px, root.width * 0.285));
     property <length> pad: Player.fullscreen ? 0px : 24px;
     property <length> top-h: Player.fullscreen ? 0px : 56px;
@@ -1894,6 +1908,20 @@ export component Theatre inherits Rectangle {
                 horizontal-stretch: 1;
             }
         }
+        if Party.on && Party.showing: VerticalLayout {
+            alignment: center;
+            PartyMark {
+                words: root.docked ? 240px : 130px;
+                clicked => {
+                    Player.tab = "party";
+                    Player.drawer-open = !root.docked;
+                }
+            }
+        }
+        if Party.on && Party.away: VerticalLayout {
+            alignment: center;
+            Button { on-stage: true; small: true; kind: ButtonKind.soft; icon: Icons.users; text: "Return to the party"; clicked => { Party.back(); } }
+        }
         if area.viewport-y < -80px: VerticalLayout {
             alignment: center;
             Button {
@@ -1946,7 +1974,8 @@ export component Theatre inherits Rectangle {
                 }
             }
         }
-        VerticalLayout {
+        // others are watching it: it can be made small, and left, but not closed
+        if !(Party.others && Party.showing): VerticalLayout {
             alignment: center;
             StageButton {
                 icon: Icons.close;
@@ -2184,8 +2213,16 @@ export component Strip inherits Rectangle {
                 overflow: elide;
             }
         }
+        if Party.on && Party.showing: VerticalLayout {
+            alignment: center;
+            PartyMark {
+                on-stage: false;
+                words: root.width > 1180px ? 220px : 120px;
+                clicked => { Player.tab = "party"; Player.expand(); }
+            }
+        }
         // what plays after this one
-        if Player.next-title != "" && root.width > 980px: VerticalLayout {
+        if Player.next-title != "" && root.width > (Party.on ? 1300px : 980px): VerticalLayout {
             alignment: center;
             spacing: 2px;
             width: 220px;
@@ -2197,7 +2234,7 @@ export component Strip inherits Rectangle {
                 overflow: elide;
             }
         }
-        if Player.next-title != "" && root.width > 980px: Rectangle { width: 1px; background: Theme.rule; }
+        if Player.next-title != "" && root.width > (Party.on ? 1300px : 980px): Rectangle { width: 1px; background: Theme.rule; }
         Text {
             text: Player.kind == "live" ? "Live" : Clock.hms(Player.position) + " / " + Clock.hms(Player.duration);
             color: Theme.ink-3;
@@ -2232,7 +2269,11 @@ export component Strip inherits Rectangle {
                     clicked => { Player.expand(); }
                 }
             }
-            VerticalLayout {
+            if Party.others && Party.showing: VerticalLayout {
+                alignment: center;
+                Button { width: self.preferred-width; small: true; kind: ButtonKind.quiet; text: "Leave party"; clicked => { Party.leave(); } }
+            }
+            if !(Party.others && Party.showing): VerticalLayout {
                 alignment: center;
                 IconButton {
                     icon: Icons.close;
