@@ -39,11 +39,14 @@ pub fn menu_entry() {
     if local::get("menu_entry").as_bool() == Some(true) && !entry.exists() {
         return; // taken out of the menu by hand
     }
-    if std::fs::read_to_string(&entry).is_ok_and(|t| t == text) {
-        return;
-    }
     let icons = data_home().join("icons/hicolor");
     let icon = icons.join(format!("256x256/apps/{ID}.png"));
+    // An update can replace the icon without changing the desktop entry.
+    if std::fs::read_to_string(&entry).is_ok_and(|t| t == text)
+        && std::fs::read(&icon).is_ok_and(|bytes| bytes == ICON)
+    {
+        return;
+    }
     let wrote = (|| -> std::io::Result<()> {
         std::fs::create_dir_all(icon.parent().unwrap())?;
         std::fs::write(&icon, ICON)?;

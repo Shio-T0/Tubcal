@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Tubcal</string>
     <color name="page">#EEEAE2</color>
-    <color name="icon_back">#101113</color>
     <style name="Tubcal" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -10,7 +9,7 @@
     </style>
     <style name="Tubcal.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/page</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/icon_front</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/icon_front</item>
         <item name="postSplashScreenTheme">@style/Tubcal</item>
     </style>
     <style name="Tubcal.Again" parent="android:Theme.Material.NoActionBar">

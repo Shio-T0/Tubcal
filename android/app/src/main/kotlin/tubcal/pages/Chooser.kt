@@ -103,7 +103,7 @@ fun Chooser(first: Boolean) {
                 Box(Modifier.fillMaxWidth().height(300.dp)) {
                     Hills(Modifier.fillMaxSize())
                     Column(Modifier.statusBarsPadding().padding(horizontal = Gap.edge).padding(top = 34.dp), Arrangement.spacedBy(8.dp)) {
-                        Glyph(R.drawable.mark, 38.dp, ink.ink)
+                        Glyph(R.drawable.mark, 38.dp, ink.shu)
                         Text("Tubcal", Modifier.semantics { heading() }, style = Type.h1)
                         Text("Choose your modules. Only the ones you tick are downloaded, and you can change this in Settings.", color = ink.ink2, style = Type.body)
                     }

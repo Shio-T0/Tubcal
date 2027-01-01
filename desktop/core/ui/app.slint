@@ -26,16 +26,12 @@ export { Video, Channel, Chapter, Comment, Stat, WeekDay, Choice, Util, Nav, Act
 export { Column, Head, Group, Row, Wide, Measured, Field, Step, Lines, PrivateRow } from
     "settings/parts.slint";
 
-// The mark: an ensō, one brushed circle left a little open.
-component Mark inherits Path {
+component Mark inherits Image {
     width: 26px;
     height: 26px;
-    viewbox-width: 100;
-    viewbox-height: 100;
-    commands: "M 62 12 C 34 6 10 26 12 52 C 14 78 40 92 64 86 C 84 80 94 60 88 40 C 85 31 79 24 72 19";
-    stroke: Theme.shu;
-    stroke-width: 3.2px;
-    fill: transparent;
+    source: @image-url("app-icon.png");
+    colorize: Theme.shu;
+    accessible-role: none;
 }
 
 // The heading of a list in the sidebar.

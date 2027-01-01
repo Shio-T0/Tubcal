@@ -319,15 +319,14 @@ dialog h3 { font: 540 16px/1.5 var(--sans); letter-spacing: -.02em; margin-top: 
   }
   .mast nav.open { display: grid; animation: arrive .25s ease-out }
   .mast nav a { padding: 13px; font-size: 16px }
-  .intro { padding: 42px 12px 80px }
+  .intro { position: relative; padding: 42px 12px 80px }
   h1 { font-size: clamp(47px, 10.2vw, 68px); letter-spacing: -.058em }
-  h1 em { display: block }
   .intro p { max-width: min(370px, 90%); font-size: 15px; margin-top: 20px; line-height: 1.55 }
-  .wide { display: none }
   .actions { margin-top: 24px; gap: 10px }
   .button { padding-inline: 18px; font-size: 14px; min-height: 48px; gap: 8px }
   .button .icon { width: 17px; height: 17px }
-  .landscape { top: calc(405px - 26vw) }
+  /* Keep the sun between the buttons and the showcase as the text wraps. */
+  .landscape { top: calc(100% - 40px); transform: translateY(-52.3%) }
   .landscape::before { mask-image: radial-gradient(ellipse 56% 55% at 50% 17%, transparent 40%, #000 96%) }
   .faq { flex-direction: column }
   .faq em { display: inline }
@@ -338,7 +337,7 @@ dialog h3 { font: 540 16px/1.5 var(--sans); letter-spacing: -.02em; margin-top: 
   footer .brand { width: 100%; margin: 0; justify-content: center }
 }
 @media (max-width: 480px) {
-  .landscape { top: calc(375px - 25vw); height: 58vw }
+  .landscape { height: 58vw }
   .landscape::before, .landscape::after { background-size: 116% 100%; background-position: 54% 40% }
   .landscape::after { mask-image: radial-gradient(ellipse 5% 7% at 91% 51%, #000 55%, transparent 97%) }
   .evening .landscape::after { --moon: 2.62vw; --moon-x: 91.2% }
