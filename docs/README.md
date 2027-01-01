@@ -7,9 +7,13 @@ For a local preview, run `python3 -m http.server 8000 --bind 127.0.0.1 --directo
 ## Content and maintenance
 
 - `index.html` holds the main copy, platform links, dialogs, FAQs, and a small SVG sprite. `assets/site.css` and `assets/site.js` handle the site, including the optional synthesized lake sound and day/evening setting.
-- `assets/preview.js` and `assets/preview.css` handle the desktop recordings. The desktop tour loads a screenshot for the selected section and theme. It requests a clip only when the visitor starts playback. Only the day/evening setting persists locally.
+- `assets/preview.js` and `assets/preview.css` handle the desktop tour. It opens on the showcase cover and requests the video only when the visitor starts playback. The seven shorter clips have separate screenshots and recordings for each theme. Only the day/evening setting persists locally.
 - The download dialog checks public GitHub releases the first time it opens. It chooses the highest stable desktop version with each uploaded filename from `.github/workflows/desktop.yml`. Update the static links in `#desktop-download` periodically so the fallback stays current when the API is unavailable.
-- Test the site under a project subpath. Check all seven desktop sections in both themes, playback, seeking, replay, enlarged screenshots, the mobile menu, downloads, keyboard navigation and reduced motion.
+- Test the site under a project subpath. Check the showcase with and without JavaScript, all seven desktop sections in both themes, playback, seeking, replay, enlarged screenshots, the mobile menu, downloads, keyboard navigation and reduced motion.
+
+## Showcase
+
+`assets/showcase.mp4` is the 80-second tour with sound. Its cover is `assets/showcase.jpg`. Both are 1920 × 1080 and shared across themes. When replacing the video, update the duration on the cover button in `index.html` and the description in `assets/preview.js`.
 
 ## Desktop recordings
 

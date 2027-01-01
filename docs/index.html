@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="assets/preview.css">
   <noscript>
     <style>
-      .utilities, .app-window, .guide, .tour-link { display: none }
+      .utilities, .app-window, .guide { display: none }
     </style>
   </noscript>
   <script defer src="assets/site.js"></script>
@@ -84,12 +84,12 @@
           <svg class="icon"><use href="#i-download"/></svg>Download Tubcal
         </a>
         <a class="button tour-link" href="#desktop">
-          <svg class="icon"><use href="#i-circle-play"/></svg>Take a tour
+          <svg class="icon"><use href="#i-circle-play"/></svg>Watch showcase
         </a>
       </div>
     </section>
 
-    <section id="desktop" class="desktop" aria-label="Tubcal desktop recordings">
+    <section id="desktop" class="desktop" aria-label="Tubcal desktop tour">
       <div class="app-window">
         <div class="tour-bar">
           <div id="library" role="group" aria-label="Desktop sections"></div>
@@ -100,14 +100,17 @@
           </button>
         </div>
         <div class="capture">
-          <button id="watch"><img width="1440" height="900" alt=""></button>
-          <video id="recording" width="1440" height="900" controls playsinline muted preload="none" hidden></video>
+          <button id="watch">
+            <img width="1920" height="1080" alt="">
+            <span class="duration" aria-hidden="true"><svg class="icon"><use href="#i-play-fill"/></svg>1:20</span>
+          </button>
+          <video id="recording" width="1920" height="1080" controls playsinline preload="none" hidden></video>
         </div>
       </div>
-      <p id="clip-error" role="status" hidden>Couldn’t play the clip. <a>Open the video file</a> or explore the screenshots.</p>
+      <p id="clip-error" role="status" hidden>Couldn’t play the video. <a>Open the video file</a> or explore the other sections.</p>
       <div class="guide">
         <div class="guide-copy">
-          <div class="caps"><svg class="icon"><use href="#i-desktop"/></svg>Desktop tour <span id="step"></span><span class="info"><button type="button" aria-label="More information" aria-describedby="about-tour"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button><span role="tooltip" id="about-tour">Recorded in the desktop app with a fictional library and inbox.</span></span></div>
+          <div class="caps"><svg class="icon"><use href="#i-desktop"/></svg>Desktop tour <span id="step"></span><span class="info"><button type="button" aria-label="More information" aria-describedby="about-tour"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button><span role="tooltip" id="about-tour">The tour uses fictional data and illustrations of some features.</span></span></div>
           <div aria-live="polite" aria-atomic="true">
             <h2 id="room-heading"></h2>
             <p id="room-copy"></p>
@@ -119,10 +122,10 @@
         </div>
       </div>
       <noscript>
-        <img src="assets/desktop/videos-light.webp" width="1440" height="900" class="tour-still" alt="Tubcal’s Today view with new uploads and videos to finish">
-        <h2>Tubcal for desktop</h2>
-        <p>Follow YouTube channels, track anime on AniList, play films from your folders, and read manga, novels, feeds and mail.</p>
-        <p><a href="assets/desktop/videos-light.mp4">Watch the desktop clip</a> or get the app from <a href="https://github.com/Shio-T0/Tubcal/releases">GitHub Releases</a>.</p>
+        <video class="tour-video" width="1920" height="1080" controls playsinline preload="none"
+               src="assets/showcase.mp4" poster="assets/showcase.jpg" aria-label="Tubcal showcase">
+          <a href="assets/showcase.mp4">Watch the Tubcal showcase</a>
+        </video>
       </noscript>
     </section>
 

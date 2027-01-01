@@ -1,8 +1,15 @@
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const pad = n => String(n).padStart(2, '0');
 
-// Each section has a screenshot and a silent recording from both desktop themes.
+// The showcase has one edition. The shorter recordings follow the site's theme.
+const showcase = {
+  name: 'Showcase', glyph: 'clapperboard',
+  copy: 'See how to choose your modules, catch up on news and mail, and save something to watch later.',
+  still: 'Tubcal’s Today view beside a mountain lake.',
+  clip: 'An 80-second tour of Tubcal on desktop and Android.'
+};
 const rooms = [
+  showcase,
   {
     name: 'Videos', glyph: 'monitor-play',
     copy: 'Follow YouTube channels, see new uploads and live streams, and resume unfinished videos.',
@@ -53,6 +60,7 @@ const watch = document.querySelector('#watch');
 const still = watch.querySelector('img');
 const player = document.querySelector('#recording');
 const playButton = document.querySelector('#play-clip');
+const viewShot = document.querySelector('#view-shot');
 const clipError = document.querySelector('#clip-error');
 const screenshot = document.querySelector('#screenshot');
 const shotScroll = screenshot.querySelector('.shot-scroll');
@@ -72,15 +80,16 @@ document.querySelectorAll('[data-step]').forEach(button => {
 
 function updatePlayButton() {
   const playing = !player.paused && !player.ended;
-  const label = playing ? 'Pause clip' : player.ended ? 'Replay clip' : player.currentTime ? 'Resume clip' : 'Play clip';
-  playButton.innerHTML = icon(playing ? 'pause-fill' : 'play-fill') + label;
+  const action = playing ? 'Pause' : player.ended ? 'Replay' : player.currentTime ? 'Resume' : 'Play';
+  playButton.innerHTML = icon(playing ? 'pause-fill' : 'play-fill') + action + ' video';
 }
 
 function setRoom(index) {
   currentRoom = index;
   const room = rooms[index];
+  const isShowcase = room === showcase;
   const theme = document.documentElement.classList.contains('evening') ? 'dark' : 'light';
-  const base = `assets/desktop/${room.name.toLowerCase()}-${theme}`;
+  const base = isShowcase ? 'assets/showcase' : `assets/desktop/${room.name.toLowerCase()}-${theme}`;
   if (player.hasAttribute('src')) {
     player.pause();
     player.removeAttribute('src');
@@ -88,11 +97,15 @@ function setRoom(index) {
   }
   player.hidden = clipError.hidden = true;
   watch.hidden = false;
-  still.src = base + '.webp';
+  viewShot.hidden = isShowcase;
+  watch.querySelector('.duration').hidden = !isShowcase;
+  still.width = player.width = isShowcase ? 1920 : 1440;
+  still.height = player.height = isShowcase ? 1080 : 900;
+  still.src = base + (isShowcase ? '.jpg' : '.webp');
   still.alt = room.still;
   player.poster = still.src;
   player.setAttribute('aria-label', room.name + '. ' + room.clip);
-  watch.setAttribute('aria-label', 'Play ' + room.name + ' clip. ' + room.still);
+  watch.setAttribute('aria-label', 'Play ' + room.name + '. ' + room.clip);
   player.dataset.src = base + '.mp4';
   clipError.querySelector('a').href = player.dataset.src;
   picker.selectedIndex = index;
@@ -125,11 +138,13 @@ function playClip() {
 playButton.addEventListener('click', () => player.paused ? playClip() : player.pause());
 watch.addEventListener('click', playClip);
 document.querySelector('.tour-link').addEventListener('click', event => {
-  if (!event.metaKey && !event.ctrlKey && !event.shiftKey) playClip();
+  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (rooms[currentRoom] !== showcase) setRoom(0);
+  playClip();
 });
 for (const event of ['play', 'pause', 'ended', 'seeked']) player.addEventListener(event, updatePlayButton);
 player.addEventListener('error', showError);
-document.querySelector('#view-shot').addEventListener('click', () => {
+viewShot.addEventListener('click', () => {
   player.pause();
   const image = screenshot.querySelector('img');
   screenshot.querySelector('.caps span').textContent = rooms[currentRoom].name;
@@ -139,5 +154,7 @@ document.querySelector('#view-shot').addEventListener('click', () => {
   // Start at the content pane on narrow screens. The sidebar is 252px in the capture.
   shotScroll.scrollTo(shotScroll.clientWidth < 760 ? image.width * 252 / 1440 : 0, 0);
 });
-document.addEventListener('themechange', () => setRoom(currentRoom));
+document.addEventListener('themechange', () => {
+  if (rooms[currentRoom] !== showcase) setRoom(currentRoom);
+});
 setRoom(0);

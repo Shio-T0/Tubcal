@@ -1,4 +1,4 @@
-/* Real desktop captures, with the tour controls outside the app image. */
+/* Desktop showcase and section recordings. */
 .app-window {
   border-radius: 20px;
   overflow: hidden;
@@ -43,8 +43,26 @@
 #play-clip:hover { background: var(--rust) }
 #play-clip .icon { width: 14px; height: 14px }
 #view-shot { width: 36px; padding: 0; font-size: 16px }
-.capture { aspect-ratio: 8/5; background: var(--surface) }
-.capture button, .capture img, .capture video, .tour-still { display: block; width: 100%; height: auto }
+.capture { background: var(--surface) }
+.capture button, .capture img, .capture video, .tour-video { display: block; width: 100%; height: auto }
+.capture button { position: relative }
+.duration {
+  position: absolute;
+  left: 19%;
+  top: 69%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  padding: .6em 1em;
+  border-radius: 24px;
+  color: #fffdf8;
+  background: #252623;
+  font-size: clamp(12px, 1.15vw, 16px);
+  font-weight: 530;
+  transition: background-color .2s;
+}
+.capture button:hover .duration { background: #aa492e }
 .capture button:focus-visible { outline-offset: -5px }
 .capture button:active { transform: none }
 #clip-error { padding: 16px; text-align: center; font-size: 14px }
@@ -70,7 +88,7 @@
 @media (min-width: 1125px) {
   .pan-hint { display: none }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1150px), (max-height: 700px) {
   #library button { padding: 0 10px }
   #library .icon { display: none }
 }
@@ -83,5 +101,6 @@
 @media (max-width: 365px) {
   #play-clip { min-width: 100px; padding: 0 7px; gap: 4px }
   .tour-bar { font-size: 12px }
+  .guide-copy .caps > .icon { display: none }
 }
 .guide-copy h2 { animation: arrive .35s ease-out }
