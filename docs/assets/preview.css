@@ -1,51 +1,20 @@
-/* Desktop showcase and section recordings. */
-.app-window {
-  border-radius: 20px;
+.desktop {
+  margin: auto;
+  width: min(var(--measure), 168svh);
+  scroll-margin-top: 8px;
+}
+.showcase {
+  position: relative;
+  border-radius: clamp(15px, 2vw, 20px);
   overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--panel);
   box-shadow: 0 0 0 1px var(--line), 0 22px 65px -10px var(--shadow), 0 6px 20px -7px var(--shadow);
 }
-.tour-bar, #library { display: flex; align-items: center }
-.tour-bar {
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  font-weight: 530;
-}
-.tour-bar button {
-  min-height: 36px;
-  padding: 0 clamp(10px, 1vw, 15px);
-  gap: 7px;
-  border-radius: 24px;
-  color: var(--muted);
-  transition: background-color .2s, color .2s;
-}
-.tour-bar button:hover { color: var(--ink); background: var(--surface) }
-#library [aria-pressed=true] { color: var(--rust); background: var(--rust-wash) }
-#section-picker {
-  display: none;
-  padding: 0 6px;
-  height: 38px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
-#play-clip {
-  margin-left: auto;
-  color: var(--paper);
-  background: var(--ink);
-  min-width: 116px;
-}
-#play-clip:hover { background: var(--rust) }
-#play-clip .icon { width: 14px; height: 14px }
-#view-shot { width: 36px; padding: 0; font-size: 16px }
-.capture { background: var(--surface) }
-.capture button, .capture img, .capture video, .tour-video { display: block; width: 100%; height: auto }
-.capture button { position: relative }
+#recording { display: block; width: 100%; height: auto }
+#watch { position: absolute; inset: 0; width: 100%; height: 100% }
+#watch:focus-visible, #recording:focus-visible { outline-offset: -5px }
+#watch:active { transform: none }
 .duration {
   position: absolute;
   left: 19%;
@@ -62,45 +31,5 @@
   font-weight: 530;
   transition: background-color .2s;
 }
-.capture button:hover .duration { background: #aa492e }
-.capture button:focus-visible { outline-offset: -5px }
-.capture button:active { transform: none }
+#watch:hover .duration { background: #aa492e }
 #clip-error { padding: 16px; text-align: center; font-size: 14px }
-#clip-error a { text-decoration: underline }
-#screenshot {
-  padding: 0;
-  max-width: 96vw;
-  max-height: 94dvh;
-  width: min(96vw, 1440px);
-  border: none;
-  border-radius: 14px;
-}
-.shot-bar { display: flex; align-items: center; gap: 14px; padding: 0 10px 0 16px; height: 54px }
-.pan-hint { color: var(--muted); font-size: 12px }
-#screenshot .close { position: static; margin-left: auto }
-.shot-scroll { max-height: calc(94dvh - 54px); overflow: auto; overscroll-behavior: contain }
-.shot-scroll:focus-visible { outline-offset: -3px }
-#screenshot img { display: block; width: 100%; height: auto; min-width: 1080px }
-
-@media (min-width: 1021px) and (max-height: 760px) {
-  .desktop { width: min(var(--measure), max(800px, 160svh - 156px)) }
-}
-@media (min-width: 1125px) {
-  .pan-hint { display: none }
-}
-@media (max-width: 1150px), (max-height: 700px) {
-  #library button { padding: 0 10px }
-  #library .icon { display: none }
-}
-@media (max-width: 820px) {
-  #library { display: none }
-  #section-picker { display: block }
-  .tour-bar { padding: 8px; gap: 4px }
-  .app-window { border-radius: 15px }
-}
-@media (max-width: 365px) {
-  #play-clip { min-width: 100px; padding: 0 7px; gap: 4px }
-  .tour-bar { font-size: 12px }
-  .guide-copy .caps > .icon { display: none }
-}
-.guide-copy h2 { animation: arrive .35s ease-out }

@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="assets/preview.css">
   <noscript>
     <style>
-      .utilities, .app-window, .guide { display: none }
+      .utilities { display: none }
     </style>
   </noscript>
   <script defer src="assets/site.js"></script>
@@ -26,37 +26,28 @@
 <body id="top">
   <!-- Icons from the desktop app. See assets/Lucide-LICENSE.txt. -->
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
-    <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
     <symbol id="i-circle-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></symbol>
-    <symbol id="i-clapperboard" viewBox="0 0 24 24"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
-    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
-    <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
     <symbol id="i-mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></symbol>
-    <symbol id="i-monitor-play" viewBox="0 0 24 24"><path d="M10 7.75a.75.75 0 0 1 1.142-.638l3.664 2.249a.75.75 0 0 1 0 1.278l-3.664 2.25a.75.75 0 0 1-1.142-.64z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
     <symbol id="i-newspaper" viewBox="0 0 24 24"><path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/></symbol>
-    <symbol id="i-pause-fill" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1.2" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1.2" fill="currentColor"/></symbol>
     <symbol id="i-play-fill" viewBox="0 0 24 24"><path d="M7 4.2v15.6a1 1 0 0 0 1.5.86l12.6-7.8a1 1 0 0 0 0-1.72L8.5 3.34A1 1 0 0 0 7 4.2z" fill="currentColor"/></symbol>
-    <symbol id="i-radio" viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
     <symbol id="i-tv" viewBox="0 0 24 24"><path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-    <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
   </svg>
 
-  <a class="skip" href="#desktop">Skip to desktop tour</a>
+  <a class="skip" href="#desktop">Skip to showcase</a>
   <div class="landscape" aria-hidden="true"></div>
   <header class="mast">
     <a class="brand" href="#top"><img src="assets/mark.svg" alt="" width="38" height="38">Tubcal</a>
     <nav id="navigation" aria-label="Main">
-      <a href="#desktop">Desktop</a>
+      <a href="#desktop">Showcase</a>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/Shio-T0/Tubcal">GitHub <svg class="icon"><use href="#i-out"/></svg></a>
     </nav>
@@ -89,44 +80,17 @@
       </div>
     </section>
 
-    <section id="desktop" class="desktop" aria-label="Tubcal desktop tour">
-      <div class="app-window">
-        <div class="tour-bar">
-          <div id="library" role="group" aria-label="Desktop sections"></div>
-          <select id="section-picker" aria-label="Desktop section"></select>
-          <button id="play-clip" aria-controls="recording"></button>
-          <button id="view-shot" aria-label="Enlarge screenshot" title="Enlarge screenshot" aria-haspopup="dialog">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
-          </button>
-        </div>
-        <div class="capture">
-          <button id="watch">
-            <img width="1920" height="1080" alt="">
-            <span class="duration" aria-hidden="true"><svg class="icon"><use href="#i-play-fill"/></svg>1:20</span>
-          </button>
-          <video id="recording" width="1920" height="1080" controls playsinline preload="none" hidden></video>
-        </div>
-      </div>
-      <p id="clip-error" role="status" hidden>Couldn’t play the video. <a>Open the video file</a> or explore the other sections.</p>
-      <div class="guide">
-        <div class="guide-copy">
-          <div class="caps"><svg class="icon"><use href="#i-desktop"/></svg>Desktop tour <span id="step"></span><span class="info"><button type="button" aria-label="More information" aria-describedby="about-tour"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button><span role="tooltip" id="about-tour">The tour uses fictional data and illustrations of some features.</span></span></div>
-          <div aria-live="polite" aria-atomic="true">
-            <h2 id="room-heading"></h2>
-            <p id="room-copy"></p>
-          </div>
-        </div>
-        <div class="steps">
-          <button class="round" data-step="-1" aria-label="Previous desktop section"><svg class="icon"><use href="#i-arrow-left"/></svg></button>
-          <button class="round" data-step="1" aria-label="Next desktop section"><svg class="icon"><use href="#i-arrow-right"/></svg></button>
-        </div>
-      </div>
-      <noscript>
-        <video class="tour-video" width="1920" height="1080" controls playsinline preload="none"
-               src="assets/showcase.mp4" poster="assets/showcase.jpg" aria-label="Tubcal showcase">
+    <section id="desktop" class="desktop" aria-label="Tubcal showcase">
+      <div class="showcase">
+        <video id="recording" width="1920" height="1080" controls playsinline preload="none"
+               src="assets/showcase.mp4" poster="assets/showcase.jpg" aria-label="An 80-second tour of Tubcal on desktop and Android">
           <a href="assets/showcase.mp4">Watch the Tubcal showcase</a>
         </video>
-      </noscript>
+        <button id="watch" aria-controls="recording" aria-label="Play Tubcal showcase, 1 minute 20 seconds" hidden>
+          <span class="duration" aria-hidden="true"><svg class="icon"><use href="#i-play-fill"/></svg>1:20</span>
+        </button>
+      </div>
+      <p id="clip-error" role="status" hidden>Couldn’t play the showcase. <a href="assets/showcase.mp4">Open the video file</a>.</p>
     </section>
 
     <section class="faq" id="faq" aria-labelledby="faq-heading">
@@ -189,14 +153,6 @@
       </div>
     </div>
     <a class="all-releases" href="https://github.com/Shio-T0/Tubcal/releases">All releases on GitHub</a>
-  </dialog>
-  <dialog id="screenshot" aria-label="Desktop screenshot">
-    <div class="shot-bar">
-      <div class="caps"><svg class="icon"><use href="#i-desktop"/></svg><span></span></div>
-      <span class="pan-hint">Scroll to explore</span>
-      <button class="close round" aria-label="Close screenshot"><svg class="icon"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="shot-scroll" tabindex="0" role="region" aria-label="Scrollable screenshot"><img width="1440" height="900" alt=""></div>
   </dialog>
 </body>
 </html>

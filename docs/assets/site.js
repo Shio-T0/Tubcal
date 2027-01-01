@@ -34,7 +34,6 @@ function setEvening(evening) {
     button.title = evening ? 'Switch to daylight' : 'Switch to evening';
     button.querySelector('use').setAttribute('href', evening ? '#i-sun' : '#i-moon');
   });
-  document.dispatchEvent(new Event('themechange'));
 }
 
 try { setEvening(localStorage.getItem('tubcal.evening') === 'true'); } catch {}
@@ -95,15 +94,6 @@ sound.addEventListener('click', async () => {
   sound.setAttribute('aria-pressed', play);
   sound.title = play ? 'Pause lake sounds' : 'Play lake sounds';
   sound.lastElementChild.textContent = play ? 'Sound on' : 'Sound off';
-});
-
-// Escape puts an info bubble away, also while the pointer is on it.
-document.querySelectorAll('.info').forEach(info => {
-  info.addEventListener('pointerenter', () => info.classList.remove('dismissed'));
-  info.addEventListener('focusin', () => info.classList.remove('dismissed'));
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') document.querySelectorAll('.info').forEach(info => info.classList.add('dismissed'));
 });
 
 const downloadDialog = document.querySelector('#download');

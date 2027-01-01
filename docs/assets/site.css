@@ -19,13 +19,10 @@
 :root {
   --paper: #faf8f2;
   --panel: #fffdf8;
-  --surface: #f0ede6;
   --ink: #252623;
   --muted: #605e57;
-  --faint: #726e64;
   --line: #dedad0;
   --rust: #aa492e;
-  --rust-wash: #ad4d2d13;
   --glass: #fcfaf496;
   --shadow: #36291620;
   --serif: Gilda, Georgia, serif;
@@ -38,13 +35,10 @@
 :root.evening {
   --paper: #1b1e22;
   --panel: #282b2e;
-  --surface: #222529;
   --ink: #f3efe6;
   --muted: #c2bfb7;
-  --faint: #b6b0a7;
   --line: #424549;
   --rust: #eb997f;
-  --rust-wash: #d78a7224;
   --glass: #1c2025ad;
   --shadow: #060a1085;
   color-scheme: dark;
@@ -103,17 +97,6 @@ h1, h2, h3 { font: 400 1em/1.08 var(--serif); letter-spacing: -.045em }
 h2 { font-size: clamp(42px, 4.1vw, 64px) }
 em { color: var(--rust); font: italic 1.06em/1 Liberation, "Times New Roman", serif; letter-spacing: -.04em }
 p { color: var(--muted); text-wrap: pretty }
-.caps {
-  display: flex;
-  align-items: center;
-  gap: .75em;
-  font: 550 11px/1.35 var(--sans);
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--rust);
-}
-.caps .icon { width: 1.6em; height: 1.6em }
-
 /* Keep the wash at the edges, with bare paper behind the type. */
 .landscape, .closing::before {
   position: absolute;
@@ -229,47 +212,7 @@ h1 em { white-space: nowrap; letter-spacing: -.055em }
 .round:hover { background-color: var(--ink); color: var(--paper) }
 button:active, .button:active { transform: scale(.97) }
 
-/* The desktop tour */
-.desktop { margin: auto; width: var(--measure); scroll-margin-top: 8px }
-.guide {
-  display: flex;
-  justify-content: space-between;
-  gap: 28px;
-  align-items: center;
-  padding: 40px 5px 0;
-}
-.guide-copy { max-width: 680px }
-.guide h2 { font-size: clamp(28px, 2.7vw, 42px); margin-block: 13px 10px }
-.guide p { min-height: 3.2em }
-#step { color: var(--faint); letter-spacing: .07em; font-weight: 450; margin-left: .3em }
-.steps { display: flex; gap: 10px }
 /* Questions, closing landscape and downloads */
-.info { position: relative; display: inline-flex }
-.info button { display: inline-flex; padding: 6px; margin: -6px; border: 0; border-radius: 50%; background: none; color: var(--muted) }
-.info button:hover, .info button:focus-visible { color: var(--ink) }
-.info [role=tooltip] {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  z-index: 2;
-  width: max-content;
-  max-width: min(260px, 60vw);
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 6px 18px var(--shadow);
-  font: 400 13px/1.5 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
-  visibility: hidden;
-  opacity: 0;
-  transform: translateX(-50%);
-  transition: opacity .15s;
-}
-.info:hover [role=tooltip], .info:focus-within [role=tooltip] { visibility: visible; opacity: 1 }
-.info.dismissed [role=tooltip] { visibility: hidden; opacity: 0 }
 .faq { width: var(--measure); margin: clamp(88px, 10vw, 156px) auto 60px; display: flex; justify-content: space-between; align-items: flex-start; gap: 54px }
 .faq h2 { flex: 1 }
 .faq em { display: block }
@@ -331,7 +274,6 @@ dialog code { font-size: .96em }
 dialog h3 { font: 540 16px/1.5 var(--sans); letter-spacing: -.02em; margin-top: 24px }
 .release-links { display: flex; flex-wrap: wrap; column-gap: 20px }
 .all-releases { display: block; margin-top: 14px; color: var(--muted) }
-noscript p { margin: 48px auto; max-width: 80% }
 
 @media (max-width: 1020px) {
   :root { --measure: 90% }
@@ -351,9 +293,6 @@ noscript p { margin: 48px auto; max-width: 80% }
 }
 @media (min-width: 761px) and (max-height: 870px) {
   :root { scroll-padding-top: 16px }
-  .guide { padding-top: 24px }
-  .guide h2 { font-size: 32px; margin-block: 10px 6px }
-  .guide p { font-size: 15px }
 }
 @media (max-width: 760px) {
   :root { --measure: min(92%, 610px); scroll-padding-top: 18px }
@@ -390,12 +329,6 @@ noscript p { margin: 48px auto; max-width: 80% }
   .button .icon { width: 17px; height: 17px }
   .landscape { top: calc(405px - 26vw) }
   .landscape::before { mask-image: radial-gradient(ellipse 56% 55% at 50% 17%, transparent 40%, #000 96%) }
-  .guide { position: relative; padding-top: 28px; display: block }
-  .guide-copy > .caps { min-height: 42px }
-  .guide h2 { margin-block: 10px }
-  .guide p { min-height: 4.8em; font-size: 15px }
-  .steps { position: absolute; right: 2px; top: 28px; gap: 7px }
-  .steps .round { width: 42px; height: 42px }
   .faq { flex-direction: column }
   .faq em { display: inline }
   .questions { width: 100% }

@@ -7,21 +7,21 @@ For a local preview, run `python3 -m http.server 8000 --bind 127.0.0.1 --directo
 ## Content and maintenance
 
 - `index.html` holds the main copy, platform links, dialogs, FAQs, and a small SVG sprite. `assets/site.css` and `assets/site.js` handle the site, including the optional synthesized lake sound and day/evening setting.
-- `assets/preview.js` and `assets/preview.css` handle the desktop tour. It opens on the showcase cover and requests the video only when the visitor starts playback. The seven shorter clips have separate screenshots and recordings for each theme. Only the day/evening setting persists locally.
+- `assets/preview.js` and `assets/preview.css` handle the showcase. The player displays the cover until playback starts and uses native video controls. Only the day/evening setting persists locally.
 - The download dialog checks public GitHub releases the first time it opens. It chooses the highest stable desktop version with each uploaded filename from `.github/workflows/desktop.yml`. Update the static links in `#desktop-download` periodically so the fallback stays current when the API is unavailable.
-- Test the site under a project subpath. Check the showcase with and without JavaScript, all seven desktop sections in both themes, playback, seeking, replay, enlarged screenshots, the mobile menu, downloads, keyboard navigation and reduced motion.
+- Test the site under a project subpath. Check the showcase in both themes, with and without JavaScript. Test playback, seeking, replay, the mobile menu, downloads, keyboard navigation and reduced motion.
 
 ## Showcase
 
-`assets/showcase.mp4` is the 80-second tour with sound. Its cover is `assets/showcase.jpg`. Both are 1920 × 1080 and shared across themes. When replacing the video, update the duration on the cover button in `index.html` and the description in `assets/preview.js`.
+`assets/showcase.mp4` is the 80-second tour with sound. Its cover is `assets/showcase.jpg`. Both are 1920 × 1080 and shared across themes. When replacing the video, update the duration and accessible labels in `index.html`.
 
-## Desktop recordings
+## Source recordings
 
-The screenshots and clips in `assets/desktop/` come from the Linux desktop app running on a private 1440 × 900 virtual display. The capture session used a separate home folder, app state, cache and SQLite databases, with fictional subscriptions, watch history, reading progress, news, bookmarks and mail. Local services supplied example API and IMAP responses. The sample library uses the illustrations in `assets/art/` for thumbnails and covers. The site contains only the exported media from that session.
+The showcase and cover use source material from `assets/desktop/`. The webpage does not load these individual clips or screenshots. They come from the Linux desktop app running on a private 1440 × 900 virtual display. The capture session used a separate home folder, app state, cache and SQLite databases, with fictional subscriptions, watch history, reading progress, news, bookmarks and mail. Local services supplied example API and IMAP responses. The sample library uses the illustrations in `assets/art/` for thumbnails and covers.
 
 To refresh a section, launch a debug build with the isolated profile and example data. Use the desktop app’s `TUBCAL_DRIVE` controls to select the section and theme. Capture the window with the pointer hidden for the still, then record the interactions with the pointer visible. Check for private details, empty states and connection warnings before exporting.
 
-Use the lowercase section name and theme for both files, such as `videos-light.webp` and `videos-light.mp4`. Keep the 8∶5 aspect ratio and export silent H.264 MP4 at 24 fps with the playback metadata at the start of the file. Repeat in dark mode and update the descriptions in `rooms` in `assets/preview.js` if the actions change.
+Use the lowercase section name and theme for both files, such as `videos-light.webp` and `videos-light.mp4`. Keep the 8∶5 aspect ratio and export silent H.264 MP4 at 24 fps with the playback metadata at the start of the file.
 
 ## Artwork and credits
 
